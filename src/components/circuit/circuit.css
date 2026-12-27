@@ -21,7 +21,7 @@
 .circuit-svg { display: block; user-select: none; -webkit-user-select: none; }
 .circuit-svg.is-joining { cursor: crosshair; }
 .circuit-svg text { fill: #cfe0dd; font-family: inherit; pointer-events: none; }
-.circuit-part { cursor: grab; outline: none; touch-action: none; }
+.circuit-part { cursor: grab; outline: none; }
 .circuit-part:active { cursor: grabbing; }
 .circuit-body { fill: transparent; stroke: transparent; stroke-width: 2; }
 .circuit-part:hover .circuit-body { stroke: #3d6a66; }
@@ -34,7 +34,7 @@
 .circuit-svg .circuit-digits { fill: #6ff0b0; font-variant-numeric: tabular-nums; }
 .circuit-svg .circuit-tip { fill: #fff; paint-order: stroke; stroke: #0b1315; stroke-width: 4px; }
 .circuit-cross { stroke: #ff5a5a; stroke-width: 5; stroke-linecap: round; pointer-events: none; }
-.circuit-pin { fill: #0b1315; stroke: #e2c98a; stroke-width: 2; cursor: crosshair; touch-action: none; }
+.circuit-pin { fill: #0b1315; stroke: #e2c98a; stroke-width: 2; cursor: crosshair; }
 .circuit-pin.is-over { stroke: #fff; }
 .circuit-pin.is-start { fill: var(--accent); stroke: #fff; }
 .circuit-reach { fill: none; stroke: transparent; stroke-width: 16; cursor: pointer; pointer-events: stroke; }
@@ -123,6 +123,7 @@ html[data-motion="reduce"] :is(.circuit-flow, .circuit-spin) { animation: none; 
 @media (max-width: 850px) {
   .circuit-layout, .circuit-layout.is-picking { grid-template-columns: minmax(0, 1fr); }
   .circuit-middle { position: static; }
+  .circuit-try .circuit-controls { flex-basis: 100%; }
   .circuit-library { position: static; max-height: 46vh; }
   .circuit-frame { height: clamp(300px, 54vh, 500px); }
 }

@@ -41,7 +41,24 @@ save selected set setting skin slow speed stable stretch strong test testing tex
 three time two type value vacuum water warning weak weight what happened partial blocked
 `.trim().split(/\s+/));
 
+/** Part names as printed on their data sheets, and words only a developer sees. Matched whole, never word by word. */
+const PHRASES = `
+Energizer E91
+Energizer CR2032
+Omron B3F
+Songle SRD-05VDC
+Tower Pro SG90
+LM7805 (TI µA7805)
+Sharp GP2Y0A21YK0F
+Raspberry Pi Pico
+Arduino Uno R3
+no answer
+Circuit test failed
+`.trim().split("\n");
+
 const STATIC_ALLOWLIST = new Set(`
+.circuit.json
+./testWorker.ts
 .build.json
 left:%;top:%
 [role=tab]
@@ -76,6 +93,10 @@ function words(value) {
 }
 
 function isCodeLike(value) {
+  // Drawings, and lists of joined pins such as "r.2 l.a".
+  if (/^\s*M[\d\s.,MLHVCSQTAZa-z-]*$/.test(value) && /\d/.test(value) && !/[a-z]{3}/.test(value)) return true;
+  if (/^(translate|rotate|scale)\([^a-z]*\)( (translate|rotate|scale)\([^a-z]*\))*$/.test(value)) return true;
+  if (/^\s*[a-z]\w*\.\w+(\s+[a-z]\w*\.\w+)*\s*$/.test(value)) return true;
   return /^#[0-9a-f]{3,8}$/i.test(value) ||
     /^=; path=\/; max-age=\d+; SameSite=Lax$/.test(value) ||
     /^\d+px Arial$/.test(value) ||
@@ -290,7 +311,7 @@ function scanI18n({ root = DEFAULT_ROOT } = {}) {
   const sourceFiles = new Map(relativeFiles.map((relativePath) => [relativePath, parseFile(root, relativePath)]));
   const { keys: messageKeys, values: englishValues } = dictionary(root, "src/lib/i18n/en.ts");
   const chemicalValues = dataPropertyAllowlist(sourceFiles);
-  const exactValues = new Set([...STATIC_ALLOWLIST, ...chemicalValues]);
+  const exactValues = new Set([...STATIC_ALLOWLIST, ...PHRASES, ...chemicalValues]);
   const exactTokens = new Set([
     ...[...STATIC_ALLOWLIST].filter((value) => !/\s/.test(value)),
     ...[...chemicalValues].filter((value) => !/\s/.test(value)),

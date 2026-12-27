@@ -58,7 +58,7 @@ describe("words", () => {
     expect([...missing]).toEqual([]);
   });
 
-  it("fills every gap in what the tests and fixes say", () => {
+  it.each(TEST_IDS)("fills every gap in what the %s test and its fixes say", { timeout: 20_000 }, (id) => {
     const circuits = [
       ...STARTERS.map((id) => starter(id, id)),
       ...POWERS.sense.map((power) => makeCircuit({ ...startPlan(), goal: "sense", power }, "x").circuit),
@@ -69,11 +69,15 @@ describe("words", () => {
       wire("x", { b: ["coin"], m: ["motor"], r: ["resistor"] }, ["b.plus m.1 r.1", "m.2 r.2 b.minus"]),
       wire("x", { b: ["bench", { volts: 30, most: 5 }], u: ["driver1"], g: ["reg5"], c: ["cap", { type: "can" }], l: ["led"] }, ["b.minus u.vcc c.1 l.a", "b.plus u.gnd g.in c.2 l.k"]),
     ];
-    for (const circuit of circuits) for (const id of TEST_IDS) {
+    for (const circuit of circuits) {
       const report = runTest(circuit, id);
       for (const message of [report.headline, ...report.findings.map((item) => item.text), ...report.notes, ...report.numbers.flatMap((item) => [item.label, item.value])]) read(circuit, message);
       for (const fix of fixesFor(circuit, id, report, 400)) read(circuit, fix.text);
     }
+    expect([...missing]).toEqual([]);
+  });
+
+  it("gives the reason for every part it chooses", () => {
     for (const plan of [{ goal: "light" as const, count: 2 }, { goal: "spin" as const }, { goal: "move" as const, move: "push" as const }, { goal: "move" as const, move: "angle" as const }, { goal: "move" as const, move: "both" as const }, { goal: "sense" as const }]) {
       for (const power of POWERS[plan.goal]) { const made = makeCircuit({ ...startPlan(), ...plan, power }, "x"); made.why.forEach((why) => read(made.circuit, why)); }
     }

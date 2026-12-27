@@ -1,6 +1,6 @@
 # Electronics and motors: virtual parts you can wire, power, code and test
 
-Status: draft for the owner's approval. Nothing here is built.
+Status: approved by the owner on 2026-12-27, in the order given. Stage 1 (Circuits) is built. Stages 2 to 4 are not, and each needs its own plan first.
 
 ## Why
 

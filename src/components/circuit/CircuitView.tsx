@@ -131,6 +131,13 @@ export default function CircuitView({ circuit, names, readings, going, symbols, 
     watch.observe(box);
     return () => watch.disconnect();
   }, []);
+  // The browser would scroll the page and take the finger away. Beside the parts it still does.
+  useEffect(() => {
+    const box = svg.current!;
+    const keep = (event: TouchEvent) => { if (hold.current) event.preventDefault(); };
+    box.addEventListener("touchstart", keep, { passive: false });
+    return () => box.removeEventListener("touchstart", keep);
+  }, []);
   // Zooming keeps the middle in the middle, and new room on the left or top does not push what is seen away.
   const seen = useRef({ x: view.x, y: view.y, px });
   useLayoutEffect(() => {
@@ -144,10 +151,10 @@ export default function CircuitView({ circuit, names, readings, going, symbols, 
 
   const point = (event: { clientX: number; clientY: number }): [number, number] => { const box = svg.current!.getBoundingClientRect(); return [view.x + (event.clientX - box.left) / px, view.y + (event.clientY - box.top) / px]; };
   const pins = useMemo(() => placed.parts.flatMap((part) => (partDef(part.kind, placed.own)?.pins(part) ?? []).map((pin) => { const ref = `${part.id}.${pin.id}`; return { ref, spot: spotOf(placed, ref)! }; })), [placed]);
-  const pinNear = ([x, y]: [number, number], how: string, not?: string) => {
+  const pinNear = ([x, y]: [number, number], how: string, not?: string, onPart = false) => {
     let best: string | null = null;
-    // Pins are two steps apart: past one step it would be the neighbour's.
-    let near = Math.max((how === "mouse" ? NEAR.mouse : NEAR.touch) / px, 0.6);
+    // On the body of a part only its very edge is a pin, or a small part on a phone could not be picked at all.
+    let near = Math.max(Math.min((how === "mouse" ? NEAR.mouse : NEAR.touch) / px, onPart ? 1.1 : Infinity), 0.6);
     for (const { ref, spot } of pins) {
       const far = Math.hypot(spot.x - x, spot.y - y);
       if (ref !== not && far < near) [best, near] = [ref, far];
@@ -159,8 +166,8 @@ export default function CircuitView({ circuit, names, readings, going, symbols, 
     if (event.button) return;
     const at = point(event);
     const target = event.target as Element;
-    const ref = pinNear(at, event.pointerType);
     const id = target.closest("[data-part]")?.getAttribute("data-part");
+    const ref = pinNear(at, event.pointerType, undefined, Boolean(id));
     const wire = target.closest("[data-wire]")?.getAttribute("data-wire");
     if (ref) {
       hold.current = { kind: "pin", ref, x: event.clientX, y: event.clientY, moved: false };
@@ -179,7 +186,7 @@ export default function CircuitView({ circuit, names, readings, going, symbols, 
   function move(event: PointerEvent<SVGSVGElement>) {
     const now = hold.current;
     if (!now) {
-      if (event.pointerType === "mouse") setOver(pinNear(point(event), "mouse"));
+      if (event.pointerType === "mouse") setOver(pinNear(point(event), "mouse", undefined, Boolean((event.target as Element).closest("[data-part]"))));
       return;
     }
     if (!now.moved && Math.hypot(event.clientX - now.x, event.clientY - now.y) < SLIP) return;
@@ -199,6 +206,7 @@ export default function CircuitView({ circuit, names, readings, going, symbols, 
     const now = hold.current;
     hold.current = null;
     setBand(null);
+    setOver(null);
     if (!now) return;
     if (now.kind === "part") {
       if (now.pressing) onPress(now.id, false);
@@ -212,7 +220,6 @@ export default function CircuitView({ circuit, names, readings, going, symbols, 
     if (now.moved) {
       if (target) onJoin(now.ref, target);
       setFrom(null);
-      setOver(null);
     } else if (!from) setFrom(now.ref);
     else {
       if (from !== now.ref) onJoin(from, now.ref);

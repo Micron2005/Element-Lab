@@ -3,8 +3,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import { partDef } from "@/lib/circuit/catalog";
 import { cleanCircuit, connect, cut, dropOwn, fromFile, keepOwn, LIMITS, patch, removePart, toFile } from "@/lib/circuit/clean";
+import type { Break } from "@/lib/circuit/engine";
 import { emptyCircuit, makePart, newId } from "@/lib/circuit/doc";
 import { makeSay, partNames, showAmount } from "@/lib/circuit/format";
+import { brokeText } from "@/lib/circuit/limits";
 import { arrange, freeSpot, roomOf } from "@/lib/circuit/layout";
 import { makeCircuit, type Plan } from "@/lib/circuit/make";
 import { starter, STARTERS } from "@/lib/circuit/starters";
@@ -257,7 +259,7 @@ export default function CircuitDesk() {
               <TryIt circuit={circuit} names={names} pressed={pressed} onPress={press} onToggle={toggle} edit={edit} />
               <CircuitView key={circuit.id} circuit={running} names={names} readings={readings} going={going} symbols={symbols} volts={volts} chosen={chosen} onChoose={setChosen} onJoin={join} onDelete={remove} onPress={press} onToggle={toggle}
                 onMove={(id, at) => edit((now) => patch(now, id, (part) => ({ ...part, at: [Math.max(-400, Math.min(400, at[0])), Math.max(-400, Math.min(400, at[1]))] })), `${id}:at`)} />
-              <Broken readings={readings} names={names} />
+              <Broken readings={readings} circuit={circuit} say={say} />
               <div className="build-row circuit-viewing">
                 <div className="circuit-looks" role="group" aria-label={t("circuit.view.label")}>
                   <button type="button" className="button button-secondary" aria-pressed={!symbols} onClick={() => setSymbols(false)}>{t("circuit.view.real")}</button>
@@ -309,10 +311,11 @@ function RunBar({ readings, circuit, going, slower, onGoing, onSlower, onRestart
 }
 
 /** What broke, right under the drawing where it happened. */
-function Broken({ readings, names }: { readings: Readings; names: Map<string, string> }) {
-  const { t } = useT();
-  const list = useReading(readings, (now) => now.breaks.slice(0, 4).map((item) => item.part).join(" "));
-  return <div role="alert">{list && list.split(" ").map((id) => <p key={id} className="circuit-state is-bad">{t("circuit.run.broke", { part: names.get(id) ?? "" })}</p>)}</div>;
+function Broken({ readings, circuit, say }: { readings: Readings; circuit: Circuit; say: (message: Msg) => string }) {
+  // Told once for each part: the list only changes when something else breaks.
+  const list = useReading(readings, (now) => JSON.stringify(now.breaks.slice(0, 4)));
+  const breaks = (JSON.parse(list) as Break[]).filter((item) => circuit.parts.some((part) => part.id === item.part));
+  return <div role="alert">{breaks.map((item) => <p key={item.part} className="circuit-state is-bad">{say(brokeText(item))}</p>)}</div>;
 }
 
 /** Buttons, switches, knobs and what the sensors sense: everything a person would touch while it runs. */

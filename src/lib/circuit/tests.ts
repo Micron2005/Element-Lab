@@ -1,11 +1,11 @@
 import { partDef, FETS } from "./catalog";
 import { checkWiring } from "./check";
 import { graphOf, reach, supplies, type Graph } from "./graph";
+import { brokeText, limitAmount } from "./limits";
 import { combinations, runTrial, type Seen, type Trial } from "./trial";
 import { amount, msg, type Blame, type Circuit, type CircuitPart, type Finding, type Msg, type TestId, type TestReport } from "./types";
 
 const HOT_TO_TOUCH = 60;
-/** Parts whose temperature a hand is not expected to meet. */
 const c = (key: string, vars?: Msg["vars"]) => msg(`circuit.${key}`, vars);
 
 /** Is it doing its job? Each kind of output has its own sign of life. */
@@ -34,7 +34,7 @@ export function pastLimits(circuit: Circuit, runs: Trial[], near = 1): Finding[]
   const found: Finding[] = [];
   const breaks = new Map<string, Finding>();
   for (const run of runs) for (const item of run.breaks) if (!breaks.has(item.part)) {
-    breaks.set(item.part, { id: `broke:${item.part}:${item.limit}`, level: "fail", used: item.now / item.max, part: item.part, text: c(`broke.${item.limit}`, { part: { part: item.part }, now: limitAmount(item.limit, item.now), max: limitAmount(item.limit, item.max), after: amount(item.t, "s") }) });
+    breaks.set(item.part, { id: `broke:${item.part}:${item.limit}`, level: "fail", used: item.now / item.max, part: item.part, text: brokeText(item) });
   }
   found.push(...breaks.values());
   for (const part of circuit.parts) {
@@ -57,8 +57,6 @@ export function pastLimits(circuit: Circuit, runs: Trial[], near = 1): Finding[]
   }
   return found.sort((a, b) => (b.used ?? 0) - (a.used ?? 0));
 }
-const UNITS: Record<string, "V" | "A" | "W" | "°C"> = { heat: "°C", watts: "W" };
-const limitAmount = (id: string, n: number) => amount(n, UNITS[id] ?? (/volts|gate|backwards/i.test(id) ? "V" : "A"));
 
 /** Why something that should act does not, most likely reason first. */
 function whyNot(circuit: Circuit, graph: Graph, part: CircuitPart, runs: Trial[]): Finding {
