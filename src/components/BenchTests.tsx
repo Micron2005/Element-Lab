@@ -2,11 +2,6 @@
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
-  DEFAULT_DROP,
-  DEFAULT_DISSOLVE,
-  DEFAULT_HEAT,
-  DEFAULT_STICK,
-  DEFAULT_STRETCH,
   DISSOLVE_LIQUID_LABEL_KEYS,
   DROP_FLOOR_LABEL_KEYS,
   STICK_SURFACE_LABEL_KEYS,
@@ -32,7 +27,9 @@ import ShootTest from "./ShootTest";
 import RangeNumberField from "./RangeNumberField";
 import TestViewer, { type TestViewerData } from "./TestViewer";
 import { Term } from "./Term";
+import { TEST_LIMITS } from "@/lib/bench/testSetups";
 import { useT } from "./LocaleProvider";
+import { useTestSetup } from "./useTestSetup";
 
 const TEST_STORAGE = "elementlab.bench.test";
 const TESTS: { id: BenchTestId; label: string }[] = [
@@ -147,11 +144,11 @@ export default function BenchTests({
     shareTestId && VALID_TESTS.has(shareTestId) ? shareTestId : "shoot",
   );
   const [storageReady, setStorageReady] = useState(false);
-  const [stretchSetup, setStretchSetup] = useState(DEFAULT_STRETCH);
-  const [heatSetup, setHeatSetup] = useState(DEFAULT_HEAT);
-  const [dissolveSetup, setDissolveSetup] = useState(DEFAULT_DISSOLVE);
-  const [stickSetup, setStickSetup] = useState(DEFAULT_STICK);
-  const [dropSetup, setDropSetup] = useState(DEFAULT_DROP);
+  const [stretchSetup, setStretchSetup] = useTestSetup("stretch");
+  const [heatSetup, setHeatSetup] = useTestSetup("heat");
+  const [dissolveSetup, setDissolveSetup] = useTestSetup("dissolve");
+  const [stickSetup, setStickSetup] = useTestSetup("stick");
+  const [dropSetup, setDropSetup] = useTestSetup("drop");
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -289,27 +286,21 @@ export default function BenchTests({
             <RangeNumberField
               label={t("bench.test.strandDiameter")}
               value={stretchSetup.diameterMm}
-              min={0.05}
-              max={20}
-              step={0.05}
+              {...TEST_LIMITS.stretch.diameterMm}
               unit="mm"
               onChange={(diameterMm) => setStretchSetup((current) => ({ ...current, diameterMm }))}
             />
             <RangeNumberField
               label={t("bench.test.startingLength")}
               value={stretchSetup.lengthMm}
-              min={10}
-              max={1000}
-              step={1}
+              {...TEST_LIMITS.stretch.lengthMm}
               unit="mm"
               onChange={(lengthMm) => setStretchSetup((current) => ({ ...current, lengthMm }))}
             />
             <RangeNumberField
               label={t("bench.test.pullSpeed")}
               value={stretchSetup.pullMmPerMin}
-              min={1}
-              max={10000}
-              step={1}
+              {...TEST_LIMITS.stretch.pullMmPerMin}
               unit="mm/min"
               onChange={(pullMmPerMin) =>
                 setStretchSetup((current) => ({ ...current, pullMmPerMin }))
@@ -331,18 +322,14 @@ export default function BenchTests({
             <RangeNumberField
               label={t("bench.test.maximumTemperature")}
               value={heatSetup.maxTempC}
-              min={25}
-              max={1000}
-              step={1}
+              {...TEST_LIMITS.heat.maxTempC}
               unit="°C"
               onChange={(maxTempC) => setHeatSetup((current) => ({ ...current, maxTempC }))}
             />
             <RangeNumberField
               label={t("bench.test.timeAtTemperature")}
               value={heatSetup.minutes}
-              min={1}
-              max={120}
-              step={1}
+              {...TEST_LIMITS.heat.minutes}
               unit="min"
               onChange={(minutes) => setHeatSetup((current) => ({ ...current, minutes }))}
             />
@@ -383,18 +370,14 @@ export default function BenchTests({
             <RangeNumberField
               label={t("bench.test.liquidTemperature")}
               value={dissolveSetup.tempC}
-              min={0}
-              max={100}
-              step={1}
+              {...TEST_LIMITS.dissolve.tempC}
               unit="°C"
               onChange={(tempC) => setDissolveSetup((current) => ({ ...current, tempC }))}
             />
             <RangeNumberField
               label={t("bench.test.sampleThickness")}
               value={dissolveSetup.thicknessMm}
-              min={0.01}
-              max={50}
-              step={0.01}
+              {...TEST_LIMITS.dissolve.thicknessMm}
               unit="mm"
               onChange={(thicknessMm) =>
                 setDissolveSetup((current) => ({ ...current, thicknessMm }))
@@ -435,18 +418,14 @@ export default function BenchTests({
             <RangeNumberField
               label={t("bench.test.contactArea")}
               value={stickSetup.areaCm2}
-              min={0.1}
-              max={100}
-              step={0.1}
+              {...TEST_LIMITS.stick.areaCm2}
               unit="cm²"
               onChange={(areaCm2) => setStickSetup((current) => ({ ...current, areaCm2 }))}
             />
             <RangeNumberField
               label={t("bench.test.pressTime")}
               value={stickSetup.pressMinutes}
-              min={0}
-              max={1440}
-              step={1}
+              {...TEST_LIMITS.stick.pressMinutes}
               unit="min"
               onChange={(pressMinutes) =>
                 setStickSetup((current) => ({ ...current, pressMinutes }))
@@ -468,18 +447,14 @@ export default function BenchTests({
             <RangeNumberField
               label={t("bench.test.dropHeight")}
               value={dropSetup.heightM}
-              min={0.1}
-              max={100}
-              step={0.1}
+              {...TEST_LIMITS.drop.heightM}
               unit="m"
               onChange={(heightM) => setDropSetup((current) => ({ ...current, heightM }))}
             />
             <RangeNumberField
               label={t("bench.test.sampleDiameter")}
               value={dropSetup.diameterMm}
-              min={1}
-              max={200}
-              step={1}
+              {...TEST_LIMITS.drop.diameterMm}
               unit="mm"
               onChange={(diameterMm) =>
                 setDropSetup((current) => ({ ...current, diameterMm }))

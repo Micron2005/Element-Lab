@@ -5,7 +5,6 @@ import { fmtTime } from "@/lib/formula";
 import { allBenchIngredients, benchById, localizeBenchIngredient } from "@/lib/bench/library";
 import { localizeReactionEvent } from "@/lib/bench/reactions";
 import {
-  DEFAULT_SHOT,
   fluidFromMix,
   formatBar,
   shootTest,
@@ -25,20 +24,15 @@ import { BENCH_TEST_STATUS_LABEL_KEYS } from "@/lib/bench/displayLabels";
 import type { TestSummary } from "@/lib/labReport";
 import JetViewer from "./JetViewer";
 import RangeNumberField from "./RangeNumberField";
+import { TEST_LIMITS } from "@/lib/bench/testSetups";
+import { useTestSetup } from "./useTestSetup";
 
-const controls: {
-  key: keyof ShotSetup;
-  label: string;
-  unit: string;
-  min: number;
-  max: number;
-  step: number;
-}[] = [
-  { key: "nozzleMm", label: "bench.test.nozzleDiameter", unit: "mm", min: 0.05, max: 10, step: 0.05 },
-  { key: "speedMs", label: "bench.test.exitSpeed", unit: "m/s", min: 0.5, max: 200, step: 0.5 },
-  { key: "distanceM", label: "bench.test.targetDistance", unit: "m", min: 0.5, max: 100, step: 0.5 },
-  { key: "nozzleLengthMm", label: "bench.test.nozzleLength", unit: "mm", min: 0.5, max: 100, step: 0.5 },
-  { key: "cartridgeMl", label: "bench.test.cartridge", unit: "mL", min: 1, max: 1000, step: 1 },
+const controls: { key: keyof ShotSetup; label: string; unit: string }[] = [
+  { key: "nozzleMm", label: "bench.test.nozzleDiameter", unit: "mm" },
+  { key: "speedMs", label: "bench.test.exitSpeed", unit: "m/s" },
+  { key: "distanceM", label: "bench.test.targetDistance", unit: "m" },
+  { key: "nozzleLengthMm", label: "bench.test.nozzleLength", unit: "mm" },
+  { key: "cartridgeMl", label: "bench.test.cartridge", unit: "mL" },
 ];
 
 function formatNumber(value: number, digits = 2) {
@@ -93,7 +87,7 @@ export default function ShootTest({
   onTestSummary?: (summary: TestSummary | null) => void;
 }) {
   const { locale, t } = useT();
-  const [setup, setSetup] = useState<ShotSetup>(DEFAULT_SHOT);
+  const [setup, setSetup] = useTestSetup("shoot");
   const [mode, setMode] = useState<ShotMode>("single");
   const [ratio, setRatio] = useState<TwoPartSetup>(DEFAULT_RATIO);
   const [bParts, setBParts] = useState<Part[]>([]);
@@ -183,7 +177,7 @@ export default function ShootTest({
     const metrics = [
       ...(shot?.jet
         ? [
-            { label: t("bench.test.pressure"), value: `${formatBar(shot.jet.pressureBar)} bar` },
+            { label: t("bench.test.pressure"), value: `${formatBar(shot.jet.pressureBar, locale)} bar` },
             { label: t("bench.test.flightTime"), value: `${formatNumber(shot.jet.flightS, 3)} s` },
             { label: t("bench.test.fluidTest"), value: `${formatNumber(shot.jet.volumeMl, 3)} mL` },
           ]
@@ -438,7 +432,7 @@ export default function ShootTest({
                     <dt>{t("bench.test.setTime")}</dt>
                     <dd>
                       {twoPartReport.combined.result.setSeconds > 0
-                        ? fmtTime(twoPartReport.combined.result.setSeconds)
+                        ? fmtTime(twoPartReport.combined.result.setSeconds, locale)
                         : t("bench.test.doesNotSet")}
                     </dd>
                   </div>
@@ -480,9 +474,7 @@ export default function ShootTest({
             key={control.key}
         label={t(control.label)}
             value={setup[control.key]}
-            min={control.min}
-            max={control.max}
-            step={control.step}
+            {...TEST_LIMITS.shoot[control.key]}
             unit={control.unit}
             onChange={(value) => setValue(control.key, value)}
           />
@@ -573,7 +565,7 @@ export default function ShootTest({
           />
           <Metric
             label={t("bench.test.pressure")}
-            value={`${mode === "two-part" ? formatBar(jetResult.pressureBar) : formatNumber(jetResult.pressureBar, 2)} bar`}
+            value={`${mode === "two-part" ? formatBar(jetResult.pressureBar, locale) : formatNumber(jetResult.pressureBar, 2)} bar`}
           />
           <Metric label={t("bench.test.recoil")} value={`${formatNumber(jetResult.recoilN, 3)} N`} />
           <Metric label={t("bench.test.driedStrand")} value={`${formatNumber(jetResult.dryDiameterMm, 3)} mm`} />
