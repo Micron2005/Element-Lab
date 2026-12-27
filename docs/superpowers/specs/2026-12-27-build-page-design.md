@@ -77,7 +77,7 @@ On a phone the three areas stack: view, sizes, steps, tests. Every size can be t
 
 ### One design, one list of steps
 
-- A design has parts. A part has a material, how it is made (3D printed, cut, machined, moulded), a position, and steps.
+- A design has parts. A part has a material, how it is made (3D printed, cut, moulded; see below), a position, and steps.
 - A printed part also has a "this way up" direction. A wooden part has a grain direction. Both change its strength.
 - Parts are taken as solid all the way through. If someone says they will print with a hollow infill, strength tests say they can't tell.
 - **Joins:** where two parts meet, the person picks one piece, glued, screwed together, push-fit or loose. Only the first three count
@@ -123,7 +123,7 @@ and the other two ways. It never guesses.
 
 - First set: PLA, PETG, ABS, nylon, polycarbonate, TPU, acrylic; aluminium 6061-T6, mild steel, stainless 304, brass, titanium
   Ti-6Al-4V; pine and birch plywood. Each has strength, stiffness, density, softening temperature, cost, thinnest sensible
-  wall for each way of making it, and a source link. Where sources give a range, tests use the weak end. It also has strength under a
+  wall for each way it can be made, and a source link. Where sources give a range, tests use the weak end. It also has strength under a
   load that never lets up, because plastics slowly give way far below their quick-test strength.
 - 3D-printed parts are weaker between layers. Tests use half the strength across layers, work out which way the force runs from
   "this way up", and say so. Wood does the same with its grain.
@@ -137,6 +137,23 @@ and the other two ways. It never guesses.
 - **Look inside** reuses the 3D atom viewer and element cards. The plastics, stainless steel (a different pattern from plain iron) and
   cellulose for wood need new shapes made by the existing script. Alloys show the main pattern and list the rest.
 
+### How it is made
+
+Asked for by the owner: choose whether a part is 3D printed, cut or moulded, so the app knows better how it might fail. It is
+chosen right beside the material, and changing it runs the tests again.
+
+| Made by | What the tests change | How it tends to fail | What "Can it be made?" checks |
+|---|---|---|---|
+| **3D printed** | half strength between layers, in the direction the part is printed | splits along a layer; liquid seeps between layers | wall against nozzle width, printer size, gaps |
+| **Cut** from a sheet or block | full strength of the stock; wood by its grain; sharp inside corners raise the stress | cracks from an inside corner or a hole; wood splits along its grain | real sheet thicknesses, tool can reach, inside corners a round tool can make; a closed hollow must be two joined pieces |
+| **Moulded** or cast | the strength of the moulded or cast grade, with an allowance for hidden bubbles | cracks at a bubble, at a sudden change of thickness, or where two flows met | even walls, sloped sides so it comes out, a closed hollow must be two joined pieces |
+
+- Only real pairs are offered. Plywood can only be cut. Aluminium 6061 is cut; choosing a mould switches to a casting alloy with its own
+  numbers, and says so. Bench solids start as moulded, since they are mixed and left to set.
+- A failed test names the way it was made when that is the cause: "It splits between two printed layers. Print it lying down, or cut it
+  from solid." Any other way offered as a fix has been run through the same test first.
+- Allowances for layers, corners and bubbles each have a source, or are marked as the app's own estimate.
+
 ### Tests
 
 | Test | Covers | Says "the app can't test this yet" when |
@@ -145,7 +162,7 @@ and the other two ways. It never guesses.
 | Spray | Bench fluid + cartridge + nozzle (see below) | the fluid has no known thickness, or the nozzle was drawn |
 | Load | solid bars, plates and L brackets, fixed at one end or both, with the weight at the tip or spread out, and small round screw holes: does it break, and does it bend too far | any other shape (until stage 4), or a material that stretches too much for the formulas, such as TPU |
 | Fit | any parts: overlap, smallest gap | never |
-| Can it be made? | walls too thin, bigger than a chosen printer, gaps too tight to move or slide | steep overhangs (until stage 4) |
+| Can it be made? | the checks for the chosen way of making it, in the table above | steep overhangs and sloped sides on drawn parts (until stage 4) |
 
 - A result has a verdict, the weakest place shown on the 3D view, the numbers, the reason, and a "Fix it" button when one size
   change is enough. "Fix it" is shown only if re-running the test with that change passes.
