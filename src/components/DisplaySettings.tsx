@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { LOCALE_COOKIE, type Locale } from "@/lib/i18n";
 import { BETA_FEATURES } from "@/lib/beta";
 import { savePrefs } from "@/lib/prefs";
-import { BetaOnly, useBeta } from "./BetaProvider";
+import { useBeta } from "./BetaProvider";
 import { useT } from "./LocaleProvider";
 import { usePrefs } from "./usePrefs";
 import GradeLevelPicker from "./GradeLevelPicker";
@@ -122,9 +122,7 @@ export default function DisplaySettings() {
             checked={prefs.beginner}
             onChange={() => update({ beginner: !prefs.beginner })}
           />
-          <BetaOnly feature="grade-levels">
-            <GradeLevelPicker />
-          </BetaOnly>
+          <GradeLevelPicker />
           <Switch
             id="display-contrast-label"
             label={t("display.contrast")}

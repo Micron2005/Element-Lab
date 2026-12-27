@@ -512,7 +512,6 @@ function PackQuestEditor({
 export default function PlayTool() {
   const { locale, t } = useT();
   const { isOn } = useBeta();
-  const levelFeatureOn = isOn("grade-levels");
   const rewardsOn = isOn("rewards");
   const gradeLevel = useGradeLevel();
   const searchParams = useSearchParams();
@@ -548,8 +547,8 @@ export default function PlayTool() {
   const [rewardToast, setRewardToast] = useState("");
 
   useEffect(() => {
-    if (levelFeatureOn && requestedLevel) saveGradeLevel(requestedLevel);
-  }, [levelFeatureOn, requestedLevel]);
+    if (requestedLevel) saveGradeLevel(requestedLevel);
+  }, [requestedLevel]);
 
   useEffect(() => {
     function openPackLink() {
@@ -580,15 +579,15 @@ export default function PlayTool() {
 
   useEffect(() => {
     const openedPack = packs.find(({ id }) => id === openedPackId);
-    if (levelFeatureOn && openedPack?.level) saveGradeLevel(openedPack.level);
-  }, [openedPackId, packs, levelFeatureOn]);
+    if (openedPack?.level) saveGradeLevel(openedPack.level);
+  }, [openedPackId, packs]);
 
   const activeSource = activeId
     ? weeklyChallenges.find(({ id }) => id === activeId)?.quest ?? questById(activeId, locale)
     : undefined;
   const active = activeSource ? localizeQuest(activeSource, locale) : undefined;
   const chapterQuests = active ? questsIn(active.chapter, locale) : [];
-  const activeSequence = levelFeatureOn ? splitQuestsByLevel(chapterQuests, gradeLevel).visible : chapterQuests;
+  const activeSequence = splitQuestsByLevel(chapterQuests, gradeLevel).visible;
   const builtInActive = active ? QUESTS.some((quest) => quest.id === active.id) : false;
   const nextIndex = active && builtInActive
     ? activeSequence.findIndex((quest) => quest.id === active.id) + 1
@@ -694,9 +693,7 @@ export default function PlayTool() {
         title={t("play.ui.pageTitle")}
         description={t("play.ui.pageDescription")}
       />
-      <BetaOnly feature="grade-levels">
-        <GradeLevelPicker />
-      </BetaOnly>
+      <GradeLevelPicker />
       {rewardsOn && (
         <BetaOnly feature="rewards">
           <RewardsPanel xp={currentXp} state={rewardState} />
@@ -807,7 +804,7 @@ export default function PlayTool() {
           <p className="play-blurb">{CHAPTERS.find((chapter) => chapter.id === tab) ? localizeChapter(CHAPTERS.find((chapter) => chapter.id === tab)!, locale).blurb : ""}</p>
           {(() => {
             const allQuests = questsIn(tab, locale);
-            const groups = levelFeatureOn ? splitQuestsByLevel(allQuests, gradeLevel) : { visible: allQuests, higher: [] };
+            const groups = splitQuestsByLevel(allQuests, gradeLevel);
             const renderItems = (items: typeof allQuests, sequence: typeof allQuests) => items.map((quest, index) => {
               const unlocked = isUnlocked(quest.id, progress, sequence);
               const sequenceIndex = sequence.findIndex(({ id }) => id === quest.id);
@@ -864,7 +861,7 @@ export default function PlayTool() {
                   key={pack.id}
                   open={openedPackId === pack.id}
                   onToggle={(event) => {
-                    if (levelFeatureOn && event.currentTarget.open && pack.level) saveGradeLevel(pack.level);
+                    if (event.currentTarget.open && pack.level) saveGradeLevel(pack.level);
                     setOpenedPackId(event.currentTarget.open ? pack.id : null);
                   }}
                   id={`quest-pack-${pack.id}`}
@@ -964,17 +961,15 @@ export default function PlayTool() {
               <span>{t("play.ui.authorOptional")}</span>
               <input className="input" maxLength={40} value={packAuthor} onChange={(event) => setPackAuthor(event.target.value)} />
             </label>
-            {levelFeatureOn && (
-              <label className="pack-field">
-                <span>{t("play.level.packLevel")}</span>
-                <select className="input" value={packLevel} onChange={(event) => setPackLevel(event.target.value as GradeLevel | "")}>
-                  <option value="">{t("play.level.packNoLevel")}</option>
-                  <option value="middle">{t("play.level.middle")}</option>
-                  <option value="high">{t("play.level.high")}</option>
-                  <option value="college">{t("play.level.college")}</option>
-                </select>
-              </label>
-            )}
+            <label className="pack-field">
+              <span>{t("play.level.packLevel")}</span>
+              <select className="input" value={packLevel} onChange={(event) => setPackLevel(event.target.value as GradeLevel | "")}>
+                <option value="">{t("play.level.packNoLevel")}</option>
+                <option value="middle">{t("play.level.middle")}</option>
+                <option value="high">{t("play.level.high")}</option>
+                <option value="college">{t("play.level.college")}</option>
+              </select>
+            </label>
           </div>
           <div className="pack-editor-list">
             {drafts.map((draft, index) => (
