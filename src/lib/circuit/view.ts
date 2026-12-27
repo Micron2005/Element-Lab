@@ -1,5 +1,5 @@
 import { partDef } from "./catalog";
-import { LIMITS } from "./clean";
+import { fits, LIMITS } from "./clean";
 import type { PartState } from "./engine";
 import { freeSpot } from "./layout";
 import { findNets } from "./nets";
@@ -19,6 +19,7 @@ export const testKey = (circuit: Circuit): string => JSON.stringify([buildKey(ci
 
 /** Takes over what a fix changed, but keeps names and places as they are now. */
 export function takeFix(now: Circuit, fixed: Circuit): Circuit {
+  if (!fits(fixed)) return now;
   const old = new Map(now.parts.map((part) => [part.id, part]));
   let next: Circuit = { ...fixed, id: now.id, name: now.name, parts: fixed.parts.map((part) => { const was = old.get(part.id); return was ? { ...part, name: was.name, at: was.at, turn: was.turn } : part; }) };
   for (const part of next.parts) if (!old.has(part.id)) {
@@ -89,18 +90,22 @@ export function wireFlows(circuit: Circuit, parts: Record<string, PartState>): M
 
 const TIMES: Record<string, number> = { p: 1e-12, n: 1e-9, u: 1e-6, "µ": 1e-6, "μ": 1e-6, m: 1e-3, "": 1, k: 1e3, K: 1e3, M: 1e6 };
 /** Reads "4.7k", "100 nF", "0,33" or "4k7" the way people write part values. */
-export function readAmount(text: string): number | undefined {
-  const tidy = text.trim().replace(/\s+/g, "").replace(",", ".").replace(/(?:Ω|ohms?|[VAFHWs]|Hz|Ah)$/u, "");
+export function readAmount(text: string, locale = "en"): number | undefined {
+  // "10,000" is ten thousand, and in Spanish so is "10.000". "0,330" and "1.234k" are not in thousands.
+  const thousands = locale === "es" ? /^[1-9]\d{0,2}([.,]\d{3})+(?![\dpnuµμmkKM])/u : /^[1-9]\d{0,2}(,\d{3})+(?![\dpnuµμmkKM])/u;
+  const tidy = text.trim().replace(/\s+/g, "").replace(thousands, (whole) => whole.replace(/[.,]/g, "")).replace(",", ".").replace(/(?:Ω|ohms?|[VAFHWs]|Hz|Ah)$/u, "");
   const found = /^(\d*\.?\d+|\d+\.)([pnuµμmkKM]?)$/u.exec(tidy);
   if (found) return Number(found[1]) * TIMES[found[2]];
   const between = /^(\d+)([pnuµμmkKM])(\d+)$/u.exec(tidy);
   return between ? Number(`${between[1]}.${between[3]}`) * TIMES[between[2]] : undefined;
 }
 /** The same in the shortest form, for the box it is typed in. */
-export function writeAmount(value: number): string {
+export function writeAmount(value: number, locale = "en"): string {
   if (!value) return "0";
   const [scale, prefix] = ([[1e6, "M"], [1e3, "k"], [1, ""], [1e-3, "m"], [1e-6, "µ"], [1e-9, "n"], [1e-12, "p"]] as const).find(([at]) => Math.abs(value) >= at * 0.9999) ?? [1e-12, "p"];
-  return `${Number((value / scale).toPrecision(4))}${prefix}`;
+  const short = `${Number((value / scale).toPrecision(4))}`;
+  // "1.234" would be read as a thousand and more in Spanish.
+  return !prefix && locale === "es" && /^\d\.\d{3}$/.test(short) ? `${short.replace(".", "")}m` : `${short}${prefix}`;
 }
 
 const BANDS = ["#1c1c1c", "#7a4a22", "#c23b2e", "#d9772b", "#e2c231", "#3e8e4b", "#3b67b5", "#8250a8", "#8b8f92", "#eceff0"];

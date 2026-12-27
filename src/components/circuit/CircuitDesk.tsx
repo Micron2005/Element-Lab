@@ -327,7 +327,9 @@ function TryIt({ circuit, names, pressed, onPress, onToggle, edit }: { circuit: 
     onPointerDown: (event: PointerEvent<HTMLButtonElement>) => { if (event.button) return; event.currentTarget.setPointerCapture(event.pointerId); onPress(part.id, true); },
     onPointerUp: () => onPress(part.id, false), onPointerCancel: () => onPress(part.id, false), onBlur: () => onPress(part.id, false),
     onKeyDown: (event: React.KeyboardEvent) => { if (event.key === " " || event.key === "Enter") { event.preventDefault(); onPress(part.id, true); } },
-    onKeyUp: () => onPress(part.id, false), onContextMenu: (event: React.MouseEvent) => event.preventDefault(),
+    onKeyUp: (event: React.KeyboardEvent) => { event.preventDefault(); onPress(part.id, false); },
+    // Screen readers and voice control send only a click, which cannot be held. For them it stays down until the next one.
+    onClick: (event: React.MouseEvent) => { if (event.detail === 0) onPress(part.id, !pressed.has(part.id)); }, onContextMenu: (event: React.MouseEvent) => event.preventDefault(),
   });
   return (
     <section className="circuit-try" aria-labelledby="circuit-try-title">
@@ -335,7 +337,7 @@ function TryIt({ circuit, names, pressed, onPress, onToggle, edit }: { circuit: 
       <div className="circuit-controls">
         {touch.map((part) => {
           const name = names.get(part.id) ?? "";
-          if (part.kind === "button") return <button key={part.id} type="button" className={`button circuit-hold ${pressed.has(part.id) ? "button-primary" : "button-secondary"}`} {...holdOn(part)}>{t("circuit.controls.press", { part: name })}</button>;
+          if (part.kind === "button") return <button key={part.id} type="button" aria-pressed={pressed.has(part.id)} className={`button circuit-hold ${pressed.has(part.id) ? "button-primary" : "button-secondary"}`} {...holdOn(part)}>{t("circuit.controls.press", { part: name })}</button>;
           if (part.kind === "switch" || part.kind === "tilt") { const on = (part.options.closed ?? part.options.tilted) === "yes"; return <button key={part.id} type="button" className={`button ${on ? "button-primary" : "button-secondary"}`} aria-pressed={on} onClick={() => onToggle(part.id)}>{part.kind === "tilt" ? `${name}: ${t("circuit.option.tilted")}` : t(on ? "circuit.controls.on" : "circuit.controls.off", { part: name })}</button>; }
           return partDef(part.kind, circuit.own)!.values.filter((item) => item.live).map((item) => <Slider key={`${part.id}${item.key}`} def={item} label={name} value={part.values[item.key]} onChange={(value) => edit((now) => patch(now, part.id, (one) => ({ ...one, values: { ...one.values, [item.key]: value } })), `${part.id}:${item.key}`)} />);
         })}

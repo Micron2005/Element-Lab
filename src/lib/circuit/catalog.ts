@@ -1,5 +1,5 @@
 import type { Limit, Running, Thermal, View } from "./engine";
-import { Awake, between, BipolarModel, Coil, halfBridge, Inputs, motor, sink, source, stampDiode, stampFet, supply, volts, type Bipolar, type Fet, type Junction, type MotorSpec, type Side } from "./models";
+import { Awake, between, BipolarModel, Coil, halfBridge, Inputs, motor, signals, sink, source, stampDiode, stampFet, supply, volts, type Bipolar, type Fet, type Junction, type MotorSpec, type Side } from "./models";
 import { ownDef } from "./own";
 import { amplifier, converter, linear } from "./power";
 import type { CircuitPart, OwnPart, Unit } from "./types";
@@ -369,6 +369,7 @@ const MOVE: PartDef[] = [
     run: (part) => {
       const line = new Inputs([2], 1, () => 1.8, () => 1.2);
       let [angle, goal, since, travelled] = [90, 90, -1, 0];
+      let told = false;
       const alive = new Awake(0, 1, () => 3.5);
       const moving = () => Math.abs(goal - angle) > 1;
       return {
@@ -386,7 +387,8 @@ const MOVE: PartDef[] = [
           if (line.on[0] && !was) since = view.t;
           if (!line.on[0] && was && since >= 0) {
             const wide = view.t - since;
-            if (wide > 0.0004 && wide < 0.003) goal = Math.max(0, Math.min(180, ((wide - 0.0005) / 0.0019) * 180));
+            told = wide > 0.0004 && wide < 0.003;
+            if (told) goal = Math.max(0, Math.min(180, ((wide - 0.0005) / 0.0019) * 180));
           }
           if (alive.on && moving() && part.options.jam !== "yes") {
             const step = Math.min(Math.abs(goal - angle), 500 * view.dt);
@@ -396,8 +398,9 @@ const MOVE: PartDef[] = [
         },
         next: (t) => (moving() ? t + 0.005 : Infinity),
         heat: (view, i) => Math.max(0, (view.v(0) - view.v(1)) * i[0]) * (part.options.jam === "yes" ? 1 : 0.6),
-        limits: (view) => supply(view, 0, 1, 7),
-        read: () => ({ angle, moved: travelled }),
+        limits: (view) => [...supply(view, 0, 1, 7), ...signals(view, [2], 1, 7)],
+        // Told to stay where it already is, it holds that place.
+        read: () => ({ angle, moved: travelled, holds: told && alive.on && part.options.jam !== "yes" ? 1 : 0 }),
       };
     }, sheet: { label: "Tower Pro SG90", url: "https://www.towerpro.com.tw/product/sg90-7/" } },
   { kind: "solenoid", group: "move", pins: two, look: "solenoid", inside: ["Cu", "Fe"], output: true, coil: [["1", "2"]], values: [], options: [], thermal: heat(18, 100, 105),
@@ -463,7 +466,7 @@ const DRIVE: PartDef[] = [
           halfBridge(s, view, 1, 3, 2, b ? "high" : a ? "low" : "off", 0.9);
         },
         flips: (view) => inputs.flips(view), settle: (view) => inputs.settle(view),
-        limits: (view, i) => [...supply(view, 1, 3, 12), amps(Math.max(Math.abs(i[0]), Math.abs(i[2])), 0.8)],
+        limits: (view, i) => [...supply(view, 1, 3, 12), ...signals(view, [4, 5], 3, Math.max(0, view.v(1) - view.v(3)) + 0.5), amps(Math.max(Math.abs(i[0]), Math.abs(i[2])), 0.8)],
         read: (view) => ({ low: view.v(1) - view.v(3) < 2.5 ? 1 : 0, on: inputs.on.some(Boolean) ? 1 : 0 }),
       };
     }, sheet: { label: "L9110S", url: "https://cdn-shop.adafruit.com/product-files/4489/4489_datasheet-l9110.pdf" } },
@@ -483,7 +486,7 @@ const DRIVE: PartDef[] = [
           for (const [out, side] of [[7, ao1], [8, ao2], [12, bo1], [13, bo2]] as const) halfBridge(s, view, 0, 2, out, side, 0.25);
         },
         flips: (view) => inputs.flips(view), settle: (view) => { inputs.settle(view); logic.settle(view); motors.settle(view); },
-        limits: (view, i) => [...supply(view, 0, 2, 15), ...supply(view, 1, 2, 6).map((item) => ({ ...item, id: `logic${item.id}` })), amps(Math.max(Math.abs(i[7]), Math.abs(i[8])), 1.2, "amps", 7), amps(Math.max(Math.abs(i[12]), Math.abs(i[13])), 1.2, "amps", 12)],
+        limits: (view, i) => [...supply(view, 0, 2, 15), ...supply(view, 1, 2, 6).map((item) => ({ ...item, id: `logic${item.id}` })), ...signals(view, [3, 4, 5, 6, 9, 10, 11], 2, 6), amps(Math.max(Math.abs(i[7]), Math.abs(i[8])), 1.2, "amps", 7), amps(Math.max(Math.abs(i[12]), Math.abs(i[13])), 1.2, "amps", 12)],
         read: () => ({ low: logic.on && motors.on ? 0 : 1, asleep: inputs.on[0] ? 0 : 1, on: inputs.on[0] && (inputs.on[1] || inputs.on[2] || inputs.on[4] || inputs.on[5]) ? 1 : 0 }),
       };
     }, sheet: { label: "TB6612FNG", url: "https://toshiba.semicon-storage.com/us/semiconductor/product/motor-driver-ics/brushed-dc-motor-driver-ics/detail.TB6612FNG.html" } },
@@ -524,7 +527,7 @@ const DRIVE: PartDef[] = [
           limiting = Math.max(Math.abs(i[5]), Math.abs(i[6])) > limit * 0.98 && inputs.on[0] !== inputs.on[1];
         },
         heat: (_, i) => Math.max(Math.abs(i[5]), Math.abs(i[6])) ** 2 * total + 0.02,
-        limits: (view, i) => [...supply(view, 0, 1, 45), amps(Math.max(Math.abs(i[5]), Math.abs(i[6])), 3.6)],
+        limits: (view, i) => [...supply(view, 0, 1, 45), ...signals(view, [2, 3], 1, 7), amps(Math.max(Math.abs(i[5]), Math.abs(i[6])), 3.6)],
         read: () => ({ low: live.on ? 0 : 1, limit, limiting: limiting ? 1 : 0, on: inputs.on[0] !== inputs.on[1] ? 1 : 0 }),
       };
     }, sheet: { label: "DRV8871", url: "https://www.ti.com/product/DRV8871" } },
@@ -540,7 +543,7 @@ const DRIVE: PartDef[] = [
           [5, 8, 11].forEach((out, n) => halfBridge(s, view, 0, 1, out, !awake || !live.on || !rest[2 * n + 1] ? "off" : rest[2 * n] ? "high" : "low", 0.24));
         },
         flips: (view) => inputs.flips(view), settle: (view) => { inputs.settle(view); live.settle(view); },
-        limits: (view, i) => [...supply(view, 0, 1, 65), amps(Math.max(...[5, 8, 11].map((k) => Math.abs(i[k]))), 1.75)],
+        limits: (view, i) => [...supply(view, 0, 1, 65), ...signals(view, [2, 3, 4, 6, 7, 9, 10], 1, 7), amps(Math.max(...[5, 8, 11].map((k) => Math.abs(i[k]))), 1.75)],
         read: () => ({ low: live.on ? 0 : 1, asleep: inputs.on[0] ? 0 : 1, on: inputs.on[2] || inputs.on[4] || inputs.on[6] ? 1 : 0 }),
       };
     }, sheet: { label: "DRV8313", url: "https://www.ti.com/product/DRV8313" } },
@@ -570,7 +573,7 @@ const CHIPS: PartDef[] = [
         },
         flips: (view) => next(view) !== high,
         settle: (view) => { high = next(view); },
-        limits: (view, i) => [...supply(view, 7, 0, 16), amps(i[2], 0.2), amps(i[6], 0.2, "amps", 6)],
+        limits: (view, i) => [...supply(view, 7, 0, 16), ...(view.v(7) - view.v(0) < 4.5 ? [] : signals(view, [1, 3, 5], 0, view.v(7) - view.v(0) + 0.5)), amps(i[2], 0.2), amps(i[6], 0.2, "amps", 6)],
         read: (view) => ({ high: high ? 1 : 0, low: view.v(7) - view.v(0) < 4.5 ? 1 : 0 }),
       };
     }, sheet: { label: "NE555", url: "https://www.ti.com/product/NE555" } },
@@ -582,7 +585,7 @@ const CHIPS: PartDef[] = [
       return {
         stamp: (s) => { s.g(3, 4, 1e-4); s.g(2, 4, low ? 1 / 40 : 1e-9); },
         flips: (view) => next(view) !== low, settle: (view) => { low = next(view); },
-        limits: (view, i) => [...supply(view, 3, 4, 36), amps(i[2], 0.006)],
+        limits: (view, i) => [...supply(view, 3, 4, 36), ...signals(view, [0, 1], 4, 36), amps(i[2], 0.006)],
         read: () => ({ high: low ? 0 : 1 }),
       };
     }, sheet: { label: "LM393", url: "https://www.ti.com/product/LM393" } },
@@ -594,7 +597,7 @@ const CHIPS: PartDef[] = [
       return {
         stamp: (s) => { s.g(vcc, gnd, 1e-6); s.g(gateRules[part.options.gate](inputs.on[0], inputs.on[1]) ? vcc : gnd, y, 1 / 17); },
         flips: (view) => inputs.flips(view), settle: (view) => inputs.settle(view),
-        limits: (view, i) => [...supply(view, vcc, gnd, 6.5), amps(i[y], 0.032)],
+        limits: (view, i) => [...supply(view, vcc, gnd, 6.5), ...signals(view, one ? [0] : [0, 1], gnd, 6.5), amps(i[y], 0.032)],
         read: () => ({ high: gateRules[part.options.gate](inputs.on[0], inputs.on[1]) ? 1 : 0 }),
       };
     }, sheet: { label: "SN74LVC1G08", url: "https://www.ti.com/product/SN74LVC1G08" } },
@@ -627,25 +630,26 @@ const SENSE: PartDef[] = [
 
 // ---- Boards. Until code can run on them, each pin is set by hand. ----------------------------------------------------------------
 
-interface BoardSpec { pins: PinDef[]; /** How many of them are on the left side. */ left: number; io: string[]; logic: number; most: number; all: number; own: number; stand: number; out33: number; feed: string; feedMin: number; feedMax: number; five?: string; three: string; gnd: string }
+interface BoardSpec { pins: PinDef[]; /** How many of them are on the left side. */ left: number; io: string[]; logic: number; most: number; all: number; own: number; stand: number; out33: number; /** The most its 3.3 V side survives. */ max33: number; feed: string; feedMin: number; feedMax: number; five?: string; three: string; gnd: string }
 const io = (id: string) => pin(id.toLowerCase(), "both", id, true);
 const names = (prefix: string, list: (number | string)[]) => list.map((n) => `${prefix}${n}`);
-const boardSpec = (left: string[], right: string[], more: Omit<BoardSpec, "pins" | "left" | "io">): BoardSpec => {
+const boardSpec = (left: string[], right: string[], more: Omit<BoardSpec, "pins" | "left" | "io" | "max33">, listen: string[] = []): BoardSpec => {
   const special: Record<string, Role> = { [more.feed]: "plus", [more.three]: "give", ...(more.five ? { [more.five]: "give" as const } : {}) };
   const seen = new Map<string, number>();
   const pins = [...left, ...right].map((mark): PinDef => {
     const id = mark.toLowerCase();
+    if (listen.includes(mark)) return pin(id, "in", mark, true);
     if (mark !== "GND") return special[id] ? pin(id, special[id], mark, true) : io(mark);
     seen.set("gnd", (seen.get("gnd") ?? 0) + 1);
     return pin(seen.get("gnd") === 1 ? "gnd" : `gnd${seen.get("gnd")}`, "minus", mark, true);
   });
-  return { ...more, pins, left: left.length, io: pins.filter((item) => item.role === "both").map((item) => item.id) };
+  return { ...more, max33: 3.6, pins, left: left.length, io: pins.filter((item) => item.role === "both").map((item) => item.id) };
 };
 export const BOARDS: Record<string, BoardSpec> = {
   pico: boardSpec(["GP0", "GP1", "GND", ...names("GP", [2, 3, 4, 5]), "GND", ...names("GP", [6, 7, 8, 9]), "GND", ...names("GP", [10, 11, 12, 13]), "GND", "GP14", "GP15"], ["VBUS", "VSYS", "GND", "3V3", "GP28", "GND", "GP27", "GP26", "GP22", "GND", ...names("GP", [21, 20, 19, 18]), "GND", "GP17", "GP16"],
     { logic: 3.3, most: 0.012, all: 0.05, own: 0.025, stand: 3.6, out33: 0.3, feed: "vsys", feedMin: 1.8, feedMax: 5.5, five: "vbus", three: "3v3", gnd: "gnd" }),
   esp32: boardSpec(["3V3", ...names("IO", [36, 39, 34, 35, 32, 33, 25, 26, 27, 14, 12]), "GND", "IO13", "VIN"], ["GND", ...names("IO", [23, 22]), "TX", "RX", "IO21", "GND", ...names("IO", [19, 18, 5, 17, 16, 4, 2, 15])],
-    { logic: 3.3, most: 0.02, all: 0.2, own: 0.08, stand: 3.6, out33: 0.5, feed: "vin", feedMin: 4.5, feedMax: 12, three: "3v3", gnd: "gnd" }),
+    { logic: 3.3, most: 0.02, all: 0.2, own: 0.08, stand: 3.6, out33: 0.5, feed: "vin", feedMin: 4.5, feedMax: 12, three: "3v3", gnd: "gnd" }, ["IO36", "IO39", "IO34", "IO35"]),
   uno: boardSpec(["VIN", "GND", "GND", "5V", "3V3", ...names("A", [0, 1, 2, 3, 4, 5])], [...names("D", [13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0]), "GND"],
     { logic: 5, most: 0.02, all: 0.2, own: 0.045, stand: 5.5, out33: 0.05, feed: "vin", feedMin: 6.5, feedMax: 20, five: "5v", three: "3v3", gnd: "gnd" }),
 };
@@ -656,12 +660,14 @@ function board(kind: string): PartDef {
   const grounds = spec.pins.flatMap((item, k) => (item.role === "minus" ? [k] : []));
   const [gnd, feed, three, five] = [at(spec.gnd), at(spec.feed), at(spec.three), spec.five ? at(spec.five) : -1];
   const pins = spec.io.map((id) => [id, at(id)] as const);
+  const listens = spec.pins.flatMap((item, k) => (item.role === "in" ? [k] : []));
   return {
     kind, group: "board", look: "board", inside: ["Si", "Cu", "Au"], level: "limits", pins: () => spec.pins, minus: spec.gnd,
     values: [value("hz", "Hz", 500, 1, 20000, { live: true }), value("duty", "%", 50, 0, 100, { live: true }), value("angle", "°", 90, 0, 180, { live: true })],
     options: [{ key: "usb", values: ["yes", "no"], live: true }],
     run: (part) => {
-      let fed = false;
+      // Which pin feeds the board while the USB cable is out.
+      let by: "feed" | "five" | "three" | null = null;
       const usb = () => part.options.usb === "yes";
       const mode = (id: string) => part.options[id] ?? "read";
       /** How long each round is, and how much of it the pin is high. */
@@ -673,25 +679,29 @@ function board(kind: string): PartDef {
         return (t + 1e-9) % round < up;
       };
       let now = 0;
+      const fiveOut = () => five >= 0 && (usb() || (kind === "uno" && by === "feed"));
       const used = (view: View, i: ArrayLike<number>) => {
         const list: Limit[] = [];
         for (const [, k] of pins) {
           if (i[k] !== 0) list.push(amps(i[k], spec.most, "pin", k));
           const v = view.v(k) - view.v(gnd);
           if (v > spec.logic) list.push({ id: "pinVolts", now: v, max: spec.stand, pin: k });
+          else if (v < 0) list.push({ id: "pinBelow", now: -v, max: 0.5, pin: k });
         }
+        list.push(...signals(view, listens, gnd, spec.stand), ...signals(view, [three], gnd, spec.max33), ...(five >= 0 ? signals(view, [five], gnd, 5.5) : []));
         return list;
       };
       return {
         stamp: (s, view) => {
           for (const k of grounds) if (k !== gnd) s.g(k, gnd, 100);
-          const on = usb() || fed;
-          if (!usb()) s.g(feed, gnd, on ? spec.own / Math.max(1, view.v(feed) - view.v(gnd)) : 1e-6);
-          if (!on) return;
-          // Without USB, everything the board gives out comes in through its supply pin.
-          const from = usb() ? gnd : feed;
-          if (five >= 0 && (usb() || kind === "uno")) source(s, view, gnd, five, 5, 0.3, 0.5, 0, from);
-          source(s, view, gnd, three, 3.3, 0.3, spec.out33 * 1.5, 0, from);
+          for (const k of listens) s.g(k, gnd, 1e-8);
+          // Everything the board gives out comes in from here.
+          const into = by === "five" ? five : by === "three" ? three : feed;
+          if (!usb()) s.g(into, gnd, by ? spec.own / Math.max(1, view.v(into) - view.v(gnd)) : 1e-6);
+          if (!usb() && !by) return;
+          const from = usb() ? gnd : into;
+          if (fiveOut()) source(s, view, gnd, five, 5, 0.3, 0.75, 0, from);
+          if (usb() || by !== "three") source(s, view, gnd, three, 3.3, 0.3, spec.out33 * 1.5, 0, from);
           for (const [id, k] of pins) {
             if (mode(id) === "read") s.g(k, gnd, 1e-8);
             else if (high(id, now)) source(s, view, gnd, k, spec.logic, 35, Infinity, -Infinity, from);
@@ -700,7 +710,10 @@ function board(kind: string): PartDef {
         },
         settle: (view) => {
           now = view.t;
-          fed = view.v(feed) - view.v(gnd) > (fed ? spec.feedMin * 0.95 : spec.feedMin);
+          const has = (k: number, least: number, now: boolean) => k >= 0 && view.v(k) - view.v(gnd) > (now ? least * 0.95 : least);
+          const was = by;
+          // It makes its own 5 V and 3.3 V, so those only count while nothing comes in where it should.
+          by = has(feed, spec.feedMin, was === "feed") ? "feed" : was === "feed" ? null : has(five, 4.5, was === "five") ? "five" : was === "five" ? null : has(three, 3, was === "three") ? "three" : null;
         },
         next: (t) => {
           let soon = Infinity;
@@ -714,11 +727,11 @@ function board(kind: string): PartDef {
         },
         heat: () => 0,
         limits: (view, i) => [
-          ...(usb() ? [] : supply(view, feed, gnd, spec.feedMax)),
+          ...supply(view, feed, gnd, spec.feedMax),
           ...used(view, i),
-          amps(pins.reduce((sum, [, k]) => sum + Math.abs(i[k]), 0), spec.all, "pins"), amps(i[three], spec.out33, "three", three), ...(five >= 0 && (usb() || kind === "uno") ? [amps(i[five], 0.5, "five", five)] : []),
+          amps(pins.reduce((sum, [, k]) => sum + Math.abs(i[k]), 0), spec.all, "pins"), ...(usb() || by !== "three" ? [amps(i[three], spec.out33, "three", three)] : []), ...(fiveOut() ? [amps(i[five], 0.5, "five", five)] : []),
         ],
-        read: () => ({ on: usb() || fed ? 1 : 0 }),
+        read: () => ({ on: usb() || by ? 1 : 0 }),
       };
     },
   };

@@ -259,6 +259,11 @@ export function sink(s: Stamps, view: View, plus: number, minus: number, amps: n
   s.curve(plus, minus, v, (amps * v) / (v + soft), (amps * soft) / (v + soft) ** 2);
 }
 
+/** Signal pins get more than they can take, or go below the chip's own minus. */
+export const signals = (view: View, pins: readonly number[], minus: number, max: number, below = 0.5): Limit[] => pins.map((pin) => {
+  const v = view.v(pin) - view.v(minus);
+  return v < 0 ? { id: "pinBelow", now: -v, max: below, pin } : { id: "pinVolts", now: v, max, pin };
+});
 export const volts = (view: View, a: number, b: number, max: number, id = "volts", breaks = true): Limit => ({ id, now: Math.abs(view.v(a) - view.v(b)), max, breaks });
 /** Plus and minus of a chip: too many volts, or the wrong way round, ends it. */
 export const supply = (view: View, plus: number, minus: number, max: number): Limit[] => {

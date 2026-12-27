@@ -13,7 +13,7 @@ export type Ran =
   | { t: number; parts: Record<string, PartState>; breaks: Break[]; pace: number }
   | { stuck: true; fault?: string };
 export type TestAsk = { run: number; circuit: Circuit; test: TestId };
-export type TestReply = { run: number; report: TestReport } | { run: number; fixes: Fix[] };
+export type TestReply = { run: number; report: TestReport } | { run: number; fixes: Fix[]; ranOut: boolean };
 
 export interface Live {
   ask: (ask: Ask) => void;
@@ -34,7 +34,7 @@ export interface Tester {
   test: (circuit: Circuit, test: TestId) => void;
   stop: () => void;
 }
-export function startTester(on: { report: (circuit: Circuit, test: TestId, report: TestReport) => void; fixes: (circuit: Circuit, fixes: Fix[]) => void; fault: (why: string) => void }): Tester {
+export function startTester(on: { report: (circuit: Circuit, test: TestId, report: TestReport) => void; fixes: (circuit: Circuit, fixes: Fix[], ranOut: boolean) => void; fault: (why: string) => void }): Tester {
   let worker: Worker | null = null;
   let busy: (TestAsk & { answered: boolean }) | null = null;
   let run = 0;
@@ -44,7 +44,7 @@ export function startTester(on: { report: (circuit: Circuit, test: TestId, repor
       if (!busy || data.run !== busy.run) return;
       if ("report" in data) on.report(busy.circuit, busy.test, data.report);
       else {
-        on.fixes(busy.circuit, data.fixes);
+        on.fixes(busy.circuit, data.fixes, data.ranOut);
         busy = null;
       }
     };

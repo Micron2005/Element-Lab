@@ -1,6 +1,7 @@
 import { partDef } from "./catalog";
+import { fits } from "./clean";
 import { makePart, newId } from "./doc";
-import { graphOf, supplies } from "./graph";
+import { graphOf, type Graph, supplies } from "./graph";
 import { freeSpot } from "./layout";
 import { runTest } from "./tests";
 import { amount, msg, type Circuit, type CircuitPart, type Finding, type Msg, type Ref, type TestId, type TestReport } from "./types";
@@ -44,6 +45,33 @@ function inSeries(circuit: Circuit, ref: string, kind: string, more: Partial<Cir
 function swap(circuit: Circuit, id: string, a: string, b: string): Circuit {
   const move = (pin: string) => (pin === `${id}.${a}` ? `${id}.${b}` : pin === `${id}.${b}` ? `${id}.${a}` : pin);
   return { ...circuit, wires: circuit.wires.map((wire) => ({ ...wire, a: move(wire.a), b: move(wire.b) })) };
+}
+
+/** One pin for each group of joined pins: the one whose name says most. */
+const clearest = (graph: Graph) => graph.nets.map((nodes) => nodes.find((node) => node.pin.role !== "end") ?? nodes[0]).filter(Boolean).map((node) => `${node.part.id}.${node.pin.id}`);
+
+/** Which single wire is missing, when no pin is left loose to show it. */
+function missing(circuit: Circuit, finding: string, end: number, each: number): Fix | null {
+  const graph = graphOf(circuit);
+  const pins = clearest(graph);
+  // Two groups with one part between them are kept apart on purpose.
+  const bridged = (a: string, b: string) => { const [one, two] = [a, b].map((ref) => graph.netOf(ref.split(".")[0], ref.split(".")[1])); return graph.parts.some(({ part, pins: own }) => own.length === 2 && own.every((pin) => [one, two].includes(graph.netOf(part.id, pin.id)))); };
+  // Something here wants power or a signal, and nothing here gives it: the likeliest places for a missing wire.
+  const roles = graph.nets.map((nodes) => new Set(nodes.map((node) => node.pin.role)));
+  const wants = roles.map((has) => (has.has("plus") || has.has("in") ? !has.has("give") && !has.has("out") : false) || (has.has("minus") && has.size === 1));
+  const pairs = pins.flatMap((_, i) => pins.slice(i + 1).map((__, k) => [i, i + 1 + k] as const));
+  const rank = ([i, k]: readonly [number, number]) => (wants[i] !== wants[k] ? 0 : wants[i] ? 1 : 2) + (roles[i].has("give") || roles[k].has("give") ? 0 : 0.5);
+  for (const [i, k] of pairs.sort((a, b) => rank(a) - rank(b))) {
+    if (Date.now() > end) return null;
+    if (bridged(pins[i], pins[k])) continue;
+    const next = join(circuit, pins[i], pins[k]);
+    if (!fits(next)) return null;
+    const after = runTest(next, "work", Math.min(end, Date.now() + each), false);
+    if (after.verdict !== "pass" || after.findings.some((item) => item.level === "warn")) continue;
+    const [pin, to] = [pins[i], pins[k]].map((ref) => ({ part: ref.split(".")[0], pin: ref.split(".")[1] }));
+    return { id: `${finding}/joinPin`, finding, text: text("joinPin", { pin, to }), circuit: next };
+  }
+  return null;
 }
 
 /** Things that might help with one finding. None is offered before it has been tried. */
@@ -114,7 +142,8 @@ function drafts(circuit: Circuit, finding: Finding): Draft[] {
     if (what === "floating" && finding.pin && minusRef) {
       const [next, pull] = add(circuit, "resistor", part.id, { values: { ohms: 10000 } });
       const pin = { pin: { part: part.id, pin: finding.pin } };
-      say("pullDown", pin, join(join(next, `${pull.id}.1`, `${part.id}.${finding.pin}`), `${pull.id}.2`, minusRef));
+      // An output that can only pull down needs something to pull against.
+      if (finding.text.key !== "circuit.check.needsPullUp") say("pullDown", pin, join(join(next, `${pull.id}.1`, `${part.id}.${finding.pin}`), `${pull.id}.2`, minusRef));
       if (plusRef) say("pullUp", pin, join(join(next, `${pull.id}.1`, `${part.id}.${finding.pin}`), `${pull.id}.2`, plusRef));
     }
     if (what === "gateLow") {
@@ -148,11 +177,17 @@ function drafts(circuit: Circuit, finding: Finding): Draft[] {
     if (what === "jammed") say("unjam", me, setPart(circuit, part.id, {}, { jam: "no" }));
     if (what === "tooHeavy") for (const load of [40, 20]) if (part.values.load > load) say("lighter", { ...me, now: amount(load, "%") }, setPart(circuit, part.id, { load }));
     if (what === "boardIdle") for (const pin of def.pins(part)) if (pin.role === "both" && graph.netOf(part.id, pin.id) !== undefined) say("pinHigh", { pin: { part: part.id, pin: pin.id } }, setPart(circuit, part.id, {}, { [pin.id]: "high" }));
+    if (what === "noMinus" && finding.pin && minusRef) say("joinPin", { pin: { part: part.id, pin: finding.pin }, to: { part: minusRef.split(".")[0], pin: minusRef.split(".")[1] } }, join(circuit, `${part.id}.${finding.pin}`, minusRef));
     if (what === "boardOff") say("cable", me, setPart(circuit, part.id, {}, { usb: "yes" }));
     if (what === "loose" && (finding.pin ?? finding.id.split(".")[1])) {
       const pin = finding.pin ?? finding.id.split(".")[1];
       const ref = `${part.id}.${pin}`;
-      for (const to of [minusRef, plusRef]) if (to && to !== ref) say("joinPin", { pin: { part: part.id, pin }, to: { part: to.split(".")[0], pin: to.split(".")[1] } }, join(circuit, ref, to));
+      const own = (net: number) => graph.nets[net].some((node) => node.part.id === part.id);
+      // A wire from one end of a two-pin part to its other end would only take it out of use.
+      const open = (to: string) => { const net = graph.netOf(to.split(".")[0], to.split(".")[1]); return to !== ref && !(def.pins(part).length === 2 && (net === undefined ? to.startsWith(`${part.id}.`) : own(net))); };
+      const nets = clearest(graph);
+      const ends = graph.parts.flatMap((other) => other.def.pins(other.part).filter((item) => (!item.spare || (other.part.options[item.id] ?? "read") !== "read") && graph.netOf(other.part.id, item.id) === undefined).map((item) => `${other.part.id}.${item.id}`));
+      for (const to of new Set([minusRef, plusRef, ...ends, ...nets])) if (to && open(to)) say("joinPin", { pin: { part: part.id, pin }, to: { part: to.split(".")[0], pin: to.split(".")[1] } }, join(circuit, ref, to));
     }
     if (reason === "volts" && overloaded && def.kind === "cap") for (const rated of [16, 25, 50, 100]) if (rated > part.values.rated) say("rated", { ...me, now: amount(rated, "V") }, setPart(circuit, part.id, { rated }));
   }
@@ -162,10 +197,10 @@ function drafts(circuit: Circuit, finding: Finding): Draft[] {
     const from = ground(a) ?? (circuit.parts.find((item) => item.id === a) ? `${a}.${partDef(circuit.parts.find((item) => item.id === a)!.kind, circuit.own)?.minus ?? "gnd"}` : null);
     for (const to of [ground(b), ...sources.map((item) => `${item.part.id}.${partDef(item.part.kind)!.minus}`)]) if (from && to && from !== to) say("joinGround", { a: { part: a }, b: { part: to.split(".")[0] } }, join(circuit, from, to));
   }
-  if (what === "short" || what === "fight") {
+  if (["short", "fight", "tripped", "fuse"].includes(what)) {
     // Which single wire is to blame? Taking it away must leave everything else working.
     const pin = part && def ? graph.netOf(part.id, def.plus ?? def.pins(part)[0].id) : undefined;
-    const near = pin === undefined ? circuit.wires : circuit.wires.filter((wire) => { const [id, name] = wire.a.split("."); return graph.netOf(id, name) === pin; });
+    const near = pin === undefined || what === "tripped" || what === "fuse" ? circuit.wires : circuit.wires.filter((wire) => { const [id, name] = wire.a.split("."); return graph.netOf(id, name) === pin; });
     for (const wire of near) {
       const [a, b] = [wire.a, wire.b].map((ref) => ({ part: ref.split(".")[0], pin: ref.split(".")[1] }));
       say("cut", { a, b }, { ...circuit, wires: circuit.wires.filter((item) => item !== wire) });
@@ -174,14 +209,26 @@ function drafts(circuit: Circuit, finding: Finding): Draft[] {
   return list;
 }
 
+/** The same for two circuits that are joined up alike, whichever end each wire starts from. */
+const alike = (circuit: Circuit) => JSON.stringify([circuit.parts.map((part) => [part.id, part.kind, part.values, part.options]), circuit.wires.map((wire) => [wire.a, wire.b].sort().join()).sort()]);
+
+function once(fixes: Fix[]): Fix[] {
+  const seen = new Set<string>();
+  return fixes.filter((fix) => { const key = alike(fix.circuit); return !seen.has(key) && seen.add(key); });
+}
+
 const fails = (report: TestReport) => report.findings.filter((item) => item.level === "fail");
 
 /** Fixes that were put into a copy of the circuit, tested again, and helped without breaking anything else. */
-export function fixesFor(circuit: Circuit, test: TestId, before: TestReport, milliseconds = 5000): Fix[] {
+export function findFixes(circuit: Circuit, test: TestId, before: TestReport, milliseconds = 12000): { fixes: Fix[]; /** Time was up before everything was tried. */ ranOut: boolean } {
   // A battery test that failed did so because the circuit does not work.
-  if (test === "battery" && before.verdict === "fail") return fixesFor(circuit, "work", runTest(circuit, "work"), milliseconds);
+  if (test === "battery" && before.verdict === "fail") return findFixes(circuit, "work", runTest(circuit, "work"), milliseconds);
   const end = Date.now() + milliseconds;
+  // One wire in the wrong place can be very slow to follow. Nothing that helps takes much longer than the circuit did.
+  runTest(circuit, test, end, false);
+  const usual = Date.now() + milliseconds - end;
   const fixes: Fix[] = [];
+  let solved = false;
   const old = new Set(fails(before).map((item) => item.id));
   for (const finding of before.findings) {
     if (finding.level !== "fail" && finding.level !== "warn") continue;
@@ -189,8 +236,9 @@ export function fixesFor(circuit: Circuit, test: TestId, before: TestReport, mil
     let bestLeft = Infinity;
     let bestWarns = Infinity;
     for (const [key, vars, next] of drafts(circuit, finding)) {
-      if (Date.now() > end) return fixes;
-      const after = runTest(next, test);
+      if (Date.now() > end) return { fixes: once(fixes), ranOut: true };
+      if (!fits(next)) continue;
+      const after = runTest(next, test, Math.min(end, Date.now() + Math.max(2000, 10 * usual)));
       if (after.blame === "fault" || after.blame === "limit") continue;
       const left = fails(after);
       // It must be gone, or no longer stop anything, and nothing new may appear.
@@ -202,8 +250,15 @@ export function fixesFor(circuit: Circuit, test: TestId, before: TestReport, mil
       if (kept) fixes.pop();
       fixes.push({ id: `${finding.id}/${key}`, finding: finding.id, text: text(key, vars), circuit: next });
       kept += 1;
+      solved ||= !left.length;
       if (!left.length && !warns) break;
     }
   }
-  return fixes;
+  const first = fails(before)[0];
+  if (test === "work" && first && !solved) {
+    const found = missing(circuit, first.id, end, Math.max(300, 5 * usual));
+    if (found) fixes.unshift(found);
+  }
+  return { fixes: once(fixes), ranOut: Date.now() > end };
 }
+export const fixesFor = (...from: Parameters<typeof findFixes>): Fix[] => findFixes(...from).fixes;

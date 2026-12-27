@@ -31,7 +31,8 @@ export function converter(goal: () => number, works: (vin: number) => boolean, r
   return {
     stamp: (s, view) => {
       const vin = view.v(0) - view.v(1);
-      source(s, view, 1, 2, target() * ramp, 0.05, most, 0);
+      // It holds back a little above its rating, so asking for too much shows.
+      source(s, view, 1, 2, target() * ramp, 0.05, most * 1.3, 0);
       // What goes in is kept from the step before, and fades as the supply gives way.
       s.g(0, 1, vin > 0.5 ? (drawn + 0.005) / vin : 1e-6);
     },

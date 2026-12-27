@@ -15,15 +15,15 @@ export function AmountField({ label, value, unit, min, max, onChange }: { label:
   const [draft, setDraft] = useState<{ text: string; used: number } | null>(null);
   // Undo, a fix or another part can change the value from outside. Then the old typing no longer counts.
   const text = draft && draft.used === value ? draft.text : null;
-  const read = text === null ? value : readAmount(text);
+  const read = text === null ? value : readAmount(text, locale);
   const bad = read === undefined || read < min || read > max;
   return (
     <div className="build-field">
       <label htmlFor={id}>{label}</label>
       <div className="build-size">
-        <input id={id} className="input" type="text" autoComplete="off" autoCapitalize="none" spellCheck={false} maxLength={20} value={text ?? writeAmount(value)} aria-invalid={bad || undefined} aria-describedby={bad ? `${id}-problem` : undefined}
+        <input id={id} className="input" type="text" autoComplete="off" autoCapitalize="none" spellCheck={false} maxLength={20} value={text ?? writeAmount(value, locale)} aria-invalid={bad || undefined} aria-describedby={bad ? `${id}-problem` : undefined}
           onChange={(event) => {
-            const next = readAmount(event.target.value);
+            const next = readAmount(event.target.value, locale);
             const good = next !== undefined && next >= min && next <= max;
             setDraft({ text: event.target.value, used: good ? next : value });
             if (good) onChange(next);
@@ -31,7 +31,7 @@ export function AmountField({ label, value, unit, min, max, onChange }: { label:
           onBlur={() => { if (!bad || !text?.trim()) setDraft(null); }} />
         <span className="build-suffix" aria-hidden="true">{unit}</span>
       </div>
-      {bad && <span className="build-problem" id={`${id}-problem`} role="alert">{t("circuit.number.bad", { min: showAmount(min, unit, locale), max: showAmount(max, unit, locale), example: unit === "Ω" ? "4.7k" : unit === "F" ? "100n" : writeAmount(value), now: showAmount(value, unit, locale) })}</span>}
+      {bad && <span className="build-problem" id={`${id}-problem`} role="alert">{t("circuit.number.bad", { min: showAmount(min, unit, locale), max: showAmount(max, unit, locale), example: unit === "Ω" ? "4.7k" : unit === "F" ? "100n" : writeAmount(value, locale), now: showAmount(value, unit, locale) })}</span>}
     </div>
   );
 }

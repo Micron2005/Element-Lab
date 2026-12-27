@@ -52,7 +52,7 @@ describe("what the page shows", () => {
     expect([...wireTones(starter("led", "x")).values()]).toEqual(["plus", 0, 1, "minus"]);
   });
   it("reads and writes values as people do", () => {
-    expect(["220", "4.7k", "4k7", "100 nF", "0,33", "10 kΩ", "1M", "5 V", "x", "-3", "", "1e9"].map(readAmount)).toEqual([220, 4700, 4700, expect.closeTo(1e-7, 12), 0.33, 10000, 1e6, 5, undefined, undefined, undefined, undefined]);
+    expect(["220", "4.7k", "4k7", "100 nF", "0,33", "10 kΩ", "1M", "5 V", "x", "-3", "", "1e9"].map((text) => readAmount(text))).toEqual([220, 4700, 4700, expect.closeTo(1e-7, 12), 0.33, 10000, 1e6, 5, undefined, undefined, undefined, undefined]);
     for (const value of [220, 4700, 1e-7, 0.35, 1e6, 0, 3.3]) expect(readAmount(writeAmount(value))).toBeCloseTo(value, 12);
   });
   it("rings of common resistors", () => {

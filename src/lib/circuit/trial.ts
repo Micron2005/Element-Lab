@@ -22,22 +22,29 @@ export interface Trial {
   drawn: Map<string, number>;
   /** False when it was too much work to follow to the end. */
   finished: boolean;
+  /** A capacitor was still filling or emptying when it ended. */
+  changing: boolean;
 }
 
 const SAMPLES = 60;
 
 /** Runs a circuit from switched off, with these switches and sensors as set, and then lets go of them. */
-export function runTrial(circuit: Circuit, set: [Input, boolean][], seconds = 1.2, budget = 60000): Trial {
+export function runTrial(circuit: Circuit, set: [Input, boolean][], seconds = 1.2, { budget = 60000, end = Infinity }: { budget?: number; end?: number } = {}): Trial {
   const sim = new Sim(withInputs(circuit, set), Math.max(0.02, seconds / 100));
   const parts = new Map<string, Seen>(sim.ids.map((id) => [id, { most: {}, least: {}, volts: [0, 0], amps: 0, peaks: [], hot: ROOM_C, hotMax: Infinity }]));
   const drawn = new Map<string, number>();
+  const caps = circuit.parts.filter((part) => part.kind === "cap").map((part) => part.id);
+  const filled = new Map<string, number[]>();
   let finished = true;
-  const look = () => {
+  // Between two samples a pin may have pulsed many times, so it is also looked at just before each change.
+  // Such a moment counts for what a part gets at most, not for a battery that dips for an instant.
+  const look = (switched: boolean, steady = false) => {
+    if (!switched && !steady) return;
     for (const [id, seen] of parts) {
       const state = sim.state(id)!;
       for (const [key, value] of Object.entries(state.read)) {
         seen.most[key] = Math.max(seen.most[key] ?? -Infinity, value);
-        seen.least[key] = Math.min(seen.least[key] ?? Infinity, value);
+        if (steady) seen.least[key] = Math.min(seen.least[key] ?? Infinity, value);
       }
       const across = (state.volts[0] ?? 0) - (state.volts[1] ?? 0);
       seen.volts = [Math.min(seen.volts[0], across), Math.max(seen.volts[1], across)];
@@ -49,9 +56,10 @@ export function runTrial(circuit: Circuit, set: [Input, boolean][], seconds = 1.
       // Starting up is not how it will run for hours, so heat is judged from the second half.
       if (k === SAMPLES / 2) sim.measure();
       const before = sim.steps;
-      finished = sim.run((seconds * k) / SAMPLES, budget);
+      finished = sim.run((seconds * k) / SAMPLES, budget, look, end);
       budget -= sim.steps - before;
-      look();
+      look(false, true);
+      if (k % (SAMPLES / 4) === 0) for (const id of caps) filled.set(id, [...(filled.get(id) ?? []), sim.state(id)?.read.volts ?? 0]);
     }
     keep(sim, parts);
     for (const id of sim.ids) drawn.set(id, sim.average(id));
@@ -59,14 +67,15 @@ export function runTrial(circuit: Circuit, set: [Input, boolean][], seconds = 1.
     if (finished && set.some(([input, on]) => on && input.person)) {
       sim.update(withInputs(circuit, set.map(([input, on]) => [input, on && !input.person])));
       sim.measure();
-      finished = sim.run(seconds * 1.2, budget);
+      finished = sim.run(seconds * 1.2, budget, undefined, end);
       keep(sim, parts, false);
     }
   } catch (error) {
     if (!(error instanceof Unsettled)) throw error;
     finished = false;
   }
-  return { set, parts, breaks: [...sim.breaks], drawn, finished };
+  const changing = [...filled.values()].some(([, half, late, last]) => Math.abs(last - late) > 0.01 && Math.sign(last - late) === Math.sign(late - half) && Math.abs(last - late) > 0.01 * Math.abs(last));
+  return { set, parts, breaks: [...sim.breaks], drawn, finished, changing };
 }
 
 function keep(sim: Sim, parts: Map<string, Seen>, heat = true) {
@@ -83,8 +92,8 @@ function keep(sim: Sim, parts: Map<string, Seen>, heat = true) {
 }
 
 /** Ways to set the switches and sensors: all of them for up to four, otherwise none, each alone, and all together. */
-export function combinations(circuit: Circuit): [Input, boolean][][] {
+export function combinations(circuit: Circuit, few = false): [Input, boolean][][] {
   const inputs = inputsOf(graphOf(circuit));
-  if (inputs.length <= 4) return Array.from({ length: 2 ** inputs.length }, (_, n) => inputs.map((input, k) => [input, Boolean(n & (1 << k))]));
+  if (inputs.length <= (few ? 1 : 4)) return Array.from({ length: 2 ** inputs.length }, (_, n) => inputs.map((input, k) => [input, Boolean(n & (1 << k))]));
   return [inputs.map((input) => [input, false]), ...inputs.map((one) => inputs.map((input): [Input, boolean] => [input, input === one])), inputs.map((input) => [input, true])];
 }

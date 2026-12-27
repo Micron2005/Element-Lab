@@ -396,12 +396,13 @@ export class Sim {
     this.dt = 1e-6;
   }
 
-  /** Runs to a moment in time. Gives up, and says so, after too much work. */
-  run(until: number, budget = Infinity): boolean {
+  /** Runs to a moment in time. Gives up, and says so, after too much work. `each` is told of every step, and whether something switched in it. */
+  run(until: number, budget = Infinity, each?: (switched: boolean) => void, end = Infinity): boolean {
     let left = budget;
     while (this.t < until - 1e-12) {
-      if (left <= 0) return false;
+      if (left <= 0 || (this.steps % 64 === 0 && Date.now() > end)) return false;
       this.step(until);
+      each?.(this.fresh);
       left -= 1;
     }
     return true;

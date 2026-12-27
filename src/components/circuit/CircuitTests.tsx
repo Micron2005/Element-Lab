@@ -17,6 +17,7 @@ interface Found {
   key: string;
   report: TestReport;
   fixes: Fix[] | null;
+  ranOut?: boolean;
 }
 
 /** Tests the circuit in the background a moment after each change, and looks for fixes when something is wrong. */
@@ -33,7 +34,7 @@ function useTests(circuit: Circuit, test: TestId, onFault: (why: string) => void
     try {
       made = startTester({
         report: (from, id, report) => setFound({ key: keyOf(from, id), report, fixes: null }),
-        fixes: (from, fixes) => setFound((now) => (now && now.key.endsWith(testKey(from)) ? { ...now, fixes } : now)),
+        fixes: (from, fixes, ranOut) => setFound((now) => (now && now.key.endsWith(testKey(from)) ? { ...now, fixes, ranOut } : now)),
         fault: (why) => latest.current.onFault(why),
       });
     } catch (error) {
@@ -124,7 +125,7 @@ export default function CircuitTests({ circuit, test, onTest, say, edit, onFix, 
               {wrong && report.blame !== "fault" && (
                 <div className="build-fixes" aria-live="polite">
                   <h3>{t("circuit.test.fixes")}</h3>
-                  {!fixes ? <p className="build-hint">{t("circuit.test.fixing")}</p> : !fixes.length ? <p className="build-hint">{t("circuit.test.nofix")}</p> : (
+                  {!fixes ? <p className="build-hint">{t("circuit.test.fixing")}</p> : !fixes.length ? <p className="build-hint">{t(found?.ranOut ? "circuit.test.ranOut" : "circuit.test.nofix")}</p> : (
                     <>
                       <p className="build-hint">{t("circuit.test.checked")}</p>
                       <ul>{fixes.map((fix) => <li key={fix.id}><div><strong>{say(fix.text)}</strong></div><button type="button" className="button button-primary" aria-label={`${t("circuit.fix.do")}: ${say(fix.text)}`} onClick={() => onFix(fix)}>{t("circuit.fix.do")}</button></li>)}</ul>
