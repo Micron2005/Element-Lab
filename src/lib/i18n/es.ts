@@ -5,6 +5,7 @@ import { benchComponentsEs } from "./messages/benchComponents";
 import { elementsEs } from "./messages/elements";
 import { labEs } from "./messages/lab";
 import { betaEs } from "./messages/beta";
+import { buildEs } from "./messages/build";
 import { insideEs } from "./messages/inside";
 
 export const es: Record<MessageKey, string> = {
@@ -12,6 +13,7 @@ export const es: Record<MessageKey, string> = {
   "meta.home": "Science Lab",
   "meta.glossary": "Glosario",
   "meta.bench": "Banco de experimentos",
+  "meta.build": "Construir",
   "meta.play": "Jugar",
   "meta.elements": "Elementos",
   "meta.lab": "Laboratorio de fórmulas",
@@ -24,6 +26,7 @@ export const es: Record<MessageKey, string> = {
   "shell.glossary": "Glosario",
   "nav.play": "Jugar",
   "nav.bench": "Experimentos",
+  "nav.build": "Construir",
   "nav.lab": "Fórmulas",
   "nav.chemicals": "Químicos",
   "nav.elements": "Elementos",
@@ -52,6 +55,10 @@ export const es: Record<MessageKey, string> = {
   "home.benchLabel": "BANCO DE EXPERIMENTOS",
   "home.benchCopy": "Mezcla ingredientes, ajusta las condiciones y prueba cómo se comporta un material, incluso en una extrusión modelada por boquilla.",
   "home.benchAction": "Abrir el banco",
+  "home.buildTitle": "Construir",
+  "home.buildLabel": "DISEÑA Y PRUEBA",
+  "home.buildCopy": "Diseña piezas reales, elige de qué están hechas y cómo, y luego cárgalas, llénalas y descubre por qué fallan.",
+  "home.buildAction": "Empezar a construir",
   "home.labTitle": "Laboratorio de fórmulas",
   "home.labLabel": "MATERIALES E INGENIERÍA",
   "home.labCopy": "Explora cómo los ingredientes podrían afectar la resistencia, elasticidad, adherencia, costo y seguridad estimados de una fórmula.",
@@ -778,4 +785,5 @@ export const es: Record<MessageKey, string> = {
   ...labEs,
   ...betaEs,
   ...insideEs,
+  ...buildEs,
 };

@@ -1,0 +1,274 @@
+import { stockOf, type Stock } from "./mixes";
+import type { Family } from "./materials";
+import { cannotJudge, unknown } from "./pressure";
+import { applyPose, applyRotation, compose, invert, isSound, SAME_MM, type Resolved, type ResolvedPart, type ResolvedStep } from "./resolve";
+import { screwHeights } from "./shape";
+import { axisOf, dot, holdAlong } from "./strength";
+import { msg, type Design, type Finding, type Msg, type TestReport, type Vec } from "./types";
+
+export const GRAVITY = 9.81;
+/** Raises the stress beside a small round hole in a bent plate. */
+const HOLE_FACTOR = 2;
+/** Shorter than this many times its height, a bar shears and squashes instead of simply bending. */
+const MIN_SLENDER = 3;
+/** How much stiffness is left after a long time under load. Wood: its handbook. Plastic: an app estimate. */
+const LASTING_STIFFNESS = { metal: 1, wood: 1 / 2, plastic: 1 / 3, rubbery: 1 } as const;
+
+/** Twisting stiffness as a share of bending stiffness. Wood: about 1/16, from its handbook. */
+const TWIST = { metal: 0.38, wood: 1 / 16, plastic: 0.36, rubbery: 0.33 } as const;
+/** Taller than this many times its width, a bar that only rests on its supports falls over. */
+const RESTS_TALL = 4;
+/** Holes whose middles are within this many times their size along the bar weaken the same place. */
+const HOLE_REACH = 3;
+
+export interface LoadCheck {
+  id: "root" | "middle" | "hole" | "corner" | "back-hole" | "droop" | "sideways";
+  used: number;
+  value: number;
+  limit: number;
+  weak: boolean;
+  place: Vec;
+}
+
+export interface LoadReport extends TestReport {
+  worst?: LoadCheck;
+  target?: ResolvedPart;
+  /** Most weight that keeps the margin and the droop limit, kg. */
+  safeKg?: number;
+}
+
+const TESTABLE = ["bar", "plate", "bracket"];
+export const loadTargets = (resolved: Resolved): ResolvedPart[] =>
+  resolved.parts.filter((part) => !part.part.hidden && TESTABLE.includes(part.part.steps.find((step) => !step.hidden)?.kind ?? ""));
+
+/** Roark-style stress raiser for the inside corner of an L in bending. */
+export const cornerFactor = (radius: number, thick: number): number => Math.max(1, 0.907 * (Math.max(radius, 0.1) / thick) ** -0.333);
+
+interface Beam {
+  length: number;
+  width: number;
+  height: number;
+  round: boolean;
+}
+
+export const secondMoment = (b: Beam): number => (b.round ? (Math.PI / 64) * b.width * b.height ** 3 : (b.width * b.height ** 3) / 12);
+
+export interface Bending {
+  /** N·mm, worst place, and where along the length (from the middle). */
+  moment: number;
+  at: number;
+  /** Sag in mm, for a stiffness in MPa. */
+  droop: number;
+  /** Bending at any place along the length. */
+  momentAt: (x: number) => number;
+}
+
+/** Straight beam, textbook cases. `x` runs from the fixed end (-L/2) to the tip (L/2). Force in N, spread force in N over the whole length. */
+export function bend(b: Beam, stiffness: number, held: "one" | "both", tip: number, spread: number): Bending {
+  const L = b.length;
+  const EI = stiffness * secondMoment(b);
+  if (held === "one") {
+    const momentAt = (x: number) => tip * (L / 2 - x) + (spread / L) * ((L / 2 - x) ** 2 / 2);
+    return { moment: momentAt(-L / 2), at: -L / 2, momentAt, droop: (tip * L ** 3) / (3 * EI) + (spread * L ** 3) / (8 * EI) };
+  }
+  const momentAt = (x: number) => (tip / 2) * (L / 2 - Math.abs(x)) + (spread / (2 * L)) * ((L / 2) ** 2 - x ** 2);
+  return { moment: momentAt(0), at: 0, momentAt, droop: (tip * L ** 3) / (48 * EI) + (5 * spread * L ** 3) / (384 * EI) };
+}
+
+/**
+ * How much of the load that makes a tall thin bar twist and flop over sideways is used. 1 means it goes over.
+ * Timoshenko's formulas for a load on the top edge. Force in N.
+ */
+export function flopsOver(b: Beam, stiffness: number, family: Family, held: "one" | "both", tip: number, spread: number): number {
+  const { length: L, width: w, height: h } = b;
+  if (h <= w) return 0;
+  const sideways = b.round ? (Math.PI / 64) * h * w ** 3 : (h * w ** 3) / 12;
+  const twist = b.round ? (Math.PI / 16) * ((h * w) ** 3 / (h ** 2 + w ** 2)) : ((h * w ** 3) / 3) * (1 - 0.63 * (w / h));
+  const both = Math.sqrt(sideways * twist * TWIST[family]) * stiffness;
+  const above = (h / 2 / L) * Math.sqrt(sideways / (twist * TWIST[family]));
+  const most = (plain: number, lowers: number) => ((plain * both) / L ** 2) * Math.max(0.2, 1 - lowers * above);
+  return held === "one" ? tip / most(4.013, 1) + spread / most(12.85, 2) : tip / most(16.94, 1.74) + spread / most(28.3, 1.74);
+}
+
+export function testLoad(design: Design, resolved: Resolved): LoadReport {
+  const settings = design.tests.load;
+  const targets = loadTargets(resolved);
+  const target = targets.find((part) => part.id === settings.part) ?? targets[0];
+  if (!target) return unknown("build.load.none");
+  const named = msg("build.plainText", { text: target.part.name });
+  if (!isSound(target)) {
+    const text = msg("build.vessel.broken");
+    return { verdict: "fail", blame: "design", headline: text, findings: [{ id: "broken", level: "fail", text, part: target.id }], notes: [], numbers: [], target };
+  }
+  const stock = stockOf(design, target.part);
+  const why = cannotJudge(stock, target, settings.staysOn);
+  if (why) return { ...unknown(why.key, why.vars, target.id), target };
+  return target.steps[0].kind === "bracket" ? bracket(design, target, stock!, named) : beam(design, target, stock!, named);
+}
+
+const worldOf = (target: ResolvedPart, step: ResolvedStep, p: Vec): Vec => applyPose(target.pose, applyPose(step.pose, p));
+
+/** `checksAt` gives every check for a weight in kg. */
+function finish(design: Design, target: ResolvedPart, stock: Stock, named: Msg, checksAt: (kg: number) => LoadCheck[], notes: Msg[]): LoadReport {
+  const { kg, staysOn } = design.tests.load;
+  const checks = checksAt(kg);
+  const worst = checks.reduce((a, b) => (b.used > a.used ? b : a));
+  const passes = worst.used <= 1 + 1e-9;
+  // Sagging is only the news when nothing breaks.
+  const breaks = checks.filter((check) => check.id !== "droop" && check.used > 1 + 1e-9).sort((a, b) => b.used - a.used)[0];
+  // Everything grows in step with the load, on top of what the part's own weight already uses. The first check to run out sets the limit.
+  const own = checksAt(0);
+  const safeKg = Math.max(0, Math.min(...checksAt(1).map((check, i) => (1 - own[i].used) / Math.max(1e-12, check.used - own[i].used))));
+  const droop = checks.find((check) => check.id === "droop");
+  const findings: Finding[] = checks.map((check) => ({
+    id: check.id, level: check.used > 1 + 1e-9 ? "fail" : "ok", used: check.used, part: target.id, place: check.place,
+    text: check.id === "droop" ? msg("build.load.check.droop", { droop: { mm: check.value }, limit: { mm: check.limit } })
+      : check.id === "sideways" ? msg("build.load.check.sideways")
+      : msg(`build.load.check.${check.id}`, { stress: check.value, holds: check.limit, spare: check.limit / Math.max(1e-9, check.value) }),
+  }));
+  if (stock.grade.stiffnessGPa === null) findings.push({ id: "droop-unknown", level: "unknown", text: msg("build.load.droopUnknown", { material: stock.name }), part: target.id });
+  if (worst.weak && !passes) notes.push(msg(stock.family === "wood" ? "build.load.note.grain" : "build.pressure.note.layers"));
+  if (staysOn && stock.longTermGuess) notes.push(msg("build.note.lastingGuess"));
+  if (stock.grade.acrossGuess && worst.weak) notes.push(msg("build.note.layerGuess"));
+  if (target.part.making === "moulded") notes.push(msg("build.note.moulded"));
+  if (stock.density === null) notes.push(msg("build.load.note.noWeight"));
+  const verdict = !passes ? "fail" : stock.grade.stiffnessGPa === null ? "unknown" : "pass";
+  return {
+    verdict,
+    ...(verdict === "pass" ? {} : { blame: verdict === "fail" ? "design" as const : "limit" as const }),
+    headline: !passes ? msg(`build.load.fail.${(breaks ?? worst).id}`, { part: named, kg, safe: safeKg, droop: { mm: droop?.value ?? 0 } })
+      : verdict === "unknown" ? msg("build.load.halfKnown", { kg, material: stock.name }) : msg("build.load.pass", { part: named, kg, droop: { mm: droop!.value } }),
+    findings: findings.sort((a, b) => (b.used ?? 0) - (a.used ?? 0)),
+    notes: [msg("build.load.note.estimate"), ...notes],
+    numbers: [
+      { label: msg("build.number.safeLoad"), value: msg("build.unit.kg", { n: safeKg }) },
+      ...(droop ? [{ label: msg("build.number.droop"), value: msg("build.unit.length", { n: { mm: droop.value } }) }] : []),
+    ],
+    worst, target, safeKg,
+  };
+}
+
+function beam(design: Design, target: ResolvedPart, stock: Stock, named: Msg): LoadReport {
+  const { where, held, staysOn, margin, droop: limit } = design.tests.load;
+  const [step, ...rest] = target.steps;
+  const full = compose(target.pose, step.pose);
+  const down = applyRotation(invert(full).r, [0, 0, -1]);
+  const sideways = Math.abs(down[1]) > 0.999;
+  if (Math.abs(down[2]) < 0.999 && !sideways) return { ...unknown("build.load.tilted", { part: named }, target.id), target };
+  const thick = step.kind === "plate" ? step.v.thick : step.v.height;
+  const b: Beam = { length: step.v.length, width: sideways ? thick : step.v.width, height: sideways ? step.v.width : thick, round: step.options.shape === "round" };
+  if (b.length < MIN_SLENDER * b.height) return { ...unknown("build.load.stubby", { part: named, times: MIN_SLENDER }, target.id), target };
+
+  const pull = axisOf(step.pose, "x");
+  const hold = holdAlong(stock, target.part, pull, staysOn);
+  const across = stock.family === "wood" && hold.weak;
+  const stiffness = stock.grade.stiffnessGPa === null ? null
+    : stock.grade.stiffnessGPa * 1000 * (across ? stock.grade.stiffAcross ?? 1 : 1) * (staysOn ? LASTING_STIFFNESS[stock.family] : 1);
+  if (held === "both" && b.height > RESTS_TALL * b.width) return { ...unknown("build.load.fallsOver", { part: named, times: RESTS_TALL }, target.id), target };
+  const area = b.round ? (Math.PI / 4) * b.width * b.height : b.width * b.height;
+  const own = ((stock.density ?? 0) * area * b.length * GRAVITY) / 1e6;
+  const section = secondMoment(b) / (b.height / 2);
+  const local = (x: number): Vec => worldOf(target, step, [x, 0, thick]);
+
+  const holes: { x: number; offset: number; across: number }[] = [];
+  const back = invert(step.pose);
+  for (const extra of rest) {
+    if (extra.kind !== "hole") return { ...unknown("build.load.otherShape", { part: named }, target.id), target };
+    const placed = compose(back, extra.pose);
+    const along = axisOf(placed, extra.options.along as "x" | "y" | "z");
+    const [x, y] = [placed.t[0], placed.t[1]];
+    const r = extra.v.across / 2;
+    const offset = sideways ? placed.t[2] - thick / 2 : y;
+    const through = Math.abs(dot(along, sideways ? [0, 1, 0] : [0, 0, 1])) > 0.999;
+    if (b.round || !through || Math.abs(x) + r > b.length / 2 || Math.abs(offset) + r > b.width / 2 - r * 0.5) {
+      return { ...unknown("build.load.oddHole", { part: named }, target.id), target };
+    }
+    if (holes.some((other) => Math.hypot(other.x - x, other.offset - offset) - (other.across + extra.v.across) / 2 < Math.min(other.across, extra.v.across) / 2 - SAME_MM)) {
+      return { ...unknown("build.load.closeHoles", { part: named }, target.id), target };
+    }
+    holes.push({ x, offset, across: extra.v.across });
+  }
+  /** What is left of the width beside this hole, once every hole near it along the bar is taken out. */
+  const left = (hole: (typeof holes)[number]): number => {
+    const near = holes.filter((other) => Math.abs(other.x - hole.x) < (HOLE_REACH * (other.across + hole.across)) / 2)
+      .map((other) => [other.offset - other.across / 2, other.offset + other.across / 2]).sort((p, q) => p[0] - q[0]);
+    let gone = 0;
+    let end = -Infinity;
+    for (const [from, to] of near) {
+      gone += Math.max(0, to - Math.max(from, end));
+      end = Math.max(end, to);
+    }
+    return 1 - gone / b.width;
+  };
+  if (holes.some((hole) => left(hole) < 0.1)) return { ...unknown("build.load.closeHoles", { part: named }, target.id), target };
+
+  const checksAt = (load: number): LoadCheck[] => {
+    const checks: LoadCheck[] = [];
+    const tip = where === "tip" ? load * GRAVITY : 0;
+    const spread = (where === "spread" ? load * GRAVITY : 0) + own;
+    const bending = bend(b, stiffness ?? 1, held, tip, spread);
+    const add = (id: LoadCheck["id"], stress: number, place: Vec) =>
+      checks.push({ id, value: stress, limit: hold.mpa, used: (stress * margin) / hold.mpa, weak: hold.weak, place });
+    add(held === "one" ? "root" : "middle", bending.moment / section, local(bending.at));
+    for (const hole of holes) add("hole", (HOLE_FACTOR * bending.momentAt(Math.max(-b.length / 2, held === "one" ? hole.x - hole.across / 2 : hole.x))) / (section * left(hole)), local(hole.x));
+    if (stiffness !== null) {
+      checks.push({ id: "droop", value: bending.droop, limit: b.length / limit, used: bending.droop / (b.length / limit), weak: false, place: local(held === "one" ? b.length / 2 : 0) });
+      const over = flopsOver(b, stiffness, stock.family, held, tip, spread) * margin;
+      if (b.height > b.width) checks.push({ id: "sideways", value: over, limit: 1, used: over, weak: false, place: local(held === "one" ? b.length / 2 : 0) });
+    }
+    return checks;
+  };
+  const notes = held === "both" ? [msg("build.load.note.rests")] : [msg("build.load.note.fixed")];
+  if (b.width > b.length) notes.push(msg("build.load.note.wide"));
+  return finish(design, target, stock, named, checksAt, notes);
+}
+
+function bracket(design: Design, target: ResolvedPart, stock: Stock, named: Msg): LoadReport {
+  const { where, staysOn, margin, droop: limit } = design.tests.load;
+  const [step, ...rest] = target.steps;
+  if (rest.length) return { ...unknown("build.load.otherShape", { part: named }, target.id), target };
+  const down = applyRotation(invert(compose(target.pose, step.pose)).r, [0, 0, -1]);
+  // The arm carries weight on its inner face, so the back rises above it.
+  if (down[2] > -0.999) return { ...unknown("build.load.bracketUp", { part: named }, target.id), target };
+  const { arm, width, thick: t, corner, screw } = step.v;
+  const reach = arm - t;
+  if (reach < MIN_SLENDER * t) return { ...unknown("build.load.stubby", { part: named, times: MIN_SLENDER }, target.id), target };
+
+  const armHold = holdAlong(stock, target.part, axisOf(step.pose, "x"), staysOn);
+  const backHold = holdAlong(stock, target.part, axisOf(step.pose, "z"), staysOn);
+  const hold = backHold.mpa < armHold.mpa ? backHold : armHold;
+  const own = ((stock.density ?? 0) * reach * width * t * GRAVITY) / 1e6;
+  const checksAt = (load: number): LoadCheck[] => {
+    const force = load * GRAVITY;
+    const moment = (where === "tip" ? force * reach : (force * reach) / 2) + (own * reach) / 2;
+    const section = (width * t * t) / 6;
+    const raise = stock.family === "metal" ? 1 : cornerFactor(corner, t);
+    const at = (p: Vec) => worldOf(target, step, p);
+    const checks: LoadCheck[] = [{
+      id: "corner", value: (raise * moment) / section, limit: hold.mpa, used: (raise * moment * margin) / section / hold.mpa, weak: hold.weak, place: at([t, 0, t]),
+    }];
+    if (screw > 0) {
+      const [top, low] = screwHeights(step.v);
+      // The back bends most beside the arm and not at all at its top screw.
+      const left = top - low > screw * 1.5 ? moment * ((top - low) / (top - t)) : 0;
+      if (left > 0) {
+        const stress = (HOLE_FACTOR * left) / (((width - screw) * t * t) / 6);
+        checks.push({ id: "back-hole", value: stress, limit: backHold.mpa, used: (stress * margin) / backHold.mpa, weak: backHold.weak, place: at([t, 0, low]) });
+      }
+    }
+    if (stock.grade.stiffnessGPa !== null) {
+      const weakBend = stock.family === "wood" && hold.weak ? stock.grade.stiffAcross ?? 1 : 1;
+      const EI = stock.grade.stiffnessGPa * 1000 * weakBend * (staysOn ? LASTING_STIFFNESS[stock.family] : 1) * ((width * t ** 3) / 12);
+      const free = screw > 0 ? screwHeights(step.v)[0] - t : 0;
+      const tipDrop = where === "tip" ? (force * reach ** 3) / 3 : (force * reach ** 3) / 8;
+      const droop = (tipDrop + (own * reach ** 3) / 8 + (moment * free * reach) / 3) / EI;
+      checks.push({ id: "droop", value: droop, limit: arm / limit, used: droop / (arm / limit), weak: false, place: at([arm, 0, t]) });
+      if (t > width) {
+        const over = flopsOver({ length: reach, width, height: t, round: false }, EI / ((width * t ** 3) / 12), stock.family, "one", where === "tip" ? force : 0, (where === "tip" ? 0 : force) + own) * margin;
+        checks.push({ id: "sideways", value: over, limit: 1, used: over, weak: false, place: at([arm, 0, t]) });
+      }
+    }
+    return checks;
+  };
+  return finish(design, target, stock, named, checksAt, [msg("build.load.note.screws")]);
+}

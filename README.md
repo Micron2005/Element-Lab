@@ -14,6 +14,7 @@ Mix materials and see what forms, build molecules, or split a nucleus and watch 
 | --- | --- |
 | [**Play**](https://element-lab-seven.vercel.app/play) | Game-style quests and a daily challenge, checked by the same models the lab uses |
 | [**Bench**](https://element-lab-seven.vercel.app/bench) | Combine 60+ ingredients, set temperature, pressure and pH, then run the experiment and test the material |
+| [**Build**](https://element-lab-seven.vercel.app/build) | Design 3D parts from real materials, or ones mixed on the Bench, then test load, fit, pressure and spray. When a part fails, it says why and offers fixes. Download STL files |
 | [**Lab**](https://element-lab-seven.vercel.app/lab) | Design a material formula and estimate its strength, stretch, tack, cost and safety |
 | [**Elements**](https://element-lab-seven.vercel.app/elements) | Explore binding energy, stability, decay, fission and fusion for known and hypothetical nuclei |
 | [**Chemicals**](https://element-lab-seven.vercel.app/chemicals) | Look up compound properties and hazard classifications from PubChem |
@@ -26,12 +27,13 @@ Mix materials and see what forms, build molecules, or split a nucleus and watch 
 - **Reaction engine.** Results depend on solvent, pH, temperature, pressure and mixing order. ([`simulate.ts`](src/lib/bench/simulate.ts))
 - **Formula search.** An optimizer looks for mixtures and conditions that meet a chosen goal. ([`optimize.ts`](src/lib/bench/optimize.ts))
 - **Fluid model.** Nozzle tests account for viscosity, density and surface tension. ([`physics.ts`](src/lib/physics.ts))
+- **Part testing.** Strengths come from published data sheets, and the formulas are checked against hand-worked cases. ([`src/lib/build`](src/lib/build))
 - **Accessible and bilingual.** English and Spanish, with reduced-motion support and display settings.
-- **Tested.** The simulation code is kept separate from the interface and covered by about 280 automated tests.
+- **Tested.** The simulation code is kept separate from the interface and covered by over 500 automated tests.
 
 ## Tech
 
-TypeScript · Next.js 16 · React 19 · Tailwind CSS 4 · Vitest · PubChem API · Anthropic and OpenAI APIs · Vercel
+TypeScript · Next.js 16 · React 19 · Tailwind CSS 4 · three.js · Manifold · Vitest · PubChem API · Anthropic and OpenAI APIs · Vercel
 
 ## Run it locally
 

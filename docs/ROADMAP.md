@@ -18,15 +18,37 @@ each of the others gets its own design first.
 
 1. *Approved:* security update; Bench test settings that stay put.
 2. **Built:** "See inside" teaching panel, and all 118 elements. Grade levels were removed: the app is no longer aimed at schools. The AI assistant is switched off for now (`src/lib/features.ts`).
-3. **Build**: parametric 3D parts from real materials, including ones made on the Bench; weight, cost, load tests; STL.
-4. **Moving parts and fluids**: gears, springs, valves, pressurised reservoirs, nozzles. A launcher project joins the
-   fluid from the Bench to a designed body: force, range, strand thickness, capacity, and safe pressure for the walls.
-5. **Electronics**: a parts library (passives, sensors, drivers, motors, batteries, microcontrollers), circuits that
+3. *Stage 1 built:* **Build**: parametric 3D parts from real materials, including ones made on the Bench; weight, cost, load tests; STL.
+   Design: `docs/superpowers/specs/2026-12-27-build-page-design.md`.
+4. **Moving parts and fluids**: gears, springs, valves, pressurised reservoirs, nozzles, bearings. Anything that holds
+   or moves a fluid can use one from the Bench: force, range, capacity, and safe pressure for the walls.
+5. **Electronics**, in the owner's words (2026-12-27): "all the parts and electronics and chips and drivers are just that, virtual parts you can test
+   with, like a more advanced Tinkercad." Every one can be placed, connected, powered and tested before anything is bought. A parts library (passives, sensors, drivers, motors, batteries, microcontrollers), circuits that
    run the user's own code on an emulated board, and **circuit board design** (place parts, draw tracks, export for
    manufacture). A circuit that does not work says why and what would fix it: no current limit on the LED, a track too
    thin for the motor, a pin asked for more current than it can give, a short. It starts with common boards and
    grows; it cannot hold every chip.
+   *Asked for by the owner on 2026-12-27:* they do not know how to design circuit boards, so the app must teach and guide: say what
+   the job needs, suggest the chips and why, help place and connect them, and check each step. "So much better than KiCad."
 6. **Robotics**: parts, motors and code together.
+
+### What the owner's projects teach us
+
+The owner said on 2026-12-27: "I don't want this software to be built around my projects. Telling you about my projects is supposed to
+help you with how this software needs to work." So a project they describe is turned into general tools here, and is used only to
+check that the tools are good enough. Nothing in the app is named after, or limited to, one of them.
+
+A thin motor built into a circuit board (11 mm across, 6 copper layers, under 1 mm) with its magnets, bearings, housing, driver and code
+showed that steps 4 to 6 need these, for any size and any job. None is designed or approved yet:
+
+- **Coils and magnets of any kind**: wound or drawn on a board. From turns, width, gap, layers and copper weight: resistance, pull, turning force, heat.
+- **Motors and actuators**, bought or designed: turning force against speed, power used, how hot and for how long, and what a power limit does.
+- **Bearings, magnets, shafts and housings** as Build parts, with the load a bearing can take and the gaps between moving parts.
+- **Results per job**: "moves this load this far in this time, uses this much, can repeat it this often", for whatever job the person describes.
+- **Guided circuit and board design** for people who have never done it: what is needed, which chips and why, checks at every step,
+  files a board maker accepts, and the maker's limits (layers, thickness, narrowest track) checked before ordering.
+- **Bringing in an existing design** made elsewhere.
+- **The person's own code** running on the emulated board and moving the emulated parts.
 
 ## New elements
 

@@ -1,0 +1,135 @@
+import type { BenchIngredient, Experiment } from "../bench/types";
+
+export type Unit = "mm" | "in";
+export type Making = "printed" | "cut" | "moulded";
+export type Axis = "x" | "y" | "z";
+export type Vec = [number, number, number];
+
+export type QuickKind =
+  | "tube" | "tank" | "nozzle" | "cap" | "bar" | "plate" | "box" | "lid" | "bracket" | "ring" | "hole";
+/** "part" joins or cuts away another part of the same design. */
+export type StepKind = QuickKind | "part";
+
+/** Sizes are kept as typed text, in the design's unit, so "wall * 2" survives saving. */
+export interface Step {
+  id: string;
+  kind: StepKind;
+  op: "add" | "cut";
+  sizes: Record<string, string>;
+  options: Record<string, string>;
+  at: [string, string, string];
+  turn: [string, string, string];
+  hidden: boolean;
+}
+
+/** A closure sits on the end of another part and moves with it. */
+export interface Seat {
+  on: string;
+  end: "top" | "bottom";
+}
+
+export interface Part {
+  id: string;
+  name: string;
+  material: string;
+  making: Making;
+  /** The direction that pointed up when it was printed. */
+  up: Axis;
+  grain: Axis;
+  hollowInfill: boolean;
+  seat: Seat | null;
+  at: [string, string, string];
+  turn: [string, string, string];
+  steps: Step[];
+  hidden: boolean;
+}
+
+export type JoinKind = "one-piece" | "glued" | "screwed" | "push-fit" | "loose";
+
+export interface Join {
+  id: string;
+  a: string;
+  b: string;
+  kind: JoinKind;
+  glue: string;
+}
+
+export interface NamedSize {
+  name: string;
+  value: string;
+}
+
+export interface SavedMix {
+  id: string;
+  name: string;
+  use: "fluid" | "material";
+  experiment: Experiment;
+  custom: BenchIngredient[];
+  /** Ingredients this device did not know when the mix was opened. */
+  dropped?: string[];
+}
+
+export interface TestSettings {
+  pressure: { part: string; bar: number; margin: number; staysOn: boolean };
+  /** whole: the jet has to arrive in one piece, not as drops. */
+  spray: { mode: "now" | "best" | "wanted"; fluid: string; whole: boolean; distanceM: number; strandMm: number };
+  load: {
+    part: string; kg: number; where: "tip" | "spread"; held: "one" | "both"; staysOn: boolean; margin: number; droop: number;
+  };
+}
+
+export interface Design {
+  v: 1;
+  id: string;
+  name: string;
+  unit: Unit;
+  names: NamedSize[];
+  parts: Part[];
+  joins: Join[];
+  mixes: SavedMix[];
+  tests: TestSettings;
+}
+
+/** Text to show later in the reader's language. A value can itself be a message. */
+export interface Msg {
+  key: string;
+  vars?: Record<string, string | number | Msg | Length>;
+}
+
+/** A length in mm, shown in whichever unit the design uses. */
+export interface Length {
+  mm: number;
+}
+
+export const msg = (key: string, vars?: Msg["vars"]): Msg => (vars ? { key, vars } : { key });
+
+export type Blame = "design" | "limit" | "fault";
+
+export interface Finding {
+  id: string;
+  level: "ok" | "warn" | "fail" | "unknown";
+  text: Msg;
+  /** How much of the allowed value is used: above 1 fails. */
+  used?: number;
+  part?: string;
+  /** Weakest place, in the coordinates of the whole design (mm). */
+  place?: Vec;
+  /** A single size that would settle it. */
+  lever?: { step: string; key: string; mm: number };
+}
+
+export type TestId = "load" | "fit" | "make" | "pressure" | "spray";
+export const TEST_IDS: TestId[] = ["load", "fit", "make", "pressure", "spray"];
+
+export interface TestReport {
+  verdict: "pass" | "fail" | "unknown";
+  blame?: Blame;
+  headline: Msg;
+  findings: Finding[];
+  notes: Msg[];
+  numbers: { label: Msg; value: Msg }[];
+  /** Strong enough: only the liquid keeps it from passing. */
+  strong?: boolean;
+}
+
+export const AXES: Axis[] = ["x", "y", "z"];

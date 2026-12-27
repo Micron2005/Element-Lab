@@ -1,0 +1,36 @@
+import type { MeshData } from "./shape";
+import type { Design, Msg } from "./types";
+
+export interface Contact {
+  a: string;
+  b: string;
+  /** Shared volume, mm³. */
+  overlap: number;
+  /** Smallest distance in mm, or null when they are further apart than anyone would call a gap. */
+  gap: number | null;
+}
+
+export interface PartShape {
+  id: string;
+  /** Changes only when the shape does. */
+  key: string;
+  /** Left out when the page already has this key. */
+  mesh?: MeshData;
+  volume: number;
+  errors: Record<string, Msg>;
+}
+
+export interface BuildRequest {
+  run: number;
+  design: Design;
+  /** Keys the page already holds. */
+  have: string[];
+  contacts: boolean;
+  /** Asks instead for the whole design as it would be printed. */
+  weld?: boolean;
+}
+
+export type BuildReply =
+  | { run: number; parts: PartShape[]; contacts: Contact[] | null; ms: number }
+  | { run: number; welded: MeshData[] }
+  | { run: number; fault: string };

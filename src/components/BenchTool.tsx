@@ -34,6 +34,7 @@ import MixViewer from "./MixViewer";
 import RangeNumberField from "./RangeNumberField";
 import BenchTests from "./BenchTests";
 import SeeInside from "./SeeInside";
+import UseInBuild from "./build/UseInBuild";
 import { useCustomIngredients } from "./useCustomIngredients";
 import ShareButton from "./ShareButton";
 import ShareNotice from "./ShareNotice";
@@ -1296,6 +1297,12 @@ export default function BenchTool() {
                 />
               )}
             </section>
+            {lastRunExperiment && (
+              <section className="bench-result-section" aria-label={t("build.bench.use")}>
+                <h3>{t("build.bench.use")}</h3>
+                <UseInBuild key={runId} experiment={lastRunExperiment} result={result} called={notebookName} />
+              </section>
+            )}
             <div className="bench-metric-grid">
               <Metric label={t("bench.tensileStrength")} value={formattedMechanicalValue(result, `${formatMPa(result.tensileMPa)} MPa`, locale)} />
               <Metric label={t("bench.stretch")} value={formattedMechanicalValue(result, `${formatPercent(result.elongationPct)}%`, locale)} />
