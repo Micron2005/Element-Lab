@@ -1,3 +1,4 @@
+import { WATER_REACTIVE_METAL_IDS } from "./elementIngredients";
 import { benchById } from "./library";
 import type { Part } from "./types";
 
@@ -79,7 +80,7 @@ export function eventParticipantIds(
       addNetworkFormers();
       break;
     case "sodium-water":
-      add("sodium-metal", "water");
+      add(...WATER_REACTIVE_METAL_IDS, "water");
       break;
     case "bicarbonate-bubbles":
       add("sodium-bicarbonate", "acetic-acid", "formic-acid", "citric-acid");

@@ -17,6 +17,8 @@ const OVERLAY_COVERED_DATA_TABLES = new Map([
   ["src/lib/ingredients.ts", new Set(["INGREDIENTS", "INGREDIENT_FORMULA_ES"])], // Formula labels: src/lib/bench/displayLabels.test.ts.
   ["src/lib/ghsSpanish.ts", new Set(["GHS_HAZARD_STATEMENTS_ES", "GHS_PICTOGRAMS_ES", "GHS_SIGNAL_WORDS_ES"])], // GHS coverage: src/lib/ghsSpanish.test.ts.
   ["src/lib/glossary.ts", new Set(["GLOSSARY"])],
+  ["src/lib/inside/lessons.ts", new Set(["LESSONS_EN", "PRODUCT_LESSONS_EN", "LOOKS_EN", "PRODUCT_LOOKS_EN"])], // Coverage: src/lib/inside/index.test.ts.
+  ["src/lib/inside/elementLessons.ts", new Set(["FAMILY_LESSONS_EN", "FAMILY_LESSONS_ES", "GROUP_12_EN", "GROUP_12_ES", "ELEMENT_USES"])], // Coverage: src/lib/inside/index.test.ts.
 ]);
 const REACTION_OVERLAY_FIELDS = new Set(["name", "mechanism", "note"]);
 

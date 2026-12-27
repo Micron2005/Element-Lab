@@ -1,5 +1,6 @@
 import { benchById } from "./library";
 import { CUSTOM_PREFIX } from "./custom";
+import { WATER_REACTIVE_METAL_IDS } from "./elementIngredients";
 import type { Locale } from "../i18n";
 import { tr, trText } from "../i18n";
 import { REACTION_TEXT_ES } from "../i18n/data/es/benchReactions";
@@ -60,7 +61,7 @@ export interface EvaluatedReaction {
 }
 
 const clamp01 = (value: number) => Math.max(0, Math.min(1, value));
-const hasAny = (present: Set<string>, ids: string[]) =>
+const hasAny = (present: Set<string>, ids: readonly string[]) =>
   ids.some((id) => present.has(id));
 const hasProtein = (ctx: ReactionContext) =>
   [...ctx.present].some((id) => benchById[id]?.tags.includes("protein"));
@@ -666,15 +667,15 @@ export const REACTIONS: Reaction[] = [
   }),
   rule({
     id: "sodium-water",
-    name: "Sodium metal and water",
+    name: "Reactive metal and water",
     needs: (_exp, present) =>
-      present.has("sodium-metal") &&
+      hasAny(present, WATER_REACTIVE_METAL_IDS) &&
       hasAny(present, ["water", "acetic-acid", "formic-acid", "citric-acid"]),
     fit: () => ({ activity: 1, reasons: [tr("en", "bench.reaction.reason.sodiumDanger")] }),
     network: 0,
     setSeconds: 0,
     effects: { wetToxicity: 3, skin: 3, product: "dangerous" },
-    mechanism: "Sodium reacts violently with water, releasing hydrogen and forming sodium hydroxide.",
+    mechanism: "The metal reacts with water, releasing hydrogen and heat and leaving a strong base.",
   }),
   rule({
     id: "bicarbonate-bubbles",

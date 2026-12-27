@@ -23,6 +23,21 @@ FAMILY = {
     "Lanthanides": "lanthanide", "Actinides": "actinide",
 }
 
+SECONDS = {"year": 3.156e7, "day": 86400, "hour": 3600, "minute": 60, "sec": 1, "msec": 1e-3, "usec": 1e-6, "nsec": 1e-9}
+
+
+def common_mass_number(e):
+    """The commonest natural isotope, or the longest-lived one when none is found in nature."""
+    natural = [i for i in e.isotopes if i.abundance]
+    if natural:
+        return max(natural, key=lambda i: i.abundance).mass_number
+    def life(i):
+        unit = i.half_life_unit or ""
+        scale = {"kyear": 1e3, "Myear": 1e6, "Gyear": 1e9}.get(unit)
+        return (i.half_life or 0) * (scale * SECONDS["year"] if scale else SECONDS.get(unit, 0))
+    return max(e.isotopes, key=life).mass_number
+
+
 rows = []
 for e in get_all_elements():
     z, bulk = e.atomic_number, e.atomic_number not in NEVER_IN_BULK
@@ -36,6 +51,7 @@ for e in get_all_elements():
         "f": family if z < 104 else "superheavy",
         "g": e.group_id if e.block != "f" else None,
         "p": e.period,
+        "n": common_mass_number(e) - z,
         "e": e.econf,
         "w": round(e.atomic_weight, 3),
         "r": round(e.covalent_radius_pyykko / 100, 2),
@@ -45,7 +61,7 @@ for e in get_all_elements():
         "c": e.jmol_color,
         **({"st": state, "d": float(f"{e.density:.4g}"), "m": None if melt is None else round(melt, 1), "b": None if boil is None else round(boil, 1)} if bulk else {}),
         **({"l": e.lattice_structure, "a": e.lattice_constant} if bulk and e.lattice_constant and e.lattice_structure else {}),
-        **({"cost": e.price_per_kg} if bulk and e.price_per_kg and e.price_per_kg < 1e9 else {}),
+        **({"cost": e.price_per_kg} if bulk and e.price_per_kg else {}),
     })
 assert len(rows) == 118
 OUT.write_text("[\n" + ",\n".join("  " + json.dumps(r, separators=(",", ":")) for r in rows) + "\n]\n")

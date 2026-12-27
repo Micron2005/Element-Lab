@@ -121,13 +121,14 @@ describe("custom Bench ingredients", () => {
 
   it("registers custom ingredients without changing built-in entries", () => {
     const builtInCount = benchLibrary.length;
+    const offeredCount = allBenchIngredients().length;
     const custom = ingredientFrom();
     setCustomIngredients([custom]);
     expect(benchById[custom.id]).toEqual(custom);
     expect(allBenchIngredients()).toContainEqual(custom);
     setCustomIngredients([]);
     expect(benchById[custom.id]).toBeUndefined();
-    expect(allBenchIngredients()).toHaveLength(builtInCount);
+    expect(allBenchIngredients()).toHaveLength(offeredCount);
     expect(benchLibrary).toHaveLength(builtInCount);
   });
 

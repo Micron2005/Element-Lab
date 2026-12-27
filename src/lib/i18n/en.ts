@@ -4,6 +4,7 @@ import { benchComponentsEn } from "./messages/benchComponents";
 import { elementsEn } from "./messages/elements";
 import { labEn } from "./messages/lab";
 import { betaEn } from "./messages/beta";
+import { insideEn } from "./messages/inside";
 
 export const en = {
   "meta.description": "A virtual science lab for curious minds: chemistry, materials, physics and more.",
@@ -775,6 +776,7 @@ export const en = {
   ...elementsEn,
   ...labEn,
   ...betaEn,
+  ...insideEn,
 } as const;
 
 export type MessageKey = keyof typeof en;

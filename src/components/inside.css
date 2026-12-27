@@ -1,0 +1,65 @@
+.inside { display: grid; min-width: 0; gap: 18px; margin-top: 12px; }
+.inside > section { min-width: 0; padding-top: 14px; border-top: 1px solid #263b41; }
+.inside h4 { margin: 0 0 8px; font-size: 1rem; }
+.inside h5, .element-card h5, .element-card h3 { margin: 0 0 4px; font-size: .95rem; color: #d9e8e5; overflow-wrap: anywhere; }
+.inside p, .element-card p, .inside li { max-width: 68ch; margin: 0 0 8px; color: #c2d0ce; font-size: .92rem; line-height: 1.6; overflow-wrap: anywhere; }
+.inside .inside-note, .periodic-panel .inside-note { color: #9eb1b5; font-size: .85rem; line-height: 1.5; }
+.inside .inside-danger { padding: 10px 12px; border: 1px solid #a34b4b; border-radius: 10px; background: #2a1414; color: #ffd0d0; }
+.inside-lesson + .inside-lesson { margin-top: 14px; }
+
+.inside-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.inside-chips button { min-height: 44px; max-width: 100%; padding: 6px 14px; border: 1px solid #385159; border-radius: 999px; background: #0f181b; color: var(--text); font-size: .88rem; text-align: left; }
+.inside-chips button[aria-pressed="true"] { border-color: var(--accent); background: #143531; }
+.inside-chips em { margin-left: 7px; color: #f0bd69; font-size: .8rem; font-style: normal; font-weight: 700; }
+
+.inside-viewer { display: grid; grid-template-columns: minmax(0, 340px) minmax(0, 1fr); gap: 18px; align-items: start; }
+.structure3d { display: grid; min-width: 0; gap: 8px; }
+.structure3d-scene { display: block; width: 100%; aspect-ratio: 1; border: 1px solid #24403b; border-radius: 14px; background: radial-gradient(circle at 50% 40%, #11262a, #080e10 75%); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.structure3d-scene:active { cursor: grabbing; }
+.structure3d-scene:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.structure3d-controls { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.structure3d-controls .button, .inside .button, .periodic-detail .button { min-height: 44px; }
+
+.element-card { min-width: 0; }
+.element-card h5 span, .element-card h3 span { color: #9eb1b5; font-weight: 400; }
+.element-card-here { margin: 0 0 10px; padding: 8px 12px 8px 28px; border-left: 3px solid var(--accent); background: #0f1c1e; }
+.element-card .element-card-here li { margin: 0; color: #d9e8e5; font-size: .9rem; line-height: 1.6; }
+.element-card dl { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px 16px; margin: 10px 0; }
+.element-card dt { color: #9eb1b5; font-size: .8rem; }
+.element-card dd { margin: 0; font-size: .92rem; overflow-wrap: anywhere; }
+
+.inside-reasons { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.inside .inside-reasons li { margin: 0; }
+.inside-reasons strong { color: #f0bd69; }
+.inside-answer { padding: 12px 14px; margin-bottom: 12px; border: 1px solid #315654; border-radius: 12px; background: #0b1718; }
+.inside-answer p:last-child { margin-bottom: 0; }
+.inside-ask { justify-self: start; }
+
+.periodic-panel { margin-bottom: 18px; }
+.periodic-tools { display: flex; flex-wrap: wrap; gap: 16px; align-items: end; margin-bottom: 10px; }
+.periodic-tools label { display: grid; gap: 6px; color: var(--muted); font-size: 13px; }
+.periodic-tools .input { min-height: 44px; }
+.periodic-scroll { min-width: 0; overflow-x: auto; padding: 4px 2px 12px; }
+.periodic-grid { display: grid; grid-template-columns: repeat(18, minmax(44px, 1fr)); grid-template-rows: repeat(7, 48px) 58px 48px; gap: 4px; min-width: 864px; }
+.periodic-cell { display: grid; min-width: 0; align-content: center; justify-items: center; padding: 0; border: 1px solid #2d4246; border-radius: 7px; background: #111b1e; color: var(--text); font-size: 15px; font-weight: 700; line-height: 1.15; }
+.periodic-cell small { color: #a9babb; font-size: 11px; font-weight: 400; }
+.periodic-cell[aria-pressed="true"] { outline: 2px solid var(--accent); outline-offset: 1px; }
+.periodic-cell.is-dim { opacity: .3; }
+.periodic-lanthanide, .periodic-actinide { align-self: end; height: 48px; }
+.periodic-nonmetal { background: #17352f; }
+.periodic-halogen { background: #24361a; }
+.periodic-noble { background: #2b2350; }
+.periodic-alkali { background: #45202a; }
+.periodic-earth { background: #45301c; }
+.periodic-transition { background: #1b2f45; }
+.periodic-poor { background: #263538; }
+.periodic-metalloid { background: #3b3a1c; }
+.periodic-lanthanide { background: #3a2140; }
+.periodic-actinide { background: #46203b; }
+.periodic-superheavy { background: #1d1f24; }
+.periodic-detail { margin-top: 14px; padding-top: 16px; border-top: 2px solid; }
+
+@media (max-width: 720px) {
+  .inside-viewer { grid-template-columns: minmax(0, 1fr); }
+  .structure3d { width: min(100%, 340px); justify-self: center; }
+}

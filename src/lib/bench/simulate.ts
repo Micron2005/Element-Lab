@@ -1,5 +1,6 @@
 import { effectivePH, solventBoilingPointC, waterBoilingPointC } from "./conditions";
 import { CUSTOM_PREFIX } from "./custom";
+import { WATER_REACTIVE_METAL_IDS } from "./elementIngredients";
 import { benchById, localizeBenchIngredient } from "./library";
 import { DEFAULT_LOCALE, tr, type Locale, type MessageKey } from "../i18n";
 import {
@@ -291,7 +292,9 @@ function recognizedPairs(
       }
       break;
     case "sodium-water":
-      push("sodium-metal", "water");
+      for (const metal of WATER_REACTIVE_METAL_IDS) {
+        for (const partner of ["water", ...acidIdsForPairs]) push(metal, partner);
+      }
       break;
     case "bicarbonate-bubbles":
       for (const acid of ["acetic-acid", "formic-acid", "citric-acid"]) {

@@ -1,15 +1,14 @@
 import data from "./structures.data.json";
 
-export type ElementSymbol =
-  | "H" | "B" | "C" | "N" | "O" | "F" | "Na" | "Si" | "P" | "S" | "Cl"
-  | "K" | "Ca" | "Fe" | "Cu" | "Zn" | "Ag" | "Au";
+/** Any of the 118 symbols in elements.data.json. */
+export type ElementSymbol = string;
 
 /**
  * molecule: the whole thing. chain: a repeating piece, open where the chain carries on.
  * piece: a typical part of something larger. crystal: a block cut from a pattern that repeats.
- * ions: one set of charged groups.
+ * ions: one set of charged groups. atom: a single atom, when no larger arrangement is known to the app.
  */
-export type StructureKind = "molecule" | "chain" | "piece" | "crystal" | "ions";
+export type StructureKind = "molecule" | "chain" | "piece" | "crystal" | "ions" | "atom";
 
 export interface StructureAtom {
   el: ElementSymbol;

@@ -17,7 +17,7 @@ each of the others gets its own design first.
 ## Steps
 
 1. *Approved:* security update; Bench test settings that stay put.
-2. *Approved:* "See inside" teaching panel and grade levels for everyone.
+2. **Built:** "See inside" teaching panel, all 118 elements, and grade levels for everyone. The AI assistant is switched off for now (`src/lib/features.ts`).
 3. **Build**: parametric 3D parts from real materials, including ones made on the Bench; weight, cost, load tests; STL.
 4. **Moving parts and fluids**: gears, springs, valves, pressurised reservoirs, nozzles. A launcher project joins the
    fluid from the Bench to a designed body: force, range, strand thickness, capacity, and safe pressure for the walls.

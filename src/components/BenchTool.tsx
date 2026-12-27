@@ -7,6 +7,7 @@ import { compareRuns, isNotSolid } from "@/lib/bench/compare";
 import { CUSTOM_PREFIX, newCustomId } from "@/lib/bench/custom";
 import {
   allBenchIngredients,
+  searchableBenchIngredients,
   benchById,
   benchIngredientFormulaLabel,
   localizeBenchIngredient,
@@ -32,6 +33,7 @@ import CustomIngredientForm from "./CustomIngredientForm";
 import MixViewer from "./MixViewer";
 import RangeNumberField from "./RangeNumberField";
 import BenchTests from "./BenchTests";
+import SeeInside from "./SeeInside";
 import { useCustomIngredients } from "./useCustomIngredients";
 import ShareButton from "./ShareButton";
 import ShareNotice from "./ShareNotice";
@@ -502,11 +504,11 @@ export default function BenchTool() {
       if (ingredient.id.startsWith(CUSTOM_PREFIX) && !customIds.has(ingredient.id)) return false;
       if (!ingredientMatchesFilter(ingredient, filter)) return false;
       if (!normalizedQuery) return true;
-      return `${ingredient.name} ${ingredient.formula} ${ingredient.id}`
+      return `${ingredient.name} ${localizeBenchIngredient(ingredient, locale).name} ${ingredient.formula} ${ingredient.id}`
         .toLowerCase()
         .includes(normalizedQuery);
     });
-  }, [customList, filter, query]);
+  }, [customList, filter, query, locale]);
 
   const totalPct = experiment.parts.reduce((total, part) => total + part.pct, 0);
   const livePH = effectivePH(experiment);
@@ -635,6 +637,13 @@ export default function BenchTool() {
     setCompareVisible(false);
   }
 
+  function tryChange(value: Experiment) {
+    setExperiment(cloneExperiment(value));
+    setSelectedPreset("custom");
+    runExperiment(value);
+    document.getElementById("bench-results-heading")?.scrollIntoView({ block: "start" });
+  }
+
   function loadPreset(id: string) {
     const preset = benchPresets.find((item) => item.id === id);
     if (!preset) return;
@@ -684,7 +693,7 @@ export default function BenchTool() {
   async function findMixes() {
     const pool =
       poolMode === "all"
-        ? allBenchIngredients().map((ingredient) => ingredient.id)
+        ? searchableBenchIngredients().map((ingredient) => ingredient.id)
         : experiment.parts.map((part) => part.id);
     if (pool.length === 0) {
       setOptimizerError(t("bench.optimizerEmptyPool"));
@@ -1266,6 +1275,12 @@ export default function BenchTool() {
               <section className="bench-result-section" aria-label={t("bench.watchExperiment")}>
                 <h3>{t("bench.watchHappen")}</h3>
                 <MixViewer key={runId} scene={scene} resultLabel={result.productLabel} />
+              </section>
+            )}
+            {lastRunExperiment && (
+              <section className="bench-result-section" aria-labelledby="bench-inside-heading">
+                <h3 id="bench-inside-heading">{t("inside.title")}</h3>
+                <SeeInside key={runId} experiment={lastRunExperiment} result={result} onTry={tryChange} />
               </section>
             )}
             <section className="bench-result-section" aria-label={t("ui.testIt")}>

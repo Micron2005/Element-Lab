@@ -2,6 +2,7 @@ import { byId, localizeIngredient, localizeIngredientFormula } from "../ingredie
 import type { Locale } from "../i18n";
 import { BENCH_LIBRARY_TEXT_ES } from "../i18n/data/es/benchLibrary";
 import { CUSTOM_PREFIX } from "./custom";
+import { elementIngredients, elementIngredientText, elementSymbolOf } from "./elementIngredients";
 import type { BenchIngredient, Category, Hazard, Tag, WaterBehavior } from "./types";
 import type { Ingredient } from "../ingredients";
 
@@ -627,7 +628,7 @@ export const benchLibrary: BenchIngredient[] = [
 ];
 
 export const benchById: Record<string, BenchIngredient> = Object.fromEntries(
-  benchLibrary.map((ingredient) => [ingredient.id, ingredient]),
+  [...benchLibrary, ...elementIngredients].map((ingredient) => [ingredient.id, ingredient]),
 );
 
 export function localizeBenchIngredient(
@@ -635,6 +636,8 @@ export function localizeBenchIngredient(
   locale: Locale,
 ): BenchIngredient {
   if (locale !== "es" || ingredient.id.startsWith(CUSTOM_PREFIX)) return ingredient;
+  const symbol = elementSymbolOf(ingredient.id);
+  if (symbol) return { ...ingredient, ...elementIngredientText(symbol, locale) };
   const source = byId[ingredient.id];
   const sourceText = source ? localizeIngredient(source, locale) : undefined;
   const overlay = BENCH_LIBRARY_TEXT_ES[ingredient.id];
@@ -672,5 +675,10 @@ export function customIngredients(): BenchIngredient[] {
 }
 
 export function allBenchIngredients(): BenchIngredient[] {
+  return [...benchLibrary, ...elementIngredients, ...customList];
+}
+
+/** What the mix finder may try. The model gives pure elements no useful effect, so searching them wastes the budget. */
+export function searchableBenchIngredients(): BenchIngredient[] {
   return [...benchLibrary, ...customList];
 }
