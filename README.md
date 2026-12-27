@@ -6,7 +6,7 @@
 
 ![Element explorer simulating a superheavy nucleus](docs/images/elements.jpg)
 
-Mix materials and see what forms, build molecules, or split a nucleus and watch it decay. It's made for students, teachers and anyone curious. Results are computed by simulation models in the code, and the app is clear that they are estimates.
+Mix materials and see what forms, build molecules, or split a nucleus and watch it decay. It's made for makers and anyone curious about how things work. Results are computed by simulation models in the code, and the app is clear that they are estimates.
 
 ## What you can do
 
@@ -17,7 +17,6 @@ Mix materials and see what forms, build molecules, or split a nucleus and watch 
 | [**Lab**](https://element-lab-seven.vercel.app/lab) | Design a material formula and estimate its strength, stretch, tack, cost and safety |
 | [**Elements**](https://element-lab-seven.vercel.app/elements) | Explore binding energy, stability, decay, fission and fusion for known and hypothetical nuclei |
 | [**Chemicals**](https://element-lab-seven.vercel.app/chemicals) | Look up compound properties and hazard classifications from PubChem |
-| [**Assistant**](https://element-lab-seven.vercel.app/assistant) | Ask an AI lab assistant about experiments and results |
 
 ![Lab quests](docs/images/quests.jpg)
 
@@ -44,7 +43,7 @@ npm run dev       # http://localhost:3000
 npm test
 ```
 
-No setup is needed for the simulations. To turn on the assistant, copy `.env.example` to `.env.local` and add an Anthropic or OpenAI API key.
+No setup is needed for the simulations. The AI assistant is switched off for now. To use it, set `ASSISTANT_ENABLED` to `true` in `src/lib/features.ts`, copy `.env.example` to `.env.local` and add an Anthropic or OpenAI API key.
 
 ## Status
 

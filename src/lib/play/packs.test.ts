@@ -65,10 +65,13 @@ describe("quest packs", () => {
     expect(loadPacks()).toEqual([pack]);
   });
 
-  it("accepts optional grade levels while rejecting invalid levels and preserving old packs", () => {
-    const oldPack = sanitizePackContents(contents);
-    expect(oldPack?.pack.level).toBeUndefined();
-    expect(sanitizePackContents({ ...contents, level: "middle" })?.pack.level).toBe("middle");
-    expect(sanitizePackContents({ ...contents, level: "graduate" })).toBeNull();
+  it("still opens packs saved with a grade level, under the same id", () => {
+    const storage = stubStorage();
+    const old = { ...contents, level: "middle" as const };
+    const saved = savePack(old)!;
+    expect(saved.id).not.toBe(packId(contents));
+    storage.setItem(PACKS_KEY, JSON.stringify([saved]));
+    expect(loadPacks()).toEqual([saved]);
+    expect(sanitizePackContents({ ...contents, level: "graduate" })?.pack).not.toHaveProperty("level");
   });
 });

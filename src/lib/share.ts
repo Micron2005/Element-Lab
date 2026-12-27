@@ -1,5 +1,6 @@
 import { INGREDIENTS } from "./ingredients";
 import { benchLibrary } from "./bench/library";
+import { elementIngredients } from "./bench/elementIngredients";
 import { DEFAULT_CONDITIONS } from "./bench/conditions";
 import { parseStoredCustom } from "./bench/custom";
 import { PROJECTILES } from "./nuclearFusion";
@@ -171,7 +172,7 @@ function sanitizeBench(raw: Record<string, unknown>): {
 } {
   const custom = parseStoredCustom(raw.custom);
   const ingredients = new Map<string, BenchIngredient>(
-    [...benchLibrary, ...custom].map(
+    [...benchLibrary, ...elementIngredients, ...custom].map(
       (ingredient): [string, BenchIngredient] => [ingredient.id, ingredient],
     ),
   );

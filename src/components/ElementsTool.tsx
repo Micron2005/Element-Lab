@@ -5,6 +5,7 @@ import { PageIntro, Panel } from "./shared";
 import NucleusViewer from "./NucleusViewer";
 import FusionPanel from "./FusionPanel";
 import QuestBanner from "./QuestBanner";
+import { elementFacts } from "@/lib/inside/elements";
 import { analyzeNucleus, bindingEnergy, stableZ } from "@/lib/nuclear";
 import ShareButton from "./ShareButton";
 import ShareNotice from "./ShareNotice";
@@ -13,6 +14,7 @@ import { nucleusReport } from "@/lib/labReport";
 import { PROJECTILES, fuse } from "@/lib/nuclearFusion";
 import { decodeShare, readShareHash, shareUrl } from "@/lib/share";
 import { Term } from "./Term";
+import PeriodicTable from "./PeriodicTable";
 import { useT } from "./LocaleProvider";
 
 function tickStep(range: number, intervals: number) {
@@ -127,7 +129,14 @@ export default function ElementsTool() {
           onDismiss={() => setShareNotice(null)}
         />
       )}
-      <div className="element-layout">
+      <PeriodicTable
+        onOpenNucleus={(nextZ) => {
+          setZ(nextZ);
+          setN(elementFacts(nextZ, locale).neutrons);
+          document.getElementById("nucleus-lab")?.scrollIntoView({ block: "start" });
+        }}
+      />
+      <div className="element-layout" id="nucleus-lab">
         <div className="stack">
           <Panel title={t("ui.nucleusControls")} subtitle={t("ui.nucleusRange")}>
             <div className="element-controls">

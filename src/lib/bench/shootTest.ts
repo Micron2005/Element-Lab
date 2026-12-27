@@ -1,3 +1,4 @@
+import { isGasElement } from "./elementIngredients";
 import { benchById } from "./library";
 import { jet } from "../physics";
 import type { Experiment, RunResult } from "./types";
@@ -64,7 +65,7 @@ interface KnownPart {
 function knownParts(experiment: Experiment): KnownPart[] {
   const parts = experiment.parts.flatMap((part) => {
     const ingredient = benchById[part.id];
-    if (!ingredient || !Number.isFinite(part.pct) || part.pct <= 0) return [];
+    if (!ingredient || !Number.isFinite(part.pct) || part.pct <= 0 || isGasElement(part.id)) return [];
     return [{ ingredient, pct: part.pct, weight: 0 }];
   });
   const total = parts.reduce((sum, part) => sum + part.pct, 0);

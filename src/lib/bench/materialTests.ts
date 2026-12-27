@@ -1,5 +1,6 @@
 import { fmtTime } from "../formula";
 import { CUSTOM_PREFIX } from "./custom";
+import { WATER_REACTIVE_METAL_IDS } from "./elementIngredients";
 import { benchById, localizeBenchIngredient } from "./library";
 import { fluidFromMix } from "./shootTest";
 import type { BenchIngredient, Experiment, RunResult } from "./types";
@@ -354,7 +355,7 @@ function heatTestCore(
     reversible: null,
   });
   if (result.product === "dangerous") return unsafe();
-  if (parts.some(({ ingredient }) => ingredient.id === "sodium-metal")) {
+  if (parts.some(({ ingredient }) => WATER_REACTIVE_METAL_IDS.includes(ingredient.id))) {
     return unsafe(tr(locale, "bench.model.material.sodiumHeatUnsafe"));
   }
 
@@ -691,7 +692,7 @@ function dissolveTestCore(
       headline: tr(locale, "bench.model.material.unsafe"),
     };
   }
-  if (parts.some(({ ingredient }) => ingredient.id === "sodium-metal")) {
+  if (parts.some(({ ingredient }) => WATER_REACTIVE_METAL_IDS.includes(ingredient.id))) {
     return noChange(
       "unsafe",
       tr(locale, "bench.model.material.sodiumWaterUnsafe"),

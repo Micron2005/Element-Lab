@@ -28,6 +28,7 @@ export type Tag =
   | "thermo-gel"
   | "beta-sheet"
   | "elastomer"
+  | "pure-element"
   | "inert";
 
 export type Hazard = 0 | 1 | 2 | 3;
