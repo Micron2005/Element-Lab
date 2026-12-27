@@ -42,6 +42,14 @@ three time two type value vacuum water warning weak weight what happened partial
 `.trim().split(/\s+/));
 
 const STATIC_ALLOWLIST = new Set(`
+.build.json
+left:%;top:%
+[role=tab]
+./worker.ts
+https://www.3dprintergear.com.au/assets/files/technical-data-sheet%20(1).pdf
+https://www.azom.com/article.aspx?ArticleID=6117
+https://www.azom.com/properties.aspx?ArticleID=965
+No shape for
 Science Lab S·LAB
 elementlab.prefs elementlab.daily elementlab.packs elementlab.progress elementlab.bench.cartridgeB lang
 use client use strict

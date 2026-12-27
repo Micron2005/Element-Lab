@@ -8,7 +8,7 @@ import { resolveDesign, HOME } from "./resolve";
 import { buildDesign, meshOf, trackShapes } from "./shape";
 import { STARTERS, starter } from "./starters";
 import { makeStl, printPose } from "./stl";
-import { BUILD_KEY, change, leaveMix, listDesigns, loadDesign, MAX_DESIGNS, redo, saveDesign, startHistory, takeMix, undo } from "./store";
+import { BUILD_KEY, change, clearMix, leaveMix, listDesigns, loadDesign, MAX_DESIGNS, peekMix, redo, saveDesign, startHistory, undo } from "./store";
 import { AXES, type Design } from "./types";
 
 const shelf = (limit = Infinity) => {
@@ -81,8 +81,9 @@ describe("keeping designs", () => {
   it("hands a Bench mix over once", () => {
     const store = shelf();
     expect(leaveMix(store, make().mixes[0])).toBe(true);
-    expect(takeMix(store)?.name).toBe("Glue");
-    expect(takeMix(store)).toBeNull();
+    expect(peekMix(store)?.name).toBe("Glue");
+    clearMix(store);
+    expect(peekMix(store)).toBeNull();
   });
   it("undoes and redoes, joining quick typing into one step", () => {
     const [a, b, c, d] = [make(), make(), make(), make()];

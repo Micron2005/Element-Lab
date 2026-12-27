@@ -1,0 +1,381 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { changeUnit, cleanDesign, fromFile, LIMITS, toFile } from "@/lib/build/clean";
+import { newDesign, newId } from "@/lib/build/doc";
+import { addPart, patchPart } from "@/lib/build/edits";
+import { startEngine, type Engine, type Shapes } from "@/lib/build/engine";
+import type { Fix } from "@/lib/build/fix";
+import { makeSay } from "@/lib/build/format";
+import { MATERIALS, isMaterial } from "@/lib/build/materials";
+import { MIX, stockOf } from "@/lib/build/mixes";
+import { STARTER_KINDS } from "@/lib/build/parts";
+import { resolveDesign } from "@/lib/build/resolve";
+import { STARTERS, starter } from "@/lib/build/starters";
+import { makeStl, printPose } from "@/lib/build/stl";
+import {
+  BUILD_KEY, BUILD_MIX_KEY, BUILD_OPEN_KEY, change, clearMix, deleteDesign, listDesigns, loadDesign, peekMix, redo, saveDesign, startHistory, undo,
+  type History, type SaveResult,
+} from "@/lib/build/store";
+import { runTest } from "@/lib/build/tests";
+import type { Design, Msg, QuickKind, SavedMix, TestId, Vec } from "@/lib/build/types";
+import { decodeShare, encodeShare, MAX_ENCODED_LENGTH, readShareHash, type SharePayload } from "@/lib/share";
+import { useT } from "../LocaleProvider";
+import ShareButton from "../ShareButton";
+import BuildView from "./BuildView";
+import type { ScenePart } from "./scene";
+import SizesPanel from "./SizesPanel";
+import StepsPanel, { type Chosen, type Edit } from "./StepsPanel";
+import TestsPanel, { isWaiting } from "./TestsPanel";
+
+interface Opening {
+  design: Design;
+  notice: { key: string; name?: string; bad?: boolean } | null;
+  test: TestId;
+  /** The part to show first, when it is not the first one. */
+  part?: string;
+}
+
+const first = (design: Design, id?: string): Chosen => {
+  const part = design.parts.find((item) => item.id === id) ?? design.parts[0];
+  return { part: part?.id ?? "", step: part?.steps[0]?.id ?? "" };
+};
+const openingTest = (design: Design): TestId => (design.parts.some((part) => ["bar", "plate", "bracket"].includes(part.steps[0]?.kind)) || !design.parts.length ? "load" : design.parts.some((part) => part.steps[0]?.kind === "nozzle" || part.steps[0]?.kind === "tank") ? "pressure" : "make");
+
+/** Puts a Bench mix into a design, starting a fitting one when there is nothing to put it in. */
+function withMix(design: Design, mix: SavedMix, say: (key: string) => string): Opening {
+  if (design.mixes.length >= LIMITS.mixes) return { design, notice: { key: "build.opened.mixesFull", bad: true }, test: openingTest(design) };
+  if (mix.use === "fluid") {
+    const base = design.parts.length ? design : { ...starter("bottle", say), mixes: design.mixes };
+    return { design: { ...base, mixes: [...base.mixes, mix], tests: { ...base.tests, spray: { ...base.tests.spray, fluid: MIX + mix.id } } }, notice: { key: "build.opened.fluid", name: mix.name }, test: "spray" };
+  }
+  // Always a new bar of its own: a mix must not quietly replace the material of a part already there.
+  const made = design.parts.length < LIMITS.parts ? addPart({ ...design, mixes: [...design.mixes, mix] }, "bar", mix.name) : null;
+  if (!made) return { design: { ...design, mixes: [...design.mixes, mix] }, notice: { key: "build.opened.material", name: mix.name }, test: "load" };
+  const next = patchPart(made.design, made.part.id, { material: MIX + mix.id, making: "moulded" });
+  return { design: { ...next, tests: { ...next.tests, load: { ...next.tests.load, part: made.part.id, staysOn: false, kg: 0.5 } } }, notice: { key: "build.opened.material", name: mix.name }, test: "load", part: made.part.id };
+}
+
+function open(say: (key: string) => string): Opening {
+  const blank = newDesign(say("build.untitled"));
+  try {
+    const link = readShareHash(window.location.hash);
+    if (link !== null) {
+      const payload = decodeShare(link)?.payload;
+      if (payload?.kind === "build") {
+        const design = { ...payload.design, id: newId() };
+        return { design, notice: { key: "build.opened.link" }, test: openingTest(design) };
+      }
+      return { design: blank, notice: { key: "build.opened.badLink", bad: true }, test: "load" };
+    }
+    const last = window.localStorage.getItem(BUILD_OPEN_KEY);
+    const design = (last && loadDesign(window.localStorage, last)) || blank;
+    const mix = peekMix(window.localStorage);
+    return mix ? withMix(design, mix, say) : { design, notice: null, test: openingTest(design) };
+  } catch {
+    return { design: blank, notice: null, test: "load" };
+  }
+}
+
+function download(name: string, content: BlobPart, type: string) {
+  const url = URL.createObjectURL(new Blob([content], { type }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+const fileName = (name: string, end: string) => `${name.normalize("NFKD").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "").toLowerCase() || "design"}${end}`;
+
+export default function BuildDesk() {
+  const { locale, t } = useT();
+  const [opening] = useState(() => open(t));
+  const [history, setHistory] = useState<History>(() => startHistory(opening.design));
+  const design = history.now;
+  const [chosen, setChosen] = useState<Chosen>(() => first(opening.design, opening.part));
+  const [test, setTest] = useState<TestId>(opening.test);
+  const [notice, setNotice] = useState(opening.notice);
+  const [shapes, setShapes] = useState<Shapes | null>(null);
+  const [fault, setFault] = useState("");
+  const [picking, setPicking] = useState(false);
+  const [saved, setSaved] = useState<{ design: Design | null; how: SaveResult }>({ design: opening.notice ? null : opening.design, how: "saved" });
+  const [elsewhere, setElsewhere] = useState(false);
+  const engine = useRef<Engine | null>(null);
+
+  const say = useMemo(() => makeSay(t, locale === "es" ? "es" : "en-US", design.unit), [t, locale, design.unit]);
+  const resolved = useMemo(() => resolveDesign(design), [design]);
+  const edit: Edit = useCallback((make, tag = "") => setHistory((now) => change(now, make(now.now), tag, Date.now())), []);
+  const openDesign = useCallback((next: Design) => {
+    setHistory(startHistory(next));
+    setChosen(first(next));
+    setTest(openingTest(next));
+    setPicking(false);
+    setElsewhere(false);
+  }, []);
+
+  // A mix or a link is taken once: a reload must not add it again.
+  useEffect(() => {
+    clearMix(window.localStorage);
+    if (readShareHash(window.location.hash) !== null) window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    const other = (event: StorageEvent) => {
+      if (event.key === BUILD_MIX_KEY && event.newValue) {
+        const mix = peekMix(window.localStorage);
+        clearMix(window.localStorage);
+        if (mix) setHistory((now) => {
+          const next = withMix(now.now, mix, t);
+          return change(now, next.design, "", Date.now());
+        });
+        if (mix) setNotice({ key: `build.opened.${mix.use}`, name: mix.name });
+      }
+      if (event.key === BUILD_KEY) setElsewhere(true);
+    };
+    window.addEventListener("storage", other);
+    return () => window.removeEventListener("storage", other);
+  }, [t]);
+
+  useEffect(() => {
+    if (saved.design === design || (!design.parts.length && saved.design === null)) return;
+    const timer = window.setTimeout(() => setSaved({ design, how: safeSave(design) }), 400);
+    return () => window.clearTimeout(timer);
+  }, [design, saved]);
+  // Closing the page inside that moment must not lose the last change.
+  useEffect(() => {
+    const leave = () => { if (saved.design !== design && design.parts.length) safeSave(design); };
+    window.addEventListener("pagehide", leave);
+    return () => {
+      window.removeEventListener("pagehide", leave);
+    };
+  }, [design, saved]);
+
+  useEffect(() => {
+    let made: Engine | null = null;
+    try {
+      made = startEngine(setShapes, setFault);
+    } catch (error) {
+      queueMicrotask(() => setFault(String(error)));
+    }
+    engine.current = made;
+    return () => {
+      made?.stop();
+      engine.current = null;
+    };
+  }, []);
+  const needContacts = test === "fit";
+  useEffect(() => {
+    if (design.parts.length) engine.current?.build(design, needContacts);
+  }, [design, needContacts]);
+
+  // Another tab changed something: only worth a word when it was this design.
+  const otherVersion = useMemo(() => {
+    if (!elsewhere) return null;
+    const theirs = loadDesign(window.localStorage, design.id);
+    return theirs && JSON.stringify(theirs) !== JSON.stringify(design) ? theirs : null;
+  }, [elsewhere, design]);
+
+  const contacts = shapes?.design === design ? shapes.contacts : null;
+  const report = useMemo(() => runTest(design, test, contacts, resolved), [design, test, contacts, resolved]);
+  const errors = useMemo(() => {
+    const out: Record<string, Msg> = {};
+    for (const part of shapes?.parts ?? []) Object.assign(out, part.errors);
+    const live = new Set(design.parts.flatMap((part) => part.steps.map((step) => step.id)));
+    for (const id of Object.keys(out)) if (!live.has(id)) delete out[id];
+    for (const part of resolved.parts) Object.assign(out, part.errors);
+    return out;
+  }, [shapes, design, resolved]);
+  const volumes = useMemo(() => new Map((shapes?.parts ?? []).map((part) => [part.id, part.volume])), [shapes]);
+  const sceneParts = useMemo<ScenePart[]>(() => (shapes?.parts ?? []).flatMap((shape) => {
+    const part = resolved.byId.get(shape.id);
+    if (!part || !shape.mesh.triangles.length) return [];
+    const material = part.part.material;
+    return [{ id: shape.id, key: shape.key, mesh: shape.mesh, pose: part.pose, see: !part.part.hidden, colour: isMaterial(material) ? MATERIALS[material].colour : stockOf(design, part.part)?.colour ?? "#c79be0" }];
+  }), [shapes, resolved, design]);
+  const marked = report.verdict === "fail" ? report.findings.filter((item) => item.level === "fail" && item.place).sort((a, b) => (b.used ?? 0) - (a.used ?? 0))[0] : undefined;
+  const mark: Vec | null = marked?.place ?? null;
+
+  const link = useMemo(() => encodeShare({ v: 1, kind: "build", design }), [design]);
+  const share = useCallback((): SharePayload => ({ v: 1, kind: "build", design }), [design]);
+  const total = useMemo(() => {
+    let grams = 0;
+    for (const part of design.parts) {
+      const density = stockOf(design, part)?.density;
+      const volume = volumes.get(part.id);
+      if (part.hidden) continue;
+      if (!density || volume === undefined) return null;
+      grams += (volume / 1000) * density;
+    }
+    return grams;
+  }, [design, volumes]);
+
+  function add(kind: QuickKind) {
+    const made = addPart(design, kind, t(`build.kind.${kind}`));
+    edit(() => made.design);
+    setChosen({ part: made.part.id, step: made.part.steps[0].id });
+    if (!design.parts.length) setTest(openingTest(made.design));
+    setPicking(false);
+  }
+  function pickPart(id: string) {
+    setChosen({ part: id, step: design.parts.find((part) => part.id === id)?.steps[0]?.id ?? "" });
+  }
+  const current: Chosen = design.parts.some((part) => part.id === chosen.part) ? chosen : first(design);
+  const saving = saved.design !== design && design.parts.length > 0;
+
+  const picker = (
+    <ul className="build-picker">
+      {STARTER_KINDS.map((kind) => (
+        <li key={kind}><button type="button" disabled={design.parts.length >= LIMITS.parts} onClick={() => add(kind)}><strong>{t(`build.kind.${kind}`)}</strong><span>{t(`build.kind.${kind}.for`)}</span></button></li>
+      ))}
+    </ul>
+  );
+
+  return (
+    <div className="build">
+      {notice && (
+        <div className={`share-banner${notice.bad ? " share-banner-invalid" : ""}`} role="status">
+          <div className="share-banner-copy"><p>{t(notice.key, { name: notice.name ?? "" })}</p></div>
+          <button type="button" className="share-banner-close" aria-label={t("build.dismiss")} onClick={() => setNotice(null)}><span aria-hidden="true">×</span></button>
+        </div>
+      )}
+      {otherVersion && (
+        <div className="share-banner" role="status">
+          <div className="share-banner-copy"><p>{t("build.save.elsewhere")}</p></div>
+          <button type="button" className="button button-secondary share-banner-action" onClick={() => openDesign(otherVersion)}>{t("build.save.useOther")}</button>
+          <button type="button" className="share-banner-close" aria-label={t("build.dismiss")} onClick={() => setElsewhere(false)}><span aria-hidden="true">×</span></button>
+        </div>
+      )}
+      {fault && <p className="build-problem build-problem-box" role="alert">{t("build.fault.shapes", { detail: fault })}</p>}
+
+      {design.parts.length > 0 && (
+        <div className="build-bar">
+          <div className="build-field build-bar-name">
+            <label htmlFor="build-name">{t("build.name")}</label>
+            <input id="build-name" className="input" value={design.name} maxLength={LIMITS.name} autoComplete="off" onChange={(event) => edit((now) => ({ ...now, name: event.target.value }), "name")} />
+          </div>
+          <div className="build-field">
+            <label htmlFor="build-unit">{t("build.unit.choose")}</label>
+            <select id="build-unit" className="select" value={design.unit} onChange={(event) => edit((now) => changeUnit(now, event.target.value === "in" ? "in" : "mm"))}>
+              <option value="mm">{t("build.unit.mm")}</option>
+              <option value="in">{t("build.unit.in")}</option>
+            </select>
+          </div>
+          <button type="button" className="button button-primary" aria-expanded={picking} onClick={() => setPicking(!picking)}>{t(picking ? "build.add.close" : "build.add")}</button>
+          <button type="button" className="button button-secondary" disabled={!history.past.length} onClick={() => setHistory(undo)}>{t("build.undo")}</button>
+          <button type="button" className="button button-secondary" disabled={!history.future.length} onClick={() => setHistory(redo)}>{t("build.redo")}</button>
+          <span className={`build-saved${saved.how === "saved" ? "" : " is-bad"}`} role="status">{saving ? t("build.saving") : saved.how === "saved" ? t("build.saved") : t(`build.save.${saved.how}`)}</span>
+        </div>
+      )}
+      {picking && design.parts.length > 0 && <section className="panel" aria-label={t("build.add")}>{picker}</section>}
+
+      {design.parts.length === 0 ? (
+        <section className="panel build-start" aria-labelledby="build-start-title">
+          <h2 id="build-start-title">{t("build.start.title")}</h2>
+          <p>{t("build.start.copy")}</p>
+          {picker}
+          <h3>{t("build.start.examples")}</h3>
+          <ul className="build-picker">
+            {STARTERS.map((id) => <li key={id}><button type="button" onClick={() => openDesign({ ...starter(id, t), mixes: design.mixes })}><strong>{t(`build.starter.${id}`)}</strong><span>{t(`build.starter.${id}.copy`)}</span></button></li>)}
+          </ul>
+        </section>
+      ) : (
+        <>
+          <div className="build-layout">
+            <div className="build-middle">
+              <BuildView parts={sceneParts} selected={current.part} onSelect={pickPart} mark={mark} sags={marked?.id === "droop"} working={shapes?.design !== design && !fault} unit={design.unit} />
+              <a className="build-jump" href="#build-tests"><span>{t("build.test.title")}: {t(`build.test.${test}`)}</span>{!isWaiting(report) && <span className={`badge ${report.verdict === "pass" ? "badge-good" : report.verdict === "fail" ? "badge-bad" : "badge-warn"}`}>{t(`build.test.verdict.${report.verdict}`)}</span>}</a>
+              {total !== null && design.parts.length > 1 && <p className="build-hint">{t("build.part.weight")}: {say(total >= 1000 ? { key: "build.unit.kg", vars: { n: total / 1000 } } : { key: "build.unit.g", vars: { n: total } })}</p>}
+            </div>
+            <div className="build-side">
+            <SizesPanel design={design} resolved={resolved} errors={errors} chosen={current} onChoose={setChosen} edit={edit} say={say} volumes={volumes} />
+            <StepsPanel design={design} resolved={resolved} errors={errors} chosen={current} onChoose={setChosen} edit={edit} say={say} />
+            </div>
+          </div>
+          <TestsPanel design={design} resolved={resolved} test={test} onTest={setTest} report={report} edit={edit} say={say} onFix={(fix: Fix) => edit(() => fix.design)} />
+        </>
+      )}
+
+      <Files design={design} shapes={shapes} onOpen={openDesign} onNew={() => openDesign(newDesign(t("build.untitled")))} saved={saved.design}>
+        {design.parts.length > 0 && <ShareButton build={share} label={t("build.share")} disabledReason={link.length > MAX_ENCODED_LENGTH ? t("build.share.long") : undefined} />}
+      </Files>
+    </div>
+  );
+}
+
+function safeSave(design: Design): SaveResult {
+  try {
+    return saveDesign(window.localStorage, design, Date.now());
+  } catch {
+    return "blocked";
+  }
+}
+
+function Files({ design, shapes, onOpen, onNew, saved, children }: { design: Design; shapes: Shapes | null; onOpen: (design: Design) => void; onNew: () => void; saved: Design | null; children: React.ReactNode }) {
+  const { t } = useT();
+  const [problem, setProblem] = useState(false);
+  const [sure, setSure] = useState("");
+  const [gone, setGone] = useState(0);
+  // Read again after each save or delete.
+  const list = useMemo(() => {
+    void saved;
+    void gone;
+    try {
+      return listDesigns(window.localStorage);
+    } catch {
+      return [];
+    }
+  }, [saved, gone]);
+  const resolved = useMemo(() => resolveDesign(design), [design]);
+  const ready = shapes?.design === design ? shapes.parts.filter((part) => part.mesh.triangles.length) : [];
+
+  async function upload(file: File | undefined) {
+    if (!file) return;
+    const found = file.size > 2_000_000 ? null : fromFile(await file.text().catch(() => ""));
+    setProblem(!found);
+    if (found) onOpen(list.some((item) => item.id === found.id) ? { ...found, id: newId() } : found);
+  }
+
+  return (
+    <section className="panel build-files" aria-labelledby="build-files-title">
+      <h2 id="build-files-title">{t("build.files")}</h2>
+      <div className="build-row">
+        {design.parts.length > 0 && <button type="button" className="button button-secondary" onClick={onNew}>{t("build.files.new")}</button>}
+        {design.parts.length > 0 && <button type="button" className="button button-secondary" onClick={() => download(fileName(design.name, ".build.json"), toFile(design), "application/json")}>{t("build.files.download")}</button>}
+        <label className="button button-secondary build-upload"><input type="file" accept=".json,application/json" onChange={(event) => { void upload(event.target.files?.[0]); event.target.value = ""; }} />{t("build.files.upload")}</label>
+        {children}
+      </div>
+      {problem && <p className="build-problem" role="alert">{t("build.files.bad")}</p>}
+      {design.parts.length > 0 && (
+        <>
+          <div className="build-row">
+            {ready.map((shape) => {
+              const part = resolved.byId.get(shape.id)!;
+              return <button key={shape.id} type="button" className="button button-secondary" onClick={() => download(fileName(part.part.name, ".stl"), makeStl([{ mesh: shape.mesh, pose: printPose(part.part.making === "printed" ? part.part.up : "z") }], true), "model/stl")}>{t("build.files.stl", { name: part.part.name })}</button>;
+            })}
+            {ready.length > 1 && <button type="button" className="button button-secondary" onClick={() => download(fileName(design.name, ".stl"), makeStl(ready.filter((shape) => !resolved.byId.get(shape.id)!.part.hidden).map((shape) => ({ mesh: shape.mesh, pose: resolved.byId.get(shape.id)!.pose }))), "model/stl")}>{t("build.files.stlAll")}</button>}
+          </div>
+          <p className="build-hint">{t("build.files.stlNote")}</p>
+        </>
+      )}
+      <h3>{t("build.files.mine")}</h3>
+      {list.length === 0 ? <p className="build-hint">{t("build.files.none")}</p> : (
+        <ul className="build-list">
+          {list.map((item) => (
+            <li key={item.id}>
+              <button type="button" className="button button-secondary" disabled={item.id === design.id} onClick={() => {
+                const found = loadDesign(window.localStorage, item.id);
+                if (found) onOpen(cleanDesign(found) ?? found);
+                else setProblem(true);
+              }}>{t("build.files.open", { name: item.name })}{item.id === design.id ? ` (${t("build.files.now")})` : ""}</button>
+              {item.id !== design.id && (
+                <button type="button" className="button button-secondary" aria-label={sure === item.id ? `${t("build.files.confirm")}: ${item.name}` : t("build.files.delete", { name: item.name })} onBlur={() => setSure("")} onClick={() => {
+                  if (sure !== item.id) return setSure(item.id);
+                  deleteDesign(window.localStorage, item.id);
+                  setSure("");
+                  setGone(gone + 1);
+                }}>{sure === item.id ? t("build.files.confirm") : "×"}</button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}

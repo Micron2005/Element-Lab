@@ -86,7 +86,7 @@ export function testLoad(design: Design, resolved: Resolved): LoadReport {
 const worldOf = (target: ResolvedPart, step: ResolvedStep, p: Vec): Vec => applyPose(target.pose, applyPose(step.pose, p));
 
 function finish(design: Design, target: ResolvedPart, stock: Stock, named: Msg, checks: LoadCheck[], notes: Msg[], ownUsed: number): LoadReport {
-  const { kg, margin, staysOn } = design.tests.load;
+  const { kg, staysOn } = design.tests.load;
   const worst = checks.reduce((a, b) => (b.used > a.used ? b : a));
   const passes = worst.used <= 1 + 1e-9;
   // Everything grows in step with the load, apart from the share the part's own weight takes.
@@ -183,7 +183,7 @@ function bracket(design: Design, target: ResolvedPart, stock: Stock, named: Msg)
   const down = applyRotation(invert(compose(target.pose, step.pose)).r, [0, 0, -1]);
   // The arm carries weight on its inner face, so the back rises above it.
   if (down[2] > -0.999) return { ...unknown("build.load.bracketUp", { part: named }, target.id), target };
-  const { arm, height, width, thick: t, corner, screw } = step.v;
+  const { arm, width, thick: t, corner, screw } = step.v;
   const reach = arm - t;
   if (reach < MIN_SLENDER * t) return { ...unknown("build.load.stubby", { part: named, times: MIN_SLENDER }, target.id), target };
 

@@ -14,7 +14,6 @@ type Raw = Record<string, unknown>;
 const isRaw = (value: unknown): value is Raw => typeof value === "object" && value !== null && !Array.isArray(value);
 const list = (value: unknown, most: number): Raw[] => (Array.isArray(value) ? value.filter(isRaw).slice(0, most) : []);
 const text = (value: unknown, most: number, fallback = ""): string =>
-  // eslint-disable-next-line no-control-regex
   (typeof value === "string" ? value.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, "").slice(0, most) : fallback);
 const size = (value: unknown, fallback = ""): string => (typeof value === "number" && Number.isFinite(value) ? tidy(value) : text(value, LIMITS.text, fallback));
 const isId = (value: unknown): value is string => typeof value === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(value);

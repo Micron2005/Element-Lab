@@ -28,7 +28,7 @@ function parse(text: string, lookup: (name: string) => number): number {
       if (tokens[at++] !== ")") fail("build.expr.bracket");
     } else if (/^[\d.]/.test(token) && token !== ".") value = Number(token);
     else if (/^[A-Za-z_]/.test(token)) value = lookup(token);
-    else return fail("build.expr.unexpected", { what: token });
+    else return fail("build.expr.unexpected", { found: token });
     depth -= 1;
     return value;
   }
@@ -49,7 +49,7 @@ function parse(text: string, lookup: (name: string) => number): number {
   }
 
   const value = sum();
-  if (at < tokens.length) fail("build.expr.unexpected", { what: tokens[at] });
+  if (at < tokens.length) fail("build.expr.unexpected", { found: tokens[at] });
   return value;
 }
 

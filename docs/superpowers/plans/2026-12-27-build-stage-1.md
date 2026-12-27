@@ -49,16 +49,16 @@ resolved design. Fit uses the worker. The 3D view (three.js) only draws meshes a
 
 ## Tasks
 
-- [ ] **1. Proof.** Worker + wasm load from a production build. Test: Playwright opens the page and reads a volume.
-- [ ] **2. Sizes.** `evaluate(text, names) -> {value} | {error}`; `resolveNames`. Tests: `wall * 2`, brackets, unary minus, unknown name, loop, `1/0`, empty, `1e999`.
-- [ ] **3. Parts and shapes.** `resolveDesign(design) -> ResolvedDesign`; `buildDesign(module, resolved)`. Tests: exact volume of each kind within 0.2 %, seat follows the tube, hole outside the part is an error, a part cannot use itself, 50 steps under 100 ms.
-- [ ] **4. Materials and making.** `strengthOf(material, making)`; `checkMaking`. Tests: every pair has numbers and a source; 6061 moulded becomes A356; closed tank cut fails.
-- [ ] **5. Pressure.** `testPressure`. Tests: thick cylinder against Lamé, thin limit `pr/t`, sphere, flat plate, cap push-off, layer direction, port, unsealed, attack, TPU and wood refused.
-- [ ] **6. Load.** `testLoad`. Tests: six beam cases by hand, bracket, hole, layer direction, stubby bar refused.
-- [ ] **7. Spray.** `testSpray` (best shot, wanted shot). Tests: the owner's mussel mix, unknown thickness, thin fast fluid uses turbulent friction, best shot never above safe pressure.
-- [ ] **8. Fit and fixes.** `testFit`; `suggestFixes`. Tests: every offered fix passes when run again.
-- [ ] **9. Saving.** Store, files, undo, units, STL, share link. Tests: round trip, 50 limit, full store, bad files, inches to mm keeps formulas only when still right, STL volume equals shape volume.
-- [ ] **10. Page.** Steps, sizes, view, tests, starters, reports. Browser check at 390 and 1280 px, EN and ES, with and without WebGL.
-- [ ] **11. Bench link.** "Use in Build" as fluid or material, with the reason when refused.
-- [ ] **12. Atoms.** PLA, PETG, ABS, polycarbonate, TPU, acrylic, austenite shapes; Look inside from the material panel.
+- [x] **1. Proof.** Worker + wasm load from a production build. Test: Playwright opens the page and reads a volume.
+- [x] **2. Sizes.** `evaluate(text, names) -> {value} | {error}`; `resolveNames`. Tests: `wall * 2`, brackets, unary minus, unknown name, loop, `1/0`, empty, `1e999`.
+- [x] **3. Parts and shapes.** `resolveDesign(design) -> ResolvedDesign`; `buildDesign(module, resolved)`. Tests: exact volume of each kind within 0.2 %, seat follows the tube, hole outside the part is an error, a part cannot use itself, 50 steps under 100 ms.
+- [x] **4. Materials and making.** `strengthOf(material, making)`; `checkMaking`. Tests: every pair has numbers and a source; 6061 moulded becomes A356; closed tank cut fails.
+- [x] **5. Pressure.** `testPressure`. Tests: thick cylinder against Lamé, thin limit `pr/t`, sphere, flat plate, cap push-off, layer direction, port, unsealed, attack, TPU and wood refused.
+- [x] **6. Load.** `testLoad`. Tests: six beam cases by hand, bracket, hole, layer direction, stubby bar refused.
+- [x] **7. Spray.** `testSpray` (best shot, wanted shot). Tests: a thick glue mix, unknown thickness, thin fast fluid uses turbulent friction, best shot never above safe pressure.
+- [x] **8. Fit and fixes.** `testFit`; `suggestFixes`. Tests: every offered fix passes when run again.
+- [x] **9. Saving.** Store, files, undo, units, STL, share link. Tests: round trip, 50 limit, full store, bad files, inches to mm keeps formulas only when still right, STL volume equals shape volume.
+- [x] **10. Page.** Steps, sizes, view, tests, starters, reports. Browser check at 390 and 1280 px, EN and ES, with and without WebGL.
+- [x] **11. Bench link.** "Use in Build" as fluid or material, with the reason when refused.
+- [x] **12. Atoms.** PLA, PETG, ABS, polycarbonate, TPU, acrylic, austenite shapes; Look inside from the material panel.
 - [ ] **13. Finish.** Menu, home card, README, ROADMAP, full checks, one fresh reviewer over the branch.

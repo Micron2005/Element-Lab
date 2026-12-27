@@ -18,7 +18,7 @@ each of the others gets its own design first.
 
 1. *Approved:* security update; Bench test settings that stay put.
 2. **Built:** "See inside" teaching panel, and all 118 elements. Grade levels were removed: the app is no longer aimed at schools. The AI assistant is switched off for now (`src/lib/features.ts`).
-3. *Approved, stage 1 in progress:* **Build**: parametric 3D parts from real materials, including ones made on the Bench; weight, cost, load tests; STL.
+3. *Stage 1 built:* **Build**: parametric 3D parts from real materials, including ones made on the Bench; weight, cost, load tests; STL.
    Design: `docs/superpowers/specs/2026-12-27-build-page-design.md`.
 4. **Moving parts and fluids**: gears, springs, valves, pressurised reservoirs, nozzles, bearings. Anything that holds
    or moves a fluid can use one from the Bench: force, range, capacity, and safe pressure for the walls.

@@ -81,15 +81,21 @@ export function leaveMix(shelf: Shelf, mix: SavedMix): boolean {
   }
 }
 
-/** Takes the mix the Bench left, once. */
-export function takeMix(shelf: Shelf): SavedMix | null {
+/** The mix the Bench left. It stays until it is cleared, so reading twice does no harm. */
+export function peekMix(shelf: Shelf): SavedMix | null {
   try {
     const raw = shelf.getItem(BUILD_MIX_KEY);
-    if (!raw) return null;
-    shelf.removeItem(BUILD_MIX_KEY);
-    return cleanDesign({ v: 1, parts: [], mixes: [JSON.parse(raw)] })?.mixes[0] ?? null;
+    return raw ? cleanDesign({ v: 1, parts: [], mixes: [JSON.parse(raw)] })?.mixes[0] ?? null : null;
   } catch {
     return null;
+  }
+}
+
+export function clearMix(shelf: Shelf): void {
+  try {
+    shelf.removeItem(BUILD_MIX_KEY);
+  } catch {
+    // Storage is blocked, so there is nothing to clear.
   }
 }
 

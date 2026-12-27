@@ -20,6 +20,7 @@ export const instant = false;
 const navItems = [
   ["nav.play", "/play"],
   ["nav.bench", "/bench"],
+  ["nav.build", "/build"],
   ["nav.lab", "/lab"],
   ["nav.chemicals", "/chemicals"],
   ["nav.elements", "/elements"],

@@ -190,6 +190,14 @@ def fcc_metal(a, el):
     return crystal(cube(a), [(el, 0, f) for f in FCC], between((0, 0, 0), (a, a, a)), {frozenset((el,)): (a / math.sqrt(2) + 0.1,)})
 
 
+def stainless_steel():
+    """Austenite: iron's roomier pattern, with two chromium atoms and one nickel among fourteen, close to the real mix."""
+    shape = fcc_metal(3.59, "Fe")
+    for index, el in ((1, "Cr"), (6, "Cr"), (11, "Ni")):
+        shape["a"][index][0] = el
+    return shape
+
+
 def bcc_metal(a, el):
     return crystal(cube(a), [(el, 0, (0, 0, 0)), (el, 0, (0.5, 0.5, 0.5))], between((0, 0, 0), (a * 1.0, a * 1.0, a * 1.0)),
                    {frozenset((el,)): (a * math.sqrt(3) / 2 + 0.1,)})
@@ -468,6 +476,14 @@ SHAPES = {
     "hyaluronic-acid": lambda: from_smiles(
         "*O[C@H]1[C@H](O)[C@@H](O)[C@H](O[C@H]2[C@H](O)[C@@H](CO)O[C@@H](*)[C@@H]2NC(C)=O)O[C@@H]1C(=O)[O-]", "chain"),
     "graphene-oxide": lambda: from_smiles("C12OC1c1cc(O)cc3ccc4cc(C(=O)O)cc2c4c13", "piece"),
+    # what built parts are made of
+    "build:pla": lambda: from_smiles("*OC(C)C(=O)OC(C)C(=O)*", "chain"),
+    "build:petg": lambda: from_smiles("*OCCOC(=O)c1ccc(cc1)C(=O)*", "chain"),
+    "build:abs": lambda: from_smiles("*CC(C#N)CC=CCCC(*)c1ccccc1", "chain"),
+    "build:pc": lambda: from_smiles("*Oc1ccc(cc1)C(C)(C)c1ccc(cc1)OC(=O)*", "chain"),
+    "build:tpu": lambda: from_smiles("*OCCCCOC(=O)Nc1ccc(cc1)Cc1ccc(cc1)NC(=O)*", "chain"),
+    "build:acrylic": lambda: from_smiles("*CC(C)(C(=O)OC)CC(C)(*)C(=O)OC", "chain"),
+    "build:stainless": stainless_steel,
     # small molecules
     "genipin": lambda: from_smiles("COC(=O)C1=COC(O)C2C1CC=C2CO"),
     "glutaraldehyde": lambda: from_smiles("O=CCCCC=O"),
