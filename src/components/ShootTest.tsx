@@ -95,6 +95,7 @@ export default function ShootTest({
   const [selectedBId, setSelectedBId] = useState(
     () => allBenchIngredients()[0]?.id ?? "",
   );
+  // A new list on every draw, so it must stay out of the memo below or the page redraws forever.
   const ingredients = allBenchIngredients();
   const singleReport = useMemo(
     () => shootTest(experiment, result, setup, locale),
@@ -145,7 +146,7 @@ export default function ShootTest({
     const shot = mode === "single" ? singleReport : twoPartReport.shot;
     const ingredientSummary = (parts: Part[]) =>
       parts.map((part) => {
-        const ingredient = ingredients.find((item) => item.id === part.id);
+        const ingredient = benchById[part.id];
         const name = ingredient ? localizeBenchIngredient(ingredient, locale).name : part.id;
         return `${name} ${part.pct}%`;
       }).join(", ") || t("bench.test.none");
@@ -192,7 +193,7 @@ export default function ShootTest({
       metrics,
       notes: mode === "single" ? singleReport.notes : twoPartReport.shot?.notes ?? [],
     };
-  }, [mode, setup, experiment.parts, bParts, ratio, ingredients, singleReport, twoPartReport, locale, t]);
+  }, [mode, setup, experiment.parts, bParts, ratio, singleReport, twoPartReport, locale, t]);
 
   useEffect(() => {
     onTestSummary?.(testSummary);
