@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { PageIntro } from "./shared";
 import MoleculeBoard from "./MoleculeBoard";
@@ -24,7 +23,6 @@ import {
   type Stars,
 } from "@/lib/play/quests";
 import { isUnlocked, totalStars } from "@/lib/play/progress";
-import { parseGradeLevel, saveGradeLevel, splitQuestsByLevel, QUEST_MIN_LEVEL, type GradeLevel } from "@/lib/play/levels";
 import {
   awardDaily,
   awardWeekly,
@@ -37,8 +35,6 @@ import { dailyFor, dailyKey, streak } from "@/lib/play/daily";
 import { hasPlayedPack, isoWeekKey, rewardChange, weeklyFor, xpFor, type RewardState } from "@/lib/play/rewards";
 import { Term } from "./Term";
 import { BetaOnly, useBeta } from "./BetaProvider";
-import GradeLevelPicker from "./GradeLevelPicker";
-import { useGradeLevel } from "./useGradeLevel";
 import RewardsPanel from "./RewardsPanel";
 import { KNOWN_MOLECULES } from "@/lib/play/molecule";
 import { compileTemplate, describeTargets, type MixTargets, type QuestTemplate } from "@/lib/play/templates";
@@ -513,9 +509,6 @@ export default function PlayTool() {
   const { locale, t } = useT();
   const { isOn } = useBeta();
   const rewardsOn = isOn("rewards");
-  const gradeLevel = useGradeLevel();
-  const searchParams = useSearchParams();
-  const requestedLevel = parseGradeLevel(searchParams.get("level"));
   const progress = usePlayProgress();
   const dailyProgress = useDailyProgress();
   const weeklyProgress = useWeeklyProgress();
@@ -536,7 +529,6 @@ export default function PlayTool() {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [packTitle, setPackTitle] = useState("");
   const [packAuthor, setPackAuthor] = useState("");
-  const [packLevel, setPackLevel] = useState<GradeLevel | "">("");
   const [packEditorOpen, setPackEditorOpen] = useState(false);
   const [drafts, setDrafts] = useState<QuestTemplate[]>([
     { type: "molecule", moleculeId: KNOWN_MOLECULES[0].id },
@@ -545,10 +537,6 @@ export default function PlayTool() {
   const [openedPackId, setOpenedPackId] = useState<string | null>(null);
   const [shareNotice, setShareNotice] = useState<{ invalid?: boolean; message?: string } | null>(null);
   const [rewardToast, setRewardToast] = useState("");
-
-  useEffect(() => {
-    if (requestedLevel) saveGradeLevel(requestedLevel);
-  }, [requestedLevel]);
 
   useEffect(() => {
     function openPackLink() {
@@ -577,22 +565,16 @@ export default function PlayTool() {
     return () => window.removeEventListener("hashchange", openPackLink);
   }, [t]);
 
-  useEffect(() => {
-    const openedPack = packs.find(({ id }) => id === openedPackId);
-    if (openedPack?.level) saveGradeLevel(openedPack.level);
-  }, [openedPackId, packs]);
-
   const activeSource = activeId
     ? weeklyChallenges.find(({ id }) => id === activeId)?.quest ?? questById(activeId, locale)
     : undefined;
   const active = activeSource ? localizeQuest(activeSource, locale) : undefined;
   const chapterQuests = active ? questsIn(active.chapter, locale) : [];
-  const activeSequence = splitQuestsByLevel(chapterQuests, gradeLevel).visible;
   const builtInActive = active ? QUESTS.some((quest) => quest.id === active.id) : false;
   const nextIndex = active && builtInActive
-    ? activeSequence.findIndex((quest) => quest.id === active.id) + 1
+    ? chapterQuests.findIndex((quest) => quest.id === active.id) + 1
     : -1;
-  const nextQuest = nextIndex > 0 ? activeSequence[nextIndex] : undefined;
+  const nextQuest = nextIndex > 0 ? chapterQuests[nextIndex] : undefined;
   const maxStars = QUESTS.length * 3;
   const todayDaily = today ? dailyFor(today, locale) : null;
   const dailyQuest = todayDaily ? compileTemplate(todayDaily.id, todayDaily.template, locale) : null;
@@ -618,7 +600,6 @@ export default function PlayTool() {
   const normalizedDraft = sanitizePackContents({
     title: packTitle,
     ...(packAuthor.trim() ? { author: packAuthor } : {}),
-    ...(packLevel ? { level: packLevel } : {}),
     quests: drafts,
   });
   const canSave = normalizedDraft !== null;
@@ -660,7 +641,6 @@ export default function PlayTool() {
     setPackEditorOpen(false);
     setPackTitle("");
     setPackAuthor("");
-    setPackLevel("");
     setDrafts([{ type: "molecule", moleculeId: KNOWN_MOLECULES[0].id }]);
     setPackMessage("");
   }
@@ -693,7 +673,6 @@ export default function PlayTool() {
         title={t("play.ui.pageTitle")}
         description={t("play.ui.pageDescription")}
       />
-      <GradeLevelPicker />
       {rewardsOn && (
         <BetaOnly feature="rewards">
           <RewardsPanel xp={currentXp} state={rewardState} />
@@ -802,16 +781,13 @@ export default function PlayTool() {
       {tab !== "free" && !active && (
         <>
           <p className="play-blurb">{CHAPTERS.find((chapter) => chapter.id === tab) ? localizeChapter(CHAPTERS.find((chapter) => chapter.id === tab)!, locale).blurb : ""}</p>
-          {(() => {
-            const allQuests = questsIn(tab, locale);
-            const groups = splitQuestsByLevel(allQuests, gradeLevel);
-            const renderItems = (items: typeof allQuests, sequence: typeof allQuests) => items.map((quest, index) => {
-              const unlocked = isUnlocked(quest.id, progress, sequence);
-              const sequenceIndex = sequence.findIndex(({ id }) => id === quest.id);
+          <ol className="play-quest-list">
+            {questsIn(tab, locale).map((quest, index) => {
+              const unlocked = isUnlocked(quest.id, progress);
               return (
                 <li key={quest.id}>
                   <button type="button" className="play-quest-item" disabled={!unlocked} onClick={() => setActiveId(quest.id)}>
-                    <span className="play-quest-num">{sequenceIndex >= 0 ? sequenceIndex + 1 : index + 1}</span>
+                    <span className="play-quest-num">{index + 1}</span>
                     <span className="play-quest-text">
                       <strong>{quest.title}</strong>
                       <span>{unlocked ? quest.goal : t("ui.playLocked")}</span>
@@ -820,23 +796,8 @@ export default function PlayTool() {
                   </button>
                 </li>
               );
-            });
-            return (
-              <>
-                <ol className="play-quest-list">{renderItems(groups.visible, groups.visible)}</ol>
-                {groups.higher.length > 0 && (
-                  <details className="play-higher-quests">
-                    <summary>{t("play.level.moreAt", {
-                      levels: [...new Set(groups.higher.map(({ id }) => QUEST_MIN_LEVEL[id as keyof typeof QUEST_MIN_LEVEL]))]
-                        .map((level) => t(level === "high" ? "play.level.high" : "play.level.college"))
-                        .join(" / "),
-                    })}</summary>
-                    <ol className="play-quest-list">{renderItems(groups.higher, allQuests)}</ol>
-                  </details>
-                )}
-              </>
-            );
-          })()}
+            })}
+          </ol>
         </>
       )}
 
@@ -847,7 +808,7 @@ export default function PlayTool() {
             <h2 id="packs-title">{t("ui.questPacks")}</h2>
           </div>
         </div>
-        <p className="pack-teacher-note">{t("ui.teacherNote")}</p>
+        <p className="pack-note">{t("ui.packNote")}</p>
         {packs.length === 0 ? (
           <p className="play-blurb">{t("ui.noSavedPacks")}</p>
         ) : (
@@ -861,7 +822,6 @@ export default function PlayTool() {
                   key={pack.id}
                   open={openedPackId === pack.id}
                   onToggle={(event) => {
-                    if (event.currentTarget.open && pack.level) saveGradeLevel(pack.level);
                     setOpenedPackId(event.currentTarget.open ? pack.id : null);
                   }}
                   id={`quest-pack-${pack.id}`}
@@ -960,15 +920,6 @@ export default function PlayTool() {
             <label className="pack-field">
               <span>{t("play.ui.authorOptional")}</span>
               <input className="input" maxLength={40} value={packAuthor} onChange={(event) => setPackAuthor(event.target.value)} />
-            </label>
-            <label className="pack-field">
-              <span>{t("play.level.packLevel")}</span>
-              <select className="input" value={packLevel} onChange={(event) => setPackLevel(event.target.value as GradeLevel | "")}>
-                <option value="">{t("play.level.packNoLevel")}</option>
-                <option value="middle">{t("play.level.middle")}</option>
-                <option value="high">{t("play.level.high")}</option>
-                <option value="college">{t("play.level.college")}</option>
-              </select>
             </label>
           </div>
           <div className="pack-editor-list">

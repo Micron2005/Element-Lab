@@ -5,7 +5,6 @@ import { benchIdForElement } from "@/lib/bench/elementIngredients";
 import { benchById, localizeBenchIngredient } from "@/lib/bench/library";
 import { ELEMENT_COUNT, elementColor, elementFacts, elementLook, elementStructure } from "@/lib/inside/elements";
 import ElementCard from "./ElementCard";
-import GradeLevelPicker from "./GradeLevelPicker";
 import { useT } from "./LocaleProvider";
 import { Panel } from "./shared";
 import Structure3D from "./Structure3D";
@@ -44,7 +43,6 @@ export default function PeriodicTable({ onOpenNucleus }: { onOpenNucleus: (z: nu
           <span>{t("inside.table.search")}</span>
           <input className="input" type="search" value={query} onChange={(event) => search(event.target.value)} />
         </label>
-        <GradeLevelPicker />
       </div>
       <p className="inside-note" role="status">{wanted ? t("inside.table.found", { count: found.length }) : t("inside.table.scroll")}</p>
       <div className="periodic-scroll" role="group" aria-label={t("inside.table.title")}>

@@ -9,7 +9,6 @@ import { savePrefs } from "@/lib/prefs";
 import { useBeta } from "./BetaProvider";
 import { useT } from "./LocaleProvider";
 import { usePrefs } from "./usePrefs";
-import GradeLevelPicker from "./GradeLevelPicker";
 
 function setLocaleCookie(next: Locale) {
   document.cookie = `${LOCALE_COOKIE}=${next}; path=/; max-age=31536000; SameSite=Lax`;
@@ -122,7 +121,6 @@ export default function DisplaySettings() {
             checked={prefs.beginner}
             onChange={() => update({ beginner: !prefs.beginner })}
           />
-          <GradeLevelPicker />
           <Switch
             id="display-contrast-label"
             label={t("display.contrast")}

@@ -5,7 +5,6 @@ import { simulate } from "../bench/simulate";
 import type { Experiment, ReactionEvent, RunResult } from "../bench/types";
 import type { Locale } from "../i18n";
 import { LESSONS_ES, LOOKS_ES, PRODUCT_LESSONS_ES, PRODUCT_LOOKS_ES } from "../i18n/data/es/inside";
-import type { GradeLevel } from "../play/levels";
 import { atomicNumber, elementLook, elementStructure } from "./elements";
 import {
   LESSON_CHANGES, LESSONS_EN, LOOKS_EN, PRODUCT_LESSONS_EN, PRODUCT_LOOKS_EN,
@@ -65,12 +64,6 @@ export interface Prediction {
   /** Why the reaction stopped, when the model gives a reason. */
   reasons: string[];
   experiment: Experiment;
-}
-
-/** The text for a level: [main text, optional extra]. */
-export function textForLevel(text: Leveled, level: GradeLevel): { main: string; deeper?: string } {
-  if (level === "middle") return { main: text.simple };
-  return level === "college" ? { main: text.standard, deeper: text.deeper } : { main: text.standard };
 }
 
 function presentIds(experiment: Experiment): string[] {

@@ -8,7 +8,7 @@ import { runTests } from "./testHelpers";
 import { simulate } from "../bench/simulate";
 import type { Conditions, Experiment } from "../bench/types";
 import { LESSONS_ES, LOOKS_ES, PRODUCT_LESSONS_ES, PRODUCT_LOOKS_ES } from "../i18n/data/es/inside";
-import { changedExperiment, insideFor, predictChange, textForLevel } from ".";
+import { changedExperiment, insideFor, predictChange } from ".";
 import { ELEMENT_USES, FAMILY_LESSONS_EN, FAMILY_LESSONS_ES, GROUP_12_EN, GROUP_12_ES } from "./elementLessons";
 import { atomicNumber, chargeLabel, ELEMENT_COUNT, elementFacts, elementLesson, elementLook, elementStructure } from "./elements";
 import { LESSON_CHANGES, LESSONS_EN, LOOKS_EN, PRODUCT_LESSONS_EN, PRODUCT_LOOKS_EN, type LessonId } from "./lessons";
@@ -103,15 +103,6 @@ describe("insideFor", () => {
         if (inside.happened.length) expect(prediction, id).toBeDefined();
       }
     }
-  });
-});
-
-describe("levels", () => {
-  it("gives simple, standard, and standard plus deeper text", () => {
-    const text = { simple: "a", standard: "b", deeper: "c" };
-    expect(textForLevel(text, "middle")).toEqual({ main: "a" });
-    expect(textForLevel(text, "high")).toEqual({ main: "b" });
-    expect(textForLevel(text, "college")).toEqual({ main: "b", deeper: "c" });
   });
 });
 

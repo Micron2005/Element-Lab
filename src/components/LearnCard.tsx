@@ -4,16 +4,12 @@ import { useRouter } from "next/navigation";
 import type { LearnCard as LearnCardData } from "@/lib/play/learn";
 import { ASSISTANT_ENABLED } from "@/lib/features";
 import { useT } from "./LocaleProvider";
-import { useGradeLevel } from "./useGradeLevel";
 
 const HANDOFF_KEY = "elementlab.assistant.handoff";
 
 export default function LearnCard({ card }: { card: LearnCardData }) {
   const router = useRouter();
   const { t } = useT();
-  const level = useGradeLevel();
-  const showMore = level === "middle";
-  const showDeeper = level === "college";
 
   function askLabPartner() {
     localStorage.setItem(
@@ -32,30 +28,15 @@ export default function LearnCard({ card }: { card: LearnCardData }) {
     <section className="play-learn-card" aria-label={t("ui.whatJustMade")}>
       <p className="eyebrow">{t("ui.whatJustMade")}</p>
       <h3>{card.title}</h3>
-      {showMore && <p>{card.simple}</p>}
-      {showMore ? (
-        <details>
-          <summary>{t("play.level.showMore")}</summary>
-          <div className="play-learn-sections">{card.sections.map((section) => (
-            <div key={section.heading}><h4>{t(section.heading)}</h4><p>{section.body}</p></div>
-          ))}</div>
-          <div className="play-learn-uses">
-            <h4>{t("ui.usedFor")}</h4>
-            <ul>{card.usedFor.map((use) => <li key={use}>{use}</li>)}</ul>
-          </div>
-        </details>
-      ) : (
-        <>
-          <div className="play-learn-sections">{card.sections.map((section) => (
-            <div key={section.heading}><h4>{t(section.heading)}</h4><p>{section.body}</p></div>
-          ))}</div>
-          <div className="play-learn-uses">
-            <h4>{t("ui.usedFor")}</h4>
-            <ul>{card.usedFor.map((use) => <li key={use}>{use}</li>)}</ul>
-          </div>
-        </>
-      )}
-      {showDeeper && <details><summary>{t("play.level.goDeeper")}</summary><p>{card.deeper}</p></details>}
+      <p>{card.simple}</p>
+      <div className="play-learn-sections">{card.sections.map((section) => (
+        <div key={section.heading}><h4>{t(section.heading)}</h4><p>{section.body}</p></div>
+      ))}</div>
+      <div className="play-learn-uses">
+        <h4>{t("ui.usedFor")}</h4>
+        <ul>{card.usedFor.map((use) => <li key={use}>{use}</li>)}</ul>
+      </div>
+      <details className="play-learn-deeper"><summary>{t("inside.goDeeper")}</summary><p>{card.deeper}</p></details>
       {ASSISTANT_ENABLED && (
         <button type="button" className="button button-secondary play-learn-ask" onClick={askLabPartner}>
           {t("ui.askPartner")}

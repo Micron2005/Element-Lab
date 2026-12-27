@@ -2,14 +2,16 @@ import { benchLibrary } from "../bench/library";
 import { REACTIONS } from "../bench/reactions";
 import type { Hazard, Product } from "../bench/types";
 import { KNOWN_MOLECULES, type MoleculeId } from "./molecule";
-import { isGradeLevel, type GradeLevel } from "./levels";
 import type { MixTargets, NucleusTargets, QuestTemplate } from "./templates";
+
+type LegacyLevel = "middle" | "high" | "college";
 
 export interface QuestPack {
   id: string;
   title: string;
   author?: string;
-  level?: GradeLevel;
+  /** Only on packs saved while the app had grade levels. It is part of their id, so it is kept but never shown. */
+  level?: LegacyLevel;
   quests: QuestTemplate[];
   createdAt: string;
 }
@@ -17,7 +19,8 @@ export interface QuestPack {
 export interface PackContents {
   title: string;
   author?: string;
-  level?: GradeLevel;
+  /** Only on packs saved while the app had grade levels. It is part of their id, so it is kept but never shown. */
+  level?: LegacyLevel;
   quests: QuestTemplate[];
 }
 
@@ -147,7 +150,7 @@ export function sanitizeQuestTemplate(raw: unknown, dropped = new Set<string>())
 export function sanitizePackContents(raw: unknown): { pack: PackContents; dropped: string[] } | null {
   if (!isRecord(raw) || typeof raw.title !== "string" || !Array.isArray(raw.quests)) return null;
   if (raw.quests.length < 1 || raw.quests.length > MAX_QUESTS) return null;
-  if (raw.level !== undefined && !isGradeLevel(raw.level)) return null;
+  const level = raw.level === "middle" || raw.level === "high" || raw.level === "college" ? raw.level : undefined;
   const title = cleanText(raw.title, 80, true);
   if (!title) return null;
   const author = cleanText(raw.author, 40);
@@ -160,7 +163,7 @@ export function sanitizePackContents(raw: unknown): { pack: PackContents; droppe
     pack: {
       title,
       ...(author ? { author } : {}),
-      ...(raw.level ? { level: raw.level } : {}),
+      ...(level ? { level } : {}),
       quests,
     },
     dropped: [...dropped],

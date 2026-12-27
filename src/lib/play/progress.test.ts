@@ -41,6 +41,7 @@ describe("play progress", () => {
     expect(isUnlocked(moleculeQuests[1].id, noStars)).toBe(false);
     const oneStar = recordStars(moleculeQuests[0].id, 1);
     expect(isUnlocked(moleculeQuests[1].id, oneStar)).toBe(true);
+    expect(isUnlocked(moleculeQuests[5].id, { stars: { [moleculeQuests[5].id]: 1 } })).toBe(true);
   });
 
   it("treats malformed saved JSON as empty progress", () => {

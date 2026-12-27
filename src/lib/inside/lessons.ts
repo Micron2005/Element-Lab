@@ -1,7 +1,7 @@
 import type { Conditions, Product } from "../bench/types";
 import type { ProductStructureId } from "./structures";
 
-/** The same idea at three depths. Middle school sees simple, high school standard, college standard and deeper. */
+/** The same idea at three depths. Simple is always shown; standard and deeper open with "Go deeper". */
 export interface Leveled {
   simple: string;
   standard: string;

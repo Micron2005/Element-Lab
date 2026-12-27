@@ -3,16 +3,15 @@
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import type { Experiment, RunResult } from "@/lib/bench/types";
-import { insideFor, predictChange, textForLevel, type InsideItem, type InsideView, type Prediction } from "@/lib/inside";
+import { insideFor, predictChange, type InsideItem, type InsideView, type Prediction } from "@/lib/inside";
 import { atomicNumber, elementFacts } from "@/lib/inside/elements";
+import type { Leveled } from "@/lib/inside/lessons";
 import { elementsIn, exampleAtom, type StructureKind } from "@/lib/inside/structures";
 import { ASSISTANT_ENABLED } from "@/lib/features";
 import type { MessageKey } from "@/lib/i18n";
 import ElementCard from "./ElementCard";
-import GradeLevelPicker from "./GradeLevelPicker";
 import { useT } from "./LocaleProvider";
 import Structure3D from "./Structure3D";
-import { useGradeLevel } from "./useGradeLevel";
 import "./inside.css";
 
 const KIND_KEYS: Partial<Record<StructureKind, MessageKey>> = {
@@ -33,7 +32,6 @@ export default function SeeInside({
 }) {
   const router = useRouter();
   const { locale, t } = useT();
-  const level = useGradeLevel();
   const built = useMemo((): { view: InsideView; prediction?: Prediction } | null => {
     try {
       const view = insideFor(experiment, result, locale);
@@ -62,15 +60,13 @@ export default function SeeInside({
 
   return (
     <div className="inside" aria-live="off">
-      <GradeLevelPicker />
-
       <section aria-labelledby="inside-what">
         <h4 id="inside-what">{t("inside.what")}</h4>
         {view.dangerous && <p className="inside-danger">{t("inside.danger")}</p>}
         {view.happened.map(({ lessonId, name, partial, reasons, what }) => (
           <div key={lessonId} className="inside-lesson">
             <h5>{name}</h5>
-            <LevelText text={textForLevel(what, level)} />
+            <Explained text={what} />
             {partial && <p className="inside-note">{t("inside.partial")} {reasons.join("; ")}</p>}
           </div>
         ))}
@@ -84,10 +80,10 @@ export default function SeeInside({
         {why.map(({ key, name, text }) => (
           <div key={key} className="inside-lesson">
             {why.length > 1 && <h5>{name}</h5>}
-            <LevelText text={textForLevel(text, level)} />
+            <Explained text={text} />
           </div>
         ))}
-        {!why.length && <LevelText text={textForLevel(view.fallback, level)} />}
+        {!why.length && <Explained text={view.fallback} />}
       </section>
 
       {(view.blocked.length > 0 || result.notModelled.length > 0 || view.unknown.length > 0) && (
@@ -112,8 +108,18 @@ export default function SeeInside({
   );
 }
 
-function LevelText({ text }: { text: { main: string; deeper?: string } }) {
-  return <><p>{text.main}</p>{text.deeper && <p>{text.deeper}</p>}</>;
+function Explained({ text }: { text: Leveled }) {
+  const { t } = useT();
+  return (
+    <>
+      <p>{text.simple}</p>
+      <details className="inside-deeper">
+        <summary>{t("inside.goDeeper")}</summary>
+        <p>{text.standard}</p>
+        <p>{text.deeper}</p>
+      </details>
+    </>
+  );
 }
 
 function Molecules({ items }: { items: InsideItem[] }) {

@@ -4,7 +4,6 @@ import { atomicNumber, chargeLabel, elementFacts, elementLesson } from "@/lib/in
 import { neighborsOf, type Structure } from "@/lib/inside/structures";
 import type { MessageKey } from "@/lib/i18n";
 import { useT } from "./LocaleProvider";
-import { useGradeLevel } from "./useGradeLevel";
 import "./inside.css";
 
 const STATE_KEYS: Record<"solid" | "liquid" | "gas", MessageKey> = {
@@ -31,7 +30,6 @@ export default function ElementCard({
   heading?: "h3" | "h5";
 }) {
   const { locale, t } = useT();
-  const level = useGradeLevel();
   const z = atomicNumber(symbol);
   if (!z) return null;
   const facts = elementFacts(z, locale);
@@ -46,17 +44,13 @@ export default function ElementCard({
     [t("inside.fact.weight"), number(facts.weight)],
   ];
   if (facts.state) rows.push([t("inside.fact.state"), t(STATE_KEYS[facts.state])]);
-  if (level !== "middle") {
-    if (facts.density !== undefined) rows.push([t("inside.fact.density"), `${number(facts.density)} g/cm³`]);
-    if (facts.meltC !== undefined) rows.push([t("inside.fact.melts"), `${number(facts.meltC)} °C`]);
-    if (facts.boilC !== undefined) rows.push([t("inside.fact.boils"), `${number(facts.boilC)} °C`]);
-  }
-  if (level === "college") {
-    rows.push([t("inside.fact.config"), facts.config]);
-    if (facts.electronegativity !== null) rows.push([t("inside.fact.pull"), number(facts.electronegativity)]);
-    if (facts.charges.length) rows.push([t("inside.fact.charges"), facts.charges.map(chargeLabel).join(", ")]);
-    rows.push([t("inside.fact.radius"), `${number(facts.covalentRadius)} Å`]);
-  }
+  if (facts.density !== undefined) rows.push([t("inside.fact.density"), `${number(facts.density)} g/cm³`]);
+  if (facts.meltC !== undefined) rows.push([t("inside.fact.melts"), `${number(facts.meltC)} °C`]);
+  if (facts.boilC !== undefined) rows.push([t("inside.fact.boils"), `${number(facts.boilC)} °C`]);
+  const deeperRows: [string, string][] = [[t("inside.fact.config"), facts.config]];
+  if (facts.electronegativity !== null) deeperRows.push([t("inside.fact.pull"), number(facts.electronegativity)]);
+  if (facts.charges.length) deeperRows.push([t("inside.fact.charges"), facts.charges.map(chargeLabel).join(", ")]);
+  deeperRows.push([t("inside.fact.radius"), `${number(facts.covalentRadius)} Å`]);
 
   return (
     <div className="element-card">
@@ -73,10 +67,18 @@ export default function ElementCard({
         </ul>
       )}
       <p>{lesson.is} {lesson.bonds}</p>
-      {level === "college" && <p>{lesson.deeper}</p>}
       <p>{t("inside.element.where")} {lesson.use}</p>
       {facts.radioactive && <p>{t(symbol === "Bi" ? "inside.element.barelyRadioactive" : "inside.element.radioactive")}</p>}
-      <dl>{rows.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+      <Facts rows={rows} />
+      <details className="inside-deeper">
+        <summary>{t("inside.goDeeper")}</summary>
+        <p>{lesson.deeper}</p>
+        <Facts rows={deeperRows} />
+      </details>
     </div>
   );
+}
+
+function Facts({ rows }: { rows: [string, string][] }) {
+  return <dl>{rows.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>;
 }

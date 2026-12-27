@@ -63,3 +63,7 @@
   .inside-viewer { grid-template-columns: minmax(0, 1fr); }
   .structure3d { width: min(100%, 340px); justify-self: center; }
 }
+
+.inside-deeper summary { min-height: 44px; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; color: var(--accent); font-size: 14px; }
+.inside-deeper summary::before { content: "+"; }
+.inside-deeper[open] > summary::before { content: "−"; }

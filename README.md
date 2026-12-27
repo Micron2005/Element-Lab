@@ -6,7 +6,7 @@
 
 ![Element explorer simulating a superheavy nucleus](docs/images/elements.jpg)
 
-Mix materials and see what forms, build molecules, or split a nucleus and watch it decay. It's made for students, teachers and anyone curious. Results are computed by simulation models in the code, and the app is clear that they are estimates.
+Mix materials and see what forms, build molecules, or split a nucleus and watch it decay. It's made for makers and anyone curious about how things work. Results are computed by simulation models in the code, and the app is clear that they are estimates.
 
 ## What you can do
 

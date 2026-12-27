@@ -1,6 +1,7 @@
 export const insideEn = {
   "inside.title": "See inside",
   "inside.what": "What happened",
+  "inside.goDeeper": "Go deeper",
   "inside.molecules": "The molecules",
   "inside.new": "new",
   "inside.atoms": "The atoms",
@@ -90,6 +91,7 @@ export const insideEn = {
 export const insideEs: Record<keyof typeof insideEn, string> = {
   "inside.title": "Mira por dentro",
   "inside.what": "Qué pasó",
+  "inside.goDeeper": "Profundiza",
   "inside.molecules": "Las moléculas",
   "inside.new": "nuevo",
   "inside.atoms": "Los átomos",
