@@ -1,0 +1,90 @@
+import { ROOM_C, Sim, Unsettled, type Break, type Peak } from "./engine";
+import { graphOf, inputsOf, withInputs, type Input } from "./graph";
+import type { Circuit } from "./types";
+
+/** What one part did during a trial. */
+export interface Seen {
+  /** Largest of each reading, and largest voltage across the first two pins either way round. */
+  most: Record<string, number>;
+  least: Record<string, number>;
+  volts: [number, number];
+  amps: number;
+  peaks: Peak[];
+  /** Where its temperature is heading. */
+  hot: number;
+  hotMax: number;
+}
+export interface Trial {
+  set: [Input, boolean][];
+  parts: Map<string, Seen>;
+  breaks: Break[];
+  /** Average amps out of each supply. */
+  drawn: Map<string, number>;
+  /** False when it was too much work to follow to the end. */
+  finished: boolean;
+}
+
+const SAMPLES = 60;
+
+/** Runs a circuit from switched off, with these switches and sensors as set, and then lets go of them. */
+export function runTrial(circuit: Circuit, set: [Input, boolean][], seconds = 1.2, budget = 60000): Trial {
+  const sim = new Sim(withInputs(circuit, set), Math.max(0.02, seconds / 100));
+  const parts = new Map<string, Seen>(sim.ids.map((id) => [id, { most: {}, least: {}, volts: [0, 0], amps: 0, peaks: [], hot: ROOM_C, hotMax: Infinity }]));
+  const drawn = new Map<string, number>();
+  let finished = true;
+  const look = () => {
+    for (const [id, seen] of parts) {
+      const state = sim.state(id)!;
+      for (const [key, value] of Object.entries(state.read)) {
+        seen.most[key] = Math.max(seen.most[key] ?? -Infinity, value);
+        seen.least[key] = Math.min(seen.least[key] ?? Infinity, value);
+      }
+      const across = (state.volts[0] ?? 0) - (state.volts[1] ?? 0);
+      seen.volts = [Math.min(seen.volts[0], across), Math.max(seen.volts[1], across)];
+      seen.amps = Math.max(seen.amps, Math.abs(state.amps[0] ?? 0));
+    }
+  };
+  try {
+    for (let k = 1; k <= SAMPLES && finished; k += 1) {
+      // Starting up is not how it will run for hours, so heat is judged from the second half.
+      if (k === SAMPLES / 2) sim.measure();
+      const before = sim.steps;
+      finished = sim.run((seconds * k) / SAMPLES, budget);
+      budget -= sim.steps - before;
+      look();
+    }
+    keep(sim, parts);
+    for (const id of sim.ids) drawn.set(id, sim.average(id));
+    // Letting go is when a coil kicks back.
+    if (finished && set.some(([input, on]) => on && input.person)) {
+      sim.update(withInputs(circuit, set.map(([input, on]) => [input, on && !input.person])));
+      sim.measure();
+      finished = sim.run(seconds * 1.2, budget);
+      keep(sim, parts, false);
+    }
+  } catch (error) {
+    if (!(error instanceof Unsettled)) throw error;
+    finished = false;
+  }
+  return { set, parts, breaks: [...sim.breaks], drawn, finished };
+}
+
+function keep(sim: Sim, parts: Map<string, Seen>, heat = true) {
+  for (const [id, seen] of parts) {
+    for (const peak of sim.peaks(id)) {
+      const old = seen.peaks.find((item) => item.id === peak.id && item.pin === peak.pin);
+      if (!old) seen.peaks.push(peak);
+      else if (peak.used > old.used) Object.assign(old, peak);
+    }
+    const warm = heat ? sim.finalTemp(id) : null;
+    if (warm && warm.temp > seen.hot) [seen.hot, seen.hotMax] = [warm.temp, warm.max];
+    else if (warm) seen.hotMax = warm.max;
+  }
+}
+
+/** Ways to set the switches and sensors: all of them for up to four, otherwise none, each alone, and all together. */
+export function combinations(circuit: Circuit): [Input, boolean][][] {
+  const inputs = inputsOf(graphOf(circuit));
+  if (inputs.length <= 4) return Array.from({ length: 2 ** inputs.length }, (_, n) => inputs.map((input, k) => [input, Boolean(n & (1 << k))]));
+  return [inputs.map((input) => [input, false]), ...inputs.map((one) => inputs.map((input): [Input, boolean] => [input, input === one])), inputs.map((input) => [input, true])];
+}

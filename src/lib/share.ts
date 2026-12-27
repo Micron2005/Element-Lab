@@ -7,6 +7,8 @@ import { PROJECTILES } from "./nuclearFusion";
 import type { Part as FormulaPart } from "./formula";
 import { cleanDesign } from "./build/clean";
 import type { Design } from "./build/types";
+import { cleanCircuit } from "./circuit/clean";
+import type { Circuit } from "./circuit/types";
 import { sanitizePackContents } from "./play/packs";
 import type { QuestTemplate } from "./play/templates";
 import type {
@@ -41,6 +43,7 @@ export type SharePayload =
     }
   | { v: 1; kind: "formula"; parts: FormulaPart[] }
   | { v: 1; kind: "build"; design: Design }
+  | { v: 1; kind: "circuit"; circuit: Circuit }
   | { v: 1; kind: "pack"; pack: { title: string; author?: string; quests: QuestTemplate[] } };
 
 const BENCH_TEST_IDS = new Set<BenchTestId>([
@@ -271,6 +274,10 @@ export function decodeShare(
     if (parsed.kind === "build") {
       const design = cleanDesign(parsed.design);
       return design ? { payload: { v: 1, kind: "build", design }, dropped: [] } : null;
+    }
+    if (parsed.kind === "circuit") {
+      const circuit = cleanCircuit(parsed.circuit);
+      return circuit ? { payload: { v: 1, kind: "circuit", circuit }, dropped: [] } : null;
     }
     if (parsed.kind === "pack") {
       const sanitized = sanitizePackContents(parsed.pack);

@@ -1,0 +1,90 @@
+import { partDef, type PartDef, type PinDef } from "./catalog";
+import { findNets } from "./nets";
+import type { Circuit, CircuitPart } from "./types";
+
+export interface Node {
+  part: CircuitPart;
+  def: PartDef;
+  pin: PinDef;
+  ref: string;
+}
+/** The circuit as nets with the parts around them. */
+export interface Graph {
+  circuit: Circuit;
+  parts: { part: CircuitPart; def: PartDef; pins: PinDef[] }[];
+  netOf: (part: string, pin: string) => number | undefined;
+  nets: Node[][];
+}
+
+export function graphOf(circuit: Circuit): Graph {
+  const { of, pins } = findNets(circuit);
+  const nets: Node[][] = pins.map(() => []);
+  const parts = circuit.parts.flatMap((part) => {
+    const def = partDef(part.kind, circuit.own);
+    return def ? [{ part, def, pins: def.pins(part) }] : [];
+  });
+  for (const { part, def, pins: list } of parts) for (const pin of list) {
+    const ref = `${part.id}.${pin.id}`;
+    const net = of.get(ref);
+    if (net !== undefined) nets[net].push({ part, def, pin, ref });
+  }
+  return { circuit, parts, netOf: (part, pin) => of.get(`${part}.${pin}`), nets };
+}
+
+/** Every net that can be reached from these ones by going through parts. */
+export function reach(graph: Graph, from: (number | undefined)[], blocked: { parts?: (part: CircuitPart, def: PartDef) => boolean; nets?: number[] } = {}): Set<number> {
+  const seen = new Set<number>();
+  const todo = from.filter((net): net is number => net !== undefined && !blocked.nets?.includes(net));
+  while (todo.length) {
+    const net = todo.pop()!;
+    if (seen.has(net)) continue;
+    seen.add(net);
+    for (const { part, def } of graph.nets[net]) {
+      if (blocked.parts?.(part, def)) continue;
+      for (const pin of def.pins(part)) {
+        const next = graph.netOf(part.id, pin.id);
+        if (next !== undefined && !seen.has(next) && !blocked.nets?.includes(next)) todo.push(next);
+      }
+    }
+  }
+  return seen;
+}
+
+/** Sources of power: batteries, USB, a bench supply, or a board fed by its own cable. */
+export const supplies = (graph: Graph) => graph.parts.flatMap(({ part, def }) => {
+  if (def.plus && def.minus) return [{ part, plus: graph.netOf(part.id, def.plus), minus: graph.netOf(part.id, def.minus) }];
+  return def.group === "board" && part.options.usb === "yes" ? [{ part, plus: undefined, minus: graph.netOf(part.id, def.minus!) }] : [];
+});
+
+/** Things a person or the world changes, and the two ends to try. */
+export interface Input {
+  part: string;
+  key: string;
+  low: string | number;
+  high: string | number;
+  person: boolean;
+}
+export function inputsOf(graph: Graph): Input[] {
+  return graph.parts.flatMap(({ part, def }): Input[] => {
+    if (def.kind === "button" || def.kind === "switch") return [{ part: part.id, key: "closed", low: "no", high: "yes", person: true }];
+    if (def.kind === "tilt") return [{ part: part.id, key: "tilted", low: "no", high: "yes", person: false }];
+    const ends: Record<string, [string, number, number]> = { ldr: ["light", 1, 10000], ntc: ["celsius", 0, 80], distance: ["cm", 80, 10], hall: ["field", 0, 60] };
+    if (def.group === "own" && def.values.length) return [{ part: part.id, key: "level", low: 0, high: 100, person: false }];
+    const end = ends[def.kind];
+    return end ? [{ part: part.id, key: end[0], low: end[1], high: end[2], person: false }] : [];
+  });
+}
+export function withInputs(circuit: Circuit, set: [Input, boolean][]): Circuit {
+  const parts = circuit.parts.map((part) => {
+    const mine = set.filter(([input]) => input.part === part.id);
+    if (!mine.length) return part;
+    const next = { ...part, values: { ...part.values }, options: { ...part.options } };
+    for (const [input, on] of mine) {
+      const value = on ? input.high : input.low;
+      if (typeof value === "number") next.values[input.key] = value;
+      else next.options[input.key] = value;
+    }
+    return next;
+  });
+  return { ...circuit, parts };
+}

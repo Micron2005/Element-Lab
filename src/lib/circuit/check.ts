@@ -1,0 +1,96 @@
+import type { Node } from "./graph";
+import { graphOf, reach, supplies, type Graph } from "./graph";
+import { msg, type Circuit, type Finding } from "./types";
+
+const DIODES = ["diode", "schottky", "zener"];
+const TRANSISTORS = ["npn", "pnp", "nmos", "pmos"];
+const CONTACTS = ["button", "switch", "relay", "tilt"];
+
+/** A pin that pushes current out or pulls it in by itself. */
+const drives = ({ part, pin }: Node) => pin.role === "out" || (pin.role === "both" && (part.options[pin.id] ?? "read") !== "read");
+
+/** Mistakes that can be seen from the wiring alone, before anything runs. Worst first. */
+export function checkWiring(circuit: Circuit, graph: Graph = graphOf(circuit)): Finding[] {
+  const found: Finding[] = [];
+  const add = (id: string, level: Finding["level"], key: string, vars?: Parameters<typeof msg>[1], more: Partial<Finding> = {}) => found.push({ id, level, text: msg(`circuit.check.${key}`, vars), ...more });
+  if (!circuit.parts.length) return found;
+
+  const sources = supplies(graph);
+  if (!sources.length) add("noPower", "fail", "noPower");
+  for (const { part, plus, minus } of sources) if (plus !== undefined && plus === minus) add(`short:${part.id}`, "fail", "short", { part: { part: part.id } }, { part: part.id });
+
+  graph.nets.forEach((nodes, net) => {
+    const owners = [...new Map(nodes.filter(drives).map((node) => [node.part.id, node])).values()];
+    // Two pins of one board can fight as well.
+    const own = nodes.filter(drives);
+    if (own.length > 1) add(`fight:${net}`, "fail", "fight", { a: { part: own[0].part.id, pin: own[0].pin.id }, b: { part: own[1].part.id, pin: own[1].pin.id } }, { part: owners[0].part.id });
+    const gives = nodes.filter((node) => node.pin.role === "give");
+    if (gives.length > 1) add(`twoSupplies:${net}`, "warn", "twoSupplies", { a: { part: gives[0].part.id }, b: { part: gives[1].part.id } }, { part: gives[0].part.id });
+    if (gives.length && own.length) add(`fight:${net}`, "fail", "fight", { a: { part: own[0].part.id, pin: own[0].pin.id }, b: { part: gives[0].part.id, pin: gives[0].pin.id } }, { part: own[0].part.id });
+  });
+
+  for (const { part, def, pins } of graph.parts) {
+    const joined = pins.filter((pin) => graph.netOf(part.id, pin.id) !== undefined);
+    if (!joined.length) {
+      add(`unused:${part.id}`, "warn", "unused", { part: { part: part.id } }, { part: part.id });
+      continue;
+    }
+    for (const pin of pins) {
+      const ref = { part: part.id, pin: pin.id };
+      const net = graph.netOf(part.id, pin.id);
+      if (net === undefined) {
+        if (pin.spare || (def.group === "board" && pin.role !== "in")) continue;
+        if (pin.role === "in" && !pin.held) add(`floating:${part.id}.${pin.id}`, "fail", "floating", { pin: ref }, ref);
+        else add(`loose:${part.id}.${pin.id}`, pin.role === "out" || pin.role === "pull" || pin.role === "give" ? "warn" : "fail", "loose", { pin: ref }, ref);
+        continue;
+      }
+      const reads = (pin.role === "in" && !pin.held && def.kind !== "npn" && def.kind !== "pnp") || (def.group === "board" && pin.role === "both" && (part.options[pin.id] ?? "read") === "read" && graph.nets[net].length > 1);
+      if (reads && !holds(graph, net, ref)) add(`floating:${part.id}.${pin.id}`, "fail", graph.nets[net].some((node) => CONTACTS.includes(node.def.kind) || node.pin.role === "pull") ? "needsPull" : "floating", { pin: ref }, ref);
+    }
+    // A chip and a board fed by nothing, or by one side only.
+    const minus = pins.find((pin) => pin.role === "minus" && !pin.spare);
+    if (minus && def.look === "chip") {
+      const ground = graph.netOf(part.id, minus.id);
+      for (const plus of pins.filter((pin) => pin.role === "plus")) {
+        const net = graph.netOf(part.id, plus.id);
+        if (net === undefined || ground === undefined || net === ground) continue;
+        const near = graph.nets[net].some((node) => node.def.kind === "cap" && ["1", "2"].some((end) => end !== node.pin.id && graph.netOf(node.part.id, end) === ground));
+        if (!near) add(`noCap:${part.id}.${plus.id}`, "warn", "noCap", { pin: { part: part.id, pin: plus.id } }, { part: part.id, pin: plus.id });
+      }
+    }
+    for (const [a, b] of def.coil ?? []) {
+      const nets = [graph.netOf(part.id, a), graph.netOf(part.id, b)];
+      if (nets[0] === undefined || nets[1] === undefined || nets[0] === nets[1]) continue;
+      for (const net of nets as number[]) {
+        const switched = graph.nets[net].find((node) => (TRANSISTORS.includes(node.def.kind) && node.pin.role === "end") || (CONTACTS.includes(node.def.kind) && node.pin.role === "end" && !["c1", "c2"].includes(node.pin.id)) || (node.def.kind === "compare" && node.pin.id === "out"));
+        if (!switched || graph.nets[net].some((node) => DIODES.includes(node.def.kind))) continue;
+        const silicon = !CONTACTS.includes(switched.def.kind);
+        if (found.some((item) => item.id === `noFlyback:${part.id}`)) continue;
+        add(`noFlyback:${part.id}`, silicon ? "fail" : "warn", silicon ? "noFlyback" : "noFlybackContact", { part: { part: part.id }, switch: { part: switched.part.id } }, { part: part.id, pin: net === nets[0] ? a : b });
+      }
+    }
+    if (def.kind === "lithium" && part.options.guard === "no") add(`noGuard:${part.id}`, "warn", "noGuard", { part: { part: part.id } }, { part: part.id });
+  }
+
+  // A signal only means something when both sides measure from the same place.
+  graph.nets.forEach((nodes, net) => {
+    const from = nodes.find((node) => drives(node) || node.pin.role === "pull");
+    if (!from) return;
+    const home = from.def.pins(from.part).filter((pin) => pin.role === "minus").map((pin) => graph.netOf(from.part.id, pin.id)).filter((n) => n !== undefined);
+    for (const to of nodes) {
+      if (to.part.id === from.part.id || (to.pin.role !== "in" && to.pin.role !== "both")) continue;
+      const others = to.def.pins(to.part).filter((pin) => pin.id !== to.pin.id).map((pin) => graph.netOf(to.part.id, pin.id));
+      const near = reach(graph, others, { nets: [net], parts: (part) => part.id === from.part.id });
+      if (!home.some((n) => near.has(n!)) && !found.some((item) => item.id === `noGround:${from.part.id}:${to.part.id}`)) add(`noGround:${from.part.id}:${to.part.id}`, "fail", "noGround", { a: { part: from.part.id }, b: { part: to.part.id } }, { part: to.part.id });
+    }
+  });
+  const rank = { fail: 0, unknown: 1, warn: 2, ok: 3 };
+  return found.sort((a, b) => rank[a.level] - rank[b.level]);
+}
+
+/** Does something always set this input's voltage, even with every switch open? */
+function holds(graph: Graph, net: number, self: { part: string }): boolean {
+  if (graph.nets[net].some((node) => node.part.id !== self.part && (drives(node) || ["give", "minus", "plus", "set"].includes(node.pin.role)))) return true;
+  const open = reach(graph, [net], { parts: (part, def) => part.id === self.part || CONTACTS.includes(def.kind) || TRANSISTORS.includes(def.kind) || def.group === "chip" || def.group === "drive" || def.group === "board" });
+  return [...open].some((other) => other !== net && graph.nets[other].some((node) => drives(node) || ["give", "minus", "plus"].includes(node.pin.role)));
+}

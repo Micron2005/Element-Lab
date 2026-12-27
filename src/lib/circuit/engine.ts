@@ -1,0 +1,492 @@
+import { partDef } from "./catalog";
+import { findNets } from "./nets";
+import type { Circuit, CircuitPart } from "./types";
+
+/**
+ * Works out the voltage of every joined set of pins, step by step in time.
+ *
+ * Each part describes itself, at the present guess, as conductances and current sources between its own terminals.
+ * Those are added into one set of equations and solved again until the guess stops moving (Newton's method).
+ * Steps are backward Euler: they never ring, and shrink wherever voltages bend.
+ */
+
+const [G, I, GM] = [0, 1, 2];
+
+/** What one part puts into the equations, in its own terminal numbers. */
+export class Stamps {
+  readonly list: number[] = [];
+  private readonly regions: number[] = [];
+  private at = 0;
+  /** A part was not yet where its voltages say it should be, so this answer is not final. */
+  moving = false;
+  /** The last region asked about has just changed. */
+  turned = false;
+  clear() {
+    this.list.length = 0;
+    this.at = 0;
+    this.moving = false;
+  }
+  /**
+   * For parts with sharp corners, such as a supply that stops at a set current. Going from one state to the next one step
+   * at a time keeps the search from jumping back and forth across the corner.
+   */
+  region(wanted: number): number {
+    const was = this.regions[this.at] ?? 0;
+    const now = was + Math.sign(wanted - was);
+    if (now !== wanted) this.moving = true;
+    this.turned = now !== was;
+    this.regions[this.at] = now;
+    this.at += 1;
+    return now;
+  }
+  /** A conductance between two terminals. */
+  g(a: number, b: number, siemens: number) { this.list.push(G, a, b, 0, 0, siemens); }
+  /** Amps that flow through the part from a to b, whatever the voltage. */
+  i(a: number, b: number, amps: number) { this.list.push(I, a, b, 0, 0, amps); }
+  /** Amps from a to b for each volt of c above d. */
+  gm(a: number, b: number, c: number, d: number, siemens: number) { this.list.push(GM, a, b, c, d, siemens); }
+  /** A curve, given its value and slope at voltage v from a to b. */
+  curve(a: number, b: number, v: number, amps: number, slope: number) {
+    this.g(a, b, slope);
+    this.i(a, b, amps - slope * v);
+  }
+}
+
+/** The world outside a part, as it sees it. */
+export interface View {
+  /** Voltage of a terminal. */
+  v: (terminal: number) => number;
+  t: number;
+  dt: number;
+}
+export type Readings = Record<string, number>;
+
+export interface Limit {
+  /** Names the message: "circuit.limit.<id>". */
+  id: string;
+  now: number;
+  max: number;
+  /** Past this the part breaks at once, as with too many volts. Otherwise only heat breaks it. */
+  breaks?: boolean;
+  pin?: number;
+}
+
+/** A part while it runs. */
+export interface Running {
+  /** Terminals beyond the pins, used only inside the part. */
+  inner?: number;
+  stamp: (s: Stamps, view: View) => void;
+  /** Would a switch inside the part change over at these voltages? The step is then cut short to find the moment. */
+  flips?: (view: View, amps: ArrayLike<number>) => boolean;
+  /** Keeps what the next step needs. */
+  settle?: (view: View, amps: ArrayLike<number>) => void;
+  /** The next moment something happens by the clock. */
+  next?: (t: number) => number;
+  /** Heat made inside, in watts. Without this, all the power going in. */
+  heat?: (view: View, amps: ArrayLike<number>) => number;
+  limits?: (view: View, amps: ArrayLike<number>) => Limit[];
+  read?: (view: View, amps: ArrayLike<number>) => Readings;
+  /** Changed settings, such as a pressed button. */
+  change?: () => void;
+}
+
+/** How a part warms up. Above `max` it stops working. */
+export interface Thermal {
+  /** Degrees hotter for each watt. */
+  perWatt: number;
+  /** Seconds to get most of the way there. */
+  seconds: number;
+  max: number;
+}
+
+export const ROOM_C = 25;
+/** Joins everything very weakly, so a part with a loose end still has an answer. */
+const LEAK = 1e-9;
+const MIN_STEP = 1e-7;
+const OPEN = -2;
+const ZERO = -1;
+
+export interface Peak extends Limit {
+  used: number;
+}
+export interface Break {
+  part: string;
+  limit: string;
+  now: number;
+  max: number;
+  t: number;
+}
+
+interface Held {
+  part: CircuitPart;
+  run: Running;
+  /** Equation of each terminal; ZERO for the one all others are measured from, OPEN for a pin joined to nothing. */
+  nodes: number[];
+  pins: number;
+  stamps: Stamps;
+  amps: Float64Array;
+  view: View;
+  temp: number;
+  thermal?: Thermal;
+  broken: boolean;
+  watts: number;
+  peaks: Map<string, Peak>;
+  slow: Map<string, number>;
+  /** Watts over time, to work out how hot it would end up. */
+  joules: number;
+  /** Amp-seconds out of the first pin, for how fast a battery empties. */
+  charge: number;
+  seconds: number;
+}
+
+export interface PartState {
+  volts: number[];
+  amps: number[];
+  watts: number;
+  temp: number;
+  broken: boolean;
+  read: Readings;
+  limits: Limit[];
+}
+
+export class Unsettled extends Error {}
+
+export class Sim {
+  t = 0;
+  readonly breaks: Break[] = [];
+  /** Steps taken, to see whether it can keep up with real time. */
+  steps = 0;
+  private held: Held[] = [];
+  private size = 0;
+  private volts = new Float64Array(0);
+  private before = new Float64Array(0);
+  private lastDt = 0;
+  private dt = 1e-6;
+  private fresh = true;
+  private A = new Float64Array(0);
+  private B = new Float64Array(0);
+  private X = new Float64Array(0);
+
+  constructor(circuit: Circuit, private readonly most = 0.02) {
+    this.load(circuit);
+  }
+
+  private load(circuit: Circuit) {
+    const { of, pins } = findNets(circuit);
+    const zero = zeroNet(circuit, of);
+    const at = pins.map((_, index) => (index === zero ? ZERO : this.size + index - (zero >= 0 && index > zero ? 1 : 0)));
+    this.size = pins.length - (zero >= 0 ? 1 : 0);
+    for (const part of structuredClone(circuit.parts)) {
+      const def = partDef(part.kind, circuit.own);
+      if (!def) continue;
+      const names = def.pins(part);
+      const nodes = names.map((pin) => {
+        const net = of.get(`${part.id}.${pin.id}`);
+        // A loose pin on a small part has a voltage worth showing. On a big chip it would only slow things down.
+        return net !== undefined ? at[net] : names.length > 8 ? OPEN : this.size++;
+      });
+      const run = def.run(part);
+      for (let i = 0; i < (run.inner ?? 0); i += 1) nodes.push(this.size++);
+      this.held.push({
+        part, run, nodes, pins: names.length, stamps: new Stamps(), amps: new Float64Array(nodes.length), temp: ROOM_C, thermal: def.thermal?.(part), broken: false, watts: 0,
+        peaks: new Map(), slow: new Map(), joules: 0, charge: 0, seconds: 0,
+        view: { t: 0, dt: this.dt, v: (k) => (nodes[k] < 0 ? 0 : this.volts[nodes[k]]) },
+      });
+    }
+    this.volts = new Float64Array(this.size);
+    this.before = new Float64Array(this.size);
+    this.A = new Float64Array(this.size * this.size);
+    this.B = new Float64Array(this.size);
+    this.X = new Float64Array(this.size);
+  }
+
+  /** New settings for the same wiring: a pressed button or a turned knob. */
+  update(circuit: Circuit) {
+    const next = new Map(circuit.parts.map((part) => [part.id, part]));
+    for (const item of this.held) {
+      const now = next.get(item.part.id);
+      if (!now) continue;
+      // The running part reads its settings from this same object.
+      Object.assign(item.part.values, now.values);
+      Object.assign(item.part.options, now.options);
+      item.run.change?.();
+    }
+    this.fresh = true;
+    this.dt = 1e-6;
+  }
+
+  /** One round of Newton's method after another until nothing moves. Leaves the answer in `volts`. */
+  private solve(dt: number): boolean {
+    const { size: n, A, B, X, volts } = this;
+    for (let round = 0; round < 80; round += 1) {
+      A.fill(0);
+      B.fill(0);
+      for (let i = 0; i < n; i += 1) A[i * n + i] = LEAK;
+      let moving = false;
+      for (const item of this.held) {
+        if (item.broken) continue;
+        item.view.t = this.t + dt;
+        item.view.dt = dt;
+        item.stamps.clear();
+        item.run.stamp(item.stamps, item.view);
+        moving ||= item.stamps.moving;
+        const { list } = item.stamps;
+        for (let k = 0; k < list.length; k += 6) {
+          const kind = list[k];
+          const a = item.nodes[list[k + 1]];
+          const b = item.nodes[list[k + 2]];
+          const x = list[k + 5];
+          // Nothing can flow in or out of a pin that is joined to nothing.
+          if (a === OPEN || b === OPEN) continue;
+          if (kind === I) {
+            if (a >= 0) B[a] -= x;
+            if (b >= 0) B[b] += x;
+          } else {
+            const c = kind === G ? a : item.nodes[list[k + 3]];
+            const d = kind === G ? b : item.nodes[list[k + 4]];
+            if (a >= 0 && c >= 0) A[a * n + c] += x;
+            if (a >= 0 && d >= 0) A[a * n + d] -= x;
+            if (b >= 0 && c >= 0) A[b * n + c] -= x;
+            if (b >= 0 && d >= 0) A[b * n + d] += x;
+          }
+        }
+      }
+      if (!eliminate(A, B, X, n)) return false;
+      let worst = 0;
+      let moved = 0;
+      for (let i = 0; i < n; i += 1) {
+        const change = Math.abs(X[i] - volts[i]);
+        if (!Number.isFinite(change)) return false;
+        worst = Math.max(worst, change / (5e-5 + 2e-5 * Math.abs(X[i])));
+        moved = Math.max(moved, change);
+      }
+      // Late rounds take smaller strides, which settles pairs of parts that push each other back and forth.
+      const stride = round < 15 ? 1 : round < 40 ? 0.5 : 0.2;
+      for (let i = 0; i < n; i += 1) volts[i] += stride * (X[i] - volts[i]);
+      if (worst < 1 && round > 0 && !moving) {
+        volts.set(X);
+        return true;
+      }
+      if (moved === 0 && !moving) return true;
+    }
+    return false;
+  }
+
+  private flows(item: Held) {
+    item.amps.fill(0);
+    if (item.broken) return;
+    const { list } = item.stamps;
+    const { v } = item.view;
+    for (let k = 0; k < list.length; k += 6) {
+      const kind = list[k];
+      const a = list[k + 1];
+      const b = list[k + 2];
+      const x = list[k + 5];
+      if (item.nodes[a] === OPEN || item.nodes[b] === OPEN) continue;
+      const amps = kind === I ? x : kind === G ? x * (v(a) - v(b)) : x * (v(list[k + 3]) - v(list[k + 4]));
+      item.amps[a] += amps;
+      item.amps[b] -= amps;
+    }
+  }
+
+  /** Takes one step of its own choosing, never past `until`. */
+  step(until: number) {
+    let dt = Math.min(this.dt, this.most, until - this.t);
+    let event = false;
+    for (const item of this.held) if (!item.broken && item.run.next) {
+      const wait = item.run.next(this.t) - this.t;
+      if (wait > MIN_STEP / 10 && wait <= dt) {
+        dt = wait;
+        event = true;
+      }
+    }
+    const start = this.volts.slice();
+    for (;;) {
+      // The first guess carries on in a straight line.
+      const slope = this.fresh || !this.lastDt ? 0 : dt / this.lastDt;
+      for (let i = 0; i < this.size; i += 1) this.volts[i] = start[i] + slope * (start[i] - this.before[i]);
+      const guess = this.volts.slice();
+      let good = this.solve(dt);
+      if (!good) {
+        this.volts.set(start);
+        good = this.solve(dt);
+      }
+      const small = dt <= MIN_STEP * 1.01;
+      if (!good) {
+        if (small) throw new Unsettled("no answer");
+        dt = Math.max(MIN_STEP, dt / 8);
+        continue;
+      }
+      for (const item of this.held) this.flows(item);
+      if (!small && this.held.some((item) => !item.broken && item.run.flips?.(item.view, item.amps))) {
+        dt = Math.max(MIN_STEP, dt / 6);
+        continue;
+      }
+      let off = 0;
+      if (!this.fresh) for (let i = 0; i < this.size; i += 1) off = Math.max(off, Math.abs(this.volts[i] - guess[i]) / (0.02 + 0.01 * Math.abs(this.volts[i])));
+      if (off > 2 && !small) {
+        dt = Math.max(MIN_STEP, dt / (off > 20 ? 6 : 2));
+        continue;
+      }
+      this.before.set(start);
+      this.lastDt = dt;
+      this.dt = Math.min(this.most, dt * (off < 0.1 ? 3 : off < 0.3 ? 2 : off < 1 ? 1.3 : 0.8));
+      break;
+    }
+    // Something switches by the clock now: what came before says nothing about what comes next.
+    this.fresh = event;
+    if (event) this.dt = Math.min(this.dt, 2e-5);
+    this.t += dt;
+    this.steps += 1;
+    for (const item of this.held) this.finish(item, dt);
+  }
+
+  private finish(item: Held, dt: number) {
+    if (item.broken) {
+      item.temp += (ROOM_C - item.temp) * (1 - Math.exp(-dt / (item.thermal?.seconds ?? 5)));
+      return;
+    }
+    const { run, view, amps } = item;
+    if (run.flips?.(view, amps)) {
+      this.fresh = true;
+      this.dt = 1e-6;
+    }
+    item.watts = run.heat ? run.heat(view, amps) : power(item);
+    item.joules += item.watts * dt;
+    item.seconds += dt;
+    item.charge -= amps[0] * dt;
+    if (item.thermal) {
+      const goal = ROOM_C + Math.max(0, item.watts) * item.thermal.perWatt;
+      item.temp += (goal - item.temp) * (1 - Math.exp(-dt / item.thermal.seconds));
+    }
+    for (const limit of run.limits?.(view, amps) ?? []) {
+      const id = limit.pin === undefined ? limit.id : `${limit.id}:${limit.pin}`;
+      // Current is judged over a tenth of a second: a pulse is not a load. Volts count at once.
+      let now = limit.now;
+      if (!limit.breaks) {
+        const old = item.slow.get(id) ?? 0;
+        now = old + (limit.now - old) * (1 - Math.exp(-dt / 0.1));
+        item.slow.set(id, now);
+      }
+      const used = now / limit.max;
+      const peak = item.peaks.get(id);
+      if (!peak || used > peak.used) item.peaks.set(id, { ...limit, now, used });
+      if (limit.breaks && used > 1.0001) this.destroy(item, limit.id, limit.now, limit.max);
+    }
+    if (item.thermal && item.temp > item.thermal.max) this.destroy(item, "heat", item.temp, item.thermal.max);
+    if (!item.broken) run.settle?.(view, amps);
+  }
+
+  private destroy(item: Held, limit: string, now: number, max: number) {
+    if (item.broken) return;
+    item.broken = true;
+    item.watts = 0;
+    item.amps.fill(0);
+    this.breaks.push({ part: item.part.id, limit, now, max, t: this.t });
+    this.fresh = true;
+    this.dt = 1e-6;
+  }
+
+  /** Runs to a moment in time. Gives up, and says so, after too much work. */
+  run(until: number, budget = Infinity): boolean {
+    let left = budget;
+    while (this.t < until - 1e-12) {
+      if (left <= 0) return false;
+      this.step(until);
+      left -= 1;
+    }
+    return true;
+  }
+
+  /** Forgets the peaks and averages so far, so a new stretch can be measured. */
+  measure() {
+    for (const item of this.held) {
+      item.peaks.clear();
+      item.joules = 0;
+      item.charge = 0;
+      item.seconds = 0;
+    }
+  }
+
+  state(id: string): PartState | undefined {
+    const item = this.held.find((entry) => entry.part.id === id);
+    if (!item) return undefined;
+    const volts = Array.from({ length: item.pins }, (_, k) => item.view.v(k));
+    return {
+      volts, amps: [...item.amps.subarray(0, item.pins)], watts: item.watts, temp: item.temp, broken: item.broken,
+      read: item.broken ? {} : item.run.read?.(item.view, item.amps) ?? {}, limits: item.broken ? [] : item.run.limits?.(item.view, item.amps) ?? [],
+    };
+  }
+
+  peaks(id: string): Peak[] {
+    return [...(this.held.find((item) => item.part.id === id)?.peaks.values() ?? [])];
+  }
+
+  /** Where the temperature is heading if things go on as they were since `measure`. */
+  finalTemp(id: string): { temp: number; max: number } | null {
+    const item = this.held.find((entry) => entry.part.id === id);
+    if (!item?.thermal || !item.seconds) return null;
+    return { temp: Math.max(item.temp, ROOM_C + (item.joules / item.seconds) * item.thermal.perWatt), max: item.thermal.max };
+  }
+
+  /** Average amps out of the first pin since `measure`. */
+  average(id: string): number {
+    const item = this.held.find((entry) => entry.part.id === id);
+    return item?.seconds ? item.charge / item.seconds : 0;
+  }
+
+  get ids(): string[] {
+    return this.held.map((item) => item.part.id);
+  }
+}
+
+const power = (item: Held): number => {
+  let watts = 0;
+  for (let k = 0; k < item.nodes.length; k += 1) watts += item.view.v(k) * item.amps[k];
+  return Math.max(0, watts);
+};
+
+/** Measure from the minus side of the supply with the most joined to it, as a person would. */
+function zeroNet(circuit: Circuit, of: Map<string, number>): number {
+  let [best, most] = [-1, 0];
+  const count = new Map<number, number>();
+  for (const net of of.values()) count.set(net, (count.get(net) ?? 0) + 1);
+  for (const part of circuit.parts) {
+    const minus = partDef(part.kind, circuit.own)?.minus;
+    const net = minus ? of.get(`${part.id}.${minus}`) : undefined;
+    if (net !== undefined && count.get(net)! > most) [best, most] = [net, count.get(net)!];
+  }
+  return best;
+}
+
+/** Gauss elimination with the largest pivot. False when there is no single answer. */
+function eliminate(A: Float64Array, B: Float64Array, X: Float64Array, n: number): boolean {
+  for (let p = 0; p < n; p += 1) {
+    let best = p;
+    for (let r = p + 1; r < n; r += 1) if (Math.abs(A[r * n + p]) > Math.abs(A[best * n + p])) best = r;
+    const pivot = A[best * n + p];
+    if (Math.abs(pivot) < 1e-14) return false;
+    if (best !== p) {
+      for (let c = p; c < n; c += 1) {
+        const held = A[p * n + c];
+        A[p * n + c] = A[best * n + c];
+        A[best * n + c] = held;
+      }
+      const held = B[p];
+      B[p] = B[best];
+      B[best] = held;
+    }
+    for (let r = p + 1; r < n; r += 1) {
+      const f = A[r * n + p] / pivot;
+      if (f === 0) continue;
+      for (let c = p + 1; c < n; c += 1) A[r * n + c] -= f * A[p * n + c];
+      B[r] -= f * B[p];
+    }
+  }
+  for (let r = n - 1; r >= 0; r -= 1) {
+    let sum = B[r];
+    for (let c = r + 1; c < n; c += 1) sum -= A[r * n + c] * X[c];
+    X[r] = sum / A[r * n + r];
+  }
+  return true;
+}
