@@ -1,0 +1,89 @@
+/** Text to show later in the reader's language. A value can itself be a message, an amount with a unit, or a part or pin of the design. */
+export interface Msg {
+  key: string;
+  vars?: Record<string, string | number | Msg | Amount | Ref>;
+}
+export type Unit = "V" | "A" | "Ω" | "W" | "F" | "H" | "Hz" | "Ah" | "°C" | "s" | "h" | "rpm" | "°" | "%" | "lx" | "cm" | "mT" | "N·m" | "×";
+export interface Amount {
+  n: number;
+  u: Unit;
+}
+/** Shown by the name the part or pin has in this design. */
+export interface Ref {
+  part: string;
+  pin?: string;
+}
+export const msg = (key: string, vars?: Msg["vars"]): Msg => (vars ? { key, vars } : { key });
+export const amount = (n: number, u: Unit): Amount => ({ n, u });
+
+export interface CircuitPart {
+  id: string;
+  /** A kind from the catalogue, or "own:" and the id of one of the design's own parts. */
+  kind: string;
+  name: string;
+  values: Record<string, number>;
+  options: Record<string, string>;
+  at: [number, number];
+  turn: 0 | 90 | 180 | 270;
+}
+
+/** Joins two pins, each written "part.pin". */
+export interface Wire {
+  id: string;
+  a: string;
+  b: string;
+}
+
+export type OwnBehaviour = "none" | "switch" | "driver" | "regulator" | "amplifier" | "sensor";
+/** A part typed in from its data sheet. */
+export interface OwnPart {
+  id: string;
+  name: string;
+  sheet: string;
+  behaviour: OwnBehaviour;
+  /** Name printed beside each pin. The behaviour decides what the first ones are for. */
+  pins: string[];
+  numbers: Record<string, number>;
+}
+
+export interface TestSettings {
+  burn: { jam: boolean };
+  battery: { hoursPerDay: number };
+}
+
+export interface Circuit {
+  v: 1;
+  id: string;
+  name: string;
+  parts: CircuitPart[];
+  wires: Wire[];
+  own: OwnPart[];
+  tests: TestSettings;
+}
+
+export type Blame = "design" | "limit" | "fault";
+export interface Finding {
+  id: string;
+  level: "ok" | "warn" | "fail" | "unknown";
+  text: Msg;
+  /** How much of the allowed value is used: above 1 fails. */
+  used?: number;
+  part?: string;
+  pin?: string;
+  blame?: Blame;
+}
+export type TestId = "work" | "burn" | "battery";
+export const TEST_IDS: TestId[] = ["work", "burn", "battery"];
+export interface TestReport {
+  verdict: "pass" | "fail" | "unknown";
+  blame?: Blame;
+  headline: Msg;
+  findings: Finding[];
+  notes: Msg[];
+  numbers: { label: Msg; value: Msg }[];
+}
+
+export const pinOf = (ref: string): [part: string, pin: string] => {
+  const dot = ref.indexOf(".");
+  return [ref.slice(0, dot), ref.slice(dot + 1)];
+};

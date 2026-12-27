@@ -6,6 +6,7 @@ import { elementsEs } from "./messages/elements";
 import { labEs } from "./messages/lab";
 import { betaEs } from "./messages/beta";
 import { buildEs } from "./messages/build";
+import { circuitEs } from "./messages/circuit";
 import { insideEs } from "./messages/inside";
 
 export const es: Record<MessageKey, string> = {
@@ -14,6 +15,7 @@ export const es: Record<MessageKey, string> = {
   "meta.glossary": "Glosario",
   "meta.bench": "Banco de experimentos",
   "meta.build": "Construir",
+  "meta.circuits": "Circuitos",
   "meta.play": "Jugar",
   "meta.elements": "Elementos",
   "meta.lab": "Laboratorio de fórmulas",
@@ -27,6 +29,7 @@ export const es: Record<MessageKey, string> = {
   "nav.play": "Jugar",
   "nav.bench": "Experimentos",
   "nav.build": "Construir",
+  "nav.circuits": "Circuitos",
   "nav.lab": "Fórmulas",
   "nav.chemicals": "Químicos",
   "nav.elements": "Elementos",
@@ -59,6 +62,10 @@ export const es: Record<MessageKey, string> = {
   "home.buildLabel": "DISEÑA Y PRUEBA",
   "home.buildCopy": "Diseña piezas reales, elige de qué están hechas y cómo, y luego cárgalas, llénalas y descubre por qué fallan.",
   "home.buildAction": "Empezar a construir",
+  "home.circuitsTitle": "Circuitos",
+  "home.circuitsLabel": "CONECTA Y PRUEBA",
+  "home.circuitsCopy": "Une pilas, motores, chips y sensores virtuales, pulsa los botones y descubre por qué funciona o se quema.",
+  "home.circuitsAction": "Empezar a conectar",
   "home.labTitle": "Laboratorio de fórmulas",
   "home.labLabel": "MATERIALES E INGENIERÍA",
   "home.labCopy": "Explora cómo los ingredientes podrían afectar la resistencia, elasticidad, adherencia, costo y seguridad estimados de una fórmula.",
@@ -786,4 +793,5 @@ export const es: Record<MessageKey, string> = {
   ...betaEs,
   ...insideEs,
   ...buildEs,
+  ...circuitEs,
 };

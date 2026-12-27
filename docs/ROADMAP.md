@@ -30,6 +30,8 @@ each of the others gets its own design first.
    grows; it cannot hold every chip.
    *Asked for by the owner on 2026-12-27:* they do not know how to design circuit boards, so the app must teach and guide: say what
    the job needs, suggest the chips and why, help place and connect them, and check each step. "So much better than KiCad."
+   Approved on 2026-12-27, in this order: circuits, your own code, coils and motors, circuit boards. *Stage 1 built:* **Circuits**.
+   Each later stage needs its own plan, shown to the owner first. Design: `docs/superpowers/specs/2026-12-27-electronics-and-motors-design.md`.
 6. **Robotics**: parts, motors and code together.
 
 ### What the owner's projects teach us

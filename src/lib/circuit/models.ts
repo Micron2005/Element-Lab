@@ -1,0 +1,272 @@
+import type { Limit, Running, Stamps, View } from "./engine";
+
+/** Shared behaviour that the parts in the catalogue are put together from. */
+
+/** Thermal voltage at room temperature. */
+export const VT = 0.02585;
+
+/** Solves w + ln w = x, which turns a diode with a small resistance in series into one smooth curve. */
+function wright(x: number): number {
+  let w = x > 1 ? x - Math.log(x) : Math.exp(x - Math.exp(Math.min(x, 0)) * 0.5);
+  if (x < -30) return Math.exp(x);
+  for (let i = 0; i < 6; i += 1) {
+    const step = (w + Math.log(w) - x) / (1 + 1 / w);
+    w = Math.max(w - step, w / 10);
+    if (Math.abs(step) < 1e-12 * w) break;
+  }
+  return w;
+}
+
+export interface Junction {
+  /** Saturation current, how sharply it turns on, and the resistance in series. */
+  is: number;
+  n: number;
+  rs: number;
+  /** Reverse voltage at which it gives way, and how stiffly. */
+  back?: number;
+  backOhms?: number;
+}
+
+/** Amps through a diode at a voltage, and how fast they rise. */
+export function diode({ is, n, rs, back = Infinity, backOhms = 1 }: Junction, v: number): [amps: number, slope: number] {
+  if (v < -back) return [(v + back) / backOhms - is, 1 / backOhms];
+  const nvt = n * VT;
+  const w = wright(Math.log((is * rs) / nvt) + (v + is * rs) / nvt);
+  const amps = (nvt / rs) * w - is;
+  return [amps, w / (1 + w) / rs + 1e-12];
+}
+
+export function stampDiode(s: Stamps, view: View, a: number, k: number, junction: Junction) {
+  const v = view.v(a) - view.v(k);
+  const [amps, slope] = diode(junction, v);
+  s.curve(a, k, v, amps, slope);
+}
+
+/**
+ * A voltage behind a resistance, held between `minus` and `plus`, that gives between `least` and `most` amps out of `plus`.
+ * The amps come in at `from`, which for a regulator is its supply pin.
+ */
+export function source(s: Stamps, view: View, minus: number, plus: number, volts: number, ohms: number, most = Infinity, least = -Infinity, from = minus) {
+  const v = view.v(plus) - view.v(minus);
+  const free = (volts - v) / ohms;
+  const region = s.region(free > most ? 1 : free < least ? -1 : 0);
+  const held = region > 0 ? most : region < 0 ? least : free;
+  // Never quite flat, so there is always one answer.
+  const soft = region ? 1e-5 : 1;
+  const g = soft / ohms;
+  s.gm(from, plus, minus, plus, g);
+  s.i(from, plus, held + (free - held) * soft + g * v);
+}
+
+/** Resistance and inductance in series. Remembers its current. */
+export class Coil {
+  amps = 0;
+  constructor(readonly ohms: () => number, readonly henry: () => number) {}
+  /** `push` is a voltage inside the coil that works against the current, as a turning motor makes. */
+  stamp(s: Stamps, view: View, a: number, b: number, push = 0, extraOhms = 0) {
+    const l = this.henry() / view.dt;
+    const g = 1 / (this.ohms() + extraOhms + l);
+    s.g(a, b, g);
+    s.i(a, b, g * (l * this.amps - push));
+  }
+  settle(view: View, a: number, b: number, push = 0, extraOhms = 0) {
+    const l = this.henry() / view.dt;
+    this.amps = (view.v(a) - view.v(b) - push + l * this.amps) / (this.ohms() + extraOhms + l);
+  }
+}
+
+/** Reads inputs as on or off, with a gap between the two so they do not chatter. */
+export class Inputs {
+  readonly on: boolean[];
+  constructor(private readonly pins: number[], private readonly ground: number, private readonly high: (view: View) => number, private readonly low: (view: View) => number) {
+    this.on = pins.map(() => false);
+  }
+  private now(view: View, i: number) {
+    const v = view.v(this.pins[i]) - view.v(this.ground);
+    return this.on[i] ? v > this.low(view) : v > this.high(view);
+  }
+  flips(view: View) {
+    return this.pins.some((_, i) => this.now(view, i) !== this.on[i]);
+  }
+  settle(view: View) {
+    for (let i = 0; i < this.pins.length; i += 1) this.on[i] = this.now(view, i);
+  }
+}
+
+/** A chip that only works above some voltage. After dropping out it needs a moment to start again, as real ones do. */
+export class Awake {
+  on = false;
+  private since = -1;
+  constructor(private readonly plus: number, private readonly minus: number, private readonly least: () => number) {}
+  settle(view: View) {
+    const v = view.v(this.plus) - view.v(this.minus);
+    if (this.on && v < this.least() * 0.92) {
+      this.on = false;
+      this.since = view.t;
+    } else if (!this.on && v > this.least() && (this.since < 0 || view.t - this.since > 0.02)) this.on = true;
+  }
+}
+
+const BODY: Junction = { is: 1e-9, n: 1.5, rs: 0.05 };
+export type Side = "high" | "low" | "off";
+/** One output that can be joined to the plus side, the minus side or neither. Coil current can always find its way back. */
+export function halfBridge(s: Stamps, view: View, plus: number, minus: number, out: number, side: Side, ohms: number) {
+  if (side === "high") s.g(plus, out, 1 / ohms);
+  else if (side === "low") s.g(out, minus, 1 / ohms);
+  else {
+    stampDiode(s, view, minus, out, BODY);
+    stampDiode(s, view, out, plus, BODY);
+  }
+}
+
+export interface Bipolar {
+  is: number;
+  beta: number;
+  /** Collector current at which the gain has halved. */
+  knee: number;
+}
+/** Ebers-Moll. `sign` is 1 for NPN and -1 for PNP. */
+export class BipolarModel {
+  private gain: number;
+  private near = 0;
+  constructor(private readonly p: () => Bipolar, private readonly sign: 1 | -1) {
+    this.gain = p().beta;
+  }
+  stamp(s: Stamps, view: View, c: number, b: number, e: number) {
+    const { is } = this.p();
+    const { sign } = this;
+    const back = 4;
+    for (const [other, beta] of [[e, this.gain], [c, back]] as const) {
+      const v = sign * (view.v(b) - view.v(other));
+      const [amps, slope] = diode({ is: is / beta, n: 1, rs: 5 }, v);
+      s.curve(b, other, view.v(b) - view.v(other), sign * amps, slope);
+      // The large current this small one lets through, from the far terminal to this one.
+      const far = other === e ? c : e;
+      s.gm(far, other, b, other, beta * slope);
+      s.i(far, other, sign * beta * amps - beta * slope * (view.v(b) - view.v(other)));
+    }
+  }
+  settle(collector: number) {
+    const { beta, knee } = this.p();
+    this.near += (Math.abs(collector) - this.near) * 0.5;
+    this.gain = beta / (1 + this.near / knee);
+  }
+}
+
+export interface Fet {
+  threshold: number;
+  /** Resistance that no gate voltage removes. */
+  rd: number;
+  k: number;
+  /** Drain voltage at which it gives way. */
+  back: number;
+}
+/** Channel, body diode and breakdown. `sign` is 1 for N-channel and -1 for P-channel. */
+export function stampFet(s: Stamps, view: View, d: number, g: number, src: number, p: Fet, sign: 1 | -1) {
+  const vds = sign * (view.v(d) - view.v(src));
+  // The channel works both ways round: the lower side acts as the source.
+  const [hi, lo] = vds >= 0 ? [d, src] : [src, d];
+  const v = Math.abs(vds);
+  const over = sign * (view.v(g) - view.v(lo)) - p.threshold;
+  let [amps, byGate, byDrain] = [0, 0, 1e-9];
+  if (over > 0) {
+    const a = (p.rd * p.k) / 2;
+    const b = 1 + p.rd * p.k * over;
+    const inside = (2 * v) / (b + Math.sqrt(Math.max(0, b * b - 4 * a * v)));
+    if (inside < over) {
+      const g0 = p.k * (over - inside);
+      amps = p.k * (over * inside - (inside * inside) / 2);
+      byDrain = g0 / (1 + g0 * p.rd) + 1e-9;
+      byGate = (p.k * inside) / (1 + g0 * p.rd);
+    } else {
+      amps = (p.k / 2) * over * over;
+      byGate = p.k * over;
+    }
+  }
+  s.g(hi, lo, byDrain);
+  s.gm(hi, lo, g, lo, byGate);
+  s.i(hi, lo, sign * amps - byDrain * (view.v(hi) - view.v(lo)) - byGate * (view.v(g) - view.v(lo)));
+  const [anode, cathode] = sign > 0 ? [src, d] : [d, src];
+  stampDiode(s, view, anode, cathode, { ...BODY, back: p.back, backOhms: 0.5 });
+}
+
+/** A direct-current motor: a coil that pushes back harder the faster it turns. */
+export interface MotorSpec {
+  volts: number;
+  /** Speed and amps with nothing to turn, and amps when held still, all at `volts`. */
+  rpm: number;
+  idle: number;
+  stall: number;
+  /** Turning force when held still, N·m, at the shaft that comes out. */
+  torque: number;
+  gear: number;
+}
+export function motor(spec: MotorSpec, load: () => number, jammed: () => boolean): Running & { speed: () => number } {
+  const ohms = spec.volts / spec.stall;
+  const full = ((spec.rpm * spec.gear) / 60) * 2 * Math.PI;
+  const kt = (spec.volts - spec.idle * ohms) / full;
+  const inertia = (0.06 * kt * kt) / ohms;
+  const drag = kt * spec.idle;
+  const coil = new Coil(() => ohms, () => ohms * 2e-4);
+  let speed = 0;
+  let still = true;
+  const share = () => Math.max(0, load());
+  /** Friction and the load, as a share of what it can do when held still. Both only ever slow it down. */
+  const against = () => drag + share() * kt * spec.stall;
+  const terms = (dt: number): [push: number, ohms: number] => {
+    if (jammed() || still) return [0, 0];
+    const slowing = Math.sign(speed) * against();
+    return [kt * (speed - (dt / inertia) * slowing), (dt * kt * kt) / inertia];
+  };
+  return {
+    speed: () => speed,
+    stamp: (s, view) => coil.stamp(s, view, 0, 1, ...terms(view.dt)),
+    settle: (view) => {
+      const [push, extra] = terms(view.dt);
+      coil.settle(view, 0, 1, push, extra);
+      if (jammed()) {
+        speed = 0;
+        still = true;
+      } else if (still) {
+        still = kt * Math.abs(coil.amps) <= against();
+        if (!still) speed = Math.sign(coil.amps) * 1e-3;
+      } else {
+        const next = speed + (view.dt / inertia) * (kt * coil.amps - Math.sign(speed) * against());
+        still = next * speed <= 0;
+        speed = still ? 0 : next;
+      }
+    },
+    heat: () => coil.amps ** 2 * ohms,
+    read: () => ({ rpm: (speed * 60) / (2 * Math.PI) / spec.gear, torque: share() * spec.torque * (still ? 0 : 1), jammed: jammed() || (still && Math.abs(coil.amps) > spec.stall * 0.2) ? 1 : 0 }),
+  };
+}
+
+/** Reads a value off a table of points, in a straight line between them. */
+export function between(points: readonly (readonly [number, number])[], x: number): number {
+  if (x <= points[0][0]) return points[0][1];
+  for (let i = 1; i < points.length; i += 1) if (x <= points[i][0]) {
+    const [[x0, y0], [x1, y1]] = [points[i - 1], points[i]];
+    return y0 + ((y1 - y0) * (x - x0)) / (x1 - x0);
+  }
+  return points[points.length - 1][1];
+}
+
+/** Something that takes a steady current once it has about a volt. */
+export function sink(s: Stamps, view: View, plus: number, minus: number, amps: number) {
+  const v = view.v(plus) - view.v(minus);
+  const soft = 0.2;
+  if (v <= 0) return s.g(plus, minus, amps / soft);
+  s.curve(plus, minus, v, (amps * v) / (v + soft), (amps * soft) / (v + soft) ** 2);
+}
+
+/** Signal pins get more than they can take, or go below the chip's own minus. */
+export const signals = (view: View, pins: readonly number[], minus: number, max: number, below = 0.5): Limit[] => pins.map((pin) => {
+  const v = view.v(pin) - view.v(minus);
+  return v < 0 ? { id: "pinBelow", now: -v, max: below, pin } : { id: "pinVolts", now: v, max, pin };
+});
+export const volts = (view: View, a: number, b: number, max: number, id = "volts", breaks = true): Limit => ({ id, now: Math.abs(view.v(a) - view.v(b)), max, breaks });
+/** Plus and minus of a chip: too many volts, or the wrong way round, ends it. */
+export const supply = (view: View, plus: number, minus: number, max: number): Limit[] => {
+  const v = view.v(plus) - view.v(minus);
+  return v < 0 ? [{ id: "backwards", now: -v, max: 0.5, breaks: true }] : [{ id: "volts", now: v, max, breaks: true }];
+};

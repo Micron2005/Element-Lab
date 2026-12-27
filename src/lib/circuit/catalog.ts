@@ -1,0 +1,754 @@
+import type { Limit, Running, Thermal, View } from "./engine";
+import { Awake, between, BipolarModel, Coil, halfBridge, Inputs, motor, signals, sink, source, stampDiode, stampFet, supply, volts, type Bipolar, type Fet, type Junction, type MotorSpec, type Side } from "./models";
+import { ownDef } from "./own";
+import { amplifier, converter, linear } from "./power";
+import type { CircuitPart, OwnPart, Unit } from "./types";
+
+export type Group = "power" | "basic" | "light" | "switch" | "move" | "drive" | "chip" | "sense" | "board" | "own";
+export const GROUPS: Group[] = ["power", "basic", "light", "switch", "move", "drive", "chip", "sense", "board", "own"];
+
+/**
+ * What a pin is for. The wiring checks use it.
+ * plus/minus: where power goes in. give: power comes out. in: a signal the part reads. out: a signal it drives.
+ * pull: an output that can only pull down. set: a pin that sets something up. end: one end of a simple part.
+ */
+export type Role = "plus" | "minus" | "give" | "in" | "out" | "pull" | "both" | "set" | "end";
+export interface PinDef {
+  id: string;
+  /** Printed on the part. Pins without one are named in words: "circuit.pin.<id>". */
+  mark?: string;
+  role: Role;
+  /** Left loose on purpose is fine. */
+  spare?: boolean;
+  /** An input the chip itself holds low while nothing drives it. */
+  held?: boolean;
+}
+export interface ValueDef {
+  key: string;
+  unit: Unit;
+  start: number;
+  min: number;
+  max: number;
+  /** Changed while running: a knob, a light level. Not part of the design's wiring. */
+  live?: boolean;
+  /** Sold only in these steps. */
+  series?: boolean;
+}
+export interface OptionDef {
+  key: string;
+  values: string[];
+  live?: boolean;
+  /** Part numbers and sizes need no translation. */
+  plain?: boolean;
+}
+export type Look =
+  | "cells" | "coin" | "block" | "pouch" | "usb" | "bench" | "resistor" | "knob" | "cap" | "coil" | "fuse" | "disc" | "diode" | "led" | "to92" | "to220"
+  | "button" | "slide" | "relay" | "module" | "buzzer" | "motor" | "gearmotor" | "servo" | "solenoid" | "stepper" | "chip" | "ldr" | "bead" | "board";
+export interface PartDef {
+  kind: string;
+  group: Group;
+  pins: (part: CircuitPart) => PinDef[];
+  values: ValueDef[];
+  options: OptionDef[];
+  run: (part: CircuitPart) => Running;
+  thermal?: (part: CircuitPart) => Thermal;
+  look: Look;
+  /** Pins that are the two sides of a supply. */
+  plus?: string;
+  minus?: string;
+  sheet?: { label: string; url: string };
+  /** Does something a person can see, hear or feel: the point of most circuits. */
+  output?: boolean;
+  /** Its coil kicks back when it is switched off. */
+  coil?: [string, string][];
+  /** Elements worth opening up, and the lesson that goes with them. */
+  inside: string[];
+  /** How well it is known. "limits": wrong wiring is caught, what it does inside is not. */
+  level?: "works" | "limits";
+}
+
+const pin = (id: string, role: Role, mark?: string, spare?: boolean): PinDef => ({ id, role, ...(mark ? { mark } : {}), ...(spare ? { spare } : {}) });
+const held = (id: string, mark: string, spare?: boolean): PinDef => ({ ...pin(id, "in", mark, spare), held: true });
+const two = () => [pin("1", "end"), pin("2", "end")];
+const fixed = (...pins: PinDef[]) => () => pins;
+const heat = (perWatt: number, seconds: number, max: number) => (): Thermal => ({ perWatt, seconds, max });
+const value = (key: string, unit: Unit, start: number, min: number, max: number, more: Partial<ValueDef> = {}): ValueDef => ({ key, unit, start, min, max, ...more });
+const amps = (now: number, max: number, id = "amps", pinAt?: number): Limit => ({ id, now: Math.abs(now), max, ...(pinAt === undefined ? {} : { pin: pinAt }) });
+
+// ---- Power -------------------------------------------------------------------------------------------------------
+
+/** Voltage of a cell with nothing connected, and its resistance, by how full it is (%). */
+const ALKALINE = { volts: [[0, 0.9], [10, 1.05], [25, 1.17], [50, 1.27], [75, 1.4], [90, 1.5], [100, 1.6]], ohms: [[0, 0.9], [50, 0.3], [100, 0.15]] } as const;
+const COIN = { volts: [[0, 2], [10, 2.7], [20, 2.85], [50, 2.95], [90, 3], [100, 3.1]], ohms: [[0, 60], [20, 25], [100, 15]] } as const;
+const LITHIUM = { volts: [[0, 3], [10, 3.4], [25, 3.6], [50, 3.75], [75, 3.9], [90, 4.05], [100, 4.18]], ohms: [[0, 0.08], [100, 0.05]] } as const;
+const charge = value("charge", "%", 100, 0, 100, { live: true });
+type Curve = { volts: readonly (readonly [number, number])[]; ohms: readonly (readonly [number, number])[] };
+
+function battery(curve: Curve, cells: (part: CircuitPart) => number, most: (part: CircuitPart) => number, cellOhms = 1): PartDef["run"] {
+  return (part) => {
+    const ohms = () => between(curve.ohms, part.values.charge) * cells(part) * cellOhms;
+    return {
+      stamp: (s, view) => source(s, view, 1, 0, between(curve.volts, part.values.charge) * cells(part), ohms()),
+      heat: (_, i) => i[0] ** 2 * ohms(),
+      limits: (_, i) => [amps(i[0], most(part), "supply"), ...(i[0] > 0 ? [amps(i[0], 0.02, "charging")] : [])],
+      read: (view, i) => ({ volts: view.v(0) - view.v(1), amps: -i[0] }),
+    };
+  };
+}
+const poles = fixed(pin("plus", "give", "+"), pin("minus", "minus", "−"));
+const cellsOf = (part: CircuitPart) => Number(part.options.cells);
+
+const POWER: PartDef[] = [
+  { kind: "aa", group: "power", pins: poles, plus: "plus", minus: "minus", look: "cells", inside: ["Zn", "Mn"], values: [charge], options: [{ key: "cells", values: ["2", "1", "3", "4", "6", "8"], plain: true }], thermal: heat(12, 600, 70),
+    run: battery(ALKALINE, cellsOf, () => 1), sheet: { label: "Energizer E91", url: "https://data.energizer.com/pdfs/e91.pdf" } },
+  { kind: "coin", group: "power", pins: poles, plus: "plus", minus: "minus", look: "coin", inside: ["Li", "Mn"], values: [charge], options: [], thermal: heat(60, 300, 70),
+    run: battery(COIN, () => 1, () => 0.003), sheet: { label: "Energizer CR2032", url: "https://data.energizer.com/pdfs/cr2032.pdf" } },
+  { kind: "nine", group: "power", pins: poles, plus: "plus", minus: "minus", look: "block", inside: ["Zn", "Mn"], values: [charge], options: [], thermal: heat(12, 600, 70),
+    run: battery(ALKALINE, () => 6, () => 0.5, 1.9), sheet: { label: "Energizer 522", url: "https://data.energizer.com/pdfs/522.pdf" } },
+  { kind: "lithium", group: "power", pins: poles, plus: "plus", minus: "minus", look: "pouch", inside: ["Li", "Co"], values: [value("ah", "Ah", 1, 0.05, 20), value("most", "A", 2, 0.05, 100), charge], options: [{ key: "guard", values: ["yes", "no"] }], thermal: heat(10, 400, 60),
+    run: (part) => {
+      const base = battery(LITHIUM, () => 1, (p) => p.values.most)(part);
+      let cut = false;
+      let over = 0;
+      return {
+        ...base,
+        stamp: (s, view) => (cut ? s.g(0, 1, 1e-7) : base.stamp(s, view)),
+        settle: (view, i) => {
+          over = Math.abs(i[0]) > part.values.most * 1.5 ? over + view.dt : 0;
+          if (part.options.guard === "yes" && over > 0.01) cut = true;
+        },
+        change: () => { cut = false; },
+        read: (view, i) => ({ ...base.read!(view, i), tripped: cut ? 1 : 0 }),
+      };
+    } },
+  { kind: "usb", group: "power", pins: poles, plus: "plus", minus: "minus", look: "usb", inside: ["Cu"], values: [], options: [{ key: "most", values: ["0.5", "1.5", "3"], plain: true }],
+    run: (part) => {
+      const most = () => Number(part.options.most);
+      let cut = false;
+      let over = 0;
+      return {
+        stamp: (s, view) => (cut ? s.g(0, 1, 1e-6) : source(s, view, 1, 0, 5.05, 0.08, most() * 4)),
+        settle: (view, i) => {
+          // A motor starting up may take more for a moment.
+          over = -i[0] > most() * 1.2 ? over + view.dt * (-i[0] > most() * 3 ? 50 : 1) : 0;
+          if (over > 0.25) cut = true;
+        },
+        change: () => { cut = false; },
+        heat: () => 0,
+        limits: (_, i) => [amps(i[0], most(), "supply")],
+        read: (view, i) => ({ volts: view.v(0) - view.v(1), amps: -i[0], tripped: cut ? 1 : 0 }),
+      };
+    } },
+  { kind: "bench", group: "power", pins: poles, plus: "plus", minus: "minus", look: "bench", inside: ["Cu"], values: [value("volts", "V", 5, 0, 60, { live: true }), value("most", "A", 0.5, 0.001, 10, { live: true })], options: [],
+    run: (part) => ({
+      stamp: (s, view) => source(s, view, 1, 0, part.values.volts, 0.01, part.values.most, 0),
+      heat: () => 0,
+      read: (view, i) => ({ volts: view.v(0) - view.v(1), amps: -i[0], limiting: -i[0] > part.values.most * 0.999 ? 1 : 0 }),
+    }) },
+];
+
+// ---- Simple parts --------------------------------------------------------------------------------------------------
+
+const WATT_SIZE: Record<string, Thermal> = {
+  "0.25": { perWatt: 520, seconds: 15, max: 155 }, "0.5": { perWatt: 260, seconds: 25, max: 155 }, "1": { perWatt: 130, seconds: 40, max: 155 }, "5": { perWatt: 46, seconds: 120, max: 255 },
+};
+const BASIC: PartDef[] = [
+  { kind: "resistor", group: "basic", pins: two, look: "resistor", inside: ["C"], values: [value("ohms", "Ω", 220, 0.1, 1e7, { series: true })], options: [{ key: "watts", values: ["0.25", "0.5", "1", "5"], plain: true }], thermal: (part) => WATT_SIZE[part.options.watts] ?? WATT_SIZE["0.25"],
+    run: (part) => ({ stamp: (s) => s.g(0, 1, 1 / part.values.ohms), limits: (view, i) => [{ id: "watts", now: (view.v(0) - view.v(1)) * i[0], max: Number(part.options.watts) }] }) },
+  { kind: "knob", group: "basic", pins: fixed(pin("1", "end"), pin("wiper", "end"), pin("2", "end")), look: "knob", inside: ["C"], values: [value("ohms", "Ω", 10000, 10, 1e6), value("turn", "%", 50, 0, 100, { live: true })], options: [], thermal: heat(300, 20, 100),
+    run: (part) => {
+      const share = () => [part.values.turn, 100 - part.values.turn].map((n) => 1 / Math.max(1, (part.values.ohms * n) / 100));
+      return { stamp: (s) => { const [a, b] = share(); s.g(0, 1, a); s.g(1, 2, b); }, limits: (view, i) => [amps(Math.max(...[0, 1, 2].map((k) => Math.abs(i[k]))), Math.sqrt(0.2 / part.values.ohms), "track")] };
+    } },
+  { kind: "cap", group: "basic", pins: (part) => (part.options.type === "can" ? [pin("1", "end", "+"), pin("2", "end", "−")] : two()), look: "cap", inside: ["Al"], values: [value("farads", "F", 1e-7, 1e-12, 0.1), value("rated", "V", 25, 2.5, 100)], options: [{ key: "type", values: ["small", "can"] }],
+    run: (part) => {
+      let held = 0;
+      const g = (view: View) => part.values.farads / view.dt;
+      return {
+        stamp: (s, view) => { s.g(0, 1, g(view)); s.i(1, 0, g(view) * held); },
+        settle: (view) => { held = view.v(0) - view.v(1); },
+        heat: () => 0,
+        limits: (view) => [volts(view, 0, 1, part.values.rated), ...(part.options.type === "can" ? [{ id: "backwards", now: Math.max(0, view.v(1) - view.v(0)), max: 1, breaks: true }] : [])],
+        read: (view) => ({ volts: view.v(0) - view.v(1) }),
+      };
+    } },
+  { kind: "coil", group: "basic", pins: two, look: "coil", inside: ["Cu", "Fe"], coil: [["1", "2"]], values: [value("henry", "H", 1e-4, 1e-7, 10), value("ohms", "Ω", 0.2, 0.001, 1000), value("most", "A", 1, 0.001, 50)], options: [], thermal: (part) => ({ perWatt: 60 / (part.values.most ** 2 * part.values.ohms), seconds: 60, max: 125 }),
+    run: (part) => {
+      const coil = new Coil(() => part.values.ohms, () => part.values.henry);
+      return { stamp: (s, view) => coil.stamp(s, view, 0, 1), settle: (view) => coil.settle(view, 0, 1), heat: () => coil.amps ** 2 * part.values.ohms, limits: (_, i) => [amps(i[0], part.values.most)] };
+    } },
+  { kind: "fuse", group: "basic", pins: two, look: "fuse", inside: ["Cu"], values: [value("rated", "A", 0.5, 0.05, 30)], options: [],
+    run: (part) => {
+      let warm = 0;
+      let blown = false;
+      return {
+        stamp: (s) => s.g(0, 1, blown ? 1e-9 : part.values.rated / 0.1),
+        // Holds its rated current for ever, twice that for about a second, and goes at once in a short.
+        settle: (view, i) => {
+          warm += ((i[0] / part.values.rated) ** 2 - warm) * (1 - Math.exp(-view.dt / 1.5));
+          if (warm > 1.8) blown = true;
+        },
+        read: (_, i) => ({ amps: Math.abs(i[0]), blown: blown ? 1 : 0 }),
+      };
+    } },
+  { kind: "polyfuse", group: "basic", pins: two, look: "disc", inside: ["C"], values: [value("rated", "A", 0.5, 0.05, 10)], options: [],
+    run: (part) => {
+      let warm = 0;
+      let open = false;
+      const cold = () => 0.15 / part.values.rated;
+      let ohms = cold();
+      return {
+        stamp: (s) => s.g(0, 1, 1 / (open ? ohms : cold())),
+        settle: (view, i) => {
+          if (!open) {
+            warm += ((i[0] / part.values.rated) ** 2 - warm) * (1 - Math.exp(-view.dt / 3));
+            if (warm > 2.5) [open, ohms] = [true, cold() * 60];
+            return;
+          }
+          // Once hot it settles where it makes just enough heat, about 0.8 W, to stay hot. With the power off it cools.
+          const push = Math.log(Math.max(1e-3, (view.v(0) - view.v(1)) * i[0]) / 0.8);
+          ohms = Math.min(1e6, ohms * Math.exp(Math.max(-1, Math.min(1, push)) * Math.min(1, view.dt / 0.5)));
+          if (ohms < cold()) [open, warm] = [false, 1];
+        },
+        heat: () => 0,
+        limits: (view) => [volts(view, 0, 1, 30)],
+        read: (_, i) => ({ amps: Math.abs(i[0]), blown: open ? 1 : 0 }),
+      };
+    } },
+];
+
+// ---- Diodes and light ------------------------------------------------------------------------------------------------
+
+const LEGS = fixed(pin("a", "end", "+"), pin("k", "end", "−"));
+interface DiodeSpec extends Junction { most: number; perWatt: number; seconds: number; max: number }
+const DIODES: Record<string, DiodeSpec> = {
+  "1N4007": { is: 7.03e-9, n: 1.808, rs: 0.034, back: 1000, most: 1, perWatt: 65, seconds: 20, max: 150 },
+  "1N4148": { is: 4.35e-9, n: 1.906, rs: 0.646, back: 100, most: 0.2, perWatt: 350, seconds: 5, max: 175 },
+  "1N5819": { is: 3.17e-5, n: 1.373, rs: 0.051, back: 40, most: 1, perWatt: 80, seconds: 20, max: 125 },
+};
+const LED_VOLTS: Record<string, number> = { red: 2, yellow: 2.1, green: 3.2, blue: 3.2, white: 3.2 };
+/** An LED's curve, from its voltage at 20 mA. */
+export const ledCurve = (colour: string): Junction => {
+  const [n, rs] = [2, 8];
+  return { is: 0.02 / Math.exp((LED_VOLTS[colour] - 0.02 * rs) / (n * 0.02585)), n, rs };
+};
+export const LED_MOST = 0.02;
+const diodeRun = (spec: (part: CircuitPart) => DiodeSpec): PartDef["run"] => (part) => ({
+  stamp: (s, view) => stampDiode(s, view, 0, 1, spec(part)),
+  limits: (view, i) => [amps(Math.max(0, i[0]), spec(part).most), { id: "backVolts", now: Math.max(0, view.v(1) - view.v(0)), max: spec(part).back! }],
+});
+const zener = (part: CircuitPart): DiodeSpec => ({ is: 1e-14, n: 1, rs: 1, back: part.values.zener - 0.03, backOhms: 6, most: 0.2, perWatt: 300, seconds: 5, max: 175 });
+const LIGHT: PartDef[] = [
+  { kind: "led", group: "light", pins: LEGS, look: "led", inside: ["Ga", "As"], output: true, values: [], options: [{ key: "colour", values: ["red", "yellow", "green", "blue", "white"] }], thermal: heat(300, 1, 110),
+    run: (part) => ({
+      stamp: (s, view) => stampDiode(s, view, 0, 1, ledCurve(part.options.colour)),
+      limits: (view, i) => [amps(i[0], LED_MOST), { id: "backVolts", now: Math.max(0, view.v(1) - view.v(0)), max: 5 }],
+      read: (_, i) => ({ light: Math.max(0, i[0]) / LED_MOST }),
+    }) },
+  { kind: "rgb", group: "light", pins: fixed(pin("r", "end", "R"), pin("k", "end", "−"), pin("g", "end", "G"), pin("b", "end", "B")), look: "led", inside: ["Ga", "N"], output: true, values: [], options: [], thermal: heat(250, 1, 110),
+    run: () => {
+      const colours = [[0, "red"], [2, "green"], [3, "blue"]] as const;
+      return {
+        stamp: (s, view) => { for (const [k, colour] of colours) stampDiode(s, view, k, 1, ledCurve(colour)); },
+        limits: (view, i) => colours.flatMap(([k]) => [amps(i[k], LED_MOST, "amps", k), { id: "backVolts", now: Math.max(0, view.v(1) - view.v(k)), max: 5, pin: k }]),
+        read: (_, i) => ({ red: Math.max(0, i[0]) / LED_MOST, green: Math.max(0, i[2]) / LED_MOST, blue: Math.max(0, i[3]) / LED_MOST, light: Math.max(0, i[0], i[2], i[3]) / LED_MOST }),
+      };
+    } },
+  { kind: "diode", group: "light", pins: LEGS, look: "diode", inside: ["Si", "P", "B"], values: [], options: [{ key: "model", values: ["1N4007", "1N4148"], plain: true }], thermal: (part) => DIODES[part.options.model], run: diodeRun((part) => DIODES[part.options.model]),
+    sheet: { label: "1N4007", url: "https://www.vishay.com/docs/88503/1n4001.pdf" } },
+  { kind: "schottky", group: "light", pins: LEGS, look: "diode", inside: ["Si", "Pt"], values: [], options: [], thermal: () => DIODES["1N5819"], run: diodeRun(() => DIODES["1N5819"]), sheet: { label: "1N5819", url: "https://www.vishay.com/docs/88525/1n5817.pdf" } },
+  { kind: "zener", group: "light", pins: LEGS, look: "diode", inside: ["Si", "P", "B"], values: [value("zener", "V", 5.1, 2.4, 47)], options: [], thermal: zener,
+    run: (part) => ({ stamp: (s, view) => stampDiode(s, view, 0, 1, zener(part)), limits: (view, i) => [{ id: "watts", now: Math.abs((view.v(0) - view.v(1)) * i[0]), max: 0.5 }] }), sheet: { label: "BZX55", url: "https://www.vishay.com/docs/85604/bzx55.pdf" } },
+];
+
+// ---- Switches and transistors ------------------------------------------------------------------------------------------
+
+const THREE = (a: PinDef, b: PinDef, c: PinDef) => fixed(a, b, c);
+interface BipolarSpec extends Bipolar { most: number; volts: number; perWatt: number }
+const BIPOLARS: Record<string, BipolarSpec> = {
+  "2N3904": { is: 6.7e-15, beta: 150, knee: 0.07, most: 0.2, volts: 40, perWatt: 200 },
+  PN2222A: { is: 1.4e-14, beta: 200, knee: 0.3, most: 0.6, volts: 40, perWatt: 200 },
+  "2N3906": { is: 1.4e-15, beta: 150, knee: 0.06, most: 0.2, volts: 40, perWatt: 200 },
+  PN2907A: { is: 6e-16, beta: 150, knee: 0.3, most: 0.6, volts: 60, perWatt: 200 },
+};
+interface FetSpec extends Fet { most: number; gate: number; full: number; perWatt: number; seconds: number; max: number }
+/** `threshold` is the worst one the maker allows for the big parts. `full` is the gate voltage it is specified to be fully on at. */
+export const FETS: Record<string, FetSpec> = {
+  "2N7000": { threshold: 1.8, rd: 4.5, k: 0.24, back: 60, most: 0.2, gate: 20, full: 4.5, perWatt: 312, seconds: 8, max: 150 },
+  IRLZ44N: { threshold: 2, rd: 0.018, k: 31, back: 55, most: 25, gate: 16, full: 4, perWatt: 62, seconds: 60, max: 175 },
+  IRFZ44N: { threshold: 4, rd: 0.012, k: 30, back: 55, most: 25, gate: 20, full: 10, perWatt: 62, seconds: 60, max: 175 },
+  AO3400A: { threshold: 1.45, rd: 0.022, k: 36, back: 30, most: 5, gate: 12, full: 2.5, perWatt: 125, seconds: 10, max: 150 },
+  AO3401A: { threshold: 1.3, rd: 0.035, k: 9, back: 30, most: 4, gate: 12, full: 2.5, perWatt: 125, seconds: 10, max: 150 },
+  IRF9540N: { threshold: 4, rd: 0.09, k: 6, back: 100, most: 15, gate: 20, full: 10, perWatt: 62, seconds: 60, max: 175 },
+};
+function bipolar(sign: 1 | -1): PartDef["run"] {
+  return (part) => {
+    const spec = () => BIPOLARS[part.options.model];
+    const model = new BipolarModel(spec, sign);
+    return {
+      stamp: (s, view) => {
+        model.stamp(s, view, 0, 1, 2);
+        // Past its limit it gives way instead of holding any voltage.
+        stampDiode(s, view, sign > 0 ? 2 : 0, sign > 0 ? 0 : 2, { is: 1e-16, n: 1, rs: 1, back: spec().volts * 1.2 });
+      },
+      settle: (_, i) => model.settle(i[0]),
+      limits: (view, i) => [amps(i[0], spec().most), volts(view, 0, 2, spec().volts), amps(i[1], spec().most / 4, "base")],
+      read: (view, i) => ({ on: Math.abs(i[0]) > 1e-5 ? 1 : 0, drop: Math.abs(view.v(0) - view.v(2)) }),
+    };
+  };
+}
+function fet(sign: 1 | -1): PartDef["run"] {
+  return (part) => {
+    const spec = () => FETS[part.options.model];
+    return {
+      stamp: (s, view) => stampFet(s, view, 1, 0, 2, spec(), sign),
+      limits: (view, i) => [amps(i[1], spec().most), volts(view, 1, 2, spec().back), volts(view, 0, 2, spec().gate, "gate")],
+      read: (view, i) => ({ on: Math.abs(i[1]) > 1e-5 ? 1 : 0, drop: Math.abs(view.v(1) - view.v(2)), gate: sign * (view.v(0) - view.v(2)) }),
+    };
+  };
+}
+const fetPins = THREE(pin("g", "in", "G"), pin("d", "end", "D"), pin("s", "end", "S"));
+/** Two contacts. A gap this small sparks over at about 300 V. */
+const contacts = (s: Parameters<Running["stamp"]>[0], view: View, a: number, b: number, closed: boolean, ohms = 0.05) => {
+  if (closed) return s.g(a, b, 1 / ohms);
+  const v = view.v(a) - view.v(b);
+  const past = Math.max(0, Math.abs(v) - 300);
+  s.curve(a, b, v, 1e-12 * v + (Math.sign(v) * past) / 10, past ? 0.1 : 1e-12);
+};
+const switchRun = (most: number): PartDef["run"] => (part) => ({
+  stamp: (s, view) => contacts(s, view, 0, 1, part.options.closed === "yes"),
+  limits: (_, i) => [amps(i[0], most)],
+  read: () => ({ closed: part.options.closed === "yes" ? 1 : 0 }),
+});
+const closed: OptionDef = { key: "closed", values: ["no", "yes"], live: true };
+const SWITCHES: PartDef[] = [
+  { kind: "button", group: "switch", pins: two, look: "button", inside: ["Ag"], values: [], options: [closed], run: switchRun(0.05), sheet: { label: "Omron B3F", url: "https://omronfs.omron.com/en_US/ecb/products/pdf/en-b3f.pdf" } },
+  { kind: "switch", group: "switch", pins: two, look: "slide", inside: ["Ag"], values: [], options: [closed, { key: "most", values: ["0.3", "3", "10"], plain: true }], run: (part) => switchRun(Number(part.options.most))(part) },
+  { kind: "relay", group: "switch", pins: fixed(pin("c1", "end"), pin("c2", "end"), pin("com", "end", "COM"), pin("no", "end", "NO", true), pin("nc", "end", "NC", true)), look: "relay", inside: ["Cu", "Ag"], coil: [["c1", "c2"]], values: [], options: [], thermal: heat(60, 200, 105),
+    run: () => {
+      const coil = new Coil(() => 70, () => 0.1);
+      let pulled = false;
+      const should = (now = Math.abs(coil.amps)) => (pulled ? now > 0.008 : now > 0.054);
+      return {
+        stamp: (s, view) => { coil.stamp(s, view, 0, 1); contacts(s, view, 2, 3, pulled, 0.1); contacts(s, view, 2, 4, !pulled, 0.1); },
+        settle: (view) => { coil.settle(view, 0, 1); pulled = should(); },
+        heat: () => coil.amps ** 2 * 70,
+        limits: (view, i) => [volts(view, 0, 1, 6.5, "coilVolts", false), amps(i[2], 10)],
+        read: () => ({ pulled: pulled ? 1 : 0 }),
+      };
+    }, sheet: { label: "Songle SRD-05VDC", url: "https://www.handsontec.com/dataspecs/relay/SRD-05VDC.pdf" } },
+  { kind: "npn", group: "switch", pins: THREE(pin("c", "end", "C"), pin("b", "in", "B"), pin("e", "end", "E")), look: "to92", inside: ["Si", "P", "B"], values: [], options: [{ key: "model", values: ["PN2222A", "2N3904"], plain: true }], thermal: heat(200, 8, 150), run: bipolar(1),
+    sheet: { label: "PN2222A", url: "https://www.onsemi.com/pdf/datasheet/pn2222a-d.pdf" } },
+  { kind: "pnp", group: "switch", pins: THREE(pin("c", "end", "C"), pin("b", "in", "B"), pin("e", "end", "E")), look: "to92", inside: ["Si", "P", "B"], values: [], options: [{ key: "model", values: ["PN2907A", "2N3906"], plain: true }], thermal: heat(200, 8, 150), run: bipolar(-1),
+    sheet: { label: "2N3906", url: "https://www.onsemi.com/pdf/datasheet/2n3906-d.pdf" } },
+  { kind: "nmos", group: "switch", pins: fetPins, look: "to220", inside: ["Si", "P", "B"], values: [], options: [{ key: "model", values: ["IRLZ44N", "AO3400A", "IRFZ44N", "2N7000"], plain: true }], thermal: (part) => FETS[part.options.model], run: fet(1),
+    sheet: { label: "IRLZ44N", url: "https://www.infineon.com/dgdl/irlz44npbf.pdf" } },
+  { kind: "pmos", group: "switch", pins: fetPins, look: "to220", inside: ["Si", "P", "B"], values: [], options: [{ key: "model", values: ["AO3401A", "IRF9540N"], plain: true }], thermal: (part) => FETS[part.options.model], run: fet(-1),
+    sheet: { label: "AO3401A", url: "https://www.aosmd.com/sites/default/files/res/datasheets/AO3401A.pdf" } },
+];
+
+// ---- Things that move or make a noise -----------------------------------------------------------------------------------
+
+const loads = [value("load", "%", 15, 0, 100, { live: true })];
+const jam: OptionDef = { key: "jam", values: ["no", "yes"], live: true };
+const motorRun = (spec: MotorSpec, most: number): PartDef["run"] => (part) => {
+  const run = motor(spec, () => part.values.load / 100, () => part.options.jam === "yes");
+  return { ...run, limits: (view) => [volts(view, 0, 1, most, "volts", false)] };
+};
+/** The usual hobby motor with a 130-size can: Pololu item 1117. */
+export const SMALL_MOTOR: MotorSpec = { volts: 6, rpm: 11500, idle: 0.07, stall: 0.8, torque: 0.0035, gear: 1 };
+/** The yellow 1:48 gear motor (Adafruit item 3777), and a small metal one for 12 V (Pololu item 3042). */
+export const GEAR_MOTORS: Record<string, MotorSpec & { most: number }> = {
+  "6 V": { volts: 6, rpm: 200, idle: 0.15, stall: 1.5, torque: 0.078, gear: 48, most: 7.5 },
+  "12 V": { volts: 12, rpm: 220, idle: 0.08, stall: 0.75, torque: 0.177, gear: 150.58, most: 14 },
+};
+const MOVE: PartDef[] = [
+  { kind: "motor", group: "move", pins: two, look: "motor", inside: ["Cu", "Fe"], output: true, coil: [["1", "2"]], values: loads, options: [jam], thermal: heat(25, 60, 110), run: motorRun(SMALL_MOTOR, 12.8), sheet: { label: "Pololu 1117", url: "https://www.pololu.com/product/1117" } },
+  { kind: "gearmotor", group: "move", pins: two, look: "gearmotor", inside: ["Cu", "Fe"], output: true, coil: [["1", "2"]], values: loads, options: [{ key: "model", values: Object.keys(GEAR_MOTORS), plain: true }, jam], thermal: heat(18, 60, 110), run: (part) => { const spec = GEAR_MOTORS[part.options.model]; return motorRun(spec, spec.most)(part); }, sheet: { label: "Adafruit 3777", url: "https://www.adafruit.com/product/3777" } },
+  { kind: "servo", group: "move", pins: fixed(pin("plus", "plus", "+"), pin("minus", "minus", "−"), held("signal", "S")), look: "servo", inside: ["Cu", "Nd"], output: true, values: [], options: [jam], thermal: heat(25, 60, 110),
+    run: (part) => {
+      const line = new Inputs([2], 1, () => 1.8, () => 1.2);
+      let [angle, goal, since, travelled] = [90, 90, -1, 0];
+      let told = false;
+      const alive = new Awake(0, 1, () => 3.5);
+      const moving = () => Math.abs(goal - angle) > 1;
+      return {
+        stamp: (s, view) => {
+          s.g(2, 1, 1e-5);
+          // Held still it takes all it can; moving freely about a third of that.
+          const most = !alive.on ? 0 : !moving() ? 0.01 : part.options.jam === "yes" ? 0.65 : 0.22;
+          sink(s, view, 0, 1, most + 1e-6);
+        },
+        flips: (view) => line.flips(view),
+        settle: (view) => {
+          const was = line.on[0];
+          line.settle(view);
+          alive.settle(view);
+          if (line.on[0] && !was) since = view.t;
+          if (!line.on[0] && was && since >= 0) {
+            const wide = view.t - since;
+            told = wide > 0.0004 && wide < 0.003;
+            if (told) goal = Math.max(0, Math.min(180, ((wide - 0.0005) / 0.0019) * 180));
+          }
+          if (alive.on && moving() && part.options.jam !== "yes") {
+            const step = Math.min(Math.abs(goal - angle), 500 * view.dt);
+            angle += Math.sign(goal - angle) * step;
+            travelled += step;
+          }
+        },
+        next: (t) => (moving() ? t + 0.005 : Infinity),
+        heat: (view, i) => Math.max(0, (view.v(0) - view.v(1)) * i[0]) * (part.options.jam === "yes" ? 1 : 0.6),
+        limits: (view) => [...supply(view, 0, 1, 7), ...signals(view, [2], 1, 7)],
+        // Told to stay where it already is, it holds that place.
+        read: () => ({ angle, moved: travelled, holds: told && alive.on && part.options.jam !== "yes" ? 1 : 0 }),
+      };
+    }, sheet: { label: "Tower Pro SG90", url: "https://www.towerpro.com.tw/product/sg90-7/" } },
+  { kind: "solenoid", group: "move", pins: two, look: "solenoid", inside: ["Cu", "Fe"], output: true, coil: [["1", "2"]], values: [], options: [], thermal: heat(18, 100, 105),
+    run: () => {
+      const coil = new Coil(() => 4.5, () => 0.008);
+      let pulled = false;
+      const should = (now = Math.abs(coil.amps)) => (pulled ? now > 0.25 : now > 0.75);
+      return { stamp: (s, view) => coil.stamp(s, view, 0, 1), settle: (view) => { coil.settle(view, 0, 1); pulled = should(); }, heat: () => coil.amps ** 2 * 4.5, limits: (view) => [volts(view, 0, 1, 6, "volts", false)], read: () => ({ pulled: pulled ? 1 : 0 }) };
+    }, sheet: { label: "Adafruit 2776", url: "https://www.adafruit.com/product/2776" } },
+  { kind: "stepper", group: "move", pins: fixed(pin("a1", "end", "A+"), pin("a2", "end", "A−"), pin("b1", "end", "B+"), pin("b2", "end", "B−")), look: "stepper", inside: ["Cu", "Nd"], output: true, coil: [["a1", "a2"], ["b1", "b2"]], values: [], options: [jam], thermal: heat(8, 600, 100),
+    run: (part) => {
+      const coils = [0, 1].map(() => new Coil(() => 35, () => 0.045));
+      let [electric, angle, travelled] = [0, 0, 0];
+      return {
+        stamp: (s, view) => { coils[0].stamp(s, view, 0, 1); coils[1].stamp(s, view, 2, 3); },
+        settle: (view) => {
+          coils[0].settle(view, 0, 1);
+          coils[1].settle(view, 2, 3);
+          const [a, b] = coils.map((coil) => coil.amps);
+          if (Math.hypot(a, b) < 0.12 || part.options.jam === "yes") return;
+          const goal = (Math.atan2(b, a) * 180) / Math.PI;
+          const turn = ((goal - electric + 540) % 360) - 180;
+          // Straight against where it stands it has no reason to go either way.
+          if (Math.abs(turn) > 179) return;
+          electric += turn;
+          // Four full steps of 1.8° make one electrical turn.
+          angle += (turn / 360) * 7.2;
+          travelled += (Math.abs(turn) / 360) * 7.2;
+        },
+        next: (t) => t + 0.005,
+        heat: () => coils.reduce((sum, coil) => sum + coil.amps ** 2 * 35, 0),
+        limits: (_, i) => [amps(Math.max(Math.abs(i[0]), Math.abs(i[2])), 0.35)],
+        read: () => ({ angle, moved: travelled }),
+      };
+    }, sheet: { label: "Adafruit 324", url: "https://www.adafruit.com/product/324" } },
+  { kind: "buzzer", group: "move", pins: LEGS, look: "buzzer", inside: ["Cu"], output: true, values: [], options: [],
+    run: () => ({
+      stamp: (s, view) => { const v = view.v(0) - view.v(1); s.curve(0, 1, v, v > 0 ? v / 170 : v / 1e5, v > 0 ? 1 / 170 : 1e-5); },
+      limits: (view) => [...supply(view, 0, 1, 8)],
+      read: (view) => ({ sound: view.v(0) - view.v(1) > 3 ? 1 : 0 }),
+    }), sheet: { label: "TDB05LFPN", url: "https://www.mouser.com/datasheet/2/400/sd_en-13846.pdf" } },
+];
+
+// ---- Power chips and motor drivers -----------------------------------------------------------------------------------------
+
+const regulatorPins = fixed(pin("in", "plus", "IN"), pin("gnd", "minus", "GND"), pin("out", "give", "OUT"));
+const ON = 0.7;
+const OFF = 0.3;
+const share = (plus: number, minus: number, part: number) => (view: View) => part * Math.max(0.5, view.v(plus) - view.v(minus));
+const DRIVE: PartDef[] = [
+  { kind: "reg5", group: "drive", pins: regulatorPins, look: "to220", inside: ["Si", "P", "B"], values: [], options: [], thermal: heat(65, 60, 125), run: () => linear(5, 2, 1, 35, 0.005), sheet: { label: "LM7805 (TI µA7805)", url: "https://www.ti.com/product/UA7805" } },
+  { kind: "reg33", group: "drive", pins: regulatorPins, look: "to220", inside: ["Si", "P", "B"], values: [], options: [], thermal: heat(90, 20, 125), run: () => linear(3.3, 1.2, 0.8, 15, 0.005), sheet: { label: "TLV1117-33", url: "https://www.ti.com/product/TLV1117" } },
+  { kind: "boost", group: "drive", pins: regulatorPins, look: "module", inside: ["Si", "Cu"], values: [value("volts", "V", 5, 5, 28)], options: [], thermal: heat(40, 30, 125), run: (part) => converter(() => part.values.volts, (vin) => vin > 2, () => Infinity, 1, 24) },
+  { kind: "buck", group: "drive", pins: regulatorPins, look: "module", inside: ["Si", "Cu"], values: [value("volts", "V", 5, 1.3, 35)], options: [], thermal: heat(35, 40, 125), run: (part) => converter(() => part.values.volts, (vin) => vin > 4.5, (vin) => vin - 1.2, 2, 40), sheet: { label: "LM2596", url: "https://www.ti.com/product/LM2596" } },
+  { kind: "driver1", group: "drive", pins: fixed(pin("oa", "out", "OA"), pin("vcc", "plus", "VCC"), pin("ob", "out", "OB"), pin("gnd", "minus", "GND"), pin("ia", "in", "IA"), pin("ib", "in", "IB")), look: "chip", inside: ["Si", "Cu"], values: [], options: [], thermal: heat(110, 10, 150),
+    run: () => {
+      const inputs = new Inputs([4, 5], 3, () => 2.5, () => 0.7);
+      return {
+        stamp: (s, view) => {
+          for (const k of [1, 4, 5]) s.g(k, 3, 1e-5);
+          const [a, b] = inputs.on;
+          halfBridge(s, view, 1, 3, 0, a ? "high" : b ? "low" : "off", 0.9);
+          halfBridge(s, view, 1, 3, 2, b ? "high" : a ? "low" : "off", 0.9);
+        },
+        flips: (view) => inputs.flips(view), settle: (view) => inputs.settle(view),
+        limits: (view, i) => [...supply(view, 1, 3, 12), ...signals(view, [4, 5], 3, Math.max(0, view.v(1) - view.v(3)) + 0.5), amps(Math.max(Math.abs(i[0]), Math.abs(i[2])), 0.8)],
+        read: (view) => ({ low: view.v(1) - view.v(3) < 2.5 ? 1 : 0, on: inputs.on.some(Boolean) ? 1 : 0 }),
+      };
+    }, sheet: { label: "L9110S", url: "https://cdn-shop.adafruit.com/product-files/4489/4489_datasheet-l9110.pdf" } },
+  { kind: "driver2", group: "drive", look: "chip", inside: ["Si", "Cu"], values: [], options: [], thermal: heat(85, 15, 150),
+    pins: fixed(pin("vm", "plus", "VM"), pin("vcc", "plus", "VCC"), pin("gnd", "minus", "GND"), held("stby", "STBY"), held("ain1", "AIN1"), held("ain2", "AIN2"), held("pwma", "PWMA"), pin("ao1", "out", "AO1"), pin("ao2", "out", "AO2"), held("bin1", "BIN1", true), held("bin2", "BIN2", true), held("pwmb", "PWMB", true), pin("bo1", "out", "BO1", true), pin("bo2", "out", "BO2", true)),
+    run: () => {
+      const inputs = new Inputs([3, 4, 5, 6, 9, 10, 11], 2, share(1, 2, ON), share(1, 2, OFF));
+      const sides = (one: boolean, other: boolean, go: boolean): [Side, Side] => (one && other ? ["low", "low"] : !one && !other ? ["off", "off"] : !go ? ["low", "low"] : one ? ["high", "low"] : ["low", "high"]);
+      const logic = new Awake(1, 2, () => 2.7);
+      const motors = new Awake(0, 2, () => 2.5);
+      return {
+        stamp: (s, view) => {
+          for (const k of [0, 1, 3, 4, 5, 6, 9, 10, 11]) s.g(k, 2, 5e-6);
+          const [stby, a1, a2, pa, b1, b2, pb] = inputs.on;
+          const ready = stby && logic.on && motors.on;
+          const [[ao1, ao2], [bo1, bo2]] = [ready ? sides(a1, a2, pa) : (["off", "off"] as const), ready ? sides(b1, b2, pb) : (["off", "off"] as const)];
+          for (const [out, side] of [[7, ao1], [8, ao2], [12, bo1], [13, bo2]] as const) halfBridge(s, view, 0, 2, out, side, 0.25);
+        },
+        flips: (view) => inputs.flips(view), settle: (view) => { inputs.settle(view); logic.settle(view); motors.settle(view); },
+        limits: (view, i) => [...supply(view, 0, 2, 15), ...supply(view, 1, 2, 6).map((item) => ({ ...item, id: `logic${item.id}` })), ...signals(view, [3, 4, 5, 6, 9, 10, 11], 2, 6), amps(Math.max(Math.abs(i[7]), Math.abs(i[8])), 1.2, "amps", 7), amps(Math.max(Math.abs(i[12]), Math.abs(i[13])), 1.2, "amps", 12)],
+        read: () => ({ low: logic.on && motors.on ? 0 : 1, asleep: inputs.on[0] ? 0 : 1, on: inputs.on[0] && (inputs.on[1] || inputs.on[2] || inputs.on[4] || inputs.on[5]) ? 1 : 0 }),
+      };
+    }, sheet: { label: "TB6612FNG", url: "https://toshiba.semicon-storage.com/us/semiconductor/product/motor-driver-ics/brushed-dc-motor-driver-ics/detail.TB6612FNG.html" } },
+  { kind: "driverLimit", group: "drive", look: "chip", inside: ["Si", "Cu"], values: [], options: [], thermal: heat(41, 20, 150),
+    pins: fixed(pin("vm", "plus", "VM"), pin("gnd", "minus", "GND"), held("in1", "IN1"), held("in2", "IN2"), pin("ilim", "set", "ILIM"), pin("out1", "out", "OUT1"), pin("out2", "out", "OUT2")),
+    run: () => {
+      const inputs = new Inputs([2, 3], 1, () => 1.5, () => 0.5);
+      let limit = 0;
+      let limiting = false;
+      const [half, total] = [0.28, 0.56];
+      const live = new Awake(0, 1, () => 6.4);
+      return {
+        stamp: (s, view) => {
+          s.g(2, 1, 1e-5);
+          s.g(3, 1, 1e-5);
+          s.g(0, 1, 5e-4 / Math.max(1, view.v(0) - view.v(1)) * 6);
+          source(s, view, 1, 4, 1.2, 100);
+          const [a, b] = live.on ? inputs.on : [false, false];
+          if (a === b) {
+            for (const out of [5, 6]) halfBridge(s, view, 0, 1, out, a ? "low" : "off", half);
+            return;
+          }
+          const [high, low] = a ? [5, 6] : [6, 5];
+          halfBridge(s, view, 0, 1, low, "low", half);
+          const vm = view.v(0) - view.v(1);
+          const out = view.v(high) - view.v(1);
+          if (!s.region((vm - out) / half <= limit ? 0 : 1)) return halfBridge(s, view, 0, 1, high, "high", half);
+          // It chops: the motor gets a steady current, and the supply only pays for the power that takes.
+          source(s, view, 1, high, vm, half, limit);
+          s.g(0, 1, Math.max(0, limit * (out + limit * total)) / Math.max(1, vm) / Math.max(1, vm));
+        },
+        flips: (view) => inputs.flips(view),
+        settle: (view, i) => {
+          inputs.settle(view);
+          live.settle(view);
+          // The maker's formula: 64,000 divided by the resistor from ILIM to GND.
+          limit = Math.min(4, (64000 * Math.max(0, -i[4])) / Math.max(0.01, view.v(4) - view.v(1)));
+          limiting = Math.max(Math.abs(i[5]), Math.abs(i[6])) > limit * 0.98 && inputs.on[0] !== inputs.on[1];
+        },
+        heat: (_, i) => Math.max(Math.abs(i[5]), Math.abs(i[6])) ** 2 * total + 0.02,
+        limits: (view, i) => [...supply(view, 0, 1, 45), ...signals(view, [2, 3], 1, 7), amps(Math.max(Math.abs(i[5]), Math.abs(i[6])), 3.6)],
+        read: () => ({ low: live.on ? 0 : 1, limit, limiting: limiting ? 1 : 0, on: inputs.on[0] !== inputs.on[1] ? 1 : 0 }),
+      };
+    }, sheet: { label: "DRV8871", url: "https://www.ti.com/product/DRV8871" } },
+  { kind: "driver3", group: "drive", look: "chip", inside: ["Si", "Cu"], values: [], options: [], thermal: heat(40, 20, 150),
+    pins: fixed(pin("vm", "plus", "VM"), pin("gnd", "minus", "GND"), held("sleep", "nSLEEP"), held("in1", "IN1"), held("en1", "EN1"), pin("out1", "out", "OUT1"), held("in2", "IN2"), held("en2", "EN2"), pin("out2", "out", "OUT2"), held("in3", "IN3"), held("en3", "EN3"), pin("out3", "out", "OUT3")),
+    run: () => {
+      const inputs = new Inputs([2, 3, 4, 6, 7, 9, 10], 1, () => 2, () => 0.8);
+      const live = new Awake(0, 1, () => 8);
+      return {
+        stamp: (s, view) => {
+          for (const k of [0, 2, 3, 4, 6, 7, 9, 10]) s.g(k, 1, 1e-5);
+          const [awake, ...rest] = inputs.on;
+          [5, 8, 11].forEach((out, n) => halfBridge(s, view, 0, 1, out, !awake || !live.on || !rest[2 * n + 1] ? "off" : rest[2 * n] ? "high" : "low", 0.24));
+        },
+        flips: (view) => inputs.flips(view), settle: (view) => { inputs.settle(view); live.settle(view); },
+        limits: (view, i) => [...supply(view, 0, 1, 65), ...signals(view, [2, 3, 4, 6, 7, 9, 10], 1, 7), amps(Math.max(...[5, 8, 11].map((k) => Math.abs(i[k]))), 1.75)],
+        read: () => ({ low: live.on ? 0 : 1, asleep: inputs.on[0] ? 0 : 1, on: inputs.on[2] || inputs.on[4] || inputs.on[6] ? 1 : 0 }),
+      };
+    }, sheet: { label: "DRV8313", url: "https://www.ti.com/product/DRV8313" } },
+];
+
+// ---- Small chips -----------------------------------------------------------------------------------------------------------
+
+const gateRules: Record<string, (a: boolean, b: boolean) => boolean> = { AND: (a, b) => a && b, OR: (a, b) => a || b, NAND: (a, b) => !(a && b), NOR: (a, b) => !(a || b), XOR: (a, b) => a !== b, NOT: (a) => !a };
+const CHIPS: PartDef[] = [
+  { kind: "timer", group: "chip", look: "chip", inside: ["Si", "P", "B"], values: [], options: [], thermal: heat(100, 10, 125),
+    pins: fixed(pin("gnd", "minus", "GND"), pin("trig", "in", "TRIG"), pin("out", "out", "OUT"), pin("reset", "in", "RESET"), pin("ctrl", "set", "CTRL", true), pin("thr", "in", "THR"), pin("dis", "pull", "DIS", true), pin("vcc", "plus", "VCC")),
+    run: () => {
+      let high = false;
+      const next = (view: View) => {
+        const v = (k: number) => view.v(k) - view.v(0);
+        return v(3) < 0.7 ? false : v(1) < v(4) / 2 ? true : v(5) > v(4) ? false : high;
+      };
+      return {
+        stamp: (s, view) => {
+          s.g(7, 4, 1 / 5000);
+          s.g(4, 0, 1 / 10000);
+          s.g(7, 0, 1 / 2500);
+          s.g(3, 7, 1e-5);
+          if (high) source(s, view, 7, 2, -1.4, 6);
+          else s.g(2, 0, 1 / 8);
+          if (!high) s.g(6, 0, 1 / 15);
+        },
+        flips: (view) => next(view) !== high,
+        settle: (view) => { high = next(view); },
+        limits: (view, i) => [...supply(view, 7, 0, 16), ...(view.v(7) - view.v(0) < 4.5 ? [] : signals(view, [1, 3, 5], 0, view.v(7) - view.v(0) + 0.5)), amps(i[2], 0.2), amps(i[6], 0.2, "amps", 6)],
+        read: (view) => ({ high: high ? 1 : 0, low: view.v(7) - view.v(0) < 4.5 ? 1 : 0 }),
+      };
+    }, sheet: { label: "NE555", url: "https://www.ti.com/product/NE555" } },
+  { kind: "opamp", group: "chip", pins: fixed(pin("p", "in", "+"), pin("n", "in", "−"), pin("out", "out", "OUT"), pin("vp", "plus", "V+"), pin("vn", "minus", "V−")), look: "chip", inside: ["Si", "P", "B"], values: [], options: [], thermal: heat(250, 5, 150), run: () => amplifier(0.02, 6), sheet: { label: "MCP6001", url: "https://www.microchip.com/en-us/product/mcp6001" } },
+  { kind: "compare", group: "chip", pins: fixed(pin("p", "in", "+"), pin("n", "in", "−"), pin("out", "pull", "OUT"), pin("vp", "plus", "V+"), pin("vn", "minus", "V−")), look: "chip", inside: ["Si", "P", "B"], values: [], options: [], thermal: heat(170, 8, 125),
+    run: () => {
+      let low = false;
+      const next = (view: View) => { const d = view.v(0) - view.v(1); return view.v(3) - view.v(4) < 2 ? false : low ? d < 0.001 : d < -0.001; };
+      return {
+        stamp: (s) => { s.g(3, 4, 1e-4); s.g(2, 4, low ? 1 / 40 : 1e-9); },
+        flips: (view) => next(view) !== low, settle: (view) => { low = next(view); },
+        limits: (view, i) => [...supply(view, 3, 4, 36), ...signals(view, [0, 1], 4, 36), amps(i[2], 0.006)],
+        read: () => ({ high: low ? 0 : 1 }),
+      };
+    }, sheet: { label: "LM393", url: "https://www.ti.com/product/LM393" } },
+  { kind: "gate", group: "chip", pins: (part) => [pin("a", "in", "A"), ...(part.options.gate === "NOT" ? [] : [pin("b", "in", "B")]), pin("y", "out", "Y"), pin("vcc", "plus", "VCC"), pin("gnd", "minus", "GND")], look: "chip", inside: ["Si", "P", "B"], values: [], options: [{ key: "gate", values: Object.keys(gateRules), plain: true }], thermal: heat(240, 5, 150),
+    run: (part) => {
+      const one = part.options.gate === "NOT";
+      const [y, vcc, gnd] = one ? [1, 2, 3] : [2, 3, 4];
+      const inputs = new Inputs(one ? [0] : [0, 1], gnd, share(vcc, gnd, 0.6), share(vcc, gnd, 0.4));
+      return {
+        stamp: (s) => { s.g(vcc, gnd, 1e-6); s.g(gateRules[part.options.gate](inputs.on[0], inputs.on[1]) ? vcc : gnd, y, 1 / 17); },
+        flips: (view) => inputs.flips(view), settle: (view) => inputs.settle(view),
+        limits: (view, i) => [...supply(view, vcc, gnd, 6.5), ...signals(view, one ? [0] : [0, 1], gnd, 6.5), amps(i[y], 0.032)],
+        read: () => ({ high: gateRules[part.options.gate](inputs.on[0], inputs.on[1]) ? 1 : 0 }),
+      };
+    }, sheet: { label: "SN74LVC1G08", url: "https://www.ti.com/product/SN74LVC1G08" } },
+];
+
+// ---- Sensors ----------------------------------------------------------------------------------------------------------------
+
+/** Volts out of the distance sensor, by centimetres. Read off the maker's graph. */
+const DISTANCE = [[10, 2.3], [15, 1.65], [20, 1.3], [30, 0.92], [40, 0.74], [50, 0.61], [60, 0.52], [70, 0.45], [80, 0.4]] as const;
+const SENSE: PartDef[] = [
+  { kind: "ldr", group: "sense", pins: two, look: "ldr", inside: ["Cd", "S"], values: [value("light", "lx", 300, 0.1, 50000, { live: true })], options: [], thermal: heat(400, 10, 75),
+    run: (part) => { const ohms = () => Math.min(2e6, 14000 * (part.values.light / 10) ** -0.7); return { stamp: (s) => s.g(0, 1, 1 / ohms()), limits: (view, i) => [{ id: "watts", now: (view.v(0) - view.v(1)) * i[0], max: 0.1 }], read: () => ({ ohms: ohms() }) }; }, sheet: { label: "GL5528", url: "https://cdn.sparkfun.com/datasheets/Sensors/LightImaging/SEN-09088.pdf" } },
+  { kind: "ntc", group: "sense", pins: two, look: "bead", inside: ["Mn", "Ni"], values: [value("celsius", "°C", 25, -40, 125, { live: true })], options: [], thermal: heat(400, 10, 150),
+    run: (part) => { const ohms = () => 10000 * Math.exp(3950 * (1 / (part.values.celsius + 273.15) - 1 / 298.15)); return { stamp: (s) => s.g(0, 1, 1 / ohms()), read: () => ({ ohms: ohms() }) }; } },
+  { kind: "distance", group: "sense", pins: fixed(pin("out", "out", "OUT"), pin("gnd", "minus", "GND"), pin("vcc", "plus", "VCC")), look: "module", inside: ["Ga", "As"], values: [value("cm", "cm", 30, 10, 80, { live: true })], options: [],
+    run: (part) => ({
+      stamp: (s, view) => { const on = view.v(2) - view.v(1) > 4.4; s.g(2, 1, on ? 0.006 : 1e-6); source(s, view, 1, 0, on ? between(DISTANCE, part.values.cm) : 0, 500); },
+      heat: () => 0, limits: (view) => supply(view, 2, 1, 7), read: (view) => ({ volts: view.v(0) - view.v(1), low: view.v(2) - view.v(1) < 4.4 ? 1 : 0 }),
+    }), sheet: { label: "Sharp GP2Y0A21YK0F", url: "https://global.sharp/products/device/lineup/data/pdf/datasheet/gp2y0a21yk_e.pdf" } },
+  { kind: "tilt", group: "sense", pins: two, look: "bead", inside: ["Au"], values: [], options: [{ key: "tilted", values: ["no", "yes"], live: true }],
+    run: (part) => ({ stamp: (s, view) => contacts(s, view, 0, 1, part.options.tilted !== "yes", 1), limits: (_, i) => [amps(i[0], 0.02)], read: () => ({ closed: part.options.tilted === "yes" ? 0 : 1 }) }) },
+  { kind: "hall", group: "sense", pins: fixed(pin("vcc", "plus", "VCC"), pin("gnd", "minus", "GND"), pin("out", "pull", "OUT")), look: "to92", inside: ["Si", "Nd"], values: [value("field", "mT", 0, -200, 200, { live: true })], options: [], thermal: heat(170, 5, 150),
+    run: (part) => {
+      let near = false;
+      const next = () => (near ? part.values.field > 3.2 : part.values.field > 6.9);
+      const alive = (view: View) => view.v(0) - view.v(1) > 2.5;
+      return { stamp: (s, view) => { s.g(0, 1, 0.0027 / Math.max(2.5, view.v(0) - view.v(1))); s.g(2, 1, near && alive(view) ? 1 / 22 : 1e-8); }, flips: () => next() !== near, settle: () => { near = next(); }, limits: (view, i) => [...supply(view, 0, 1, 40), amps(i[2], 0.03)], read: () => ({ near: near ? 1 : 0 }) };
+    }, sheet: { label: "DRV5023", url: "https://www.ti.com/product/DRV5023" } },
+];
+
+// ---- Boards. Until code can run on them, each pin is set by hand. ----------------------------------------------------------------
+
+interface BoardSpec { pins: PinDef[]; /** How many of them are on the left side. */ left: number; io: string[]; logic: number; most: number; all: number; own: number; stand: number; out33: number; /** The most its 3.3 V side survives. */ max33: number; feed: string; feedMin: number; feedMax: number; five?: string; three: string; gnd: string }
+const io = (id: string) => pin(id.toLowerCase(), "both", id, true);
+const names = (prefix: string, list: (number | string)[]) => list.map((n) => `${prefix}${n}`);
+const boardSpec = (left: string[], right: string[], more: Omit<BoardSpec, "pins" | "left" | "io" | "max33">, listen: string[] = []): BoardSpec => {
+  const special: Record<string, Role> = { [more.feed]: "plus", [more.three]: "give", ...(more.five ? { [more.five]: "give" as const } : {}) };
+  const seen = new Map<string, number>();
+  const pins = [...left, ...right].map((mark): PinDef => {
+    const id = mark.toLowerCase();
+    if (listen.includes(mark)) return pin(id, "in", mark, true);
+    if (mark !== "GND") return special[id] ? pin(id, special[id], mark, true) : io(mark);
+    seen.set("gnd", (seen.get("gnd") ?? 0) + 1);
+    return pin(seen.get("gnd") === 1 ? "gnd" : `gnd${seen.get("gnd")}`, "minus", mark, true);
+  });
+  return { ...more, max33: 3.6, pins, left: left.length, io: pins.filter((item) => item.role === "both").map((item) => item.id) };
+};
+export const BOARDS: Record<string, BoardSpec> = {
+  pico: boardSpec(["GP0", "GP1", "GND", ...names("GP", [2, 3, 4, 5]), "GND", ...names("GP", [6, 7, 8, 9]), "GND", ...names("GP", [10, 11, 12, 13]), "GND", "GP14", "GP15"], ["VBUS", "VSYS", "GND", "3V3", "GP28", "GND", "GP27", "GP26", "GP22", "GND", ...names("GP", [21, 20, 19, 18]), "GND", "GP17", "GP16"],
+    { logic: 3.3, most: 0.012, all: 0.05, own: 0.025, stand: 3.6, out33: 0.3, feed: "vsys", feedMin: 1.8, feedMax: 5.5, five: "vbus", three: "3v3", gnd: "gnd" }),
+  esp32: boardSpec(["3V3", ...names("IO", [36, 39, 34, 35, 32, 33, 25, 26, 27, 14, 12]), "GND", "IO13", "VIN"], ["GND", ...names("IO", [23, 22]), "TX", "RX", "IO21", "GND", ...names("IO", [19, 18, 5, 17, 16, 4, 2, 15])],
+    { logic: 3.3, most: 0.02, all: 0.2, own: 0.08, stand: 3.6, out33: 0.5, feed: "vin", feedMin: 4.5, feedMax: 12, three: "3v3", gnd: "gnd" }, ["IO36", "IO39", "IO34", "IO35"]),
+  uno: boardSpec(["VIN", "GND", "GND", "5V", "3V3", ...names("A", [0, 1, 2, 3, 4, 5])], [...names("D", [13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0]), "GND"],
+    { logic: 5, most: 0.02, all: 0.2, own: 0.045, stand: 5.5, out33: 0.05, feed: "vin", feedMin: 6.5, feedMax: 20, five: "5v", three: "3v3", gnd: "gnd" }),
+};
+export const PIN_MODES = ["read", "high", "low", "pwm", "servo"] as const;
+function board(kind: string): PartDef {
+  const spec = BOARDS[kind];
+  const at = (id: string) => spec.pins.findIndex((item) => item.id === id);
+  const grounds = spec.pins.flatMap((item, k) => (item.role === "minus" ? [k] : []));
+  const [gnd, feed, three, five] = [at(spec.gnd), at(spec.feed), at(spec.three), spec.five ? at(spec.five) : -1];
+  const pins = spec.io.map((id) => [id, at(id)] as const);
+  const listens = spec.pins.flatMap((item, k) => (item.role === "in" ? [k] : []));
+  return {
+    kind, group: "board", look: "board", inside: ["Si", "Cu", "Au"], level: "limits", pins: () => spec.pins, minus: spec.gnd,
+    values: [value("hz", "Hz", 500, 1, 20000, { live: true }), value("duty", "%", 50, 0, 100, { live: true }), value("angle", "°", 90, 0, 180, { live: true })],
+    options: [{ key: "usb", values: ["yes", "no"], live: true }],
+    run: (part) => {
+      // Which pin feeds the board while the USB cable is out.
+      let by: "feed" | "five" | "three" | null = null;
+      const usb = () => part.options.usb === "yes";
+      const mode = (id: string) => part.options[id] ?? "read";
+      /** How long each round is, and how much of it the pin is high. */
+      const pulse = (id: string): [number, number] => (mode(id) === "servo" ? [0.02, 0.0005 + (0.0019 * part.values.angle) / 180] : [1 / part.values.hz, part.values.duty / 100 / part.values.hz]);
+      const high = (id: string, t: number) => {
+        if (mode(id) === "high") return true;
+        if (mode(id) === "low") return false;
+        const [round, up] = pulse(id);
+        return (t + 1e-9) % round < up;
+      };
+      let now = 0;
+      const fiveOut = () => five >= 0 && (usb() || (kind === "uno" && by === "feed"));
+      const used = (view: View, i: ArrayLike<number>) => {
+        const list: Limit[] = [];
+        for (const [, k] of pins) {
+          if (i[k] !== 0) list.push(amps(i[k], spec.most, "pin", k));
+          const v = view.v(k) - view.v(gnd);
+          if (v > spec.logic) list.push({ id: "pinVolts", now: v, max: spec.stand, pin: k });
+          else if (v < 0) list.push({ id: "pinBelow", now: -v, max: 0.5, pin: k });
+        }
+        list.push(...signals(view, listens, gnd, spec.stand), ...signals(view, [three], gnd, spec.max33), ...(five >= 0 ? signals(view, [five], gnd, 5.5) : []));
+        return list;
+      };
+      return {
+        stamp: (s, view) => {
+          for (const k of grounds) if (k !== gnd) s.g(k, gnd, 100);
+          for (const k of listens) s.g(k, gnd, 1e-8);
+          // Everything the board gives out comes in from here.
+          const into = by === "five" ? five : by === "three" ? three : feed;
+          if (!usb()) s.g(into, gnd, by ? spec.own / Math.max(1, view.v(into) - view.v(gnd)) : 1e-6);
+          if (!usb() && !by) return;
+          const from = usb() ? gnd : into;
+          if (fiveOut()) source(s, view, gnd, five, 5, 0.3, 0.75, 0, from);
+          if (usb() || by !== "three") source(s, view, gnd, three, 3.3, 0.3, spec.out33 * 1.5, 0, from);
+          for (const [id, k] of pins) {
+            if (mode(id) === "read") s.g(k, gnd, 1e-8);
+            else if (high(id, now)) source(s, view, gnd, k, spec.logic, 35, Infinity, -Infinity, from);
+            else s.g(k, gnd, 1 / 35);
+          }
+        },
+        settle: (view) => {
+          now = view.t;
+          const has = (k: number, least: number, now: boolean) => k >= 0 && view.v(k) - view.v(gnd) > (now ? least * 0.95 : least);
+          const was = by;
+          // It makes its own 5 V and 3.3 V, so those only count while nothing comes in where it should.
+          by = has(feed, spec.feedMin, was === "feed") ? "feed" : was === "feed" ? null : has(five, 4.5, was === "five") ? "five" : was === "five" ? null : has(three, 3, was === "three") ? "three" : null;
+        },
+        next: (t) => {
+          let soon = Infinity;
+          for (const [id] of pins) if (mode(id) === "pwm" || mode(id) === "servo") {
+            const [round, up] = pulse(id);
+            const into = (t + 1e-9) % round;
+            // Just past the edge, so rounding cannot leave it on the wrong side.
+            soon = Math.min(soon, t + (into < up ? up - into : round - into) + 2e-9);
+          }
+          return soon;
+        },
+        heat: () => 0,
+        limits: (view, i) => [
+          ...supply(view, feed, gnd, spec.feedMax),
+          ...used(view, i),
+          amps(pins.reduce((sum, [, k]) => sum + Math.abs(i[k]), 0), spec.all, "pins"), ...(usb() || by !== "three" ? [amps(i[three], spec.out33, "three", three)] : []), ...(fiveOut() ? [amps(i[five], 0.5, "five", five)] : []),
+        ],
+        read: () => ({ on: usb() || by ? 1 : 0 }),
+      };
+    },
+  };
+}
+const BOARD: PartDef[] = [
+  { ...board("pico"), sheet: { label: "Raspberry Pi Pico", url: "https://datasheets.raspberrypi.com/pico/pico-datasheet.pdf" } },
+  { ...board("esp32"), sheet: { label: "ESP32", url: "https://www.espressif.com/sites/default/files/documentation/esp32_datasheet_en.pdf" } },
+  { ...board("uno"), sheet: { label: "Arduino Uno R3", url: "https://docs.arduino.cc/hardware/uno-rev3/" } },
+];
+
+export const CATALOG: PartDef[] = [...POWER, ...BASIC, ...LIGHT, ...SWITCHES, ...MOVE, ...DRIVE, ...CHIPS, ...SENSE, ...BOARD];
+const byKind = new Map(CATALOG.map((def) => [def.kind, def]));
+
+export function partDef(kind: string, own: readonly OwnPart[] = []): PartDef | undefined {
+  if (kind.startsWith("own:")) {
+    const found = own.find((item) => item.id === kind.slice(4));
+    return found && ownDef(found);
+  }
+  return byKind.get(kind);
+}

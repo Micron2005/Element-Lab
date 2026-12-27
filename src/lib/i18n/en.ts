@@ -5,6 +5,7 @@ import { elementsEn } from "./messages/elements";
 import { labEn } from "./messages/lab";
 import { betaEn } from "./messages/beta";
 import { buildEn } from "./messages/build";
+import { circuitEn } from "./messages/circuit";
 import { insideEn } from "./messages/inside";
 
 export const en = {
@@ -13,6 +14,7 @@ export const en = {
   "meta.glossary": "Glossary",
   "meta.bench": "Experiment Bench",
   "meta.build": "Build",
+  "meta.circuits": "Circuits",
   "meta.play": "Play",
   "meta.elements": "Elements",
   "meta.lab": "Formula lab",
@@ -26,6 +28,7 @@ export const en = {
   "nav.play": "Play",
   "nav.bench": "Bench",
   "nav.build": "Build",
+  "nav.circuits": "Circuits",
   "nav.lab": "Lab",
   "nav.chemicals": "Chemicals",
   "nav.elements": "Elements",
@@ -58,6 +61,10 @@ export const en = {
   "home.buildLabel": "DESIGN & TEST",
   "home.buildCopy": "Design real parts, choose what they are made of and how, then load them, fill them and find out why they fail.",
   "home.buildAction": "Start building",
+  "home.circuitsTitle": "Circuits",
+  "home.circuitsLabel": "WIRE & TEST",
+  "home.circuitsCopy": "Join virtual batteries, motors, chips and sensors, press the buttons, and find out why it works or burns.",
+  "home.circuitsAction": "Start wiring",
   "home.labTitle": "Formula lab",
   "home.labLabel": "MATERIALS & ENGINEERING",
   "home.labCopy": "Explore how ingredient choices may affect a formula’s estimated strength, stretch, tack, cost, and safety.",
@@ -785,6 +792,7 @@ export const en = {
   ...betaEn,
   ...insideEn,
   ...buildEn,
+  ...circuitEn,
 } as const;
 
 export type MessageKey = keyof typeof en;
