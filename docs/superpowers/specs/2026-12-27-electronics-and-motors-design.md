@@ -182,7 +182,8 @@ Each works on its own, gets its own plan, and is shown to the owner before the n
 1. **Circuits that explain themselves.** The page, wiring, running, live readings, first library except code on boards, the checks, checked
    fixes, battery life, your own parts, saving and sharing, ready-made circuits, "Look inside" for the main materials.
    *Done when* a person who has never wired anything can build a motor with a switch, driver and power limit, break it, learn why, and fix it.
-2. **Your code**: MicroPython on Pico and ESP32 boards, wiring-or-code answers. Then an Arduino trial, reported before it is promised.
+2. **Your code**: changed by the owner on 2026-12-27 to Arduino first, on the Uno, starting with a trial that is reported before anything is
+   promised. Then MicroPython on Pico and ESP32 boards. Wiring-or-code answers for both.
    *Done when* the same program runs here and on a real board.
 3. **Coils and motors**, with results per job and power limits. *Done when* a coil board of any size can be designed, given a job, and shown
    to manage it or not and why, with the shaft and housing in Build.
@@ -205,7 +206,7 @@ File layout, drawing method, exact parts and values, wording, formulas and their
 
 ## Calls made for the owner to check
 
-- Python before Arduino, because it already works in a trial and Arduino is not yet proven.
+- Python before Arduino, because it already works in a trial and Arduino is not yet proven. *The owner chose Arduino first.*
 - Circuits, code, motors, boards, in that order.
 - "Any chip" means a good first library plus making your own from a data sheet, not every chip there is.
 - "Help me make it" is written-in know-how, not AI, because the assistant is switched off. In stage 1 it covers: light something, spin
