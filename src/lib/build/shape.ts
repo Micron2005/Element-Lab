@@ -1,0 +1,177 @@
+import type { Manifold, ManifoldToplevel } from "manifold-3d";
+import { compose, invert, nozzleEntry, type Pose, type Resolved, type ResolvedPart, type ResolvedStep } from "./resolve";
+import { msg, type Msg, type Vec } from "./types";
+
+/** Most flats round a circle. Volumes come out about 0.07 % under the true round shape. */
+export const ROUND = 96;
+/** Small circles need fewer flats to stay within a hundredth of a millimetre, and every flat costs time. */
+export const flatsFor = (across: number): number => (across <= 4 ? 32 : across <= 9 ? 48 : across <= 16 ? 64 : ROUND);
+/** Lets a cut pass clean through a face instead of ending exactly on it. */
+const PAST = 0.01;
+
+export interface BuiltPart {
+  id: string;
+  shape: Manifold;
+  /** Steps whose shape could not be made or changed nothing. */
+  errors: Record<string, Msg>;
+}
+
+type Kernel = Pick<ManifoldToplevel, "Manifold">;
+
+const matrix = ({ r, t }: Pose) =>
+  [r[0][0], r[1][0], r[2][0], 0, r[0][1], r[1][1], r[2][1], 0, r[0][2], r[1][2], r[2][2], 0, t[0], t[1], t[2], 1] as Parameters<Manifold["transform"]>[0];
+
+const place = (shape: Manifold, pose: Pose): Manifold => shape.transform(matrix(pose));
+
+/** A block centred on x and y with its bottom at z. */
+const block = (k: Kernel, x: number, y: number, z0: number, z1: number) => k.Manifold.cube([x, y, z1 - z0]).translate([-x / 2, -y / 2, z0]);
+const rod = (k: Kernel, across: number, z0: number, z1: number, topAcross = across) =>
+  k.Manifold.cylinder(z1 - z0, across / 2, topAcross / 2, flatsFor(Math.max(across, topAcross))).translate([0, 0, z0]);
+
+function capsule(k: Kernel, across: number, z0: number, z1: number): Manifold {
+  const r = across / 2;
+  const points: [number, number][] = [[0, z0]];
+  const steps = ROUND / 4;
+  for (let i = 1; i <= steps; i += 1) points.push([r * Math.sin((i / steps) * Math.PI / 2), z0 + r - r * Math.cos((i / steps) * Math.PI / 2)]);
+  for (let i = steps; i >= 1; i -= 1) points.push([r * Math.sin((i / steps) * Math.PI / 2), z1 - r + r * Math.cos((i / steps) * Math.PI / 2)]);
+  points.push([0, z1]);
+  const tidy = points.filter((p, i) => i === 0 || Math.hypot(p[0] - points[i - 1][0], p[1] - points[i - 1][1]) > 1e-9);
+  return k.Manifold.revolve([tidy], ROUND);
+}
+
+function closure(k: Kernel, v: Record<string, number>): Manifold {
+  const plug = rod(k, v.fits, -v.plug, PAST);
+  const inside = rod(k, v.fits - 2 * v.wall, -v.plug - PAST, 0);
+  return rod(k, v.flange, 0, v.thick).add(plug).subtract(inside);
+}
+
+export function buildKind(k: Kernel, step: ResolvedStep): Manifold {
+  const { v, options } = step;
+  switch (step.kind) {
+    case "tube": return rod(k, v.outside, 0, v.length).subtract(rod(k, v.outside - 2 * v.wall, v.floor > 0 ? v.floor : -PAST, v.length + PAST));
+    case "tank":
+      return options.ends === "flat"
+        ? rod(k, v.outside, 0, v.length).subtract(rod(k, v.outside - 2 * v.wall, v.wall, v.length - v.wall))
+        : capsule(k, v.outside, 0, v.length).subtract(capsule(k, v.outside - 2 * v.wall, v.wall, v.length - v.wall));
+    case "cap": return closure(k, v);
+    case "nozzle": {
+      const end = v.thick + v.tip;
+      const base = Math.min(v.flange, Math.max(v.hole + 4, v.fits * 0.6));
+      const body = v.tip > 0 ? closure(k, v).add(rod(k, base, v.thick - PAST, end, Math.max(v.hole + 1, base * 0.45))) : closure(k, v);
+      const funnel = end - v.straight;
+      const bore = rod(k, v.hole, -PAST, end + PAST);
+      return body.subtract(funnel > 0 ? bore.add(rod(k, nozzleEntry(v), -PAST, funnel, v.hole)) : bore);
+    }
+    case "bar":
+      return options.shape === "round"
+        ? k.Manifold.cylinder(v.length, 0.5, 0.5, ROUND).rotate([0, 90, 0]).scale([1, v.width, v.height]).translate([-v.length / 2, 0, v.height / 2])
+        : block(k, v.length, v.width, 0, v.height);
+    case "plate": return block(k, v.length, v.width, 0, v.thick);
+    case "box": return block(k, v.length, v.width, 0, v.height).subtract(block(k, v.length - 2 * v.wall, v.width - 2 * v.wall, v.floor, v.height + PAST));
+    case "lid": {
+      const top = block(k, v.length, v.width, 0, v.thick);
+      return v.lip > 0 ? top.add(block(k, v.length - 2 * v.inset, v.width - 2 * v.inset, -v.lip, PAST)) : top;
+    }
+    case "bracket": return bracket(k, v);
+    case "ring": return rod(k, v.outside, 0, v.height).subtract(rod(k, v.inside, -PAST, v.height + PAST));
+    case "hole": {
+      const rodShape = rod(k, v.across, -v.depth / 2, v.depth / 2);
+      return options.along === "x" ? rodShape.rotate([0, 90, 0]) : options.along === "y" ? rodShape.rotate([90, 0, 0]) : rodShape;
+    }
+    default: throw new Error(`No shape for ${step.kind}`);
+  }
+}
+
+/** Heights of the two screw holes in a bracket's back. */
+export const screwHeights = (v: Record<string, number>): [number, number] => {
+  const top = v.height - v.screw * 1.5;
+  return [top, Math.max(v.thick + v.corner + v.screw, (v.thick + v.corner + top) / 2)];
+};
+
+function bracket(k: Kernel, v: Record<string, number>): Manifold {
+  const { arm, height, thick: t, corner: c } = v;
+  const outline: [number, number][] = [[0, 0], [arm, 0], [arm, t]];
+  const steps = c > 0 ? ROUND / 4 : 0;
+  for (let i = 0; i <= steps; i += 1) {
+    const a = steps ? (i / steps) * (Math.PI / 2) : 0;
+    outline.push(steps ? [t + c - c * Math.sin(a), t + c - c * Math.cos(a)] : [t, t]);
+  }
+  outline.push([t, height], [0, height]);
+  // Drawn flat in x and z, pulled to its width along y.
+  let shape = k.Manifold.extrude([outline], v.width).rotate([90, 0, 0]).translate([0, v.width / 2, 0]);
+  if (v.screw > 0) {
+    const holes = screwHeights(v);
+    for (const z of holes[0] - holes[1] > v.screw * 1.5 ? holes : [holes[0]]) {
+      shape = shape.subtract(k.Manifold.cylinder(t + 2 * PAST, v.screw / 2, v.screw / 2, flatsFor(v.screw)).rotate([0, 90, 0]).translate([-PAST, 0, z]));
+    }
+  }
+  return shape;
+}
+
+/** Builds every part in its own coordinates. Shapes made here belong to the caller, who must delete them. */
+export function buildDesign(k: Kernel, resolved: Resolved): Map<string, BuiltPart> {
+  const done = new Map<string, BuiltPart>();
+  const build = (target: ResolvedPart): BuiltPart => {
+    const known = done.get(target.id);
+    if (known) return known;
+    const errors: Record<string, Msg> = {};
+    let shape: Manifold | null = null;
+    // Neighbouring cuts (or joins) are done together: fifty holes one by one take twenty times as long.
+    for (let at = 0; at < target.steps.length; ) {
+      const op = target.steps[at].op;
+      const pieces: Manifold[] = [];
+      let missed = false;
+      for (; at < target.steps.length && (target.steps[at].op === op || !shape); at += 1) {
+        const step = target.steps[at];
+        const piece = step.kind === "part"
+          ? place(build(resolved.byId.get(step.source!)!).shape, compose(invert(target.pose), resolved.byId.get(step.source!)!.pose))
+          : place(buildKind(k, step), step.pose);
+        if (!shape) {
+          shape = piece;
+          if (target.steps[at + 1]?.op !== op) {
+            at += 1;
+            break;
+          }
+          continue;
+        }
+        if (op === "cut" && shape.intersect(piece).volume() < 1e-6) {
+          errors[step.id] = msg("build.fault.missed");
+          missed = true;
+          break;
+        }
+        pieces.push(piece);
+      }
+      if (pieces.length) {
+        const next: Manifold = op === "cut" ? k.Manifold.difference([shape!, ...pieces]) : k.Manifold.union([shape!, ...pieces]);
+        if (next.isEmpty()) {
+          errors[target.steps[at - 1].id] = msg("build.fault.nothingLeft");
+          break;
+        }
+        shape = next;
+      }
+      if (missed) break;
+    }
+    const built = { id: target.id, shape: shape ?? k.Manifold.union([]), errors };
+    done.set(target.id, built);
+    return built;
+  };
+  for (const part of resolved.parts) build(part);
+  return done;
+}
+
+export interface MeshData {
+  /** x, y, z, then the direction the surface faces, for each corner. */
+  points: Float32Array;
+  triangles: Uint32Array;
+}
+
+export function meshOf(shape: Manifold): MeshData {
+  const mesh = shape.calculateNormals(35).getMesh();
+  const count = mesh.vertProperties.length / mesh.numProp;
+  const points = new Float32Array(count * 6);
+  for (let i = 0; i < count; i += 1) for (let j = 0; j < 6; j += 1) points[i * 6 + j] = mesh.vertProperties[i * mesh.numProp + j];
+  return { points, triangles: new Uint32Array(mesh.triVerts) };
+}
+
+export const placed = place;
+export type { Kernel, Vec };
