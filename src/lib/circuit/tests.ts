@@ -159,7 +159,7 @@ function testWork(circuit: Circuit): TestReport {
   const seen = new Set<string>();
   const all = [...reasons, ...past, ...weak(circuit, graph, runs), ...wiring].filter((item) => !seen.has(item.id) && seen.add(item.id));
   const findings = [...all.filter((item) => item.level === "fail"), ...unknownParts(graph), ...all.filter((item) => item.level === "warn"), ...good];
-  const notes = [c("note.tried", { count: runs.length }), ...byHand(graph)];
+  const notes = [...(runs.length > 1 ? [c("note.tried", { count: runs.length })] : []), ...byHand(graph)];
   if (runs.some((run) => !run.finished)) return report("unknown", c("note.unsettled"), findings, { notes });
   if (idle.length) return report("fail", c("work.idle", { part: { part: idle[0].part.id }, count: idle.length }), findings, { notes });
   if (findings.some((item) => item.level === "fail")) return report("fail", past.length ? c("work.breaks", { part: { part: past[0].part! } }) : c("work.mistake"), findings, { notes });

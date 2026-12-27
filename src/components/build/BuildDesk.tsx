@@ -19,6 +19,7 @@ import {
 } from "@/lib/build/store";
 import { runTest } from "@/lib/build/tests";
 import type { Design, Msg, QuickKind, SavedMix, TestId, Vec } from "@/lib/build/types";
+import { download, fileName } from "@/lib/download";
 import { decodeShare, encodeShare, MAX_ENCODED_LENGTH, readShareHash, type SharePayload } from "@/lib/share";
 import { useT } from "../LocaleProvider";
 import ShareButton from "../ShareButton";
@@ -76,16 +77,6 @@ function open(say: (key: string) => string): Opening {
     return { design: blank, notice: null, test: "load" };
   }
 }
-
-function download(name: string, content: BlobPart, type: string) {
-  const url = URL.createObjectURL(new Blob([content], { type }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = name;
-  link.click();
-  window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
-}
-const fileName = (name: string, end: string) => `${name.normalize("NFKD").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "").toLowerCase() || "design"}${end}`;
 
 export default function BuildDesk() {
   const { locale, t } = useT();

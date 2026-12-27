@@ -1,4 +1,4 @@
-import { partDef, type PartDef } from "./catalog";
+import { BOARDS, partDef, type PartDef } from "./catalog";
 import { graphOf } from "./graph";
 import { pinOf, type Circuit, type CircuitPart } from "./types";
 
@@ -29,7 +29,7 @@ export function shapeOf(def: PartDef, part: CircuitPart): Shape {
   if (["npn", "pnp"].includes(def.kind)) return { w: 4, h: 4, pins: { c: { x: 1, y: -3, side: "top" }, b: { x: -3, y: 0, side: "left" }, e: { x: 1, y: 3, side: "bottom" } } };
   if (["nmos", "pmos"].includes(def.kind)) return { w: 4, h: 4, pins: { d: { x: 1, y: -3, side: "top" }, g: { x: -3, y: 0, side: "left" }, s: { x: 1, y: 3, side: "bottom" } } };
   if (def.look === "chip" || def.look === "board") {
-    const left = def.kind === "uno" ? 11 : Math.ceil(ids.length / 2);
+    const left = BOARDS[def.kind]?.left ?? Math.ceil(ids.length / 2);
     const high = Math.max(left, ids.length - left);
     const w = def.look === "board" ? 14 : 8;
     return { w, h: 2 * high, pins: { ...column(ids.slice(0, left), -w / 2 - 1, "left", 1 - high), ...column(ids.slice(left), w / 2 + 1, "right", 1 - high) } };
@@ -81,6 +81,9 @@ function ring(far: number): [number, number][] {
   return list.sort((a, b) => Math.hypot(...a) - Math.hypot(...b));
 }
 
+/** Space between parts above each other, so that wires and names have room. */
+const GAP = 3;
+
 /** Lays a circuit out from left to right, in the order power and signals reach the parts. */
 export function arrange(circuit: Circuit): Circuit {
   const graph = graphOf(circuit);
@@ -90,7 +93,7 @@ export function arrange(circuit: Circuit): Circuit {
   if (!now.length) now = graph.parts.slice(0, 1);
   for (const { part } of now) level.set(part.id, 0);
   for (let depth = 1; level.size < graph.parts.length; depth += 1) {
-    const reached = new Set(now.flatMap(({ part, pins }) => pins.flatMap((pin) => { const net = graph.netOf(part.id, pin.id); return net === undefined || (depth > 1 && rails.has(net)) ? [] : graph.nets[net].filter((node) => depth > 1 || node.pin.role !== "minus" ).map((node) => node.part.id); })));
+    const reached = new Set(now.flatMap(({ part, pins }) => pins.flatMap((pin) => { const net = graph.netOf(part.id, pin.id); return net === undefined || pin.role === "minus" || (depth > 1 && rails.has(net)) ? [] : graph.nets[net].map((node) => node.part.id); })));
     now = graph.parts.filter(({ part }) => reached.has(part.id) && !level.has(part.id));
     if (!now.length) now = graph.parts.filter(({ part }) => !level.has(part.id)).slice(0, 1);
     for (const { part } of now) level.set(part.id, depth);
@@ -101,8 +104,8 @@ export function arrange(circuit: Circuit): Circuit {
     let list: CircuitPart[] = [];
     let high = 0;
     for (const { part } of graph.parts.filter((item) => level.get(item.part.id) === depth)) {
-      const need = roomOf(circuit, part)[1] * 2;
-      if (list.length && high + need > 34) {
+      const need = roomOf(circuit, part)[1] * 2 + GAP;
+      if (list.length && high + need > 44) {
         columns.push(list);
         [list, high] = [[], 0];
       }
@@ -115,12 +118,12 @@ export function arrange(circuit: Circuit): Circuit {
   let x = 0;
   for (const list of columns) {
     const wide = Math.max(...list.map((part) => roomOf(circuit, part)[0]));
-    let y = -list.reduce((sum, part) => sum + roomOf(circuit, part)[1], 0);
+    let y = -list.reduce((sum, part) => sum + roomOf(circuit, part)[1], 0) - ((list.length - 1) * GAP) / 2;
     x += wide;
     for (const part of list) {
       const half = roomOf(circuit, part)[1];
       at.set(part.id, [Math.round(x), Math.round(y + half)]);
-      y += 2 * half;
+      y += 2 * half + GAP;
     }
     x += wide + 3;
   }

@@ -29,7 +29,7 @@ function tick() {
   }
   setTimeout(tick, Math.max(0, EVERY_MS - (performance.now() - now)));
 }
-const readings = (from: Sim, pace: number): Ran => ({ t: from.t, parts: Object.fromEntries(from.ids.map((id) => [id, from.state(id)!])), breaks: [...from.breaks], pace });
+const readings = (from: Sim, pace: number): Ran => ({ t: from.t, parts: from.glance(), breaks: [...from.breaks], pace });
 
 function begin(circuit: Circuit) {
   const was = going;

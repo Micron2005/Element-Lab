@@ -152,7 +152,7 @@ function drafts(circuit: Circuit, finding: Finding): Draft[] {
     if (what === "loose" && (finding.pin ?? finding.id.split(".")[1])) {
       const pin = finding.pin ?? finding.id.split(".")[1];
       const ref = `${part.id}.${pin}`;
-      for (const to of [minusRef, plusRef]) if (to) say("joinPin", { pin: { part: part.id, pin }, to: { part: to.split(".")[0], pin: to.split(".")[1] } }, join(circuit, ref, to));
+      for (const to of [minusRef, plusRef]) if (to && to !== ref) say("joinPin", { pin: { part: part.id, pin }, to: { part: to.split(".")[0], pin: to.split(".")[1] } }, join(circuit, ref, to));
     }
     if (reason === "volts" && overloaded && def.kind === "cap") for (const rated of [16, 25, 50, 100]) if (rated > part.values.rated) say("rated", { ...me, now: amount(rated, "V") }, setPart(circuit, part.id, { rated }));
   }

@@ -313,7 +313,7 @@ const contacts = (s: Parameters<Running["stamp"]>[0], view: View, a: number, b: 
   if (closed) return s.g(a, b, 1 / ohms);
   const v = view.v(a) - view.v(b);
   const past = Math.max(0, Math.abs(v) - 300);
-  s.curve(a, b, v, 1e-10 * v + (Math.sign(v) * past) / 10, past ? 0.1 : 1e-10);
+  s.curve(a, b, v, 1e-12 * v + (Math.sign(v) * past) / 10, past ? 0.1 : 1e-12);
 };
 const switchRun = (most: number): PartDef["run"] => (part) => ({
   stamp: (s, view) => contacts(s, view, 0, 1, part.options.closed === "yes"),
@@ -627,10 +627,10 @@ const SENSE: PartDef[] = [
 
 // ---- Boards. Until code can run on them, each pin is set by hand. ----------------------------------------------------------------
 
-interface BoardSpec { pins: PinDef[]; io: string[]; logic: number; most: number; all: number; own: number; stand: number; out33: number; feed: string; feedMin: number; feedMax: number; five?: string; three: string; gnd: string }
+interface BoardSpec { pins: PinDef[]; /** How many of them are on the left side. */ left: number; io: string[]; logic: number; most: number; all: number; own: number; stand: number; out33: number; feed: string; feedMin: number; feedMax: number; five?: string; three: string; gnd: string }
 const io = (id: string) => pin(id.toLowerCase(), "both", id, true);
 const names = (prefix: string, list: (number | string)[]) => list.map((n) => `${prefix}${n}`);
-const boardSpec = (left: string[], right: string[], more: Omit<BoardSpec, "pins" | "io">): BoardSpec => {
+const boardSpec = (left: string[], right: string[], more: Omit<BoardSpec, "pins" | "left" | "io">): BoardSpec => {
   const special: Record<string, Role> = { [more.feed]: "plus", [more.three]: "give", ...(more.five ? { [more.five]: "give" as const } : {}) };
   const seen = new Map<string, number>();
   const pins = [...left, ...right].map((mark): PinDef => {
@@ -639,7 +639,7 @@ const boardSpec = (left: string[], right: string[], more: Omit<BoardSpec, "pins"
     seen.set("gnd", (seen.get("gnd") ?? 0) + 1);
     return pin(seen.get("gnd") === 1 ? "gnd" : `gnd${seen.get("gnd")}`, "minus", mark, true);
   });
-  return { ...more, pins, io: pins.filter((item) => item.role === "both").map((item) => item.id) };
+  return { ...more, pins, left: left.length, io: pins.filter((item) => item.role === "both").map((item) => item.id) };
 };
 export const BOARDS: Record<string, BoardSpec> = {
   pico: boardSpec(["GP0", "GP1", "GND", ...names("GP", [2, 3, 4, 5]), "GND", ...names("GP", [6, 7, 8, 9]), "GND", ...names("GP", [10, 11, 12, 13]), "GND", "GP14", "GP15"], ["VBUS", "VSYS", "GND", "3V3", "GP28", "GND", "GP27", "GP26", "GP22", "GND", ...names("GP", [21, 20, 19, 18]), "GND", "GP17", "GP16"],

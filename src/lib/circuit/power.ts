@@ -10,7 +10,8 @@ export function linear(volts: number, drop: number, most: number, limit: number,
       const vin = view.v(0) - view.v(1);
       s.g(0, 1, vin > 1 ? own / vin : 1e-6);
       const ohms = 0.05;
-      if (!s.region(vin - drop >= volts ? 0 : 1)) return source(s, view, 1, 2, volts, ohms, most * 1.5, 0, 0);
+      const region = s.region(vin - drop >= volts ? 0 : vin > drop ? 1 : 2);
+      if (region !== 1) return source(s, view, 1, 2, region ? 0 : volts, ohms, most * 1.5, 0, 0);
       // Too little comes in: the output follows the input, a fixed amount below it.
       source(s, view, 0, 2, -drop, ohms, most * 1.5, 0);
     },

@@ -137,6 +137,9 @@ interface Held {
   /** Amp-seconds out of the first pin, for how fast a battery empties. */
   charge: number;
   seconds: number;
+  /** Volts, amps and watts times time since the last look: a pulse too fast to see shows as its average. */
+  seen: Float64Array;
+  seenFor: number;
 }
 
 export interface PartState {
@@ -189,7 +192,7 @@ export class Sim {
       for (let i = 0; i < (run.inner ?? 0); i += 1) nodes.push(this.size++);
       this.held.push({
         part, run, nodes, pins: names.length, stamps: new Stamps(), amps: new Float64Array(nodes.length), temp: ROOM_C, thermal: def.thermal?.(part), broken: false, watts: 0,
-        peaks: new Map(), slow: new Map(), joules: 0, charge: 0, seconds: 0,
+        peaks: new Map(), slow: new Map(), joules: 0, charge: 0, seconds: 0, seen: new Float64Array(names.length * 2 + 1), seenFor: 0,
         view: { t: 0, dt: this.dt, v: (k) => (nodes[k] < 0 ? 0 : this.volts[nodes[k]]) },
       });
     }
@@ -355,6 +358,12 @@ export class Sim {
     item.joules += item.watts * dt;
     item.seconds += dt;
     item.charge -= amps[0] * dt;
+    for (let k = 0; k < item.pins; k += 1) {
+      item.seen[k] += view.v(k) * dt;
+      item.seen[item.pins + k] += amps[k] * dt;
+    }
+    item.seen[item.pins * 2] += item.watts * dt;
+    item.seenFor += dt;
     if (item.thermal) {
       const goal = ROOM_C + Math.max(0, item.watts) * item.thermal.perWatt;
       item.temp += (goal - item.temp) * (1 - Math.exp(-dt / item.thermal.seconds));
@@ -416,6 +425,19 @@ export class Sim {
       volts, amps: [...item.amps.subarray(0, item.pins)], watts: item.watts, temp: item.temp, broken: item.broken,
       read: item.broken ? {} : item.run.read?.(item.view, item.amps) ?? {}, limits: item.broken ? [] : item.run.limits?.(item.view, item.amps) ?? [],
     };
+  }
+
+  /** Like `state` for every part, but averaged over the time since the last look. */
+  glance(): Record<string, PartState> {
+    return Object.fromEntries(this.held.map((item) => {
+      const { pins, seen, seenFor, broken, run } = item;
+      const mean = seenFor > 0 && !broken ? seen.map((sum) => sum / seenFor) : null;
+      const volts = Array.from({ length: pins }, (_, k) => mean?.[k] ?? item.view.v(k));
+      const amps = Array.from({ length: pins }, (_, k) => mean?.[pins + k] ?? item.amps[k]);
+      seen.fill(0);
+      item.seenFor = 0;
+      return [item.part.id, { volts, amps, watts: mean?.[pins * 2] ?? item.watts, temp: item.temp, broken, read: broken ? {} : run.read?.({ ...item.view, v: (k) => volts[k] ?? item.view.v(k) }, amps) ?? {}, limits: [] }];
+    }));
   }
 
   peaks(id: string): Peak[] {
