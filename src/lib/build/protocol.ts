@@ -26,8 +26,11 @@ export interface BuildRequest {
   /** Keys the page already holds. */
   have: string[];
   contacts: boolean;
+  /** Asks instead for the whole design as it would be printed. */
+  weld?: boolean;
 }
 
 export type BuildReply =
   | { run: number; parts: PartShape[]; contacts: Contact[] | null; ms: number }
+  | { run: number; welded: MeshData[] }
   | { run: number; fault: string };

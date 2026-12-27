@@ -7,7 +7,7 @@ import type { Experiment, RunResult } from "@/lib/bench/types";
 import { newId } from "@/lib/build/doc";
 import { makeSay } from "@/lib/build/format";
 import { whyNotFluid, whyNotMaterial } from "@/lib/build/mixes";
-import { leaveMix } from "@/lib/build/store";
+import { deviceShelf, leaveMix } from "@/lib/build/store";
 import type { SavedMix } from "@/lib/build/types";
 import { useT } from "../LocaleProvider";
 
@@ -26,7 +26,7 @@ export default function UseInBuild({ experiment, result, called }: { experiment:
 
   function send(use: SavedMix["use"]) {
     const name = (called?.trim() || t("build.bench.mixName", { name: result.productLabel })).slice(0, 60);
-    if (leaveMix(window.localStorage, { id: newId(), name, use, experiment, custom })) router.push("/build");
+    if (leaveMix(deviceShelf(), { id: newId(), name, use, experiment, custom })) router.push("/build");
     else setFailed(true);
   }
   return (

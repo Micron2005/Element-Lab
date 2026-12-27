@@ -1,7 +1,7 @@
 import Module from "manifold-3d";
 import type { BuildReply, BuildRequest, Contact, PartShape } from "./protocol";
 import { compose, invert, isSound, resolveDesign, type Resolved, type ResolvedPart } from "./resolve";
-import { buildDesign, meshOf, placed, trackShapes, type BuiltPart } from "./shape";
+import { buildDesign, meshOf, placed, trackShapes, weldParts, type BuiltPart } from "./shape";
 
 /** Parts further apart than this are not said to have a gap. */
 const FAR_MM = 50;
@@ -10,23 +10,43 @@ const ready = Module().then((m) => {
   return { k: m, freeAll: trackShapes(m) };
 });
 
-/** Everything that decides a part's shape, as text. */
-function shapeKey(resolved: Resolved, part: ResolvedPart, seen = new Set<string>()): string {
-  if (seen.has(part.id)) return "loop";
-  const next = new Set(seen).add(part.id);
-  return JSON.stringify(part.steps.map((step) => {
-    const other = step.source ? resolved.byId.get(step.source) : undefined;
-    return [step.kind, step.op, step.v, step.options, step.pose, other ? [shapeKey(resolved, other, next), compose(invert(part.pose), other.pose)] : 0];
-  }));
+const texts = new Map<string, string>();
+let lastKey = 0;
+/** Everything that decides each part's shape, as a short key. A part used inside another adds its key, not all its text. */
+function shapeKeys(resolved: Resolved): Map<string, string> {
+  // Keys are never used twice, so forgetting old ones only costs building a shape again.
+  if (texts.size > 2000) texts.clear();
+  const keys = new Map<string, string>();
+  const visit = (part: ResolvedPart): string => {
+    const done = keys.get(part.id);
+    if (done) return done;
+    const text = JSON.stringify(part.steps.map((step) => {
+      const other = step.source ? resolved.byId.get(step.source) : undefined;
+      return [step.kind, step.op, step.v, step.options, step.pose, other ? [visit(other), compose(invert(part.pose), other.pose)] : 0];
+    }));
+    const key = texts.get(text) ?? `s${(lastKey += 1)}`;
+    texts.set(text, key);
+    keys.set(part.id, key);
+    return key;
+  };
+  resolved.parts.forEach(visit);
+  return keys;
 }
 
 const known = new Map<string, Omit<PartShape, "id" | "key" | "mesh">>();
 
-async function answer({ run, design, have, contacts }: BuildRequest): Promise<BuildReply> {
+async function answer({ run, design, have, contacts, weld }: BuildRequest): Promise<BuildReply> {
   const { k, freeAll } = await ready;
   const start = performance.now();
   const resolved = resolveDesign(design);
-  const keys = new Map(resolved.parts.map((part) => [part.id, shapeKey(resolved, part)]));
+  if (weld) {
+    try {
+      return { run, welded: weldParts(k, resolved, design.joins).map(meshOf) };
+    } finally {
+      freeAll();
+    }
+  }
+  const keys = shapeKeys(resolved);
   const held = new Set(have);
   const missing = resolved.parts.filter((part) => !held.has(keys.get(part.id)!) || !known.has(keys.get(part.id)!));
   try {

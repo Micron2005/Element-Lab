@@ -15,6 +15,16 @@ interface Kept {
 
 export type SaveResult = "saved" | "full" | "limit" | "blocked";
 
+/** The browser's storage. Where even asking for it is refused, one that refuses each use, so every caller's own handling applies. */
+export function deviceShelf(): Shelf {
+  try {
+    return window.localStorage;
+  } catch {
+    const refuse = (): never => { throw new DOMException("blocked", "SecurityError"); };
+    return { getItem: refuse, setItem: refuse, removeItem: refuse };
+  }
+}
+
 const read = (shelf: Pick<Shelf, "getItem">): Kept[] => {
   const raw: unknown = JSON.parse(shelf.getItem(BUILD_KEY) ?? "[]");
   return Array.isArray(raw) ? raw.filter((item): item is Kept => Boolean(item?.design)) : [];

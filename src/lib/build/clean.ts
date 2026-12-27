@@ -1,7 +1,7 @@
 import { parseStoredCustom } from "../bench/custom";
 import { cleanExperiment } from "../share";
 import { isQuick, newDesign, newTests, tidy } from "./doc";
-import { evaluate, NAME_PATTERN, resolveNames } from "./expr";
+import { evaluate, NAME_PATTERN, namesIn, resolveNames, type Evaluated } from "./expr";
 import { kindDef, SITS_ON } from "./parts";
 import { MM_PER } from "./resolve";
 import { AXES, type Design, type Join, type JoinKind, type Making, type NamedSize, type Part, type SavedMix, type Step, type StepKind, type Unit } from "./types";
@@ -116,16 +116,22 @@ export function changeUnit(design: Design, unit: Unit): Design {
   const near = (a: number | undefined, b: number) => a !== undefined && Math.abs(a - b) <= 2 * 10 ** -digits;
   const plain = (value: string) => /^\s*[-+]?[\d.,]+(e[-+]?\d+)?\s*$/i.test(value);
 
-  let names = design.names.map((item) => {
+  // Sizes used by others go first, so each sum is judged against what its names have become.
+  const source = new Map(design.names.map((item) => [item.name, item]));
+  const done = new Map<string, NamedSize>();
+  const after = new Map<string, Evaluated>();
+  const visit = (item: NamedSize): void => {
+    if (done.has(item.name)) return;
+    done.set(item.name, item);
+    for (const other of namesIn(item.value)) if (source.has(other)) visit(source.get(other)!);
     const old = before.get(item.name)?.value;
-    return old !== undefined && plain(item.value) ? { ...item, value: neat(old * factor) } : item;
-  });
-  const middle = resolveNames(names);
-  names = names.map((item) => {
-    const old = before.get(item.name)?.value;
-    return old === undefined || plain(item.value) || near(middle.get(item.name)?.value, old * factor) ? item : { ...item, value: neat(old * factor) };
-  });
-  const after = resolveNames(names);
+    const stays = old === undefined || (!plain(item.value) && near(evaluate(item.value, after).value, old * factor));
+    const next = stays ? item : { ...item, value: neat(old * factor) };
+    done.set(item.name, next);
+    after.set(item.name, evaluate(next.value, after));
+  };
+  design.names.forEach(visit);
+  const names = design.names.map((item) => done.get(item.name)!);
   const convert = (value: string, by: number): string => {
     const old = evaluate(value, before).value;
     if (old === undefined) return value;

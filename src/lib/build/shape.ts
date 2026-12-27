@@ -1,6 +1,6 @@
 import type { Manifold, ManifoldToplevel } from "manifold-3d";
 import { compose, invert, nozzleEntry, type Pose, type Resolved, type ResolvedPart, type ResolvedStep } from "./resolve";
-import { msg, type Msg, type Vec } from "./types";
+import { msg, type Join, type Msg, type Vec } from "./types";
 
 /** Most flats round a circle. Volumes come out about 0.07 % under the true round shape. */
 export const ROUND = 96;
@@ -181,6 +181,21 @@ export function buildDesign(k: Kernel, resolved: Resolved, only?: ReadonlySet<st
   };
   for (const part of resolved.parts) if (!only || only.has(part.id)) build(part);
   return done;
+}
+
+/** Every part on show, where it stands. Parts joined as one piece come out as one solid, with no walls left inside. */
+export function weldParts(k: Kernel, resolved: Resolved, joins: readonly Join[]): Manifold[] {
+  const built = buildDesign(k, resolved);
+  const shown = resolved.parts.filter((part) => !part.part.hidden);
+  const group = new Map(shown.map((part) => [part.id, part.id]));
+  for (const join of joins) {
+    const [to, from] = [group.get(join.a), group.get(join.b)];
+    if (join.kind === "one-piece" && to && from) for (const [id, now] of group) if (now === from) group.set(id, to);
+  }
+  return [...new Set(group.values())].map((name) => {
+    const shapes = shown.filter((part) => group.get(part.id) === name).map((part) => place(built.get(part.id)!.shape, part.pose));
+    return shapes.length > 1 ? k.Manifold.union(shapes) : shapes[0];
+  });
 }
 
 export interface MeshData {

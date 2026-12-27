@@ -4,6 +4,8 @@ import { msg, type Design, type Msg, type Part, type Step, type StepKind, type U
 
 export const MM_PER: Record<Unit, number> = { mm: 1, in: 25.4 };
 export const MAX_PLACE_MM = 5000;
+/** Copies of copies grow fast: ten parts, each made of two of the last, are already 1,024 shapes. */
+export const MAX_SHAPES = 1000;
 /** Closer than this is the same size. Rounding between inches and mm must not change an answer. */
 export const SAME_MM = 0.001;
 
@@ -201,6 +203,7 @@ export function resolveDesign(design: Design): Resolved {
     }
     byId.set(part.id, { id: part.id, part, pose: HOME, steps, errors });
   }
+  checkSources(byId);
 
   const placed = new Set<string>();
   const place = (id: string, trail: Set<string>): void => {
@@ -235,6 +238,39 @@ export function resolveDesign(design: Design): Resolved {
   for (const part of design.parts) place(part.id, new Set());
 
   return { names, parts: design.parts.map((part) => byId.get(part.id)!), byId };
+}
+
+/** A part made from a faulty part is faulty too. Also stops copies of copies before they swamp the shape builder. */
+function checkSources(byId: ReadonlyMap<string, ResolvedPart>): void {
+  const counts = new Map<string, number>();
+  const visit = (part: ResolvedPart): number => {
+    const known = counts.get(part.id);
+    if (known !== undefined) return known;
+    let total = 0;
+    for (const [index, step] of part.steps.entries()) {
+      const source = step.source ? byId.get(step.source) : undefined;
+      const more = source ? visit(source) : 1;
+      if (total + more > MAX_SHAPES) {
+        part.errors[step.id] = msg("build.fault.tooMany", { count: MAX_SHAPES });
+        part.steps = part.steps.slice(0, index);
+        break;
+      }
+      total += more;
+      if (source && Object.keys(source.errors).length) part.errors[step.id] ??= msg("build.fault.partBroken");
+    }
+    counts.set(part.id, total);
+    return total;
+  };
+  for (const part of byId.values()) visit(part);
+}
+
+/** Adds what only the shape builder can tell, such as a cut that misses, so no test passes a part that is not as drawn. */
+export function withFaults(resolved: Resolved, faults: Readonly<Record<string, Msg>>): Resolved {
+  if (!Object.keys(faults).length) return resolved;
+  const parts = resolved.parts.map((part) => ({ ...part, errors: { ...Object.fromEntries(part.steps.filter((step) => Object.hasOwn(faults, step.id)).map((step) => [step.id, faults[step.id]])), ...part.errors } }));
+  const byId = new Map(parts.map((part) => [part.id, part]));
+  checkSources(byId);
+  return { ...resolved, parts, byId };
 }
 
 /** Does `from` need `target`, directly or through other parts? */

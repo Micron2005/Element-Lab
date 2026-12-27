@@ -72,6 +72,7 @@ export function testFit(design: Design, resolved: Resolved, contacts: Contact[] 
     const vars = { a: name(first), b: name(second) };
     const onePiece = design.joins.some((join) => join.kind === "one-piece" && [join.a, join.b].includes(a) && [join.a, join.b].includes(b));
     if (overlap > REAL_OVERLAP_MM3 && !onePiece) findings.push({ id: "overlap", level: "fail", text: msg("build.fit.overlap", { ...vars, volume: overlap }), part: b });
+    else if (onePiece && overlap <= REAL_OVERLAP_MM3 && (gap === null || gap >= 0.005)) findings.push({ id: "notOne", level: "fail", text: msg("build.fit.notOne", vars), part: b });
     else if (overlap <= REAL_OVERLAP_MM3 && gap === null) findings.push({ id: "apart", level: "ok", text: msg("build.fit.apart", vars), part: b });
     else if (overlap <= REAL_OVERLAP_MM3) findings.push({ id: "gap", level: "ok", text: msg(gap! < 0.005 ? "build.fit.touch" : "build.fit.gap", { ...vars, gap: { mm: gap! } }), part: b });
   }

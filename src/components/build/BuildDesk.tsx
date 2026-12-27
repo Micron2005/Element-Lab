@@ -10,11 +10,11 @@ import { makeSay } from "@/lib/build/format";
 import { MATERIALS, isMaterial } from "@/lib/build/materials";
 import { MIX, stockOf } from "@/lib/build/mixes";
 import { STARTER_KINDS } from "@/lib/build/parts";
-import { resolveDesign } from "@/lib/build/resolve";
+import { HOME, resolveDesign, withFaults } from "@/lib/build/resolve";
 import { STARTERS, starter } from "@/lib/build/starters";
 import { makeStl, printPose } from "@/lib/build/stl";
 import {
-  BUILD_KEY, BUILD_MIX_KEY, BUILD_OPEN_KEY, change, clearMix, deleteDesign, designIn, listDesigns, loadDesign, peekMix, redo, saveDesign, startHistory, undo,
+  BUILD_KEY, BUILD_MIX_KEY, BUILD_OPEN_KEY, change, clearMix, deleteDesign, designIn, deviceShelf, listDesigns, loadDesign, peekMix, redo, saveDesign, startHistory, undo,
   type History, type SaveResult,
 } from "@/lib/build/store";
 import { runTest } from "@/lib/build/tests";
@@ -68,9 +68,9 @@ function open(say: (key: string) => string): Opening {
       }
       return { design: blank, notice: { key: "build.opened.badLink", bad: true }, test: "load" };
     }
-    const last = window.localStorage.getItem(BUILD_OPEN_KEY);
-    const design = (last && loadDesign(window.localStorage, last)) || blank;
-    const mix = peekMix(window.localStorage);
+    const last = deviceShelf().getItem(BUILD_OPEN_KEY);
+    const design = (last && loadDesign(deviceShelf(), last)) || blank;
+    const mix = peekMix(deviceShelf());
     return mix ? withMix(design, mix, say) : { design, notice: null, test: openingTest(design) };
   } catch {
     return { design: blank, notice: null, test: "load" };
@@ -106,7 +106,8 @@ export default function BuildDesk() {
   const engine = useRef<Engine | null>(null);
 
   const say = useMemo(() => makeSay(t, locale === "es" ? "es" : "en-US", design.unit), [t, locale, design.unit]);
-  const resolved = useMemo(() => resolveDesign(design), [design]);
+  // The shape builder's last word counts until it has answered for this design. If it stopped, its answers are old.
+  const resolved = useMemo(() => withFaults(resolveDesign(design), fault ? {} : Object.assign({}, ...(shapes?.parts ?? []).map((part) => part.errors))), [design, shapes, fault]);
   const edit: Edit = useCallback((make, tag = "") => setHistory((now) => change(now, make(now.now), tag, Date.now())), []);
   const show = useCallback((next: Design) => {
     setWaiting(null);
@@ -125,20 +126,27 @@ export default function BuildDesk() {
     else setWaiting({ design: next, why });
   }, [design, saved, show]);
 
+  const latest = useRef({ design, saved: saved.design });
+  useEffect(() => { latest.current = { design, saved: saved.design }; }, [design, saved]);
+
   // A mix or a link is taken once: a reload must not add it again.
   useEffect(() => {
-    clearMix(window.localStorage);
+    // The page can still be here from an earlier visit, so a mix may arrive long after it first opened.
+    const take = () => {
+      const mix = peekMix(deviceShelf());
+      clearMix(deviceShelf());
+      const now = latest.current.design;
+      if (!mix || now.mixes.some((item) => item.id === mix.id)) return;
+      const next = withMix(now, mix, t);
+      setHistory((history) => change(history, next.design, "", Date.now()));
+      setNotice(next.notice);
+      setTest(next.test);
+      if (next.part) setChosen(first(next.design, next.part));
+    };
+    take();
     if (readShareHash(window.location.hash) !== null) window.history.replaceState(null, "", window.location.pathname + window.location.search);
     const other = (event: StorageEvent) => {
-      if (event.key === BUILD_MIX_KEY && event.newValue) {
-        const mix = peekMix(window.localStorage);
-        clearMix(window.localStorage);
-        if (mix) setHistory((now) => {
-          const next = withMix(now.now, mix, t);
-          return change(now, next.design, "", Date.now());
-        });
-        if (mix) setNotice({ key: `build.opened.${mix.use}`, name: mix.name });
-      }
+      if (event.key === BUILD_MIX_KEY && event.newValue) take();
       if (event.key === BUILD_KEY) setTheirs(designIn(event.newValue, design.id));
     };
     window.addEventListener("storage", other);
@@ -158,6 +166,12 @@ export default function BuildDesk() {
       window.removeEventListener("pagehide", leave);
     };
   }, [design, saved]);
+
+  // Nor must going to another tool, which closes no page. What was thrown away on purpose is no longer `design` by then.
+  useEffect(() => () => {
+    const last = latest.current;
+    if (last.saved !== last.design && last.design.parts.length) safeSave(last.design);
+  }, []);
 
   useEffect(() => {
     let made: Engine | null = null;
@@ -214,6 +228,14 @@ export default function BuildDesk() {
     return grams;
   }, [design, volumes]);
 
+  async function downloadWhole() {
+    try {
+      const pieces = await engine.current!.weld(design);
+      download(fileName(design.name, ".stl"), makeStl(pieces.map((mesh) => ({ mesh, pose: HOME }))), "model/stl");
+    } catch (error) {
+      setFault(error instanceof Error ? error.message : String(error));
+    }
+  }
   function add(kind: QuickKind) {
     const made = addPart(design, kind, t(`build.kind.${kind}`));
     edit(() => made.design);
@@ -308,7 +330,7 @@ export default function BuildDesk() {
         </>
       )}
 
-      <Files design={design} shapes={shapes} onOpen={openDesign} onNew={() => openDesign(newDesign(t("build.untitled")))} saved={saved.design}>
+      <Files onWhole={() => void downloadWhole()} design={design} shapes={shapes} onOpen={openDesign} onNew={() => openDesign(newDesign(t("build.untitled")))} saved={saved.design}>
         {design.parts.length > 0 && <ShareButton build={share} label={t("build.share")} disabledReason={link.length > MAX_ENCODED_LENGTH ? t("build.share.long") : undefined} />}
       </Files>
     </div>
@@ -317,13 +339,13 @@ export default function BuildDesk() {
 
 function safeSave(design: Design): SaveResult {
   try {
-    return saveDesign(window.localStorage, design, Date.now());
+    return saveDesign(deviceShelf(), design, Date.now());
   } catch {
     return "blocked";
   }
 }
 
-function Files({ design, shapes, onOpen, onNew, saved, children }: { design: Design; shapes: Shapes | null; onOpen: (design: Design) => void; onNew: () => void; saved: Design | null; children: React.ReactNode }) {
+function Files({ design, shapes, onWhole, onOpen, onNew, saved, children }: { design: Design; shapes: Shapes | null; onWhole: () => void; onOpen: (design: Design) => void; onNew: () => void; saved: Design | null; children: React.ReactNode }) {
   const { t } = useT();
   const [problem, setProblem] = useState(false);
   const [sure, setSure] = useState("");
@@ -333,13 +355,17 @@ function Files({ design, shapes, onOpen, onNew, saved, children }: { design: Des
     void saved;
     void gone;
     try {
-      return listDesigns(window.localStorage);
+      return listDesigns(deviceShelf());
     } catch {
       return [];
     }
   }, [saved, gone]);
   const resolved = useMemo(() => resolveDesign(design), [design]);
   const ready = shapes?.design === design ? shapes.parts.filter((part) => part.volume !== undefined && part.mesh.triangles.length) : [];
+  const isReady = (id: string) => ready.some((shape) => shape.id === id);
+  const visible = resolved.parts.filter((part) => !part.part.hidden);
+  // A file of the whole design must not quietly leave a part out.
+  const whole = visible.length > 1 && visible.every((part) => isReady(part.id));
 
   async function upload(file: File | undefined) {
     if (!file) return;
@@ -365,8 +391,9 @@ function Files({ design, shapes, onOpen, onNew, saved, children }: { design: Des
               const part = resolved.byId.get(shape.id)!;
               return <button key={shape.id} type="button" className="button button-secondary" onClick={() => download(fileName(part.part.name, ".stl"), makeStl([{ mesh: shape.mesh, pose: printPose(part.part.making === "printed" ? part.part.up : "z") }], true), "model/stl")}>{t("build.files.stl", { name: part.part.name })}</button>;
             })}
-            {ready.length > 1 && <button type="button" className="button button-secondary" onClick={() => download(fileName(design.name, ".stl"), makeStl(ready.filter((shape) => !resolved.byId.get(shape.id)!.part.hidden).map((shape) => ({ mesh: shape.mesh, pose: resolved.byId.get(shape.id)!.pose }))), "model/stl")}>{t("build.files.stlAll")}</button>}
+            {whole && <button type="button" className="button button-secondary" onClick={onWhole}>{t("build.files.stlAll")}</button>}
           </div>
+          {shapes?.design === design && visible.length > 1 && !whole && <p className="build-hint">{t("build.files.stlFix", { names: visible.filter((part) => !isReady(part.id)).map((part) => part.part.name).join(", ") })}</p>}
           <p className="build-hint">{t("build.files.stlNote")}</p>
         </>
       )}
@@ -376,14 +403,14 @@ function Files({ design, shapes, onOpen, onNew, saved, children }: { design: Des
           {list.map((item) => (
             <li key={item.id}>
               <button type="button" className="button button-secondary" disabled={item.id === design.id} onClick={() => {
-                const found = loadDesign(window.localStorage, item.id);
+                const found = loadDesign(deviceShelf(), item.id);
                 if (found) onOpen(cleanDesign(found) ?? found);
                 else setProblem(true);
               }}>{t("build.files.open", { name: item.name })}{item.id === design.id ? ` (${t("build.files.now")})` : ""}</button>
               {item.id !== design.id && (
                 <button type="button" className="button button-secondary" aria-label={sure === item.id ? `${t("build.files.confirm")}: ${item.name}` : t("build.files.delete", { name: item.name })} onBlur={() => setSure("")} onClick={() => {
                   if (sure !== item.id) return setSure(item.id);
-                  deleteDesign(window.localStorage, item.id);
+                  deleteDesign(deviceShelf(), item.id);
                   setSure("");
                   setGone(gone + 1);
                 }}>{sure === item.id ? t("build.files.confirm") : "×"}</button>
