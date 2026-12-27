@@ -2,8 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import type { LearnCard as LearnCardData } from "@/lib/play/learn";
+import { ASSISTANT_ENABLED } from "@/lib/features";
 import { useT } from "./LocaleProvider";
-import { useBeta } from "./BetaProvider";
 import { useGradeLevel } from "./useGradeLevel";
 
 const HANDOFF_KEY = "elementlab.assistant.handoff";
@@ -12,9 +12,8 @@ export default function LearnCard({ card }: { card: LearnCardData }) {
   const router = useRouter();
   const { t } = useT();
   const level = useGradeLevel();
-  const depthEnabled = useBeta().isOn("grade-levels");
-  const showMore = depthEnabled && level === "middle";
-  const showDeeper = depthEnabled && level === "college";
+  const showMore = level === "middle";
+  const showDeeper = level === "college";
 
   function askLabPartner() {
     localStorage.setItem(
@@ -57,13 +56,11 @@ export default function LearnCard({ card }: { card: LearnCardData }) {
         </>
       )}
       {showDeeper && <details><summary>{t("play.level.goDeeper")}</summary><p>{card.deeper}</p></details>}
-      <button
-        type="button"
-        className="button button-secondary play-learn-ask"
-        onClick={askLabPartner}
-      >
-        {t("ui.askPartner")}
-      </button>
+      {ASSISTANT_ENABLED && (
+        <button type="button" className="button button-secondary play-learn-ask" onClick={askLabPartner}>
+          {t("ui.askPartner")}
+        </button>
+      )}
     </section>
   );
 }

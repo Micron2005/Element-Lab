@@ -1,4 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { ASSISTANT_ENABLED } from "@/lib/features";
 import { ASSISTANT_PROMPT } from "@/lib/assistantPrompt";
 import { resolveCredentials } from "@/lib/assistantKey";
 
@@ -16,12 +17,14 @@ function isRejectedStatus(status: string) {
 }
 
 export async function GET() {
+  if (!ASSISTANT_ENABLED) return new Response(null, { status: 404 });
   return Response.json({
     siteKey: Boolean(process.env.ANTHROPIC_API_KEY || process.env.OPENAI_API_KEY),
   });
 }
 
 export async function POST(request: Request) {
+  if (!ASSISTANT_ENABLED) return new Response(null, { status: 404 });
   const locale = request.headers.get("x-lang") === "es" ? "es" : "en";
   const credentials = resolveCredentials(request.headers, process.env, locale);
   if (!credentials) return Response.json({ error: "no-key" }, { status: 503 });

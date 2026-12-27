@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ASSISTANT_ENABLED } from "@/lib/features";
 import { PageIntro } from "@/components/shared";
 import { getT } from "@/lib/i18n/server";
 import type { MessageKey } from "@/lib/i18n";
@@ -10,7 +11,7 @@ const tools = [
   { number: "03", title: "home.chemicalsTitle", href: "/chemicals", label: "home.chemicalsLabel", copy: "home.chemicalsCopy", action: "home.chemicalsAction" },
   { number: "04", title: "home.elementsTitle", href: "/elements", label: "home.elementsLabel", copy: "home.elementsCopy", action: "home.elementsAction" },
   { number: "05", title: "home.assistantTitle", href: "/assistant", label: "home.assistantLabel", copy: "home.assistantCopy", action: "home.assistantAction" },
-];
+].filter(({ href }) => ASSISTANT_ENABLED || href !== "/assistant");
 
 export async function generateMetadata() {
   const { t } = await getT();

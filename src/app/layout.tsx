@@ -11,6 +11,7 @@ import SkipLink from "@/components/SkipLink";
 import { BETA_COOKIE, isBetaCookie } from "@/lib/beta";
 import { PREFS_SCRIPT } from "@/lib/prefs";
 import { LOCALE_COOKIE, pickLocale, tr } from "@/lib/i18n";
+import { ASSISTANT_ENABLED } from "@/lib/features";
 import "./globals.css";
 import "./accessibility.css";
 
@@ -22,7 +23,7 @@ const navItems = [
   ["nav.lab", "/lab"],
   ["nav.chemicals", "/chemicals"],
   ["nav.elements", "/elements"],
-  ["nav.assistant", "/assistant"],
+  ...(ASSISTANT_ENABLED ? [["nav.assistant", "/assistant"] as const] : []),
 ] as const;
 
 export async function generateMetadata(): Promise<Metadata> {
