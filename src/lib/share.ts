@@ -5,6 +5,8 @@ import { DEFAULT_CONDITIONS } from "./bench/conditions";
 import { parseStoredCustom } from "./bench/custom";
 import { PROJECTILES } from "./nuclearFusion";
 import type { Part as FormulaPart } from "./formula";
+import { cleanDesign } from "./build/clean";
+import type { Design } from "./build/types";
 import { sanitizePackContents } from "./play/packs";
 import type { QuestTemplate } from "./play/templates";
 import type {
@@ -38,6 +40,7 @@ export type SharePayload =
       fusion?: { projectileId: string; beamLabMeV: number };
     }
   | { v: 1; kind: "formula"; parts: FormulaPart[] }
+  | { v: 1; kind: "build"; design: Design }
   | { v: 1; kind: "pack"; pack: { title: string; author?: string; quests: QuestTemplate[] } };
 
 const BENCH_TEST_IDS = new Set<BenchTestId>([
@@ -58,7 +61,7 @@ const FORMING_METHODS = new Set([
   "cast-film",
   "heat-cure",
 ]);
-const MAX_ENCODED_LENGTH = 12_000;
+export const MAX_ENCODED_LENGTH = 12_000;
 
 export function isBenchTestId(value: unknown): value is BenchTestId {
   return typeof value === "string" && BENCH_TEST_IDS.has(value as BenchTestId);
@@ -166,6 +169,12 @@ function sanitizeConditions(raw: unknown, ingredients: Map<string, BenchIngredie
   };
 }
 
+/** Checks an experiment that came from outside, such as a design file. */
+export function cleanExperiment(raw: unknown, custom: BenchIngredient[]): Experiment {
+  const { payload } = sanitizeBench({ experiment: raw, custom });
+  return payload.kind === "bench" ? payload.experiment : { parts: [], conditions: DEFAULT_CONDITIONS };
+}
+
 function sanitizeBench(raw: Record<string, unknown>): {
   payload: SharePayload;
   dropped: string[];
@@ -259,6 +268,10 @@ export function decodeShare(
     if (parsed.kind === "bench") return sanitizeBench(parsed);
     if (parsed.kind === "nucleus") return sanitizeNucleus(parsed);
     if (parsed.kind === "formula") return sanitizeFormula(parsed);
+    if (parsed.kind === "build") {
+      const design = cleanDesign(parsed.design);
+      return design ? { payload: { v: 1, kind: "build", design }, dropped: [] } : null;
+    }
     if (parsed.kind === "pack") {
       const sanitized = sanitizePackContents(parsed.pack);
       if (!sanitized) return null;

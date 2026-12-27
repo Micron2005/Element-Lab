@@ -68,12 +68,12 @@ Cartridge            drag to turn, pinch/scroll Outside width  24 mm
  1 Tube              to zoom, Front/Top/Side,   Wall          1.5 mm
  2 Hole              cut-away slider            Material      PETG, 3D printed
 Nozzle                                          Weight, cost  [Look inside]
-TEST   Pressure | Spray | Load | Fit | Can it be made?
+TEST   Load | Fit | Can it be made? | Pressure | Spray
 ```
 
 On a phone the three areas stack: view, sizes, steps, tests. Every size can be typed; nothing needs dragging.
 
-**Empty page:** the three ways, plus starter projects: fluid cartridge and nozzle, wall bracket, box with lid.
+**Empty page:** the three ways, plus starter projects: wall bracket, box with lid, pressure bottle with a nozzle.
 
 ### One design, one list of steps
 
@@ -225,6 +225,7 @@ material sources, and which published formulas to use.
 - The third way is guided by questions and written-in know-how, not AI, because the AI assistant is switched off.
 - Typing steps as text is kept as an extra for people who like it.
 - No answer yet on how parts will be made, so nothing assumes a 3D printer; print warnings appear only for printed parts.
-- Fluid cartridge and nozzle is the first starter project.
+- Changed on 2026-12-27 after the owner said the software must not be built around their projects: starters are general (wall bracket,
+  box with lid, pressure bottle with a nozzle), Load comes first among the tests, and Spray offers plain liquids as well as Bench mixes.
 - Settled after a review by a second reader: joins between parts, print direction, solid parts only, long-term strength, liquids that attack
   plastics, which Bench results can be a material, and Spray starting from what the walls can safely hold.

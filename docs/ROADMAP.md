@@ -20,9 +20,10 @@ each of the others gets its own design first.
 2. **Built:** "See inside" teaching panel, and all 118 elements. Grade levels were removed: the app is no longer aimed at schools. The AI assistant is switched off for now (`src/lib/features.ts`).
 3. *Approved, stage 1 in progress:* **Build**: parametric 3D parts from real materials, including ones made on the Bench; weight, cost, load tests; STL.
    Design: `docs/superpowers/specs/2026-12-27-build-page-design.md`.
-4. **Moving parts and fluids**: gears, springs, valves, pressurised reservoirs, nozzles. A launcher project joins the
-   fluid from the Bench to a designed body: force, range, strand thickness, capacity, and safe pressure for the walls.
-5. **Electronics**: a parts library (passives, sensors, drivers, motors, batteries, microcontrollers), circuits that
+4. **Moving parts and fluids**: gears, springs, valves, pressurised reservoirs, nozzles, bearings. Anything that holds
+   or moves a fluid can use one from the Bench: force, range, capacity, and safe pressure for the walls.
+5. **Electronics**, in the owner's words (2026-12-27): "all the parts and electronics and chips and drivers are just that, virtual parts you can test
+   with, like a more advanced Tinkercad." Every one can be placed, connected, powered and tested before anything is bought. A parts library (passives, sensors, drivers, motors, batteries, microcontrollers), circuits that
    run the user's own code on an emulated board, and **circuit board design** (place parts, draw tracks, export for
    manufacture). A circuit that does not work says why and what would fix it: no current limit on the LED, a track too
    thin for the motor, a pin asked for more current than it can give, a short. It starts with common boards and
@@ -31,21 +32,23 @@ each of the others gets its own design first.
    the job needs, suggest the chips and why, help place and connect them, and check each step. "So much better than KiCad."
 6. **Robotics**: parts, motors and code together.
 
-### First motor and electronics project: a moving mask lens
+### What the owner's projects teach us
 
-Asked for by the owner on 2026-12-27. Not designed or approved yet; needs its own design. It joins steps 3 to 6, and needs from each:
+The owner said on 2026-12-27: "I don't want this software to be built around my projects. Telling you about my projects is supposed to
+help you with how this software needs to work." So a project they describe is turned into general tools here, and is used only to
+check that the tools are good enough. Nothing in the app is named after, or limited to, one of them.
 
-- **Coil board:** 11 mm across, 6 copper layers in one board no thicker than 1 mm, made by a board maker. Draw the coil from a few
-  numbers (turns, track width, gap, layers, copper weight); work out resistance, magnetic pull, turning force, and heat.
-- **Magnets, bearings and a full housing** as Build parts, with the gap between magnet and coil as a tested size.
-- **Tests:** turning force, load the bearing can take, power used, how hot it gets and how long it can stay on, and what a power limiter does.
-  Results are given per job: "opens the lens in 0.2 s, uses this much, can do it this many times a minute".
-- **Driver board:** the owner has a driver design to bring in. The app says which chips are needed and why, and checks the board.
-- **Code** that runs on the emulated board and moves the emulated lens.
-- Files a board maker accepts.
+A thin motor built into a circuit board (11 mm across, 6 copper layers, under 1 mm) with its magnets, bearings, housing, driver and code
+showed that steps 4 to 6 need these, for any size and any job. None is designed or approved yet:
 
-Rough hand estimate to check the design against: with 0.2 to 0.4 tesla at the coil, about 0.15 to 0.35 mN·m at half a watt. That can move a light,
-balanced lens but not a stiff or heavy one, so gearing or a wider coil may be needed.
+- **Coils and magnets of any kind**: wound or drawn on a board. From turns, width, gap, layers and copper weight: resistance, pull, turning force, heat.
+- **Motors and actuators**, bought or designed: turning force against speed, power used, how hot and for how long, and what a power limit does.
+- **Bearings, magnets, shafts and housings** as Build parts, with the load a bearing can take and the gaps between moving parts.
+- **Results per job**: "moves this load this far in this time, uses this much, can repeat it this often", for whatever job the person describes.
+- **Guided circuit and board design** for people who have never done it: what is needed, which chips and why, checks at every step,
+  files a board maker accepts, and the maker's limits (layers, thickness, narrowest track) checked before ordering.
+- **Bringing in an existing design** made elsewhere.
+- **The person's own code** running on the emulated board and moving the emulated parts.
 
 ## New elements
 

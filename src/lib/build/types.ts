@@ -68,8 +68,9 @@ export interface SavedMix {
 }
 
 export interface TestSettings {
-  pressure: { bar: number; margin: number; staysOn: boolean };
-  spray: { mode: "best" | "wanted"; fluid: string; distanceM: number; strandMm: number };
+  pressure: { part: string; bar: number; margin: number; staysOn: boolean };
+  /** whole: the jet has to arrive in one piece, not as drops. */
+  spray: { mode: "now" | "best" | "wanted"; fluid: string; whole: boolean; distanceM: number; strandMm: number };
   load: {
     part: string; kg: number; where: "tip" | "spread"; held: "one" | "both"; staysOn: boolean; margin: number; droop: number;
   };
@@ -111,7 +112,12 @@ export interface Finding {
   part?: string;
   /** Weakest place, in the coordinates of the whole design (mm). */
   place?: Vec;
+  /** A single size that would settle it. */
+  lever?: { step: string; key: string; mm: number };
 }
+
+export type TestId = "load" | "fit" | "make" | "pressure" | "spray";
+export const TEST_IDS: TestId[] = ["load", "fit", "make", "pressure", "spray"];
 
 export interface TestReport {
   verdict: "pass" | "fail" | "unknown";

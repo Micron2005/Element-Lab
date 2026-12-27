@@ -108,8 +108,32 @@ function bracket(k: Kernel, v: Record<string, number>): Manifold {
   return shape;
 }
 
-/** Builds every part in its own coordinates. Shapes made here belong to the caller, who must delete them. */
-export function buildDesign(k: Kernel, resolved: Resolved): Map<string, BuiltPart> {
+/**
+ * Shapes live in the engine's own memory, which JavaScript does not clean up in time.
+ * This notes every shape made from now on, and returns a function that frees them all.
+ */
+export function trackShapes(k: Kernel): () => void {
+  const made = new Set<Manifold>();
+  const note = (target: Record<string, unknown>, names: string[]) => {
+    for (const name of names) {
+      const original = target[name] as (...args: unknown[]) => Manifold;
+      target[name] = function (this: unknown, ...args: unknown[]) {
+        const shape = original.apply(this, args);
+        made.add(shape);
+        return shape;
+      };
+    }
+  };
+  note(k.Manifold as unknown as Record<string, unknown>, ["cube", "cylinder", "revolve", "extrude", "difference", "union"]);
+  note(k.Manifold.prototype as unknown as Record<string, unknown>, ["translate", "rotate", "scale", "transform", "add", "subtract", "intersect", "calculateNormals"]);
+  return () => {
+    for (const shape of made) shape.delete();
+    made.clear();
+  };
+}
+
+/** Builds each part (or only those asked for) in its own coordinates. Whoever calls this must free the shapes. */
+export function buildDesign(k: Kernel, resolved: Resolved, only?: ReadonlySet<string>): Map<string, BuiltPart> {
   const done = new Map<string, BuiltPart>();
   const build = (target: ResolvedPart): BuiltPart => {
     const known = done.get(target.id);
@@ -155,7 +179,7 @@ export function buildDesign(k: Kernel, resolved: Resolved): Map<string, BuiltPar
     done.set(target.id, built);
     return built;
   };
-  for (const part of resolved.parts) build(part);
+  for (const part of resolved.parts) if (!only || only.has(part.id)) build(part);
   return done;
 }
 

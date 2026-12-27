@@ -31,8 +31,8 @@ export function newPart(name: string, step: Step, more: Partial<Part> = {}): Par
 }
 
 export const newTests = (): TestSettings => ({
-  pressure: { bar: 5, margin: 4, staysOn: true },
-  spray: { mode: "best", fluid: "", distanceM: 5, strandMm: 2 },
+  pressure: { part: "", bar: 5, margin: 4, staysOn: true },
+  spray: { mode: "now", fluid: "plain:water", whole: false, distanceM: 5, strandMm: 2 },
   load: { part: "", kg: 5, where: "tip", held: "one", staysOn: true, margin: 2, droop: 20 },
 });
 
