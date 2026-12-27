@@ -21,8 +21,11 @@ each of the others gets its own design first.
 3. **Build**: parametric 3D parts from real materials, including ones made on the Bench; weight, cost, load tests; STL.
 4. **Moving parts and fluids**: gears, springs, valves, pressurised reservoirs, nozzles. A launcher project joins the
    fluid from the Bench to a designed body: force, range, strand thickness, capacity, and safe pressure for the walls.
-5. **Electronics**: a parts library (passives, sensors, drivers, motors, batteries, microcontrollers) and circuits that
-   run the user's own code on an emulated board. It starts with common boards and grows; it cannot hold every chip.
+5. **Electronics**: a parts library (passives, sensors, drivers, motors, batteries, microcontrollers), circuits that
+   run the user's own code on an emulated board, and **circuit board design** (place parts, draw tracks, export for
+   manufacture). A circuit that does not work says why and what would fix it: no current limit on the LED, a track too
+   thin for the motor, a pin asked for more current than it can give, a short. It starts with common boards and
+   grows; it cannot hold every chip.
 6. **Robotics**: parts, motors and code together.
 
 ## New elements
