@@ -1,4 +1,4 @@
-import { applyPose, type Resolved, type ResolvedPart, type ResolvedStep } from "./resolve";
+import { applyPose, SAME_MM, type Resolved, type ResolvedPart, type ResolvedStep } from "./resolve";
 import { axisOf } from "./strength";
 import { msg, type Design, type Finding, type Join, type Vec } from "./types";
 
@@ -11,6 +11,8 @@ export interface VesselEnd {
   step: ResolvedStep;
   join?: Join;
   place: Vec;
+  /** The corner where the wall meets this end. */
+  rim: Vec;
 }
 
 export interface Vessel {
@@ -20,7 +22,7 @@ export interface Vessel {
   outer: number;
   volumeMl: number;
   ends: VesselEnd[];
-  ports: { step: ResolvedStep; across: number; place: Vec }[];
+  ports: { step: ResolvedStep; across: number; height: number; along: Vec; place: Vec }[];
   nozzle?: VesselEnd;
   wallPlace: Vec;
 }
@@ -31,6 +33,9 @@ const no = (blame: "design" | "limit", key: string, part?: string, vars?: Parame
   problem: { id: key, level: blame === "design" ? "fail" : "unknown", text: msg(`build.vessel.${key}`, vars), part },
   blame,
 });
+
+/** Holes with their middles closer than this many times their size raise the stress beside each other. */
+const HOLE_ROOM = 3;
 
 /** Parts that could hold something under pressure. */
 export const vesselBodies = (resolved: Resolved): ResolvedPart[] =>
@@ -64,21 +69,26 @@ export function findVessel(design: Design, resolved: Resolved, chosen: string): 
     if (lean > 0.05 || miss > inner * 0.1 || across > (inner * 2) / 3 || height - across < straight || height + across > v.length - straight) {
       return no("limit", "oddHole", body.id);
     }
-    ports.push({ step: extra, across, place: world([outer, 0, height]) });
+    // Holes close together weaken each other. Measured along the outside; a hole through both walls counts on both sides.
+    if (ports.some((other) => {
+      const turned = Math.acos(Math.min(1, Math.abs(along[0] * other.along[0] + along[1] * other.along[1] + along[2] * other.along[2])));
+      return Math.hypot(height - other.height, turned * outer) < (HOLE_ROOM * (across + other.across)) / 2;
+    })) return no("limit", "closeHoles", body.id, { times: HOLE_ROOM });
+    ports.push({ step: extra, across, height, along, place: world([outer, 0, height]) });
   }
 
   const ends: VesselEnd[] = [];
   let depth: number;
   if (step.kind === "tank") {
     const kind = step.options.ends === "flat" ? "flat" as const : "dome" as const;
-    ends.push({ where: "top", kind, thick: v.wall, part: body, step, place: world([0, 0, v.length]) }, { where: "bottom", kind, thick: v.wall, part: body, step, place: world([0, 0, 0]) });
+    ends.push({ where: "top", kind, thick: v.wall, part: body, step, place: world([0, 0, v.length]), rim: world([outer, 0, v.length - v.wall]) }, { where: "bottom", kind, thick: v.wall, part: body, step, place: world([0, 0, 0]), rim: world([outer, 0, v.wall]) });
     depth = v.length - 2 * v.wall;
   } else {
     depth = v.length - v.floor;
     for (const where of ["top", "bottom"] as const) {
       const place = world([0, 0, where === "top" ? v.length : 0]);
       if (where === "bottom" && v.floor > 0) {
-        ends.push({ where, kind: "floor", thick: v.floor, part: body, step, place });
+        ends.push({ where, kind: "floor", thick: v.floor, part: body, step, place, rim: world([outer, 0, v.floor]) });
         continue;
       }
       const closures = resolved.parts.filter((part) => part.part.seat?.on === body.id && part.part.seat.end === where && !part.part.hidden);
@@ -98,8 +108,8 @@ export function findVessel(design: Design, resolved: Resolved, chosen: string): 
         if (closure.part.material !== body.part.material || closure.part.making !== body.part.making) return no("design", "twoMaterials", closure.id);
         if (plug.v.flange < v.outside - 0.01) return no("design", "flangeShort", closure.id, { size: { mm: v.outside } });
       }
-      if (plug.v.plug > depth) return no("design", "plugLong", closure.id, { size: { mm: depth } });
-      ends.push({ where, kind: "closure", thick: plug.v.thick, part: closure, step: plug, join, place });
+      if (plug.v.plug > depth + SAME_MM) return no("design", "plugLong", closure.id, { size: { mm: depth } });
+      ends.push({ where, kind: "closure", thick: plug.v.thick, part: closure, step: plug, join, place, rim: world([outer, 0, where === "top" ? v.length - plug.v.plug : plug.v.plug]) });
     }
   }
 

@@ -1,6 +1,6 @@
 import { attackOn, GLUE_TESTED, GLUES, type Attack } from "./materials";
 import { fluidById, stockOf, type Fluid, type Stock } from "./mixes";
-import type { Resolved, ResolvedPart } from "./resolve";
+import { SAME_MM, type Resolved, type ResolvedPart } from "./resolve";
 import { axisOf, holdAcrossPlane, holdAlong } from "./strength";
 import { msg, type Design, type Finding, type Msg, type TestReport, type Vec } from "./types";
 import { findVessel, type Vessel } from "./vessel";
@@ -10,9 +10,13 @@ const SMALL_HOLE = 2.5; // a small round hole in a pressed cylinder
 const GLUE_LASTING = 0.25; // app estimate
 /** Below this many layers of thread or glue, the simple share-out of force is not believable. */
 const MIN_GRIP_MM = 2;
+/** How much a stretched plastic thins. Between the published 0.35 and 0.4. */
+const THINNING = 0.38;
+/** Threads or glue pull on the inside face of the wall, not its middle. That bends the wall: at most 3 times the plain pull, on top of it. */
+const OFF_CENTRE = 4;
 
 export interface PressureCheck {
-  id: "wall" | "wall-split" | "axial-split" | "floor" | "flat" | "dome" | "closure" | "glue" | "thread" | "port";
+  id: "wall" | "wall-split" | "axial-split" | "joint" | "floor" | "flat" | "dome" | "closure" | "plug" | "glue" | "thread" | "port";
   /** Stress in MPa for each MPa inside. */
   per: number;
   holds: number;
@@ -49,6 +53,28 @@ export const endPull = (inner: number, outer: number): number => inner ** 2 / (o
 export const ballPull = (inner: number, outer: number): number => (1.5 * outer ** 3) / (outer ** 3 - inner ** 3);
 export const flatEnd = (inner: number, thick: number): number => FLAT_END * (inner / thick) ** 2;
 
+/**
+ * Where a wall meets a flat end, the pressure bends both. This is the pull along the wall on its inside face, for 1 MPa inside:
+ * a thin tube and a round plate (Timoshenko), made to move and tilt together where they meet.
+ * Against a finite-element model of 14 sizes it came out between 7 % under and 35 % over.
+ * `backed`: something round the wall keeps it from swelling, as the tube does for a plug.
+ */
+export function jointPull(inner: number, wall: number, end: number, backed = false): number {
+  const nu = THINNING;
+  const a = inner + wall / 2;
+  const bendWall = wall ** 3 / (12 * (1 - nu ** 2));
+  const bendEnd = end ** 3 / (12 * (1 - nu ** 2));
+  const b = (3 * (1 - nu ** 2)) ** 0.25 / Math.sqrt(a * wall);
+  const swell = backed ? 0 : (a / wall) * (inner - (nu * inner ** 2) / (2 * a));
+  const tilt = a / (bendEnd * (1 + nu));
+  // Two unknowns: the bending moment m and the sideways force q the end puts on each mm of the wall's edge.
+  const same = [1 / (2 * b * b * bendWall) - (end / 2) * tilt, 1 / (2 * b ** 3 * bendWall) + (a * (1 - nu)) / end + (end ** 2 / 4) * tilt];
+  const turn = [1 / (b * bendWall) + tilt, 1 / (2 * b * b * bendWall) - (end / 2) * tilt];
+  const right = [-swell - (end / 2) * tilt * (a ** 2 / 8), tilt * (a ** 2 / 8)];
+  const m = (right[0] * turn[1] - same[1] * right[1]) / (same[0] * turn[1] - same[1] * turn[0]);
+  return endPull(inner, inner + wall) + Math.max(0, (6 * m) / wall ** 2);
+}
+
 function checksFor(vessel: Vessel, stocks: Map<string, Stock>, lasting: boolean): PressureCheck[] {
   const { body, step, inner, outer } = vessel;
   const stock = stocks.get(body.id)!;
@@ -64,7 +90,13 @@ function checksFor(vessel: Vessel, stocks: Map<string, Stock>, lasting: boolean)
   if (around.weak) add("wall-split", wallPull(inner, outer), around.mpa, true);
   if (lengthwise.weak) add("axial-split", endPull(inner, outer), lengthwise.mpa, true);
   for (const port of vessel.ports) add("port", SMALL_HOLE * wallPull(inner, outer), around.mpa, around.weak, body, port.place);
+  // Metal gives a little at such a corner before it breaks, which is why pressure-vessel codes allow it there. Plastic may simply crack.
+  const cracks = stock.family === "plastic";
   for (const end of vessel.ends) {
+    if (cracks && end.kind !== "dome") {
+      const held = end.kind === "closure" && end.join!.kind !== "one-piece";
+      add("joint", held ? OFF_CENTRE * endPull(inner, outer) : jointPull(inner, outer - inner, end.thick), lengthwise.mpa, lengthwise.weak, body, end.rim);
+    }
     if (end.kind === "dome") {
       const weakest = stock.grade.across * (lasting ? stock.longTerm! : 1);
       if (ball) add("dome", ballPull(inner, outer), Math.min(strong, weakest), weakest < strong, body, end.place);
@@ -75,7 +107,13 @@ function checksFor(vessel: Vessel, stocks: Map<string, Stock>, lasting: boolean)
     const plate = holdAcrossPlane(own, end.part.part, facing, lasting);
     add(end.kind, flatEnd(inner, end.thick) * (end.step.kind === "nozzle" ? 2 : 1), plate.mpa, plate.weak, end.part, end.place);
     if (end.kind !== "closure") continue;
-    const { fits, plug } = end.step.v;
+    const { fits, plug, wall } = end.step.v;
+    if (end.join!.kind !== "one-piece") {
+      // The threads or the glue hold the plug's own wall, so that wall carries the whole push on the end.
+      const bore = fits / 2 - wall;
+      const pull = holdAlong(own, end.part.part, facing, lasting);
+      add("plug", own.family === "plastic" ? jointPull(bore, wall, end.thick, true) : endPull(bore, fits / 2), pull.mpa, pull.weak, end.part, end.rim);
+    }
     if (end.join!.kind === "glued") {
       const glue = GLUES[end.join!.glue] ?? GLUES.epoxy;
       const grip = Math.min(...[stock, own].map((s) => (s.family === "metal" ? glue.metal : glue.plastic)));
@@ -105,6 +143,10 @@ export function attackFindings(fluid: Fluid, targets: { part: ResolvedPart; stoc
   return out;
 }
 
+/** Why the liquid keeps a strong enough container from passing, or null when it does not. */
+export const liquidDoubt = (attack: Finding[], staysOn: boolean): Finding | undefined =>
+  attack.find((item) => item.level === "unknown") ?? (staysOn ? attack.find((item) => item.level === "warn") : undefined);
+
 export function testPressure(design: Design, resolved: Resolved): PressureReport {
   const { bar, margin, staysOn, part: chosen } = design.tests.pressure;
   const found = findVessel(design, resolved, chosen);
@@ -123,7 +165,7 @@ export function testPressure(design: Design, resolved: Resolved): PressureReport
   }
   for (const end of vessel.ends) {
     if (end.kind !== "closure") continue;
-    if (end.join!.kind !== "one-piece" && end.step.v.plug < MIN_GRIP_MM) return { ...unknown("build.cannot.shortGrip", { size: { mm: MIN_GRIP_MM } }, end.part.id), safeBar: null, vessel };
+    if (end.join!.kind !== "one-piece" && end.step.v.plug < MIN_GRIP_MM - SAME_MM) return { ...unknown("build.cannot.shortGrip", { size: { mm: MIN_GRIP_MM } }, end.part.id), safeBar: null, vessel };
     if (end.join!.kind === "glued") {
       const untested = [vessel.body, end.part].find((target) => !GLUE_TESTED.has(target.part.material));
       if (untested) return { ...unknown("build.cannot.glue", { material: stocks.get(untested.id)!.name }, end.part.id), safeBar: null, vessel };
@@ -143,8 +185,11 @@ export function testPressure(design: Design, resolved: Resolved): PressureReport
     used: check.used, part: check.part.id, place: check.place,
   }));
   const fluid = fluidById(design, design.tests.spray.fluid);
-  const attack = fluid ? attackFindings(fluid, involved.map((part) => ({ part, stock: stocks.get(part.id)! }))) : [];
+  const attack: Finding[] = fluid ? attackFindings(fluid, involved.map((part) => ({ part, stock: stocks.get(part.id)! })))
+    : [{ id: "fluid-gone", level: "unknown", text: msg("build.spray.noFluid") }];
   const ruined = attack.find((item) => item.level === "fail");
+  const doubt = liquidDoubt(attack, staysOn);
+  const verdict = !passes || ruined ? "fail" : doubt ? "unknown" : "pass";
   const printed = involved.some((target) => target.part.making === "printed");
   const notes: Msg[] = [msg("build.pressure.note.estimate")];
   if (worst.weak && !passes) notes.push(msg("build.pressure.note.layers"));
@@ -158,11 +203,12 @@ export function testPressure(design: Design, resolved: Resolved): PressureReport
   if (margin < 4) notes.push(msg("build.pressure.note.lowMargin", { margin }));
 
   return {
-    verdict: passes && !ruined ? "pass" : "fail",
-    ...(passes && !ruined ? {} : { blame: "design" as const }),
+    verdict,
+    ...(verdict === "pass" ? {} : { blame: verdict === "fail" ? "design" as const : "limit" as const }),
+    ...(verdict === "unknown" ? { strong: true } : {}),
     headline: !passes
       ? msg(`build.pressure.fail.${worst.id}`, { part: msg("build.plainText", { text: worst.part.part.name }), bar, safe: safeBar })
-      : ruined ? ruined.text : msg("build.pressure.pass", { bar, spare: margin / worst.used }),
+      : ruined ? ruined.text : doubt ? msg("build.pressure.strongBut", { bar, why: doubt.text }) : msg("build.pressure.pass", { bar, spare: margin / worst.used }),
     findings: [...findings.sort((a, b) => b.used! - a.used!), ...attack],
     notes,
     numbers: [

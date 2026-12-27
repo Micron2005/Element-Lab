@@ -16,7 +16,8 @@ const list = (value: unknown, most: number): Raw[] => (Array.isArray(value) ? va
 const text = (value: unknown, most: number, fallback = ""): string =>
   (typeof value === "string" ? value.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, "").slice(0, most) : fallback);
 const size = (value: unknown, fallback = ""): string => (typeof value === "number" && Number.isFinite(value) ? tidy(value) : text(value, LIMITS.text, fallback));
-const isId = (value: unknown): value is string => typeof value === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(value);
+/** "constructor" and its like already mean something on every object, so they cannot be ids. */
+const isId = (value: unknown): value is string => typeof value === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(value) && !(value in {});
 const pick = <T extends string>(value: unknown, from: readonly T[], fallback: T): T => (from.includes(value as T) ? (value as T) : fallback);
 const number = (value: unknown, low: number, high: number, fallback: number): number =>
   (typeof value === "number" && Number.isFinite(value) ? Math.min(high, Math.max(low, value)) : fallback);
@@ -73,7 +74,9 @@ export function cleanDesign(raw: unknown): Design | null {
   for (const item of list(raw.mixes, LIMITS.mixes)) {
     if (!isId(item.id) || mixes.some((mix) => mix.id === item.id)) continue;
     const custom = parseStoredCustom(item.custom);
-    mixes.push({ id: item.id, name: text(item.name, LIMITS.name) || "?", use: pick(item.use, ["fluid", "material"], "fluid"), experiment: cleanExperiment(item.experiment, custom), custom });
+    const { experiment, dropped } = cleanExperiment(item.experiment, custom);
+    const lost = [...new Set([...(Array.isArray(item.dropped) ? item.dropped.filter(isId) : []), ...dropped.map((id) => text(id, 64))])].slice(0, 20);
+    mixes.push({ id: item.id, name: text(item.name, LIMITS.name) || "?", use: pick(item.use, ["fluid", "material"], "fluid"), experiment, custom, ...(lost.length ? { dropped: lost } : {}) });
   }
   const tests = isRaw(raw.tests) ? raw.tests : {};
   const [p, s, l] = [tests.pressure, tests.spray, tests.load].map((item) => (isRaw(item) ? item : {}));

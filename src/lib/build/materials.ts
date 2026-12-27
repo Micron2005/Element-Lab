@@ -157,19 +157,25 @@ const CLASSES: Record<string, Row> = {
   oxidiser: { petg: "bad", nylon: "bad", pc: "bad", tpu: "bad", acrylic: "bad", steel: "care", stainless: "ok", titanium: "ok" },
   "iron-chloride": { steel: "bad", stainless: "bad", titanium: "ok", aluminium: "bad" },
   salt: { steel: "bad", stainless: "care", titanium: "ok" },
+  oil: { steel: "ok", stainless: "ok", titanium: "ok" },
 };
 
 /** Strong enough from this percentage of the mix up. Below it a chemical counts as its weak form, or as nothing. */
 const LIQUID_CLASS: Record<string, { from: number; cls: string; weak?: string }> = {
-  water: { from: 1, cls: "water" },
+  water: { from: 1, cls: "water" }, oil: { from: 1, cls: "oil" },
   ethanol: { from: 5, cls: "alcohol" }, methanol: { from: 5, cls: "alcohol" }, isopropanol: { from: 5, cls: "alcohol" }, hfip: { from: 1, cls: "strong-acid" },
   "acetic-acid": { from: 30, cls: "strong-acid", weak: "weak-acid" }, "formic-acid": { from: 30, cls: "strong-acid", weak: "weak-acid" }, "citric-acid": { from: 60, cls: "strong-acid", weak: "weak-acid" },
   "sodium-hydroxide": { from: 0.5, cls: "base" }, "hydrogen-peroxide": { from: 3, cls: "oxidiser" },
   fecl3: { from: 0.1, cls: "iron-chloride" }, nacl: { from: 0.5, cls: "salt" }, kcl: { from: 0.5, cls: "salt" }, cacl2: { from: 0.5, cls: "salt" }, zncl2: { from: 0.1, cls: "iron-chloride" },
 };
 
-/** Ingredients that are liquid at room temperature but in none of the charts. */
-const UNLISTED = new Set(["glycerol", "pu", "cyanoacrylate", "glutaraldehyde", "pib"]);
+/** Solids that only sit in a mix or make it thicker. Everything else without a chart entry is reported as unknown. */
+export const HARMLESS = new Set([
+  "graphene", "graphene-oxide", "cnt", "cnf", "silica", "caco3", "zno", "gold-np", "silver-np", "iron-powder",
+  "spider-silk", "silk-fibroin", "collagen", "gelatin", "casein", "whey-protein", "soy-protein", "zein", "keratin", "elastin-like", "mfp5",
+  "transglutaminase", "tyrosinase", "laccase", "hrp", "trypsin", "papain", "proteinase-k",
+  "pva", "alginate", "chitosan", "nylon66", "hyaluronic-acid", "sorbitol",
+]);
 
 export interface AttackResult {
   worst: Attack;
@@ -185,7 +191,7 @@ export function attackOn(material: MaterialId, parts: readonly { id: string; pct
     if (!(pct > 0)) continue;
     const entry = LIQUID_CLASS[id];
     if (!entry) {
-      if (UNLISTED.has(id)) out.unknown.push(id);
+      if (!HARMLESS.has(id)) out.unknown.push(id);
       continue;
     }
     const cls = pct >= entry.from ? entry.cls : entry.weak;

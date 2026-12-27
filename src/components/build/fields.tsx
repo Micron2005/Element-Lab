@@ -1,7 +1,8 @@
 "use client";
 
 import { useId, useState } from "react";
-import { showLength } from "@/lib/build/format";
+import { readNumber } from "@/lib/build/expr";
+import { makeSay, nice, showLength } from "@/lib/build/format";
 import type { Unit } from "@/lib/build/types";
 import { useT } from "../LocaleProvider";
 
@@ -20,8 +21,9 @@ export function SizeField({ label, value, mm, unit, problem, step, least, suffix
 }) {
   const { locale, t } = useT();
   const id = useId();
-  const plain = /^\s*-?[\d.,]+\s*$/.test(value);
-  const current = Number(value.replace(",", "."));
+  const typed = readNumber(value).value;
+  const plain = typed !== undefined;
+  const current = typed ?? 0;
   const nudge = (by: number) => onChange(String(Number(Math.max(least, current + by).toFixed(4))));
   return (
     <div className="build-field">
@@ -39,20 +41,29 @@ export function SizeField({ label, value, mm, unit, problem, step, least, suffix
   );
 }
 
-/** A plain number. Half-typed values stay in the box and only good ones are used. */
+/** A plain number. What is typed stays in the box, and when it cannot be used the box says so and names the value still in use. */
 export function NumberField({ label, value, min, max, onChange, hint }: { label: string; value: number; min: number; max: number; onChange: (value: number) => void; hint?: string }) {
+  const { locale, t } = useT();
   const id = useId();
-  const [draft, setDraft] = useState<string | null>(null);
+  const [draft, setDraft] = useState<{ text: string; used: number } | null>(null);
+  // Undo, a fix or another design can change the value from outside. Then the old typing no longer counts.
+  const text = draft && draft.used === value ? draft.text : null;
+  const read = text === null ? { value } : readNumber(text);
+  const why = read.error ? makeSay(t, locale === "es" ? "es" : "en-US", "mm")(read.error)
+    : read.value < min || read.value > max ? t("build.number.range", { min: nice(min, locale), max: nice(max, locale) }) : "";
+  const problem = why && t("build.number.notUsed", { why, value: nice(value, locale) });
   return (
     <div className="build-field">
       <label htmlFor={id}>{label}</label>
-      <input id={id} className="input" type="text" inputMode="decimal" autoComplete="off" value={draft ?? String(Number(value.toPrecision(6)))} aria-describedby={hint ? `${id}-hint` : undefined}
+      <input id={id} className="input" type="text" inputMode="decimal" autoComplete="off" value={text ?? String(Number(value.toPrecision(6)))} aria-invalid={problem ? true : undefined} aria-describedby={[problem && `${id}-problem`, hint && `${id}-hint`].filter(Boolean).join(" ") || undefined}
         onChange={(event) => {
-          setDraft(event.target.value);
-          const next = Number(event.target.value.replace(",", "."));
-          if (event.target.value.trim() && Number.isFinite(next) && next >= min && next <= max) onChange(next);
+          const next = readNumber(event.target.value).value;
+          const good = next !== undefined && next >= min && next <= max;
+          setDraft({ text: event.target.value, used: good ? next : value });
+          if (good) onChange(next);
         }}
-        onBlur={() => setDraft(null)} />
+        onBlur={() => { if (!problem || !text?.trim()) setDraft(null); }} />
+      {problem && <span className="build-problem" id={`${id}-problem`} role="alert">{problem}</span>}
       {hint && <span className="build-hint" id={`${id}-hint`}>{hint}</span>}
     </div>
   );

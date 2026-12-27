@@ -60,8 +60,8 @@ describe("pressure", () => {
   it("knows which way a print is weak", () => {
     expect(pressure(bottle()).findings.map((item) => item.id)).toContain("axial-split");
     const lying = pressure(bottle((design) => { design.parts[0].up = "x"; }));
-    expect(lying.findings.map((item) => item.id)).toContain("wall-split");
-    expect(lying.safeBar!).toBeLessThan(pressure(bottle((design) => { design.parts[1].steps[0].sizes.thick = "12"; design.parts[0].steps[0].sizes.floor = "12"; })).safeBar!);
+    const used = (id: string) => lying.findings.find((item) => item.id === id)!.used!;
+    expect(used("wall-split")).toBeGreaterThan(used("wall"));
   });
   it("finds the same limit it reports", () => {
     const { safeBar } = pressure(bottle());
@@ -69,8 +69,9 @@ describe("pressure", () => {
     expect(pressure(bottle((design) => { design.tests.pressure.bar = safeBar! * 1.001; })).verdict).toBe("fail");
   });
   it("tests the join as well as the walls", () => {
-    const short = pressure(bottle((design) => { design.parts[1].steps[0].sizes.plug = "2.5"; }));
-    expect(short.worst?.id).toBe("thread");
+    const thread = (plug: string) => pressure(bottle((design) => { design.parts[1].steps[0].sizes.plug = plug; })).findings.find((item) => item.id === "thread")!;
+    expect(thread("12").level).toBe("ok");
+    expect(thread("2.5").level).toBe("fail");
   });
   it.each<[string, (design: Design) => void, string, string]>([
     ["a push-fit end", (d) => { d.joins[0].kind = "push-fit"; }, "unknown", "unsealed"],

@@ -4,6 +4,8 @@ import { msg, type Design, type Msg, type Part, type Step, type StepKind, type U
 
 export const MM_PER: Record<Unit, number> = { mm: 1, in: 25.4 };
 export const MAX_PLACE_MM = 5000;
+/** Closer than this is the same size. Rounding between inches and mm must not change an answer. */
+export const SAME_MM = 0.001;
 
 /** Three rows of a rotation, then a move. */
 export interface Pose {
@@ -82,15 +84,15 @@ export function checkTogether(kind: StepKind, v: Record<string, number>, options
       return v.floor >= v.length ? bad("floorFills", v.length) : null;
     case "tank":
       if (v.wall * 2 >= v.outside) return bad("wallFills", v.outside / 2);
-      if (options.ends === "domed" && v.length < v.outside) return bad("tankShort", v.outside);
+      if (options.ends === "domed" && v.length < v.outside - SAME_MM) return bad("tankShort", v.outside);
       return v.length <= v.wall * 2 ? bad("tankFull", v.wall * 2) : null;
     case "cap":
     case "nozzle":
       if (v.wall * 2 >= v.fits) return bad("wallFills", v.fits / 2);
-      if (v.flange < v.fits) return bad("flangeSmall", v.fits);
+      if (v.flange < v.fits - SAME_MM) return bad("flangeSmall", v.fits);
       if (kind === "nozzle") {
-        if (v.straight > v.thick + v.tip) return bad("straightLong", v.thick + v.tip);
-        if (nozzleEntry(v) > v.fits - 2 * v.wall) return bad("entryWide");
+        if (v.straight > v.thick + v.tip + SAME_MM) return bad("straightLong", v.thick + v.tip);
+        if (nozzleEntry(v) > v.fits - 2 * v.wall + SAME_MM) return bad("entryWide");
       }
       return null;
     case "box":
@@ -100,9 +102,9 @@ export function checkTogether(kind: StepKind, v: Record<string, number>, options
       return v.inset * 2 >= Math.min(v.length, v.width) ? bad("insetFills", Math.min(v.length, v.width) / 2) : null;
     case "bracket":
       if (v.thick >= Math.min(v.arm, v.height)) return bad("bracketThick", Math.min(v.arm, v.height));
-      if (v.corner > Math.min(v.arm, v.height) - v.thick) return bad("cornerBig", Math.min(v.arm, v.height) - v.thick);
+      if (v.corner > Math.min(v.arm, v.height) - v.thick + SAME_MM) return bad("cornerBig", Math.min(v.arm, v.height) - v.thick);
       if (v.screw >= v.width) return bad("screwWide", v.width);
-      return v.screw > 0 && v.height - v.thick - v.corner < v.screw * 3 ? bad("screwRoom") : null;
+      return v.screw > 0 && v.height - v.thick - v.corner < v.screw * 3 - SAME_MM ? bad("screwRoom") : null;
     case "ring":
       return v.inside >= v.outside ? bad("ringHole", v.outside) : null;
     default:
@@ -134,8 +136,8 @@ function resolveStep(step: Step, names: Map<string, Evaluated>, scale: number): 
     const result = evaluate(step.sizes[size.key] ?? "", names);
     if (result.error) return msg("build.fault.size", { size: label, why: result.error });
     const value = result.value * (size.type === "angle" ? 1 : scale);
-    if (value < size.min - 1e-9) return msg("build.fault.small", { what: label, size: { mm: size.min } });
-    if (value > size.max + 1e-9) return msg("build.fault.large", { what: label, size: { mm: size.max } });
+    if (value < size.min - SAME_MM) return msg("build.fault.small", { what: label, size: { mm: size.min } });
+    if (value > size.max + SAME_MM) return msg("build.fault.large", { what: label, size: { mm: size.max } });
     v[size.key] = value;
   }
   const options: Record<string, string> = {};

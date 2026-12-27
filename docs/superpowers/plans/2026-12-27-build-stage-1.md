@@ -61,4 +61,4 @@ resolved design. Fit uses the worker. The 3D view (three.js) only draws meshes a
 - [x] **10. Page.** Steps, sizes, view, tests, starters, reports. Browser check at 390 and 1280 px, EN and ES, with and without WebGL.
 - [x] **11. Bench link.** "Use in Build" as fluid or material, with the reason when refused.
 - [x] **12. Atoms.** PLA, PETG, ABS, polycarbonate, TPU, acrylic, austenite shapes; Look inside from the material panel.
-- [ ] **13. Finish.** Menu, home card, README, ROADMAP, full checks, one fresh reviewer over the branch.
+- [x] **13. Finish.** Menu, home card, README, ROADMAP, full checks, one fresh reviewer over the branch. The reviewer proved 15 faults and noted 2 more. All 17 are fixed; `honest.test.ts` covers the ones a unit test can reach.

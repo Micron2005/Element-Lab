@@ -15,7 +15,7 @@ interface Kept {
 
 export type SaveResult = "saved" | "full" | "limit" | "blocked";
 
-const read = (shelf: Shelf): Kept[] => {
+const read = (shelf: Pick<Shelf, "getItem">): Kept[] => {
   const raw: unknown = JSON.parse(shelf.getItem(BUILD_KEY) ?? "[]");
   return Array.isArray(raw) ? raw.filter((item): item is Kept => Boolean(item?.design)) : [];
 };
@@ -35,12 +35,17 @@ export function listDesigns(shelf: Shelf): Listed[] {
   }
 }
 
-export function loadDesign(shelf: Shelf, id: string): Design | null {
+export function loadDesign(shelf: Pick<Shelf, "getItem">, id: string): Design | null {
   try {
     return cleanDesign(read(shelf).find((item) => item.design.id === id)?.design);
   } catch {
     return null;
   }
+}
+
+/** One design out of the text another tab just wrote. */
+export function designIn(text: string | null, id: string): Design | null {
+  return loadDesign({ getItem: () => text }, id);
 }
 
 /** Reads what is there first, so a second tab's other designs are kept. */

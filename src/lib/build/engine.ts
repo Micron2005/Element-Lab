@@ -1,12 +1,14 @@
 import type { BuildReply, BuildRequest, Contact } from "./protocol";
 import type { MeshData } from "./shape";
+import { resolveDesign } from "./resolve";
 import type { Design, Msg } from "./types";
 
 export interface ShapeState {
   id: string;
   key: string;
   mesh: MeshData;
-  volume: number;
+  /** Undefined while a size is wrong: the shape shown is then the last good one. */
+  volume: number | undefined;
   errors: Record<string, Msg>;
 }
 
@@ -21,6 +23,17 @@ export interface Engine {
   /** Asks for new shapes. Only the newest request is worked on once the current one ends. */
   build: (design: Design, contacts: boolean) => void;
   stop: () => void;
+}
+
+/** A part whose size is being retyped keeps the last shape it had, so it does not vanish from view. */
+export function keepLastGood(before: Shapes | null, now: Shapes): Shapes {
+  const { byId } = resolveDesign(now.design);
+  return { ...now, parts: now.parts.map((part) => {
+    const found = byId.get(part.id);
+    if (!found || !Object.keys(found.errors).length) return part;
+    const old = before?.parts.find((item) => item.id === part.id);
+    return { ...part, volume: undefined, ...(old?.mesh.triangles.length ? { mesh: old.mesh, key: old.key } : {}) };
+  }) };
 }
 
 /** Runs the shape builder away from the page, so typing never waits for it. */

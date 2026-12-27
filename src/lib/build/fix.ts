@@ -71,6 +71,11 @@ function leversFor(design: Design, test: TestId, finding: { id: string; part?: s
           const now = resolveDesign(d).byId.get(part.id)!.steps[0];
           return setWall(d, part.id, now, mm);
         } }];
+      case "joint": {
+        const wall: Lever = { start: step.v.wall, most: step.v.wall * 12, set: (d, mm) => setWall(d, part.id, resolveDesign(d).byId.get(part.id)!.steps[0], mm) };
+        return [wall, ...single("floor")];
+      }
+      case "plug": return single("wall");
       case "floor": return single("floor");
       case "closure": return single("thick");
       case "glue": case "thread": return single("plug");
@@ -78,6 +83,7 @@ function leversFor(design: Design, test: TestId, finding: { id: string; part?: s
     }
   }
   if (test === "load") {
+    if (finding.id === "sideways") return step.kind === "plate" ? single("thick") : [...single("width"), ...single("height")];
     if (step.kind === "plate" || step.kind === "bracket") return single("thick");
     if (step.options.shape === "round") return [{ start: step.v.height, most: step.v.height * 12, set: (d, mm) => setSize(setSize(d, step.id, "height", mm), step.id, "width", (step.v.width * mm) / step.v.height) }];
     return [...single("height"), ...single("width")];
@@ -91,14 +97,14 @@ const usedBy = (report: TestReport, id: string): number => report.findings.find(
 function strengthen(design: Design, test: TestId, first: TestReport): Design | null {
   let now = design;
   let report = first;
-  for (let round_ = 0; round_ < 8 && report.verdict === "fail"; round_ += 1) {
+  for (let round_ = 0; round_ < 16 && report.verdict === "fail"; round_ += 1) {
     const worst = report.findings.find((finding) => finding.level === "fail" && finding.used !== undefined);
     if (!worst) return null;
     const better = leversFor(now, test, worst).map((lever) => {
       const good = (mm: number): Design | null => {
         const tried = lever.set(now, mm);
         const result = runTest(tried, test);
-        return result.verdict !== "unknown" && usedBy(result, worst.id) === 0 && resolveDesign(tried).parts.every((part) => part.part.hidden || isSound(part)) ? tried : null;
+        return (result.verdict !== "unknown" || result.strong) && usedBy(result, worst.id) === 0 && resolveDesign(tried).parts.every((part) => part.part.hidden || isSound(part)) ? tried : null;
       };
       let high = lever.start;
       while (high < lever.most && !good(high)) high *= 1.25;
@@ -115,8 +121,11 @@ function strengthen(design: Design, test: TestId, first: TestReport): Design | n
     now = better;
     report = runTest(now, test);
   }
-  return report.verdict === "pass" ? now : null;
+  return settled(report) ? now : null;
 }
+
+/** Passes, or would if the liquid were known to be harmless. A size cannot settle that. */
+const settled = (report: TestReport): boolean => report.verdict === "pass" || Boolean(report.strong);
 
 /** Lists every size that differs, by part. */
 export function describe(before: Design, after: Design): Msg[] {
@@ -145,9 +154,11 @@ export function suggestFixes(design: Design, test: TestId, report: TestReport): 
   const out: Fix[] = [];
   const offer = (id: string, label: Msg, next: Design | null, changes?: Msg[]) => {
     if (!next || out.length >= 4 || out.some((fix) => JSON.stringify(fix.design) === JSON.stringify(next))) return;
-    out.push({ id, label, changes: changes ?? describe(design, next), design: next });
+    const list = changes ?? describe(design, next);
+    if (next !== design && (test === "pressure" || test === "spray") && runTest(next, test).strong) list.push(msg("build.fix.liquidOpen"));
+    out.push({ id, label, changes: list, design: next });
   };
-  const passes = (next: Design, id: TestId = test) => (runTest(next, id).verdict === "pass" ? next : null);
+  const passes = (next: Design, id: TestId = test) => (settled(runTest(next, id)) ? next : null);
 
   if (test === "make" || test === "fit") {
     // One button for each warning or failure that a single size settles.
@@ -156,10 +167,10 @@ export function suggestFixes(design: Design, test: TestId, report: TestReport): 
       const { step, key, mm } = finding.lever;
       const next = setSize(design, step, key, mm);
       if (!resolveDesign(next).parts.every((part) => part.part.hidden || isSound(part))) continue;
-      const settled = test === "make"
+      const done = test === "make"
         ? !testStill(next, finding.id, finding.part) && failures(runTest(next, "make")) <= failures(report)
         : fitSettled(next, finding.part, finding.id);
-      if (settled) offer(`${finding.id}:${step}`, msg("build.fix.label.size"), next);
+      if (done) offer(`${finding.id}:${step}`, msg("build.fix.label.size"), next);
     }
     return out;
   }
@@ -176,7 +187,7 @@ export function suggestFixes(design: Design, test: TestId, report: TestReport): 
           const wall = runTest(next, "pressure");
           const strong = wall.verdict === "fail" ? strengthen(next, "pressure", wall) : next;
           if (strong) offer("spray-walls", msg("build.fix.label.stronger"), passes(strong), [...describe(design, strong), msg("build.fix.bar", { bar })]);
-        } else if (report.verdict === "pass") {
+        } else if (settled(report)) {
           const same = Math.abs(sizeOf(design, vesselNozzle.steps[0].id, "hole") - spray.suggest.hole) < 0.005 && Math.abs(design.tests.pressure.bar - bar) < 0.01;
           if (!same) offer("spray-use", msg("build.fix.label.use"), passes(next), [...describe(design, next), msg("build.fix.bar", { bar })]);
         }

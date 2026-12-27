@@ -8,15 +8,32 @@ import { msg, type Design, type Making, type Msg, type Part, type SavedMix } fro
 export const MIX = "mix:";
 const results = new WeakMap<SavedMix, RunResult>();
 
+/** Lends the Bench a mix's own custom ingredients for one calculation. Two mixes may use the same id for different things. */
+function withOwn<T>(mix: Pick<SavedMix, "custom">, work: () => T): T {
+  const before = mix.custom.map((item) => [item.id, benchById[item.id]] as const);
+  for (const item of mix.custom) benchById[item.id] = item;
+  try {
+    return work();
+  } finally {
+    for (const [id, item] of before) {
+      if (item) benchById[id] = item;
+      else delete benchById[id];
+    }
+  }
+}
+
 /** A saved mix brings its own custom ingredients, so it still works on another device. */
 export function runMix(mix: SavedMix): RunResult {
   const known = results.get(mix);
   if (known) return known;
-  for (const item of mix.custom) benchById[item.id] ??= item;
-  const result = simulate(mix.experiment);
+  const result = withOwn(mix, () => simulate(mix.experiment));
   results.set(mix, result);
   return result;
 }
+
+/** A mix that has lost an ingredient is a different mix, so nothing is worked out from what is left. */
+const incomplete = (mix: SavedMix): boolean =>
+  Boolean(mix.dropped?.length) || mix.experiment.parts.some((part) => !mix.custom.some((item) => item.id === part.id) && !benchById[part.id]);
 
 export const mixById = (design: Design, id: string): SavedMix | undefined =>
   id.startsWith(MIX) ? design.mixes.find((mix) => mix.id === id.slice(MIX.length)) : undefined;
@@ -65,9 +82,9 @@ export function fluidById(design: Design, id: string): Fluid | null {
   if (!mix) return PLAIN_FLUIDS.find((fluid) => fluid.id === id) ?? null;
   if (mix.use !== "fluid") return null;
   const result = runMix(mix);
-  const { densityKgM3, viscosityPas, surfaceTensionNm, solidsFraction } = fluidFromMix(mix.experiment, result);
+  const { densityKgM3, viscosityPas, surfaceTensionNm, solidsFraction } = withOwn(mix, () => fluidFromMix(mix.experiment, result));
   const total = mix.experiment.parts.reduce((sum, part) => sum + Math.max(0, part.pct), 0) || 1;
-  const blocked = whyNotFluid(mix, result);
+  const blocked = incomplete(mix) ? msg("build.mix.incomplete") : withOwn(mix, () => whyNotFluid(mix, result));
   return {
     id, name: msg("build.plainText", { text: mix.name }), densityKgM3, viscosityPas, surfaceTensionNm, solidsFraction,
     parts: mix.experiment.parts.map((part) => ({ id: part.id, pct: (Math.max(0, part.pct) / total) * 100 })),
@@ -89,6 +106,9 @@ export interface Stock {
   colour: string;
 }
 
+/** Something that stretches by more than half before it breaks acts like rubber, and the formulas are for stiff things. */
+const STRETCHY_PCT = 50;
+
 export const canMake = (material: string, making: Making): boolean =>
   isMaterial(material) ? Boolean(MATERIALS[material].makings[making]) : making === "moulded";
 export const makingsOf = (material: string): Making[] => (["printed", "cut", "moulded"] as const).filter((making) => canMake(material, making));
@@ -107,12 +127,12 @@ export function stockOf(design: Design, part: Pick<Part, "material" | "making">)
     };
   }
   const mix = mixById(design, part.material);
-  if (!mix || mix.use !== "material" || part.making !== "moulded") return null;
+  if (!mix || mix.use !== "material" || part.making !== "moulded" || incomplete(mix)) return null;
   const result = runMix(mix);
   if (whyNotMaterial(result)) return null;
   const strength = result.tensileMPa * allowance;
   return {
-    name: msg("build.plainText", { text: mix.name }), family: "plastic", density: null, costPerKg: result.costPerKg, softC: null, longTerm: null, longTermGuess: false,
+    name: msg("build.plainText", { text: mix.name }), family: result.elongationPct > STRETCHY_PCT ? "rubbery" : "plastic", density: null, costPerKg: result.costPerKg, softC: null, longTerm: null, longTermGuess: false,
     grade: { along: strength, across: strength, stiffnessGPa: null, minWall: 1, sources: [] }, colour: "#c79be0",
   };
 }

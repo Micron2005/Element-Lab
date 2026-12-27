@@ -1,6 +1,6 @@
 import type { Contact } from "./protocol";
 import { SITS_ON } from "./parts";
-import { isSound, type Resolved, type ResolvedPart } from "./resolve";
+import { isSound, SAME_MM, type Resolved, type ResolvedPart } from "./resolve";
 import { msg, type Design, type Finding, type TestReport } from "./types";
 
 /** Overlaps smaller than this are only the flats of round shapes touching. */
@@ -21,13 +21,13 @@ export function closureGap(on: ResolvedPart, closure: ResolvedPart): { gap: numb
   if (base.kind === "tube") {
     const bore = base.v.outside - 2 * base.v.wall;
     const depth = base.v.length - base.v.floor;
-    return { gap: (bore - step.v.fits) / 2, key: "fits", best: bore - 2 * slack, tooLong: step.v.plug > depth + 1e-9, depth };
+    return { gap: (bore - step.v.fits) / 2, key: "fits", best: bore - 2 * slack, tooLong: step.v.plug > depth + SAME_MM, depth };
   }
   // A lid drops inside the walls: the lip is set in from the lid's own edge.
   const gaps = (["length", "width"] as const).map((side) => (base.v[side] - 2 * base.v.wall - (step.v[side] - 2 * step.v.inset)) / 2);
   const gap = Math.min(...gaps);
   const depth = base.v.height - base.v.floor;
-  return { gap: step.v.lip > 0 ? gap : 0, key: "inset", best: step.v.inset + (2 * slack - gap), tooLong: step.v.lip > depth + 1e-9, depth };
+  return { gap: step.v.lip > 0 ? gap : 0, key: "inset", best: step.v.inset + (2 * slack - gap), tooLong: step.v.lip > depth + SAME_MM, depth };
 }
 
 export function testFit(design: Design, resolved: Resolved, contacts: Contact[] | null): TestReport {
@@ -62,7 +62,13 @@ export function testFit(design: Design, resolved: Resolved, contacts: Contact[] 
   }
   for (const { a, b, overlap, gap } of contacts) {
     const [first, second] = [resolved.byId.get(a), resolved.byId.get(b)];
-    if (!first || !second || first.part.hidden || second.part.hidden || seated(resolved, a, b)) continue;
+    if (!first || !second || first.part.hidden || second.part.hidden) continue;
+    const closure = seated(resolved, a, b);
+    if (closure) {
+      // A closure that is too big or too long was named above. Any other shared space comes from a shape that was added.
+      const found = closureGap(sittingOn(resolved, closure)!, closure);
+      if ((found && (found.gap < -0.005 || found.tooLong)) || overlap <= REAL_OVERLAP_MM3) continue;
+    }
     const vars = { a: name(first), b: name(second) };
     const onePiece = design.joins.some((join) => join.kind === "one-piece" && [join.a, join.b].includes(a) && [join.a, join.b].includes(b));
     if (overlap > REAL_OVERLAP_MM3 && !onePiece) findings.push({ id: "overlap", level: "fail", text: msg("build.fit.overlap", { ...vars, volume: overlap }), part: b });

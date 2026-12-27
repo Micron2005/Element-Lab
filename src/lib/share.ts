@@ -170,9 +170,9 @@ function sanitizeConditions(raw: unknown, ingredients: Map<string, BenchIngredie
 }
 
 /** Checks an experiment that came from outside, such as a design file. */
-export function cleanExperiment(raw: unknown, custom: BenchIngredient[]): Experiment {
-  const { payload } = sanitizeBench({ experiment: raw, custom });
-  return payload.kind === "bench" ? payload.experiment : { parts: [], conditions: DEFAULT_CONDITIONS };
+export function cleanExperiment(raw: unknown, custom: BenchIngredient[]): { experiment: Experiment; dropped: string[] } {
+  const { payload, dropped } = sanitizeBench({ experiment: raw, custom });
+  return { experiment: payload.kind === "bench" ? payload.experiment : { parts: [], conditions: DEFAULT_CONDITIONS }, dropped };
 }
 
 function sanitizeBench(raw: Record<string, unknown>): {

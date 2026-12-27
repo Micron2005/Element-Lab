@@ -1,5 +1,5 @@
 import { fluidById, stockOf, type Fluid } from "./mixes";
-import { attackFindings, testPressure, unknown, type PressureReport } from "./pressure";
+import { attackFindings, liquidDoubt, testPressure, unknown, type PressureReport } from "./pressure";
 import { ENTRY_HALF_ANGLE } from "./parts";
 import { nozzleEntry, type Resolved } from "./resolve";
 import { msg, type Design, type Finding, type Msg, type TestReport } from "./types";
@@ -125,16 +125,18 @@ export function testSpray(design: Design, resolved: Resolved): SprayReport {
   const { v } = nozzle.step;
   const attack = attackFindings(fluid, [vessel.body, ...vessel.ends.filter((end) => end.kind === "closure").map((end) => end.part)].map((part) => ({ part, stock: stockOf(design, part.part)! })));
   const ruined = attack.find((item) => item.level === "fail");
+  const doubt = liquidDoubt(attack, design.tests.pressure.staysOn);
   const notes: Msg[] = [msg("build.spray.note.reach"), msg("build.spray.note.push")];
   if (fluid.id.startsWith("mix:")) notes.push(msg("build.spray.note.thick"));
 
   const finish = (jet: Jet, hole: number, bar: number, own: { verdict: TestReport["verdict"]; headline: Msg; findings: Finding[] }, more: Partial<SprayReport> = {}): SprayReport => {
-    const verdict = ruined ? "fail" : own.verdict;
+    const verdict = ruined ? "fail" : own.verdict === "pass" && doubt ? "unknown" : own.verdict;
     const seconds = vessel.volumeMl / Math.max(jet.mlPerS, 1e-9);
     return {
       verdict,
       ...(verdict === "pass" ? {} : { blame: verdict === "fail" ? "design" as const : "limit" as const }),
-      headline: ruined && own.verdict !== "fail" ? ruined.text : own.headline,
+      ...(own.verdict === "pass" && verdict === "unknown" ? { strong: true } : {}),
+      headline: own.verdict === "fail" ? own.headline : ruined ? ruined.text : own.verdict === "pass" && doubt ? msg("build.spray.wouldBut", { result: own.headline, why: doubt.text }) : own.headline,
       findings: [...own.findings, ...attack],
       notes: jet.reynolds > 2000 ? [...notes, msg("build.spray.note.rough")] : notes,
       numbers: [
@@ -161,9 +163,10 @@ export function testSpray(design: Design, resolved: Resolved): SprayReport {
     const walls = wallFinding(bar);
     const reach = reachOf(jet, settings.whole);
     const torn = settings.whole && jet.wholeM === null;
+    const dribbles = jet.speed < 0.3;
     return finish(jet, v.hole, bar, {
-      verdict: walls.level === "fail" ? "fail" : torn ? "unknown" : "pass",
-      headline: walls.level === "fail" ? msg("build.spray.fail.walls", { bar, safe: safeBar }) : torn ? msg("build.spray.torn") : msg(jet.speed < 0.3 ? "build.spray.dribbles" : "build.spray.now", { reach, bar }),
+      verdict: walls.level === "fail" || dribbles ? "fail" : torn ? "unknown" : "pass",
+      headline: walls.level === "fail" ? msg("build.spray.fail.walls", { bar, safe: safeBar }) : torn ? msg("build.spray.torn") : msg(dribbles ? "build.spray.dribbles" : "build.spray.now", { reach, bar }),
       findings: [walls],
     });
   }

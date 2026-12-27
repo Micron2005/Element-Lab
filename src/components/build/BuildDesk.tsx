@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { changeUnit, cleanDesign, fromFile, LIMITS, toFile } from "@/lib/build/clean";
 import { newDesign, newId } from "@/lib/build/doc";
 import { addPart, patchPart } from "@/lib/build/edits";
-import { startEngine, type Engine, type Shapes } from "@/lib/build/engine";
+import { keepLastGood, startEngine, type Engine, type Shapes } from "@/lib/build/engine";
 import type { Fix } from "@/lib/build/fix";
 import { makeSay } from "@/lib/build/format";
 import { MATERIALS, isMaterial } from "@/lib/build/materials";
@@ -14,7 +14,7 @@ import { resolveDesign } from "@/lib/build/resolve";
 import { STARTERS, starter } from "@/lib/build/starters";
 import { makeStl, printPose } from "@/lib/build/stl";
 import {
-  BUILD_KEY, BUILD_MIX_KEY, BUILD_OPEN_KEY, change, clearMix, deleteDesign, listDesigns, loadDesign, peekMix, redo, saveDesign, startHistory, undo,
+  BUILD_KEY, BUILD_MIX_KEY, BUILD_OPEN_KEY, change, clearMix, deleteDesign, designIn, listDesigns, loadDesign, peekMix, redo, saveDesign, startHistory, undo,
   type History, type SaveResult,
 } from "@/lib/build/store";
 import { runTest } from "@/lib/build/tests";
@@ -99,19 +99,31 @@ export default function BuildDesk() {
   const [fault, setFault] = useState("");
   const [picking, setPicking] = useState(false);
   const [saved, setSaved] = useState<{ design: Design | null; how: SaveResult }>({ design: opening.notice ? null : opening.design, how: "saved" });
-  const [elsewhere, setElsewhere] = useState(false);
+  /** What another tab last saved for this same design. */
+  const [theirs, setTheirs] = useState<Design | null>(null);
+  /** A design waiting to be opened, because the present one could not be saved. */
+  const [waiting, setWaiting] = useState<{ design: Design; why: SaveResult } | null>(null);
   const engine = useRef<Engine | null>(null);
 
   const say = useMemo(() => makeSay(t, locale === "es" ? "es" : "en-US", design.unit), [t, locale, design.unit]);
   const resolved = useMemo(() => resolveDesign(design), [design]);
   const edit: Edit = useCallback((make, tag = "") => setHistory((now) => change(now, make(now.now), tag, Date.now())), []);
-  const openDesign = useCallback((next: Design) => {
+  const show = useCallback((next: Design) => {
+    setWaiting(null);
     setHistory(startHistory(next));
     setChosen(first(next));
     setTest(openingTest(next));
     setPicking(false);
-    setElsewhere(false);
+    setTheirs(null);
   }, []);
+  /** Nothing typed is ever dropped: the present design is saved first, and if that fails the reader decides. */
+  const openDesign = useCallback((next: Design) => {
+    const why = !design.parts.length || (saved.design === design && saved.how === "saved") ? "saved" : safeSave(design);
+    // Noting the save also refreshes the list of designs. An empty new design has nothing to keep yet.
+    setSaved({ design: why === "saved" && !next.parts.length ? next : design, how: why });
+    if (why === "saved") show(next);
+    else setWaiting({ design: next, why });
+  }, [design, saved, show]);
 
   // A mix or a link is taken once: a reload must not add it again.
   useEffect(() => {
@@ -127,11 +139,11 @@ export default function BuildDesk() {
         });
         if (mix) setNotice({ key: `build.opened.${mix.use}`, name: mix.name });
       }
-      if (event.key === BUILD_KEY) setElsewhere(true);
+      if (event.key === BUILD_KEY) setTheirs(designIn(event.newValue, design.id));
     };
     window.addEventListener("storage", other);
     return () => window.removeEventListener("storage", other);
-  }, [t]);
+  }, [t, design.id]);
 
   useEffect(() => {
     if (saved.design === design || (!design.parts.length && saved.design === null)) return;
@@ -150,7 +162,7 @@ export default function BuildDesk() {
   useEffect(() => {
     let made: Engine | null = null;
     try {
-      made = startEngine(setShapes, setFault);
+      made = startEngine((next) => setShapes((before) => keepLastGood(before, next)), setFault);
     } catch (error) {
       queueMicrotask(() => setFault(String(error)));
     }
@@ -166,11 +178,7 @@ export default function BuildDesk() {
   }, [design, needContacts]);
 
   // Another tab changed something: only worth a word when it was this design.
-  const otherVersion = useMemo(() => {
-    if (!elsewhere) return null;
-    const theirs = loadDesign(window.localStorage, design.id);
-    return theirs && JSON.stringify(theirs) !== JSON.stringify(design) ? theirs : null;
-  }, [elsewhere, design]);
+  const otherVersion = useMemo(() => (theirs && JSON.stringify(theirs) !== JSON.stringify(cleanDesign(design)) ? theirs : null), [theirs, design]);
 
   const contacts = shapes?.design === design ? shapes.contacts : null;
   const report = useMemo(() => runTest(design, test, contacts, resolved), [design, test, contacts, resolved]);
@@ -182,14 +190,14 @@ export default function BuildDesk() {
     for (const part of resolved.parts) Object.assign(out, part.errors);
     return out;
   }, [shapes, design, resolved]);
-  const volumes = useMemo(() => new Map((shapes?.parts ?? []).map((part) => [part.id, part.volume])), [shapes]);
+  const volumes = useMemo(() => new Map((shapes?.parts ?? []).flatMap((part) => (part.volume === undefined ? [] : [[part.id, part.volume] as const]))), [shapes]);
   const sceneParts = useMemo<ScenePart[]>(() => (shapes?.parts ?? []).flatMap((shape) => {
     const part = resolved.byId.get(shape.id);
     if (!part || !shape.mesh.triangles.length) return [];
     const material = part.part.material;
     return [{ id: shape.id, key: shape.key, mesh: shape.mesh, pose: part.pose, see: !part.part.hidden, colour: isMaterial(material) ? MATERIALS[material].colour : stockOf(design, part.part)?.colour ?? "#c79be0" }];
   }), [shapes, resolved, design]);
-  const marked = report.verdict === "fail" ? report.findings.filter((item) => item.level === "fail" && item.place).sort((a, b) => (b.used ?? 0) - (a.used ?? 0))[0] : undefined;
+  const marked = report.verdict === "fail" ? report.findings.filter((item) => item.level === "fail" && item.place).sort((a, b) => Number(a.id === "droop") - Number(b.id === "droop") || (b.used ?? 0) - (a.used ?? 0))[0] : undefined;
   const mark: Vec | null = marked?.place ?? null;
 
   const link = useMemo(() => encodeShare({ v: 1, kind: "build", design }), [design]);
@@ -238,8 +246,16 @@ export default function BuildDesk() {
       {otherVersion && (
         <div className="share-banner" role="status">
           <div className="share-banner-copy"><p>{t("build.save.elsewhere")}</p></div>
-          <button type="button" className="button button-secondary share-banner-action" onClick={() => openDesign(otherVersion)}>{t("build.save.useOther")}</button>
-          <button type="button" className="share-banner-close" aria-label={t("build.dismiss")} onClick={() => setElsewhere(false)}><span aria-hidden="true">×</span></button>
+          <button type="button" className="button button-secondary share-banner-action" onClick={() => { edit(() => otherVersion); setTheirs(null); }}>{t("build.save.useOther")}</button>
+          <button type="button" className="share-banner-close" aria-label={t("build.dismiss")} onClick={() => setTheirs(null)}><span aria-hidden="true">×</span></button>
+        </div>
+      )}
+      {waiting && (
+        <div className="share-banner share-banner-invalid" role="alert">
+          <div className="share-banner-copy"><p>{t("build.leave", { name: design.name })} {t(`build.save.${waiting.why}`)}</p></div>
+          <button type="button" className="button button-primary share-banner-action" onClick={() => { download(fileName(design.name, ".build.json"), toFile(design), "application/json"); show(waiting.design); }}>{t("build.leave.download")}</button>
+          <button type="button" className="button button-secondary share-banner-action" onClick={() => show(waiting.design)}>{t("build.leave.anyway")}</button>
+          <button type="button" className="button button-secondary share-banner-action" onClick={() => setWaiting(null)}>{t("build.leave.stay")}</button>
         </div>
       )}
       {fault && <p className="build-problem build-problem-box" role="alert">{t("build.fault.shapes", { detail: fault })}</p>}
@@ -323,7 +339,7 @@ function Files({ design, shapes, onOpen, onNew, saved, children }: { design: Des
     }
   }, [saved, gone]);
   const resolved = useMemo(() => resolveDesign(design), [design]);
-  const ready = shapes?.design === design ? shapes.parts.filter((part) => part.mesh.triangles.length) : [];
+  const ready = shapes?.design === design ? shapes.parts.filter((part) => part.volume !== undefined && part.mesh.triangles.length) : [];
 
   async function upload(file: File | undefined) {
     if (!file) return;

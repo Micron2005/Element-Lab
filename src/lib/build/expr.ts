@@ -53,8 +53,23 @@ function parse(text: string, lookup: (name: string) => number): number {
   return value;
 }
 
+/** "1,000" is a thousand to some people and one to others, so it is asked about, never guessed. */
+const UNCLEAR = /(?<![\d.,])[1-9]\d{0,2}(?:,\d{3})+(?![\d,])/;
+
+/** A plain typed number, or what is wrong with it. */
+export function readNumber(raw: string): Evaluated {
+  const text = raw.trim();
+  if (!text) return { error: msg("build.expr.empty") };
+  const unclear = text.match(UNCLEAR);
+  if (unclear) return { error: msg("build.expr.comma", { found: unclear[0] }) };
+  const value = /^[-+]?(\d+[.,]?\d*|[.,]\d+)(e[-+]?\d+)?$/i.test(text) ? Number(text.replace(",", ".")) : NaN;
+  return Number.isFinite(value) ? { value } : { error: msg("build.expr.notNumber") };
+}
+
 export function evaluate(raw: string, names: ReadonlyMap<string, Evaluated>): Evaluated {
   // "2,5" is how many people type 2.5.
+  const unclear = raw.match(UNCLEAR);
+  if (unclear) return { error: msg("build.expr.comma", { found: unclear[0] }) };
   const text = raw.trim().replace(/(\d),(\d)/g, "$1.$2");
   if (!text) return { error: msg("build.expr.empty") };
   if (text.length > MAX_LENGTH) return { error: msg("build.expr.tooDeep") };

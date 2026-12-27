@@ -65,6 +65,8 @@ export interface SavedMix {
   use: "fluid" | "material";
   experiment: Experiment;
   custom: BenchIngredient[];
+  /** Ingredients this device did not know when the mix was opened. */
+  dropped?: string[];
 }
 
 export interface TestSettings {
@@ -126,6 +128,8 @@ export interface TestReport {
   findings: Finding[];
   notes: Msg[];
   numbers: { label: Msg; value: Msg }[];
+  /** Strong enough: only the liquid keeps it from passing. */
+  strong?: boolean;
 }
 
 export const AXES: Axis[] = ["x", "y", "z"];
