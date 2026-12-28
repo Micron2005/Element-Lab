@@ -1,11 +1,15 @@
 /**
  * What a piston engine gives, from its sizes. Heat from the air it can breathe, how much of that a cycle can turn into work, and what
- * friction takes. The constants come from textbooks (Heywood, Taylor) and are the same for every engine; none is set per engine.
+ * friction takes. How a cycle works comes from textbooks (Heywood, Taylor). How well each kind breathes was set on 16 published engines from a
+ * 7.5 cc glow motor to a 12.8 litre truck diesel; every constant is shared, none belongs to one engine.
  */
 
 export type Fuel = "petrol" | "diesel" | "glow";
-/** How well it breathes at its best speed. simple: small carburettor and plain silencer; good: ordinary car; tuned: long matched intake pipes. */
-export type Breathing = "simple" | "good" | "tuned";
+/**
+ * How well it breathes at its best speed. small: garden tools held in the hand, with a tiny carburettor and silencer; simple: mowers, pumps
+ * and generators; good: ordinary cars and motorcycles; tuned: pipes and timing matched to one speed, as for sport.
+ */
+export type Breathing = "small" | "simple" | "good" | "tuned";
 
 /** Metres, pascals. */
 export interface Engine {
@@ -24,6 +28,10 @@ export interface Engine {
   variable?: boolean;
   /** Extra pressure from a turbo, above the air outside. */
   boost?: number;
+  /** The turbo keeps that pressure up to this speed. Above it, it can pass no more air. */
+  holdsTo?: number;
+  /** Diesel that burns in a side chamber, as many small old ones do. It loses more heat. */
+  chamber?: boolean;
   /** Diesel: air for each part of fuel, against what is just enough. */
   lean?: number;
 }
@@ -51,7 +59,12 @@ const FUELS = {
   // Methanol with a fifth of nitromethane and a fifth of oil, which hardly burns.
   glow: { joules: 14.5e6, air: 4.3, lean: 0.8 },
 };
-const FILL = { simple: 0.78, good: 0.92, tuned: 1.02 };
+/** Share of its own size an engine fills at best. In a two-stroke part of the charge is lost, unless a tuned pipe pushes it back in. */
+export const TUNE = {
+  four: { small: 0.52, simple: 0.71, good: 0.95, tuned: 1.04 },
+  two: { small: 0.38, simple: 0.52, good: 0.62, tuned: 0.84 },
+  below: 0.32, above: 0.11, variable: 0.4, rush: 0.2, free: 0.5, chamber: 0.16, size: 0.2,
+};
 const OUTSIDE = { pascals: 99_000, kelvin: 298 };
 const SOUND = 346;
 
@@ -66,14 +79,14 @@ export function runAt(engine: Engine, rpm: number): EngineAt {
   const piston = (2 * stroke * rpm) / 60;
 
   // Breathing: best at the speed it is made for, and choked when air has to rush through the valves.
-  const off = rpm / bestAt - 1;
-  let fill = FILL[breathing] * Math.max(0.2, 1 - (off < 0 ? 0.45 : 0.35) * (variable ? 0.4 : 1) * off * off);
+  const off = Math.log(rpm / bestAt);
+  let fill = TUNE[strokes === 2 ? "two" : "four"][breathing] * Math.max(0.2, 1 - (off < 0 ? TUNE.below : TUNE.above) * (variable ? TUNE.variable : 1) * off * off);
   if (strokes === 4) {
     const rush = (bore ** 2 / valveArea(bore, valves)) * (piston / (0.35 * SOUND));
-    if (rush > 0.5) fill *= Math.max(0.3, 1 - 0.8 * (rush - 0.5));
-  } else fill *= 0.72; // Part of the fresh charge leaves with the old one, and part of the old one stays.
+    if (rush > TUNE.free) fill *= Math.max(0.3, 1 - TUNE.rush * (rush - TUNE.free));
+  }
   // Pressed air is warmer, even behind a cooler.
-  const pressed = 1 + boost / OUTSIDE.pascals;
+  const pressed = Math.max(1, (1 + boost / OUTSIDE.pascals) * Math.min(1, (engine.holdsTo ?? Infinity) / rpm));
   const warm = 1 + 0.35 * (pressed ** 0.41 - 1);
   const density = (OUTSIDE.pascals * pressed) / (287 * OUTSIDE.kelvin * warm);
 
@@ -83,11 +96,11 @@ export function runAt(engine: Engine, rpm: number): EngineAt {
   // What a perfect cycle with real gases turns into work; more air than fuel does better.
   const real = 1 - squeeze ** -(0.27 + 0.05 * Math.min(1, Math.max(0, lean - 1)));
   // Heat into the walls: small and slow engines lose more. Then the time burning takes, and opening the exhaust early.
-  const walls = 0.11 * (0.086 / bore) ** 0.2 * (11 / Math.max(1, piston)) ** 0.2;
-  const gas = heat * real * (1 - walls - (fuel === "diesel" ? 0.08 : 0.05));
+  const walls = 0.11 * (0.086 / bore) ** TUNE.size * (11 / Math.max(1, piston)) ** 0.2;
+  const gas = heat * real * (1 - walls - (fuel === "diesel" ? 0.08 : 0.05) - (engine.chamber ? TUNE.chamber : 0));
 
-  // Friction, measured on many engines, against piston speed. Crankcase pumping replaces the valve gear in a two-stroke.
-  const drag = 1e5 * 0.85 * (0.97 + 0.053 * piston + 0.0062 * piston ** 2) * (fuel === "diesel" ? 1.25 : 1) * (strokes === 2 ? 0.8 : 1);
+  // Friction against piston speed, as Honda measured on a two-litre car engine at 5000, 7000 and 8500 turns a minute. Crankcase pumping replaces the valve gear in a two-stroke.
+  const drag = 1e5 * (0.98 + 0.0039 * piston ** 2) * (fuel === "diesel" ? 1.25 : 1) * (strokes === 2 ? 0.8 : 1);
   const size = sizeOf(engine);
   const torque = ((gas - drag) * size) / (2 * Math.PI * (strokes / 2));
   const watts = (torque * 2 * Math.PI * rpm) / 60;
