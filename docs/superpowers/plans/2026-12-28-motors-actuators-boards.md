@@ -1,0 +1,91 @@
+# Motors, actuators and boards
+
+**Goal:** pick any motor, engine or actuator from a library, or design your own at any size, give it any job, and learn whether it manages, what it
+uses, what fails first and what would make it better. Design any circuit board, including one whose copper is the motor's coil.
+**Spec:** `docs/superpowers/specs/2026-12-27-electronics-and-motors-design.md`, stages 3 and 4. This plan adds the library the owner asked for on 2026-12-28.
+**Status:** waiting for the owner's approval. Nothing here is built.
+
+## In the owner's words (2026-12-28)
+
+- "I need to be able to design my board, it is technically a circuit board, and ... design a motor that small and see how it works, how much
+  power it consumes ... what to do to make it better, see what fails."
+- "We can implement a library of all kinds of motors, from car engines, to servo motors, to the coil board motor of one's personal design."
+- "Actuators should be added as well, a whole library of them."
+- "You are taking my examples and making the design centered around that ... they are simply just examples."
+
+## The rule that comes first: any project, not one
+
+- No starter, default size, wording or test in the app is taken from one of the owner's projects.
+- Every formula and screen is tried on at least three very different cases: something the size of a coin, something hand-sized, something car-sized.
+- A part that only makes sense for one project is not built. What it needs is built as a general tool instead.
+- Step 0 clears what is left: the Lab page still opens on a silk glue, and its list of ready formulas starts with two silk ones.
+
+## What the person gets
+
+**1. The library.** Each entry is modelled on a real product with a link to its data sheet. Anything missing can be added by typing in its data sheet.
+
+| Family | First entries |
+|---|---|
+| Electric motors | small brushed, geared, vibration, brushless (drone, gimbal, wheel hub), steppers in four sizes, electric car |
+| Servos | micro, standard, strong, continuous |
+| Actuators that push or pull | solenoid, latching solenoid, voice coil, screw actuator, linear stepper, lifting magnet |
+| Actuators that turn a little | rotary solenoid, a coil that swings a magnet |
+| Actuators without a motor | air cylinder, hydraulic cylinder, air muscle, memory-metal wire, piezo stack and bender |
+| Engines | model aircraft, lawn mower, motorcycle, petrol car, diesel, V8 |
+
+**2. A job for it.** Turn, lift, push, hold, spin or drive something: how heavy, how far, how fast, how often. The answer is yes with so much to
+spare, or no and which of force, speed, heat, strength or energy stops it. Gears, pulleys, levers and screws can go between.
+
+**3. What it uses and what fails.** Power in, useful power out, heat, temperature after a second, a minute and an hour, battery or fuel used. Jam it,
+overload it or run it too long, and see what gives way first. Power limits (fuse, driver limit, limit in the code, thermal cut-out) are tested too.
+
+**4. Design your own.** Coils (wound, or drawn in the copper of a board), magnets, gap, bearings, shaft and housing, at any size.
+"Make it better" tries changes to turns, track width, layers, magnets, gap and voltage, and offers only those that tested better, with what each costs.
+
+**5. Any circuit board.** A third look at the same circuit, beside Real and Diagram: shape, size, layers, parts, tracks, holes. It says which chips
+the circuit needs and why, checks each step, and ends in the files a board maker accepts. A coil is just one thing copper can be.
+
+Electric motors and actuators can be placed in Circuits, wired to a driver and moved by the person's own code. Shafts, housings and levers open in Build.
+Engines, car motors and anything above 60 V can be given jobs but not wired up.
+
+## Ways to do it
+
+| Way | Trade-off |
+|---|---|
+| **Library and jobs, then design your own, then boards (recommended)** | Useful to everyone at once, and the library gives real motors to compare a design with. The board files come last. |
+| Boards first | Soonest to files for a board maker, but nothing would yet show that the motor on the board works. |
+| Design your own first | Soonest to a home-made motor, with nothing real to compare it against. |
+
+## How sure the answers are
+
+- **Bought motors and actuators** follow their data sheets, so they are as good as those.
+- **Engines** follow published power curves. Designing an engine's insides is not in this plan.
+- **Home-made motors** are worked out from the magnets' field through the coils. A first trial of the sums ran and gave believable numbers in a few
+  seconds, but **has not been compared with a real motor**. Step 4 does that first. Results are shown as a range, not one number.
+- Coils and magnets in air only. With iron in the coil the app says "can't tell" until that is modelled too.
+
+## Steps
+
+Each part is shown to the owner before the next begins.
+
+**Part A: library and jobs**
+- [ ] **0.** The Lab page and its list open on something general.
+- [ ] **1.** One way to describe anything that moves: force and speed at any input, power, heat, what breaks it. *Proof:* each library entry gives back
+  its own data sheet within 10 %.
+- [ ] **2.** The library and "add your own from a data sheet".
+- [ ] **3.** Jobs, gears between, temperature over time, jamming, what fails first, tested fixes. *Proof:* worked examples from textbooks, from a
+  vibration motor to a car on a hill.
+
+**Part B: design your own**
+- [ ] **4. Trial, reported before going on.** Compute at least three published coreless motors of different sizes and compare with what was measured.
+  *Passes when:* force per amp and resistance are within 15 %. If not, the page says the model is unproven, or this part waits.
+- [ ] **5.** Coils, magnets, gap, bearings, and kinds: pulls, swings, spins flat, spins round.
+- [ ] **6.** "Make it better", with every suggestion tested.
+- [ ] **7.** Into Circuits with a driver and code, and into Build for shaft and housing.
+
+**Part C: any circuit board**
+- [ ] **8.** The Board look: shape, layers, placing parts, tracks by hand, with help for simple boards. Coils from part B as real copper.
+- [ ] **9.** Checks: track width against current and heat, gaps, holes, edges, the board against its circuit, and the board maker's limits.
+- [ ] **10.** Guidance: what the job needs, which chips and why.
+- [ ] **11.** Files for the maker (Gerber, drill, parts list), read back in and compared before the download is offered. *Proof:* a separate free
+  Gerber viewer shows the same board.

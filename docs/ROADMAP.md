@@ -12,7 +12,7 @@ each of the others gets its own design first.
    - *your design*: what gave way, the numbers, and what to change;
    - *a limit of the app*: something it does not model yet, so the answer is unknown;
    - *a fault in the app*: a bug, with a way to report it.
-4. **For any project.** A web shooter with its fluid, reservoir, valve and nozzle is one project, not the theme.
+4. **For any project.** What the owner describes from their own projects is an example, never the theme.
 
 ## Steps
 
@@ -31,6 +31,7 @@ each of the others gets its own design first.
    *Asked for by the owner on 2026-12-27:* they do not know how to design circuit boards, so the app must teach and guide: say what
    the job needs, suggest the chips and why, help place and connect them, and check each step. "So much better than KiCad."
    Approved on 2026-12-27, in this order: circuits, your own code, coils and motors, circuit boards. *Built:* stage 1, **Circuits**, and stage 2, **your own Arduino code** on a virtual Uno.
+   *Plan waiting for approval:* a library of motors, actuators and engines, designing your own, and any circuit board (`docs/superpowers/plans/2026-12-28-motors-actuators-boards.md`).
    Each later stage needs its own plan, shown to the owner first. Design: `docs/superpowers/specs/2026-12-27-electronics-and-motors-design.md`.
 6. **Robotics**: parts, motors and code together.
 
