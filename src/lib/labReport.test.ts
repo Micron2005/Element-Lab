@@ -73,7 +73,7 @@ describe("lab report documents", () => {
   });
 
   it("builds a Formula Lab report from a real preset", () => {
-    const parts = PRESETS[0].parts;
+    const parts = PRESETS.find((preset) => preset.nameKey === "formula.preset.silkAdhesive")!.parts;
     const report = formulaReport(parts, analyze(parts), { question: "Can it stretch?" });
     expect(report.sections.map((section) => section.heading)).toEqual([
       "Question", "Materials", "Results", "Cure mechanisms", "Environment", "Checks", "Safety", "Notes",

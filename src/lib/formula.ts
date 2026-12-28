@@ -286,6 +286,24 @@ export function fmtTime(s: number, locale: Locale = DEFAULT_LOCALE) {
 
 export const PRESETS = [
   {
+    nameKey: "formula.preset.slime",
+    name: tr(DEFAULT_LOCALE, "formula.preset.slime"),
+    parts: [
+      { id: "pva", pct: 8 },
+      { id: "borax", pct: 0.5 },
+      { id: "water", pct: 91.5 },
+    ],
+  },
+  {
+    nameKey: "formula.preset.rubber",
+    name: tr(DEFAULT_LOCALE, "formula.preset.rubber"),
+    parts: [
+      { id: "pu", pct: 70 },
+      { id: "pib", pct: 25 },
+      { id: "cnf", pct: 5 },
+    ],
+  },
+  {
     nameKey: "formula.preset.silkAdhesive",
     name: tr(DEFAULT_LOCALE, "formula.preset.silkAdhesive"),
     parts: [
@@ -305,24 +323,6 @@ export const PRESETS = [
       { id: "dopamine", pct: 1.5 },
       { id: "glycerol", pct: 3 },
       { id: "water", pct: 77 },
-    ],
-  },
-  {
-    nameKey: "formula.preset.rubber",
-    name: tr(DEFAULT_LOCALE, "formula.preset.rubber"),
-    parts: [
-      { id: "pu", pct: 70 },
-      { id: "pib", pct: 25 },
-      { id: "cnf", pct: 5 },
-    ],
-  },
-  {
-    nameKey: "formula.preset.slime",
-    name: tr(DEFAULT_LOCALE, "formula.preset.slime"),
-    parts: [
-      { id: "pva", pct: 8 },
-      { id: "borax", pct: 0.5 },
-      { id: "water", pct: 91.5 },
     ],
   },
 ] satisfies {
