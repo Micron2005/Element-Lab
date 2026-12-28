@@ -3,7 +3,7 @@
 **Goal:** pick any motor, engine or actuator from a library, or design your own at any size, give it any job, and learn whether it manages, what it
 uses, what fails first and what would make it better. Design any circuit board, including one whose copper is the motor's coil.
 **Spec:** `docs/superpowers/specs/2026-12-27-electronics-and-motors-design.md`, stages 3 and 4. This plan adds the library the owner asked for on 2026-12-28.
-**Status:** waiting for the owner's approval. Nothing here is built.
+**Status:** the owner left the order to us on 2026-12-28 ("Do however you think is best"). Steps 0 to 2 are done; results below.
 
 ## In the owner's words (2026-12-28)
 
@@ -65,23 +65,47 @@ Engines, car motors and anything above 60 V can be given jobs but not wired up.
 
 - **Bought motors and actuators** follow their data sheets, so they are as good as those.
 - **Library engines** follow published power curves.
-- **Home-made engines** are worked out from their sizes. A first rough trial, one rule for all with nothing adjusted, came within 21 % on turning force and
-  36 % on power for a 163 cc single, a 1.8 L four and a 6.2 L V8 (makers' figures quoted from memory, to be looked up). It left out valves and
-  tuned intakes, which is where the two car engines were too low. Not good enough to ship; step 2 has to improve it.
-- **Home-made motors** are worked out from the magnets' field through the coils. A first trial of the sums ran and gave believable numbers in a few
-  seconds, but **has not been compared with a real motor**. Step 1 does that first. Results are shown as a range, not one number.
+- **Home-made engines and motors** are worked out from their sizes: see the trial results.
 - Coils and magnets in air only. With iron in the coil the app says "can't tell" until that is modelled too. A real motor with iron that is
   only changed a little (more turns, stronger magnets) can be worked out from its own data sheet.
+
+## Trial results (2026-12-28)
+
+**Motors without iron in the coils: pass on force, resistance only partly checked.** Voltage per speed (the same thing as force per amp), nothing adjusted
+to the machines:
+
+| Machine | Measured | Worked out |
+|---|---|---|
+| Durham, 12 round coils, 45 cm across | 11.03 V a coil at 100 rpm | 10 % high |
+| Brunel, 12 wedge coils, 20 cm | 36.3 V top at 375 rpm | 8 % low |
+| Cracow, 21 coils, 28 poles, 62 cm | 61.8 V at 206 rpm | 11 to 13 % high |
+| Durham solar car, 38 cm (magnet strength not published) | 42.2 V a coil at 1000 rpm | 6 % low to 13 % high |
+| Guionics board, 4 cm (air gap not published) | 6450 rpm a volt | 6 % to 23 % off for gaps of 0.5 to 1.5 mm |
+
+No complete measured machine of coin size was found, so small ones are the least certain. No published machine gave enough to test resistance blind.
+
+**Engines: pass for most, not for all.** The first model, saved before any figure was collected, had 13 of 32 figures within 15 %. Corrected on those 16
+engines and frozen, it had 17 of 28 on 14 engines it had never seen. Then set on all 30; the error below comes from hiding each engine in turn.
+
+| Kind | Typical miss | Worst | What the app says |
+|---|---|---|---|
+| Four-stroke petrol, 25 cc to V8, turbo or not | 3 to 10 % | 20 % | give or take 20 %, turbo 15 % |
+| Turbo diesel | 16 % | 22 % | give or take 25 % |
+| Two-stroke with a tuned pipe | 7 % | 10 % | give or take 15 % |
+| Two-stroke garden tools | 24 % | 28 % | give or take 30 % |
+| Other two-strokes, diesels without a turbo | 50 % and more | 94 % | "not proven yet" |
+
+The 15 % asked for in step 2 is therefore not met by every kind. Boost of two diesels and compression of five two-strokes were assumed.
 
 ## Steps
 
 Each part is shown to the owner before the next begins.
 
 **Part A: make your own and test it**
-- [ ] **0.** The Lab page and its list open on something general.
-- [ ] **1. Motor trial, reported before going on.** Compute at least three published coreless motors of different sizes and compare with what was measured.
+- [x] **0.** The Lab page and its list open on something general.
+- [x] **1. Motor trial, reported before going on.** Compute at least three published coreless motors of different sizes and compare with what was measured.
   *Passes when:* force per amp and resistance are within 15 %.
-- [ ] **2. Engine trial, reported before going on.** Compute at least six published engines, from a model aircraft to a V8 and a diesel.
+- [x] **2. Engine trial, reported before going on.** Compute at least six published engines, from a model aircraft to a V8 and a diesel.
   *Passes when:* turning force and power are within 15 %. If either trial fails, the page says that kind is unproven, or it waits.
 - [ ] **3.** One way to describe anything that moves: force and speed at any input, power, heat, what breaks it.
 - [ ] **4.** The test bench: give it a job, gears between, temperature over time, jam it, what fails first, tested fixes. *Proof:* worked examples from

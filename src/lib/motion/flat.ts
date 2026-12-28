@@ -32,6 +32,8 @@ export interface FlatResult {
   ke: number;
   /** How much of the wave is not a clean sine, as a share. */
   rough: number;
+  /** The same as `ke`, but at the very top of the real wave, which can be flatter than a sine. */
+  top: number;
   /** One phase, 20 °C. */
   ohms: number;
   /** Copper in one coil. */
@@ -52,8 +54,12 @@ const inside = (line: Point[], x: number, y: number) => {
   return yes;
 };
 
+/** Flux passes a little easier through a magnet than through air. */
+const EASE = 1.05;
+
 /** `steps` angles over one pair of poles, `rows` radii. */
-export function solveFlat({ rings, winding }: Flat, steps = 96, rows = 28, levels = 5): FlatResult {
+export function solveFlat({ rings: asMade, winding }: Flat, steps = 96, rows = 28, levels = 5): FlatResult {
+  const rings = asMade.map((ring) => ({ ...ring, thick: ring.thick / EASE }));
   const { poles } = rings[0];
   const pairs = poles / 2;
   const reach = winding.turns.flatMap((turn) => turn.line.map((p) => Math.hypot(p.x, p.y)));
@@ -72,7 +78,7 @@ export function solveFlat({ rings, winding }: Flat, steps = 96, rows = 28, level
   const step = (2 * Math.PI) / whole;
   const wave = new Array<number>(steps).fill(0);
   let tesla = 0;
-  const cut = rings.map((ring) => pieces(ring.magnet));
+  const cut = rings.map((ring): Cut => ({ near: pieces(ring.magnet), far: pieces(ring.magnet, 5) }));
   // With steel on both sides each ring sees itself in both.
   const steel = rings.length === 2 && rings.every((ring) => ring.steel);
   const sheets = rings.map((ring, n) => (steel ? imagesIn(ring, rings[1 - n]) : sheetsOf([ring])));
@@ -105,7 +111,7 @@ export function solveFlat({ rings, winding }: Flat, steps = 96, rows = 28, level
   const [top, rest] = harmonics(wave);
   const spread = factorOf(winding.coils, poles, winding.phases);
   const metres = winding.turns.reduce((sum, turn) => sum + lengthOf(turn.line), 0);
-  return { ke: top * pairs * turnsInRow * spread, rough: rest / top, ohms: (ohmsPerMetre(winding.area) * metres * turnsInRow) / winding.parallel, metres, turns: winding.turns.length, tesla, wave };
+  return { ke: top * pairs * turnsInRow * spread, rough: rest / top, top: steepest(wave) * pairs * turnsInRow * spread, ohms: (ohmsPerMetre(winding.area) * metres * turnsInRow) / winding.parallel, metres, turns: winding.turns.length, tesla, wave };
 }
 const distance = (a: Point, b: Point) => {
   const [dx, dy] = [b.x - a.x, b.y - a.y];
@@ -117,36 +123,51 @@ function imagesIn(ring: Ring, other: Ring) {
   const ghost: Ring = { ...other, br: 0 };
   return sheetsOf([ring, ghost], 12);
 }
-/** Field round one circle over one pair of poles. It repeats itself with the sign turned after each pole. */
-function rowOfField(rings: Ring[], cut: Float64Array[], sheets: { z: number; strength: number }[][], r: number, z: number, steps: number, pairs: number): Float64Array {
+interface Cut { near: Float64Array; far: Float64Array }
+/**
+ * Field round one circle over one pair of poles. It is the same on both sides of a magnet's middle, and repeats itself with the sign turned
+ * after each pole, so a quarter is enough. Magnets that take turns cancel each other further away, so sheets more than three poles off
+ * count for nothing, and from half a pole off a coarse cut does.
+ */
+function rowOfField(rings: Ring[], cut: Cut[], sheets: { z: number; strength: number }[][], r: number, z: number, steps: number, pairs: number): Float64Array {
   const out = new Float64Array(steps);
-  const half = steps / 2;
-  for (let k = 0; k < half; k += 1) {
-    const angle = (k * 2 * Math.PI) / (steps * pairs);
-    let sum = 0;
-    rings.forEach((ring, n) => {
-      const bits = cut[n];
-      for (let pole = 0; pole < ring.poles; pole += 1) {
-        const turned = angle - (2 * Math.PI * pole) / ring.poles;
-        const [x, y] = [r * Math.cos(turned), r * Math.sin(turned)];
-        const sign = pole % 2 ? -1 : 1;
-        for (const sheet of sheets[n]) {
-          const h = z - sheet.z;
+  const [half, quarter] = [steps / 2, steps / 4];
+  const pole = (Math.PI * r) / pairs;
+  const angles = Array.from({ length: quarter + 1 }, (_, k) => (k * 2 * Math.PI) / (steps * pairs));
+  const sums = new Float64Array(quarter + 1);
+  rings.forEach((ring, n) => {
+    const size = Math.sqrt(cut[n].far.reduce((sum, v, i) => (i % 3 === 2 ? sum + v : sum), 0));
+    const wide = Math.max(pole, size);
+    for (const sheet of sheets[n]) {
+      const h = z - sheet.z;
+      if (Math.abs(h) > 3 * wide) continue;
+      const bits = Math.abs(h) > 0.5 * size ? cut[n].far : cut[n].near;
+      const scale = (sheet.strength * h) / (4 * Math.PI);
+      for (let k = 0; k < ring.poles; k += 1) {
+        const middle = (2 * Math.PI * k) / ring.poles;
+        for (let a = 0; a <= quarter; a += 1) {
+          const [x, y] = [r * Math.cos(angles[a] - middle), r * Math.sin(angles[a] - middle)];
           let part = 0;
           for (let i = 0; i < bits.length; i += 3) {
-            const [dx, dy] = [x - bits[i], y - bits[i + 1]];
+            const dx = x - bits[i];
+            const dy = y - bits[i + 1];
             const d = dx * dx + dy * dy + h * h;
             part += bits[i + 2] / (d * Math.sqrt(d));
           }
-          sum += (sign * sheet.strength * h * part) / (4 * Math.PI);
+          sums[a] += (k % 2 ? -1 : 1) * scale * part;
         }
       }
-    });
-    out[k] = sum;
-    out[k + half] = -sum;
+    }
+  });
+  for (let a = 0; a <= quarter; a += 1) {
+    out[a] = sums[a];
+    out[(steps - a) % steps] = sums[a];
+    out[half - a] = -sums[a];
+    out[(half + a) % steps] = -sums[a];
   }
   return out;
 }
+const steepest = (wave: number[]) => Math.max(...wave.map((_, k) => Math.abs(wave[(k + 1) % wave.length] - wave[(k + wave.length - 1) % wave.length]) / ((4 * Math.PI) / wave.length)));
 function harmonics(wave: number[]): [first: number, rest: number] {
   const size = (n: number) => {
     let [c, s] = [0, 0];

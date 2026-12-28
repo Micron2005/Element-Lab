@@ -1,6 +1,6 @@
 /**
  * What a piston engine gives, from its sizes. Heat from the air it can breathe, how much of that a cycle can turn into work, and what
- * friction takes. How a cycle works comes from textbooks (Heywood, Taylor). How well each kind breathes was set on 16 published engines from a
+ * friction takes. How a cycle works comes from textbooks (Heywood, Taylor). How well each kind breathes was set on 30 published engines from a
  * 7.5 cc glow motor to a 12.8 litre truck diesel; every constant is shared, none belongs to one engine.
  */
 
@@ -61,9 +61,9 @@ const FUELS = {
 };
 /** Share of its own size an engine fills at best. In a two-stroke part of the charge is lost, unless a tuned pipe pushes it back in. */
 export const TUNE = {
-  four: { small: 0.52, simple: 0.71, good: 0.95, tuned: 1.04 },
-  two: { small: 0.38, simple: 0.52, good: 0.62, tuned: 0.84 },
-  below: 0.32, above: 0.11, variable: 0.4, rush: 0.2, free: 0.5, chamber: 0.16, size: 0.2,
+  four: { small: 0.58, simple: 0.79, good: 0.97, tuned: 1.09 },
+  two: { small: 0.34, simple: 0.52, good: 0.38, tuned: 0.82 },
+  below: 0.32, above: 0.06, variable: 0.44, rush: 0.2, free: 0.5, chamber: 0.05, size: 0.2, twoValves: 0.89, sootFree: 1.7,
 };
 const OUTSIDE = { pascals: 99_000, kelvin: 298 };
 const SOUND = 346;
@@ -75,13 +75,14 @@ const valveArea = (bore: number, valves: number) => (valves >= 4 ? 2 * (0.37 * b
 export function runAt(engine: Engine, rpm: number): EngineAt {
   const { bore, stroke, squeeze, strokes, fuel, valves = 2, breathing, bestAt, variable, boost = 0 } = engine;
   const kind = FUELS[fuel];
-  const lean = fuel === "diesel" ? engine.lean ?? kind.lean : kind.lean;
+  const lean = fuel === "diesel" ? engine.lean ?? (boost ? kind.lean : TUNE.sootFree) : kind.lean;
   const piston = (2 * stroke * rpm) / 60;
 
   // Breathing: best at the speed it is made for, and choked when air has to rush through the valves.
   const off = Math.log(rpm / bestAt);
   let fill = TUNE[strokes === 2 ? "two" : "four"][breathing] * Math.max(0.2, 1 - (off < 0 ? TUNE.below : TUNE.above) * (variable ? TUNE.variable : 1) * off * off);
   if (strokes === 4) {
+    if (valves < 4) fill *= TUNE.twoValves;
     const rush = (bore ** 2 / valveArea(bore, valves)) * (piston / (0.35 * SOUND));
     if (rush > TUNE.free) fill *= Math.max(0.3, 1 - TUNE.rush * (rush - TUNE.free));
   }
@@ -104,6 +105,18 @@ export function runAt(engine: Engine, rpm: number): EngineAt {
   const size = sizeOf(engine);
   const torque = ((gas - drag) * size) / (2 * Math.PI * (strokes / 2));
   const watts = (torque * 2 * Math.PI * rpm) / 60;
-  const flow = ((density * fill * size) / (kind.air * lean) / (strokes === 2 ? 0.72 : 1)) * (rpm / 60 / (strokes / 2));
+  // Tools and pumps are set to run rich, which cools them and costs fuel.
+  const mix = fuel === "petrol" && (breathing === "small" || breathing === "simple") ? 0.75 : lean;
+  const flow = ((density * fill * size) / (kind.air * mix) / (strokes === 2 ? 0.72 : 1)) * (rpm / 60 / (strokes / 2));
   return { rpm, torque, watts, fuel: flow, share: watts / (flow * kind.joules), piston, fill, gas, drag };
+}
+
+/**
+ * How far off the answer can be, as a share. Found by hiding each published engine in turn, setting the constants on the others, and
+ * comparing: about the worst miss in its group. `proven` is false where there were too few engines, or they missed by too much.
+ */
+export function sureness({ strokes, fuel, breathing, boost = 0 }: Engine): { off: number; proven: boolean } {
+  if (strokes === 2) return breathing === "tuned" && fuel === "petrol" ? { off: 0.15, proven: true } : breathing === "small" && fuel === "petrol" ? { off: 0.3, proven: true } : { off: 0.6, proven: false };
+  if (fuel === "petrol") return boost ? { off: 0.15, proven: true } : { off: 0.2, proven: true };
+  return fuel === "diesel" && boost ? { off: 0.25, proven: true } : { off: 0.6, proven: false };
 }
