@@ -24,7 +24,7 @@ function roundPieces(d: RoundDesign, apart: number): Piece[] {
   const R = d.iron / 2;
   const { deep, ring } = facts;
   const base = R + way * deep;
-  const away = apart * d.long * 1.5;
+  const away = apart * Math.max(d.long * 1.8, d.iron * 0.5);
   const pieces: Piece[] = [];
   const add = (id: string, part: string, shape: Shape, colour: string, moves: boolean) => pieces.push({ id, part, mesh: shape.done(), colour, moves: moves ? "spin" : undefined });
   // Iron with teeth. In a brushed motor it is the iron that turns.
