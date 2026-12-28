@@ -4,7 +4,7 @@ Status: approved in conversation on 2026-12-27 ("yes go ahead with the fixes and
 
 ## Why
 
-Element Lab began as a way to try web-shooter fluid without paying for materials. It is becoming a place to
+Science Lab began as a way to try web-shooter fluid without paying for materials. It is becoming a place to
 test and learn chemistry, then mechanics, electronics and robotics. People should understand what they mix
 and make, down to each molecule and atom. Today only Play quests teach. Mixing freely on the Bench gives
 numbers and a one-line mechanism.

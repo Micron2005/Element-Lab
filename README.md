@@ -1,57 +1,78 @@
-# Element Lab
+# Science Lab
 
-**An interactive virtual science lab for chemistry, materials science, electronics and nuclear physics, running in the browser.**
+**One place to design, test and learn about how things work, from atoms and materials to parts, circuits and code. It runs in the browser.**
 
 ### [Try it live →](https://element-lab-seven.vercel.app)
 
-![Element explorer simulating a superheavy nucleus](docs/images/elements.jpg)
+![A virtual Arduino Uno with a button and an LED, running its own code](docs/images/circuits.jpg)
 
-Mix materials and see what forms, build molecules, or split a nucleus and watch it decay. It's made for makers and anyone curious about how things work. Results are computed by simulation models in the code, and the app is clear that they are estimates.
+Mix a material, build a part from it, wire up a circuit, write the code that runs it, and test all of it before you buy anything. When a test fails, Science Lab says why and what would fix it. It also says when it can't tell.
+
+It works for any project, and you don't need to know how to do it already.
 
 ## What you can do
 
 | Tool | What it does |
 | --- | --- |
-| [**Play**](https://element-lab-seven.vercel.app/play) | Game-style quests and a daily challenge, checked by the same models the lab uses |
-| [**Bench**](https://element-lab-seven.vercel.app/bench) | Combine 60+ ingredients, set temperature, pressure and pH, then run the experiment and test the material |
-| [**Build**](https://element-lab-seven.vercel.app/build) | Design 3D parts from real materials, or ones mixed on the Bench, then test load, fit, pressure and spray. When a part fails, it says why and offers fixes. Download STL files |
-| [**Circuits**](https://element-lab-seven.vercel.app/circuits) | Wire virtual parts, from batteries and LEDs to motor drivers, press the buttons and see the current flow. When something burns or does nothing, it says why and offers fixes it has tested. An Arduino Uno runs your own code, and you are told whether a mistake is in the code or in the wiring |
-| [**Lab**](https://element-lab-seven.vercel.app/lab) | Design a material formula and estimate its strength, stretch, tack, cost and safety |
+| [**Bench**](https://element-lab-seven.vercel.app/bench) | Mix 60+ ingredients and any of the 118 elements, set temperature, pressure and pH, then run the experiment and test the material. "See inside" shows what it is made of, down to the atoms |
+| [**Build**](https://element-lab-seven.vercel.app/build) | Design 3D parts from real materials, or from ones you mixed on the Bench. Choose whether they are 3D printed, cut or moulded, then test load, fit, pressure and spray. Download STL files for printing |
+| [**Circuits**](https://element-lab-seven.vercel.app/circuits) | Wire up 50 kinds of virtual parts, from batteries and LEDs to motors, sensors, driver chips and boards. Press the buttons, see the current flow, and find out what burns |
 | [**Elements**](https://element-lab-seven.vercel.app/elements) | Explore binding energy, stability, decay, fission and fusion for known and hypothetical nuclei |
+| [**Lab**](https://element-lab-seven.vercel.app/lab) | Design a material formula and estimate its strength, stretch, tack, cost and safety |
 | [**Chemicals**](https://element-lab-seven.vercel.app/chemicals) | Look up compound properties and hazard classifications from PubChem |
+| [**Play**](https://element-lab-seven.vercel.app/play) | Quests and a daily challenge, checked by the same models the lab uses |
 
-![Lab quests](docs/images/quests.jpg)
+![A pressure bottle in Build, with its weakest place marked](docs/images/build.jpg)
 
-## Under the hood
+## Test your own Arduino code
 
-- **Nuclear model.** Binding energies come from the semi-empirical (liquid-drop) mass formula, with measured values for light nuclei in fusion calculations. ([`nuclear.ts`](src/lib/nuclear.ts), [`nuclearFusion.ts`](src/lib/nuclearFusion.ts))
-- **Reaction engine.** Results depend on solvent, pH, temperature, pressure and mixing order. ([`simulate.ts`](src/lib/bench/simulate.ts))
-- **Formula search.** An optimizer looks for mixtures and conditions that meet a chosen goal. ([`optimize.ts`](src/lib/bench/optimize.ts))
-- **Fluid model.** Nozzle tests account for viscosity, density and surface tension. ([`physics.ts`](src/lib/physics.ts))
-- **Part testing.** Strengths come from published data sheets, and the formulas are checked against hand-worked cases. ([`src/lib/build`](src/lib/build))
-- **Circuit engine.** Works out every voltage and current as it runs, with heat and breakage from data sheets, and is checked against ngspice. ([`src/lib/circuit`](src/lib/circuit))
-- **Arduino code.** The compiler the Arduino program uses, built for the browser, and a virtual copy of the Uno's chip that runs the result one instruction at a time, joined to the circuit. Code never leaves the device. ([`src/lib/code`](src/lib/code), [`scripts/uno`](scripts/uno))
-- **Accessible and bilingual.** English and Spanish, with reduced-motion support and display settings.
-- **Tested.** The simulation code is kept separate from the interface and covered by over 800 automated tests.
+Put an Arduino Uno in a circuit, write or open a sketch, and press **Upload and run**. The code is compiled in your browser and runs on a virtual copy of the Uno's chip, wired to the rest of your circuit. You can pause it, step through it line by line, and send and read serial messages.
 
-## Tech
+"Does it work?" then presses the buttons for you and reports:
 
-TypeScript · Next.js 16 · React 19 · Tailwind CSS 4 · three.js · Manifold · Vitest · PubChem API · Anthropic and OpenAI APIs · Vercel
+- what works, what doesn't, and whether the mistake is in the **code** or in the **wiring**, with the line or the pin;
+- what gets too much current, voltage or heat;
+- problems that are easy to miss, such as a button that counts one press twice or a pin that can't dim;
+- "The app can't tell", when the answer depends on something it did not see happen.
 
-## Run it locally
+What it does not do yet:
+
+- Only the Uno runs your code. The Pico and ESP32 can be wired and their pins set by hand.
+- It comes with the standard Arduino functions and the Servo, Stepper and EEPROM libraries. If a sketch needs another one, it says so.
+- Messages sent from one board to another over a wire are not followed.
+- It has not been compared with a real Uno yet.
+
+## How it works
+
+- **Reactions.** Results depend on solvent, pH, temperature, pressure and mixing order. ([`simulate.ts`](src/lib/bench/simulate.ts))
+- **Parts.** Strengths come from published data sheets, and the formulas are checked against hand-worked cases. ([`src/lib/build`](src/lib/build))
+- **Fluids.** Nozzle tests account for viscosity, density and surface tension. ([`physics.ts`](src/lib/physics.ts))
+- **Circuits.** Every voltage and current is worked out as the circuit runs, with heat and breakage from data sheets, and checked against ngspice. ([`src/lib/circuit`](src/lib/circuit))
+- **Code.** The same compiler version as in the Arduino program, built for the browser, and the Uno's chip simulated one instruction at a time with [avr8js](https://github.com/wokwi/avr8js). Your code never leaves your device unless you share it. ([`src/lib/code`](src/lib/code), [`scripts/uno`](scripts/uno))
+- **Nuclei.** Binding energies come from the liquid-drop mass formula, with measured values for light nuclei in fusion. ([`nuclear.ts`](src/lib/nuclear.ts), [`nuclearFusion.ts`](src/lib/nuclearFusion.ts))
+
+The models are kept separate from the interface and covered by about 900 automated tests. The app is in English and Spanish, works on phones and with a keyboard, and has reduced-motion and display settings.
+
+## Run it on your own computer
+
+You need [Node.js](https://nodejs.org) 22 or newer.
 
 ```bash
 git clone https://github.com/Micron2005/Element-Lab.git
 cd Element-Lab
 npm install
-npm run dev       # http://localhost:3000
-npm test
+npm run dev       # then open http://localhost:3000
+npm test          # runs the automated tests
 ```
 
-No setup is needed for the simulations. The AI assistant is switched off for now. To use it, set `ASSISTANT_ENABLED` to `true` in `src/lib/features.ts`, copy `.env.example` to `.env.local` and add an Anthropic or OpenAI API key.
+No keys or accounts are needed. An AI assistant exists but is switched off for now. To try it, set `ASSISTANT_ENABLED` to `true` in `src/lib/features.ts`, copy `.env.example` to `.env.local` and add an Anthropic or OpenAI API key.
 
-## Status
+Built with TypeScript, Next.js, React, Tailwind CSS, three.js, Manifold and Vitest.
 
-In active development, and live now.
+## What comes next
 
-All results are estimates from simplified models and published property ranges, not lab measurements.
+Coils and motors, then designing circuit boards, then all of it working together. See the [roadmap](docs/ROADMAP.md).
+
+## Good to know
+
+Every result is an estimate from simplified models and published data, not a lab measurement or proof that something is safe. Treat it as a way to find problems early, then test the real thing carefully.

@@ -1,6 +1,6 @@
 import type { PartDef } from "./catalog";
 import type { Node } from "./graph";
-import { graphOf, reach, supplies, type Graph } from "./graph";
+import { graphOf, reach, runsCode, supplies, type Graph } from "./graph";
 import { msg, type Circuit, type CircuitPart, type Finding } from "./types";
 
 const DIODES = ["diode", "schottky", "zener"];
@@ -30,7 +30,8 @@ export function checkWiring(circuit: Circuit, graph: Graph = graphOf(circuit)): 
     const owners = [...new Map(nodes.filter(drives).map((node) => [node.part.id, node])).values()];
     // Two pins of one board can fight as well.
     const own = nodes.filter(drives);
-    if (own.length > 1) add(`fight:${net}`, "fail", "fight", { a: { part: own[0].part.id, pin: own[0].pin.id }, b: { part: own[1].part.id, pin: own[1].pin.id } }, { part: owners[0].part.id });
+    // Those of one program may well do the same thing at the same time. When they do not, far too much flows, and that is seen.
+    if (own.length > 1) add(`fight:${net}`, own.every(({ part }) => runsCode(part) && part.id === own[0].part.id) ? "warn" : "fail", "fight", { a: { part: own[0].part.id, pin: own[0].pin.id }, b: { part: own[1].part.id, pin: own[1].pin.id } }, { part: owners[0].part.id });
     const gives = nodes.filter((node) => node.pin.role === "give");
     if (gives.length > 1) add(`twoSupplies:${net}`, "warn", "twoSupplies", { a: { part: gives[0].part.id }, b: { part: gives[1].part.id } }, { part: gives[0].part.id });
     if (gives.length && own.length) add(`fight:${net}`, "fail", "fight", { a: { part: own[0].part.id, pin: own[0].pin.id }, b: { part: gives[0].part.id, pin: gives[0].pin.id } }, { part: own[0].part.id });

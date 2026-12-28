@@ -5,6 +5,8 @@ export interface Linked {
   /** Address and line, for one source file, in order of address. */
   lines: [address: number, line: number][];
   ram: number;
+  /** Where the functions of that source file begin and end. */
+  own: number[];
 }
 const RAM_AT = 0x800000;
 
@@ -30,13 +32,16 @@ export function readElf(bytes: Uint8Array, source: string): Linked {
   const ram = sections.filter((item) => item.address >= RAM_AT && item.address < RAM_AT + 0x10000).reduce((sum, item) => sum + item.size, 0);
 
   const symbols = new Map<string, number>();
+  const functions: [from: number, to: number][] = [];
   const table = sections.find((item) => item.kind === 2);
   if (table) for (let at = table.from; at < table.from + table.size; at += 16) {
     // Those without a section are only names of things that are not there.
+    if (u16(at + 14) && (bytes[at + 12] & 15) === 2 && u32(at + 8)) functions.push([u32(at + 4), u32(at + 4) + u32(at + 8)]);
     if (u16(at + 14)) symbols.set(text(sections[table.link].from + u32(at)), u32(at + 4));
   }
-  const lines = find(".debug_line");
-  return { flash, symbols, ram, lines: lines ? readLines(bytes.subarray(lines.from, lines.from + lines.size), source) : [] };
+  const places = find(".debug_line");
+  const lines = places ? readLines(bytes.subarray(places.from, places.from + places.size), source) : [];
+  return { flash, symbols, ram, lines, own: functions.filter(([from, to]) => lines.some(([at]) => at >= from && at < to)).flat() };
 }
 
 /** The table of lines is itself a small program (DWARF 2 to 4) that is run to unpack it. */

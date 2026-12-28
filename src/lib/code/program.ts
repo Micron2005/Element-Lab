@@ -8,6 +8,8 @@ export interface Program {
   lines: number[];
   /** Where functions worth watching start. */
   at: Record<string, number>;
+  /** Where the functions of the code itself begin and end: from, to, from, to. */
+  own: number[];
   /** Bytes of memory its variables always take, of 2048. */
   ram: number;
 }

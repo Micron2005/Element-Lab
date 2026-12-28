@@ -83,3 +83,17 @@ smaller. Deep sleep is not followed exactly, and the tests say so. SPI and I2C h
 
 **Watch for:** a program that floods the message window; one that never yields; very long code; an interrupted download; two boards on one
 desk; a pin the code drives while something else drives it too; time running slow without the page saying so.
+
+## Corrections after the independent review (2026-12-28)
+
+The owner asked for results "like running a real world test". Every wrong answer the review found is fixed and has a test
+(`codeSeen.test.ts`, `codeBlame.test.ts`, `sketch.test.ts`, `grounds.test.ts`). What decides whose mistake it is now:
+
+- When a part does nothing, its pins are held in every possible way without the program (`whatIf.ts`). If one way works, the
+  wiring is fine and the code never got there. If none works, the wiring is at fault.
+- The code is only called wrong when it is certain: every instruction ran and nothing it reads or waits for could change that.
+  Otherwise the answer is "The app can't tell", with the pin and level that were never seen.
+- What a part does before the program has set a pin, such as a motor that twitches at switch-on, does not count as working.
+- Any ground pin of a board will do as zero volts.
+
+Not done: messages between two boards, sleep modes other than idle, and a comparison with a real Uno.

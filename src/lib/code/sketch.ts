@@ -31,6 +31,22 @@ export function bare(code: string): string {
 }
 
 const NOT_A_FUNCTION = /^\s*(?:class|struct|union|enum|namespace|extern|template|typedef|using|if|for|while|switch|do|else|return)\b|=|::|\boperator\b/;
+/** The name in "int twice(int a)". Read from the back, so that a page of prose above the code takes no longer than the code. */
+function nameOf(head: string): string | null {
+  const all = head.trim();
+  if (!all.endsWith(")")) return null;
+  let [depth, open] = [0, all.length - 1];
+  for (; open >= 0; open -= 1) {
+    if (all[open] === ")") depth += 1;
+    else if (all[open] === "(") depth -= 1;
+    if (!depth) break;
+  }
+  const before = all.slice(0, Math.max(0, open)).trimEnd();
+  let start = before.length;
+  while (start > 0 && /\w/.test(before[start - 1])) start -= 1;
+  const [type, name] = [before.slice(0, start), before.slice(start)];
+  return /^[A-Za-z_]\w*$/.test(name) && /^[A-Za-z_][\w<>, \s*&]*$/.test(type) && /[\s*&]$/.test(type) ? name : null;
+}
 /** Functions written at the top level: where each begins, and its first line as a promise that it will come. */
 export function functions(code: string): { at: number; promise: string; name: string }[] {
   const text = bare(code);
@@ -39,9 +55,11 @@ export function functions(code: string): { at: number; promise: string; name: st
   for (let k = 0; k < text.length; k += 1) {
     const c = text[k];
     if (c === "{") {
-      const head = text.slice(from, k);
-      const match = /^\s*((?:[A-Za-z_][\w<>, ]*[\s*&]+)+)([A-Za-z_]\w*)\s*\(([^()]*(?:\([^()]*\)[^()]*)*)\)\s*$/.exec(head);
-      if (depth === 0 && match && !NOT_A_FUNCTION.test(head)) found.push({ at: from + head.search(/\S/), promise: `${head.trim().replace(/\s+/g, " ")};`, name: match[2] });
+      if (depth === 0) {
+        const head = text.slice(from, k);
+        const name = nameOf(head);
+        if (name && !NOT_A_FUNCTION.test(head)) found.push({ at: from + head.search(/\S/), promise: `${head.trim().replace(/\s+/g, " ")};`, name });
+      }
       depth += 1;
     } else if (c === "}") {
       depth = Math.max(0, depth - 1);

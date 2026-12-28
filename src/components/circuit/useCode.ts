@@ -16,12 +16,12 @@ export interface Code {
   loaded: ReadonlyMap<string, string>;
   programs: Programs;
   answers: ReadonlyMap<string, Answer>;
-  /** The board that is waiting for its program. */
-  busy: string | null;
+  /** The boards that wait for their program. The first is being worked on. */
+  waiting: string[];
   /** Bytes of the compiler that came in, while it is fetched for the first time. */
   got: number | null;
   upload: (part: CircuitPart) => void;
-  cancel: () => void;
+  cancel: (part: string) => void;
   /** Another circuit: nothing is on any board yet. */
   empty: () => void;
 }
@@ -30,38 +30,71 @@ export function useCode(onReady: () => void): Code {
   const compiler = useRef<Compiler | null>(null);
   const [made, setMade] = useState<ReadonlyMap<string, { code: string; program: Program }>>(() => new Map());
   const [answers, setAnswers] = useState<ReadonlyMap<string, Answer>>(() => new Map());
-  const [busy, setBusy] = useState<string | null>(null);
+  const [waiting, setWaiting] = useState<string[]>([]);
+  const queue = useRef<{ id: string; code: string }[]>([]);
   const [got, setGot] = useState<number | null>(null);
   const ready = useRef(onReady);
   useEffect(() => { ready.current = onReady; }, [onReady]);
+  const tell = useCallback(() => setWaiting(queue.current.map((item) => item.id)), []);
   useEffect(() => () => {
+    queue.current = [];
     compiler.current?.stop();
     compiler.current = null;
-    setBusy(null);
+    setWaiting([]);
   }, []);
 
-  const upload = useCallback((part: CircuitPart) => {
-    const code = part.code ?? "";
-    const note = (answer: Answer) => setAnswers((now) => new Map(now).set(part.id, answer));
-    compiler.current ??= startCompiler(setGot);
-    setBusy(part.id);
-    compiler.current.compile(code).then((answer) => {
+  /** Takes the first in line, and when that is done the next. */
+  const work = useCallback(async () => {
+    for (let item = queue.current[0]; item; item = queue.current[0]) {
+      const { id, code } = item;
+      compiler.current ??= startCompiler(setGot);
+      let answer: Answer | null;
+      try {
+        const made = await compiler.current.compile(code);
+        answer = made && { ...made, code };
+      } catch (error) {
+        answer = { code, mistakes: [], said: "", fault: error instanceof Error ? error.message : String(error) };
+      }
       // Stopped, or newer code took its place.
-      if (!answer) return;
-      setBusy(null);
-      note({ ...answer, code });
-      if (!answer.program) return;
+      if (queue.current[0] !== item) return;
+      queue.current = queue.current.slice(1);
+      tell();
+      if (!answer) continue;
+      const kept = answer;
+      setAnswers((now) => new Map(now).set(id, kept));
       const { program } = answer;
-      setMade((now) => new Map(now).set(part.id, { code, program }));
+      if (!program) continue;
+      setMade((now) => new Map(now).set(id, { code, program }));
       ready.current();
-    }, (error: Error) => {
-      setBusy(null);
-      note({ code, mistakes: [], said: "", fault: error.message });
-    });
+    }
+  }, [tell]);
+  /** Out of the line. True when it was the one being worked on. */
+  const drop = useCallback((id: string) => {
+    const first = queue.current[0]?.id === id;
+    queue.current = queue.current.filter((item) => item.id !== id);
+    if (first) compiler.current?.stop();
+    return first;
   }, []);
-  const cancel = useCallback(() => { compiler.current?.stop(); setBusy(null); }, []);
-  const empty = useCallback(() => { cancel(); setMade(new Map()); setAnswers(new Map()); }, [cancel]);
+  const upload = useCallback((part: CircuitPart) => {
+    const first = drop(part.id);
+    const idle = first || !queue.current.length;
+    queue.current = [...queue.current, { id: part.id, code: part.code ?? "" }];
+    tell();
+    if (idle) void work();
+  }, [drop, tell, work]);
+  const cancel = useCallback((id: string) => {
+    const first = drop(id);
+    tell();
+    if (first) void work();
+  }, [drop, tell, work]);
+  const empty = useCallback(() => {
+    queue.current = [];
+    compiler.current?.stop();
+    tell();
+    setMade(new Map());
+    setAnswers(new Map());
+  }, [tell]);
   const loaded = useMemo(() => new Map([...made].map(([id, { code }]) => [id, code])), [made]);
   const programs = useMemo((): Programs => [...new Map([...made.values()].map(({ code, program }) => [code, program]))], [made]);
-  return { loaded, programs, answers, busy, got, upload, cancel, empty };
+  return { loaded, programs, answers, waiting, got, upload, cancel, empty };
 }

@@ -1,7 +1,6 @@
 "use client";
 
 import { useImperativeHandle, useRef, type KeyboardEvent, type Ref } from "react";
-import { LIMITS } from "@/lib/circuit/clean";
 import { useT } from "../LocaleProvider";
 
 export interface EditorHandle {
@@ -85,7 +84,7 @@ export default function CodeEditor({ value, marks, label, hint, ref, onChange, o
   return (
     <div className="code-editor">
       <div className="code-side" aria-hidden="true"><div ref={side}>{Array.from({ length: lines }, (_, k) => <span key={k} className={marks.has(k + 1) ? `is-${marks.get(k + 1)}` : undefined}>{k + 1}</span>)}</div></div>
-      <textarea ref={box} value={value} aria-label={label} aria-describedby={hint} aria-invalid={[...marks.values()].includes("bad") || undefined} wrap="off" spellCheck={false} autoCapitalize="none" autoCorrect="off" autoComplete="off" maxLength={LIMITS.code} placeholder={t("code.placeholder")}
+      <textarea ref={box} value={value} aria-label={label} aria-describedby={hint} aria-invalid={[...marks.values()].includes("bad") || undefined} wrap="off" spellCheck={false} autoCapitalize="none" autoCorrect="off" autoComplete="off" placeholder={t("code.placeholder")}
         onChange={(event) => onChange(event.target.value)} onKeyDown={key} onScroll={follow} onFocus={() => { leaving.current = false; }} />
     </div>
   );

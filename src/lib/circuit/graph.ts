@@ -60,9 +60,9 @@ export function reach(graph: Graph, from: (number | undefined)[], blocked: { par
 }
 
 /** Sources of power: batteries, USB, a bench supply, or a board fed by its own cable. */
-export const supplies = (graph: Graph) => graph.parts.flatMap(({ part, def }) => {
+export const supplies = (graph: Graph) => graph.parts.flatMap(({ part, def, pins }) => {
   if (def.plus && def.minus) return [{ part, plus: graph.netOf(part.id, def.plus), minus: graph.netOf(part.id, def.minus) }];
-  return def.group === "board" && part.options.usb === "yes" ? [{ part, plus: undefined, minus: graph.netOf(part.id, def.minus!) }] : [];
+  return def.group === "board" && part.options.usb === "yes" ? [{ part, plus: undefined, minus: pins.filter((pin) => pin.role === "minus").map((pin) => graph.netOf(part.id, pin.id)).find((net) => net !== undefined) }] : [];
 });
 
 /** Things a person or the world changes, and the two ends to try. */

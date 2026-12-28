@@ -3,7 +3,7 @@ import { newId, startTests } from "./doc";
 import { BEHAVIOURS, OWN, OWN_PINS, OWN_SHAPE } from "./own";
 import { pinOf, type Circuit, type CircuitPart, type OwnPart, type Wire } from "./types";
 
-export const LIMITS = { code: 20000, parts: 60, wires: 300, own: 20, name: 60, mark: 12, sheet: 300 };
+export const LIMITS = { code: 50000, parts: 60, wires: 300, own: 20, name: 60, mark: 12, sheet: 300 };
 /** More than this would be left out when it is opened again. */
 export const fits = (circuit: Circuit) => circuit.parts.length <= LIMITS.parts && circuit.wires.length <= LIMITS.wires;
 export const FILE_KIND = "element-lab-circuit";

@@ -2,7 +2,7 @@
 
 import { useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { nice } from "@/lib/build/format";
-import { cleanCode, patch } from "@/lib/circuit/clean";
+import { cleanCode, LIMITS, patch } from "@/lib/circuit/clean";
 import { showAmount } from "@/lib/circuit/format";
 import { runsCode } from "@/lib/circuit/graph";
 import type { Circuit, CircuitPart } from "@/lib/circuit/types";
@@ -57,13 +57,19 @@ function OneBoard({ circuit, names, readings, code, going, edit, onGoing, onStep
   const { locale, t } = useT();
   const id = useId();
   const editor = useRef<EditorHandle>(null);
-  const [bad, setBad] = useState(false);
+  const [bad, setBad] = useState<"bad" | "long" | null>(null);
   const text = part.code ?? "";
-  const write = (next: string, tag = `${part.id}:code`) => edit((now) => patch(now, part.id, (item) => ({ ...item, code: cleanCode(next) ?? "" })), tag);
+  const write = (next: string, tag = `${part.id}:code`) => {
+    // Cutting it off would leave a program that is broken for no reason anyone can see.
+    setBad(next.length > LIMITS.code ? "long" : null);
+    if (next.length > LIMITS.code) return;
+    edit((now) => patch(now, part.id, (item) => ({ ...item, code: cleanCode(next) ?? "" })), tag);
+  };
   const loaded = code.loaded.get(part.id);
   const answer = code.answers.get(part.id);
   const same = answer?.code === text;
-  const busy = code.busy === part.id;
+  const busy = code.waiting.includes(part.id);
+  const queued = busy && code.waiting[0] !== part.id;
   // While it stands still, the line it is at. Only when that is the code on the board.
   const line = useReading(readings, (now) => (going || loaded !== text ? 0 : now.boards[part.id]?.line ?? 0));
   const marks = useMemo(() => {
@@ -75,9 +81,9 @@ function OneBoard({ circuit, names, readings, code, going, edit, onGoing, onStep
   const upload = () => { if (text.trim() && !busy) code.upload(part); };
   async function openFile(file: File | undefined) {
     if (!file) return;
-    const found = file.size > 200_000 ? undefined : cleanCode(await file.text().catch(() => undefined));
-    setBad(!found?.trim());
-    if (found?.trim()) write(found, "");
+    const found = file.size > 1_000_000 ? "x".repeat(LIMITS.code + 1) : await file.text().catch(() => "");
+    if (found.trim()) write(found, "");
+    else setBad("bad");
   }
   const hard = answer?.mistakes.filter((item) => !item.mild).length ?? 0;
   return (
@@ -90,18 +96,18 @@ function OneBoard({ circuit, names, readings, code, going, edit, onGoing, onStep
         <button type="button" className="button button-secondary" disabled={!text.trim()} onClick={() => download(fileName(circuit.name, ".ino"), text, "text/plain")}>{t("code.download")}</button>
         <label className="button button-secondary build-upload"><input type="file" accept=".ino,.cpp,.txt,text/plain" onChange={(event) => { void openFile(event.target.files?.[0]); event.target.value = ""; }} />{t("code.open")}</label>
       </div>
-      {bad && <p className="build-problem" role="alert">{t("code.open.bad")}</p>}
+      {bad && <p className="build-problem" role="alert">{t(`code.open.${bad}`, { most: nice(LIMITS.code, locale) })}</p>}
       <CodeEditor ref={editor} value={text} marks={marks} label={t("code.label", { board: names.get(part.id) ?? "" })} hint={`${id}-keys`} onChange={(next) => write(next)} onRun={upload} />
       <p className="build-hint" id={`${id}-keys`}>{t("code.keys")}</p>
       <div className="code-row">
-        {busy ? <button type="button" className="button button-primary" onClick={code.cancel}>{t("code.stop")}</button> : <button type="button" className="button button-primary" disabled={!text.trim()} onClick={upload}>{t("code.upload")}</button>}
+        {busy ? <button type="button" className="button button-primary" onClick={() => code.cancel(part.id)}>{t("code.stop")}</button> : <button type="button" className="button button-primary" disabled={!text.trim()} onClick={upload}>{t("code.upload")}</button>}
         <button type="button" className="button button-secondary" disabled={loaded === undefined} onClick={() => onGoing(!going)}>{t(going ? "circuit.run.pause" : "circuit.run.go")}</button>
         <button type="button" className="button button-secondary" disabled={loaded === undefined} onClick={() => { onGoing(false); onStep(part.id); }}>{t("code.step")}</button>
       </div>
 
       <div className={`code-answer${same || busy ? "" : " is-old"}`}>
         <div aria-live="polite">
-          {busy ? <p className="circuit-state">{code.got === null ? t("code.busy") : t("code.getting", { now: nice(code.got / 1e6, locale), all: nice(TOOLS_BYTES / 1e6, locale) })}</p>
+          {queued ? <p className="circuit-state">{t("code.queued")}</p> : busy ? <p className="circuit-state">{code.got === null ? t("code.busy") : t("code.getting", { now: nice(code.got / 1e6, locale), all: nice(TOOLS_BYTES / 1e6, locale) })}</p>
             : answer?.fault ? <p className="circuit-state is-bad">{t("code.fault", { detail: answer.fault })}</p>
               : answer?.program ? <p className="circuit-state">{t("code.done", { flash: nice(answer.program.flash.length, locale), flashMost: nice(FLASH_BYTES, locale), ram: nice(answer.program.ram, locale), ramMost: nice(RAM_BYTES, locale) })}</p>
                 : hard ? <p className="circuit-state is-bad">{t(hard === 1 ? "code.wrong.one" : "code.wrong", { count: hard })}</p>

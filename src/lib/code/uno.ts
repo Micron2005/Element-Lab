@@ -33,6 +33,7 @@ export interface PinUse {
   outputLine: number;
   /** Seconds it was high while it was an output. */
   highFor: number;
+  lowFor: number;
   high: boolean;
   low: boolean;
   /** How often it changed while it was an output. */
@@ -51,12 +52,16 @@ export interface PinUse {
   gap: number;
   lastRead: number;
   reads: number;
+  /** Those once loop() had begun. Before that it is often only to pick a random start. */
+  loopReads: number;
+  /** What it was doing at the end. */
+  state: number;
   /** Looks at a voltage that is neither high nor low for sure. */
   unsure: number;
   servo: number;
   tone: number;
 }
-const pinUse = (): PinUse => ({ output: false, outputLine: 0, highFor: 0, high: false, low: false, changes: 0, wroteHigh: 0, wroteLow: 0, pwmLine: 0, pwmMost: 0, pwmLeast: 0, readLine: 0, analogLine: 0, pullup: false, gap: 0, lastRead: -1, reads: 0, unsure: 0, servo: 0, tone: 0 });
+const pinUse = (): PinUse => ({ output: false, outputLine: 0, highFor: 0, lowFor: 0, high: false, low: false, changes: 0, wroteHigh: 0, wroteLow: 0, pwmLine: 0, pwmMost: 0, pwmLeast: 0, readLine: 0, analogLine: 0, pullup: false, gap: 0, lastRead: -1, reads: 0, loopReads: 0, state: 0, unsure: 0, servo: 0, tone: 0 });
 export interface Use {
   pins: PinUse[];
   /** Times loop() began. */
@@ -69,6 +74,13 @@ export interface Use {
   dips: number;
   lowest: number;
   crashes: number;
+  /** Times the code sent itself back to the start, and times the watchdog did. */
+  restarts: number;
+  bites: number;
+  /** Every place in the program it has been at. */
+  ran: Uint8Array;
+  /** It listens for messages. */
+  hears: boolean;
   full: boolean;
   serial: boolean;
   /** Serial.print before Serial.begin. */
@@ -86,6 +98,7 @@ const decode = (opcode: number): Op => {
   return op;
 };
 const table = new WeakMap<Program, Op[]>();
+const [ICALL, IJMP] = [0x9509, 0x9409];
 const [SLEEP, RETI, SEI, JUMP_TO_SELF, SLEEP_BITS, UART_ON, HEAP] = [0x9588, 0x9518, 0x9478, 0xcfff, 0x53, 0xc1, "__brkval"];
 
 export class Uno implements Brain {
@@ -132,7 +145,7 @@ export class Uno implements Brain {
     new Uint8Array(this.words.buffer).set(program.flash.subarray(0, 0x8000));
     // Working out what each word means takes a moment, so tests that run the same program again and again share it.
     this.ops = (table.get(program) ?? table.set(program, Array.from(this.words, decode)).get(program)!).slice();
-    this.use = { pins: Array.from({ length: PINS }, pinUse), loops: 0, lastLoop: 0, line: 0, since: 0, dips: 0, lowest: Infinity, crashes: 0, full: false, serial: false, unsent: 0, sleeps: false, endless: false, said: 0 };
+    this.use = { pins: Array.from({ length: PINS }, pinUse), loops: 0, lastLoop: 0, line: 0, since: 0, dips: 0, lowest: Infinity, crashes: 0, restarts: 0, bites: 0, ran: new Uint8Array(0x4000), hears: false, full: false, serial: false, unsent: 0, sleeps: false, endless: false, said: 0 };
     this.watch();
   }
 
@@ -192,6 +205,7 @@ export class Uno implements Brain {
     if (pin.lastRead >= 0) pin.gap = Math.max(pin.gap, now - pin.lastRead);
     pin.lastRead = now;
     pin.reads += 1;
+    if (this.use.loops) pin.loopReads += 1;
     if (!analog && this.host.joined(n) && this.states[n] === READS) {
       const share = this.volts[n] / this.supply;
       if (this.seenAt[n] >= 0 && share > SURE_LOW && share < SURE_HIGH) pin.unsure += 1;
@@ -245,7 +259,7 @@ export class Uno implements Brain {
       else this.lost = true;
       this.send(byte);
     };
-    this.usart.onConfigurationChange = () => { this.changed = true; };
+    this.usart.onConfigurationChange = () => { this.changed = true; this.use.hears ||= this.usart.rxEnable; };
     new AVREEPROM(cpu, this.eeprom, eepromConfig);
     new AVRSPI(cpu, spiConfig, HZ);
     new AVRTWI(cpu, twiConfig, HZ);
@@ -286,6 +300,7 @@ export class Uno implements Brain {
       const [was, pin] = [this.states[n], this.use.pins[n]];
       this.states[n] = state;
       if (was === HIGH) pin.highFor += now - this.since[n];
+      else if (was === LOW) pin.lowFor += now - this.since[n];
       this.since[n] = now;
       if (state === HIGH || state === LOW) {
         pin.output = true;
@@ -370,7 +385,8 @@ export class Uno implements Brain {
     // Pins that interrupt the program are watched even while it does not look at them.
     this.watchPins(until);
     if (this.inbox.length && this.usart.rxEnable && !this.usart.rxBusy && !(this.cpu.data[0xc0] & 128)) this.usart.writeByte(this.inbox.shift()!);
-    this.go(Math.ceil((until - this.from) * HZ - 1e-3));
+    // The watchdog makes it a chip that has just woken up, so it goes on from there.
+    while (this.go(Math.ceil((until - this.from) * HZ - 1e-3)));
     this.memory();
   }
 
@@ -391,8 +407,9 @@ export class Uno implements Brain {
     }
   }
 
-  private go(to: number) {
-    const { cpu, ops, words } = this;
+  /** True when the watchdog ended it before that time. */
+  private go(to: number): boolean {
+    const { cpu, ops, words, use: { ran } } = this;
     while (cpu.cycles < to && !this.stopped) {
       if (this.asleep) {
         // Nothing happens until a timer or a pin wakes it.
@@ -400,24 +417,35 @@ export class Uno implements Brain {
         if (cpu.nextInterrupt < 0) cpu.cycles = Math.min(to, next ? Math.max(cpu.cycles + 1, next.cycles) : to);
         else this.asleep = false;
         this.tick(false);
+        if (cpu.pc === 0) return this.bite();
         if (cpu.nextInterrupt >= 0) this.asleep = false;
         if (this.changed) this.report();
         continue;
       }
       const { pc } = cpu;
       const opcode = words[pc];
+      ran[pc] = 1;
       ops[pc](cpu, opcode);
       cpu.pc = (cpu.pc + 1) & 0x3fff;
       cpu.cycles += 1;
+      if (cpu.pc === 0) this.crash(opcode);
+      const back = cpu.pc === 0;
       if (opcode === SLEEP && cpu.data[SLEEP_BITS] & 1) {
         this.asleep = true;
         if (cpu.data[SLEEP_BITS] & 14) this.use.sleeps = true;
       }
       const due = (cpu as unknown as { nextClockEvent: { cycles: number } | null }).nextClockEvent;
       if (cpu.nextInterrupt >= 0 || (due && due.cycles <= cpu.cycles)) this.tick(opcode === RETI || opcode === SEI);
+      if (cpu.pc === 0 && !back) return this.bite();
       if (this.changed) this.report();
-      if (cpu.pc === 0) this.crash();
     }
+    return false;
+  }
+  private bite(): boolean {
+    this.use.bites += 1;
+    this.reset(this.time);
+    this.report();
+    return true;
   }
 
   /** Timers and interrupts. After "interrupts on" the chip always does one more instruction first. */
@@ -435,10 +463,11 @@ export class Uno implements Brain {
     cpu.data[95] |= 128;
   }
 
-  /** Back at the first instruction without a reset: the program has lost its way, as when memory has run out. */
-  private crash() {
+  /** Back at the first instruction without a reset. A jump to it is made on purpose; a return to it means the program has lost its way. */
+  private crash(opcode: number) {
     if (this.cpu.cycles < 10) return;
-    this.use.crashes += 1;
+    if (opcode === ICALL || opcode === IJMP || (opcode & 0xfe0c) === 0x940c || (opcode & 0xf000) === 0xc000) this.use.restarts += 1;
+    else this.use.crashes += 1;
   }
   private memory() {
     const { cpu, program } = this;
@@ -451,7 +480,12 @@ export class Uno implements Brain {
   /** What it did, up to now. */
   finish(): Use {
     this.use.endless = this.powered && this.words[this.cpu.pc] === JUMP_TO_SELF;
-    this.use.pins.forEach((pin, n) => { if (this.states[n] === HIGH) { pin.highFor += this.time - this.since[n]; this.since[n] = this.time; } });
+    this.use.pins.forEach((pin, n) => {
+      pin.state = this.states[n];
+      if (pin.state === HIGH) pin.highFor += this.time - this.since[n];
+      else if (pin.state === LOW) pin.lowFor += this.time - this.since[n];
+      this.since[n] = this.time;
+    });
     return this.use;
   }
 
@@ -476,4 +510,15 @@ export class Uno implements Brain {
   /** Goes on until the code gets to another line. */
   step() { this.stepping = true; this.stopped = false; }
   free() { this.stepping = false; this.stopped = false; }
+}
+
+/** Has every instruction of the code itself run? Then nothing it can do is still waiting to be seen. */
+export function ranAll({ flash, own }: Program, ran: Uint8Array): boolean {
+  for (let k = 0; k < own.length; k += 2) for (let at = own[k]; at < own[k + 1]; at += 2) {
+    if (!ran[at >> 1]) return false;
+    const opcode = flash[at] | (flash[at + 1] << 8);
+    // Jumps, calls and memory by address take two words.
+    if ((opcode & 0xfe0c) === 0x940c || (opcode & 0xfc0f) === 0x9000) at += 2;
+  }
+  return own.length > 0;
 }

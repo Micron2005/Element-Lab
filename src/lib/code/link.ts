@@ -5,7 +5,7 @@ import { WATCHED, type Program } from "./program";
 export const SKETCH = "sketch.ino";
 
 export function toProgram(linked: Uint8Array, code: string): Program {
-  const { flash, symbols, lines, ram } = readElf(linked, SKETCH);
+  const { flash, symbols, lines, ram, own } = readElf(linked, SKETCH);
   const at: Program["at"] = {};
   for (const [name, symbol] of Object.entries(WATCHED)) { const where = symbols.get(symbol); if (where !== undefined) at[name] = where; }
   // Places in memory are written from 0x800000 up.
@@ -13,5 +13,5 @@ export function toProgram(linked: Uint8Array, code: string): Program {
   if (heap !== undefined) at.heap = heap & 0xffff;
   const top = symbols.get("__brkval");
   if (top !== undefined) at.__brkval = top & 0xffff;
-  return { code, flash, lines: lines.flatMap(([address, line]) => [address, line]), at, ram };
+  return { code, flash, lines: lines.flatMap(([address, line]) => [address, line]), at, ram, own };
 }

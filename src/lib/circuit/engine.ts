@@ -71,6 +71,8 @@ export interface Limit {
   /** Past this the part breaks at once, as with too many volts. Otherwise only heat breaks it. */
   breaks?: boolean;
   pin?: number;
+  /** It may go on up to `max`, but the makers advise to stay below this. */
+  wise?: number;
 }
 
 /** A part while it runs. */
@@ -158,6 +160,9 @@ interface Held {
   watts: number;
   peaks: Map<string, Peak>;
   slow: Map<string, number>;
+  /** Most amps in any pin, over about a tenth of a second, and the most that ever was. */
+  felt: number;
+  feltMost: number;
   /** Watts over time, to work out how hot it would end up. */
   joules: number;
   /** Amp-seconds out of the first pin, for how fast a battery empties. */
@@ -225,6 +230,8 @@ export class Sim {
       joined: (n) => item.nodes[at[n]] !== OPEN,
       supply: () => (item.broken ? 0 : view.v(rail) - view.v(ground)),
       tell: (states) => {
+        // What it did until now ends here, so this is the moment to see it, however short it was.
+        this.each?.(true);
         item.run.tell!(states);
         this.fresh = true;
         this.dt = 1e-6;
@@ -249,10 +256,16 @@ export class Sim {
       });
       const run = def.run(part);
       for (let i = 0; i < (run.inner ?? 0); i += 1) nodes.push(this.size++);
+      const base = names.findIndex((pin) => pin.id === def.minus);
       this.held.push({
-        part, run, nodes, pins: names.length, stamps: new Stamps(), amps: new Float64Array(nodes.length), temp: ROOM_C, thermal: def.thermal?.(part), broken: false, watts: 0,
+        part, run, felt: 0, feltMost: 0, nodes, pins: names.length, stamps: new Stamps(), amps: new Float64Array(nodes.length), temp: ROOM_C, thermal: def.thermal?.(part), broken: false, watts: 0,
         peaks: new Map(), slow: new Map(), joules: 0, charge: 0, seconds: 0, seen: new Float64Array(names.length * 2 + 1), seenFor: 0,
-        view: { t: 0, dt: this.dt, v: (k) => (nodes[k] < 0 ? 0 : this.volts[nodes[k]]), joined: (k) => nodes[k] !== OPEN },
+        view: { t: 0, dt: this.dt, v: (k) => {
+          const node = nodes[k];
+          if (node >= 0) return this.volts[node];
+          // A pin of a chip that is joined to nothing sits at the chip's own minus, wherever that is.
+          return node === OPEN && nodes[base] >= 0 ? this.volts[nodes[base]] : 0;
+        }, joined: (k) => nodes[k] !== OPEN },
       });
     }
     this.order();
@@ -441,26 +454,36 @@ export class Sim {
       item.seen[k] += view.v(k) * dt;
       item.seen[item.pins + k] += amps[k] * dt;
     }
+    // Eyes and ears take in about a tenth of a second at a time.
+    const fade = 1 - Math.exp(-dt / 0.1);
+    let flow = 0;
+    for (let k = 0; k < item.pins; k += 1) flow = Math.max(flow, Math.abs(amps[k]));
+    item.felt += (flow - item.felt) * fade;
+    item.feltMost = Math.max(item.feltMost, item.felt);
     item.seen[item.pins * 2] += item.watts * dt;
     item.seenFor += dt;
     if (item.thermal) {
       const goal = ROOM_C + Math.max(0, item.watts) * item.thermal.perWatt;
       item.temp += (goal - item.temp) * (1 - Math.exp(-dt / item.thermal.seconds));
     }
+    const judged = new Set<string>();
     for (const limit of run.limits?.(view, amps) ?? []) {
       const id = limit.pin === undefined ? limit.id : `${limit.id}:${limit.pin}`;
       // Current is judged over a tenth of a second: a pulse is not a load. Volts count at once.
       let now = limit.now;
       if (!limit.breaks) {
         const old = item.slow.get(id) ?? 0;
-        now = old + (limit.now - old) * (1 - Math.exp(-dt / 0.1));
+        now = old + (limit.now - old) * fade;
         item.slow.set(id, now);
+        judged.add(id);
       }
       const used = now / limit.max;
       const peak = item.peaks.get(id);
       if (!peak || used > peak.used) item.peaks.set(id, { ...limit, now, used });
       if (limit.breaks && used > 1.0001) this.destroy(item, limit.id, limit.now, limit.max);
     }
+    // What is over for now counts for less and less.
+    for (const [id, old] of item.slow) if (!judged.has(id)) item.slow.set(id, old * (1 - fade));
     if (item.thermal && item.temp > item.thermal.max) this.destroy(item, "heat", item.temp, item.thermal.max);
     if (!item.broken) run.settle?.(view, amps);
   }
@@ -552,6 +575,9 @@ export class Sim {
     return { temp: Math.max(item.temp, ROOM_C + (item.joules / item.seconds) * item.thermal.perWatt), max: item.thermal.max };
   }
 
+  /** The most current that lasted long enough to be seen or heard, in any of its pins. */
+  felt(id: string): number { return this.held.find((entry) => entry.part.id === id)?.feltMost ?? 0; }
+
   /** Average amps out of the first pin since `measure`. */
   average(id: string): number {
     const item = this.held.find((entry) => entry.part.id === id);
@@ -575,9 +601,12 @@ function zeroNet(circuit: Circuit, of: Map<string, number>): number {
   const count = new Map<number, number>();
   for (const net of of.values()) count.set(net, (count.get(net) ?? 0) + 1);
   for (const part of circuit.parts) {
-    const minus = partDef(part.kind, circuit.own)?.minus;
-    const net = minus ? of.get(`${part.id}.${minus}`) : undefined;
-    if (net !== undefined && count.get(net)! > most) [best, most] = [net, count.get(net)!];
+    const def = partDef(part.kind, circuit.own);
+    // A board has several ground pins, and any of them will do.
+    for (const pin of def?.minus ? def.pins(part) : []) {
+      const net = pin.role === "minus" ? of.get(`${part.id}.${pin.id}`) : undefined;
+      if (net !== undefined && count.get(net)! > most) [best, most] = [net, count.get(net)!];
+    }
   }
   return best;
 }
