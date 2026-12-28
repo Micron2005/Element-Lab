@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { showLength } from "@/lib/build/format";
 import type { Unit, Vec } from "@/lib/build/types";
 import { useT } from "../LocaleProvider";
@@ -15,8 +15,9 @@ const zoomLimit = (value: number) => Math.max(0.3, Math.min(12, value));
 function overall(parts: ScenePart[]): Vec | null {
   const low = [Infinity, Infinity, Infinity];
   const high = [-Infinity, -Infinity, -Infinity];
-  for (const { mesh, pose, see } of parts) {
+  for (const { mesh, pose: now, room, see } of parts) {
     if (!see) continue;
+    const pose = room ?? now;
     for (let i = 0; i < mesh.points.length; i += 6) for (let axis = 0; axis < 3; axis += 1) {
       const row = pose.r[axis];
       const at = row[0] * mesh.points[i] + row[1] * mesh.points[i + 1] + row[2] * mesh.points[i + 2] + pose.t[axis];
@@ -27,7 +28,7 @@ function overall(parts: ScenePart[]): Vec | null {
   return Number.isFinite(low[0]) ? (high.map((n, i) => n - low[i]) as Vec) : null;
 }
 
-export default function BuildView({ parts, selected, onSelect, mark, sags, working, unit }: {
+export default function BuildView({ parts, selected, onSelect, mark, sags, working, unit, cutAt = 0 }: {
   parts: ScenePart[];
   selected: string;
   onSelect: (part: string) => void;
@@ -36,6 +37,8 @@ export default function BuildView({ parts, selected, onSelect, mark, sags, worki
   sags: boolean;
   working: boolean;
   unit: Unit;
+  /** How far it is cut open to begin with. */
+  cutAt?: number;
 }) {
   const { locale, t } = useT();
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -43,7 +46,7 @@ export default function BuildView({ parts, selected, onSelect, mark, sags, worki
   const scene = useRef<BuildScene | null>(null);
   const [state, setState] = useState<"starting" | "on" | "none">("starting");
   const [view, setView] = useState(CORNER);
-  const [cut, setCut] = useState(0);
+  const [cut, setCut] = useState(cutAt);
   const fingers = useRef(new Map<number, { x: number; y: number }>());
   const moved = useRef(0);
 
@@ -128,7 +131,10 @@ export default function BuildView({ parts, selected, onSelect, mark, sags, worki
     act[event.key]();
   }
 
-  const size = overall(parts);
+  // While something turns, only its pose changes, so the size is not measured again.
+  const shape = parts.map((part) => `${part.key}${part.see}${part.room ? "" : JSON.stringify(part.pose)}`).join();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const size = useMemo(() => overall(parts), [shape]);
   const icon = (name: string, sign: string, act: () => void) => (
     <button type="button" className="button button-secondary build-icon" aria-label={t(name)} title={t(name)} onClick={act}><span aria-hidden="true">{sign}</span></button>
   );

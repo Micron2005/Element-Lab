@@ -58,6 +58,7 @@ Circuit test failed
 
 const STATIC_ALLOWLIST = new Set(`
 .circuit.json
+.motion.json
 ./testWorker.ts
 translateY(px)
 .build.json

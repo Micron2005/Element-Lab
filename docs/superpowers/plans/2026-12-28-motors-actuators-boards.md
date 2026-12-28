@@ -107,12 +107,14 @@ Each part is shown to the owner before the next begins.
   *Passes when:* force per amp and resistance are within 15 %.
 - [x] **2. Engine trial, reported before going on.** Compute at least six published engines, from a model aircraft to a V8 and a diesel.
   *Passes when:* turning force and power are within 15 %. If either trial fails, the page says that kind is unproven, or it waits.
-- [ ] **3.** One way to describe anything that moves: force and speed at any input, power, heat, what breaks it.
-- [ ] **4.** The test bench: give it a job, gears between, temperature over time, jam it, what fails first, tested fixes. *Proof:* worked examples from
+- [x] **3.** One way to describe anything that moves: force and speed at any input, power, heat, what breaks it.
+- [x] **4.** The test bench: give it a job, gears between, temperature over time, jam it, what fails first, tested fixes. *Proof:* worked examples from
   textbooks, from a vibration motor to a car on a hill.
 - [ ] **5.** Make a motor or actuator: pulls, swings, spins flat, spins round. A few real ones beside it.
-- [ ] **6.** Make an engine. A few real ones beside it.
-- [ ] **7.** "Make it better", with every suggestion tested.
+  *Built so far (`/motors`):* spins flat, 4 mm to 2 m, wound wire or tracks on a board. Real motors beside it come with the library.
+  *Not yet:* pulls, swings, spins round, and iron inside the coils.
+- [x] **6.** Make an engine. A few real ones beside it.
+- [x] **7.** "Make it better", with every suggestion tested.
 
 **Part B: the full library, and everything joined**
 - [ ] **B1.** All families in the table, and "add your own from a data sheet". *Proof:* each entry gives back its own data sheet within 10 %.

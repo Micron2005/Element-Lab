@@ -3,7 +3,7 @@ export type Shelf = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 interface Named {
   id: string;
   name: string;
-  parts: unknown[];
+  parts?: unknown[];
 }
 interface Kept<T> {
   at: number;

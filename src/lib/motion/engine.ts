@@ -115,7 +115,11 @@ export function runAt(engine: Engine, rpm: number): EngineAt {
  * How far off the answer can be, as a share. Found by hiding each published engine in turn, setting the constants on the others, and
  * comparing: about the worst miss in its group. `proven` is false where there were too few engines, or they missed by too much.
  */
-export function sureness({ strokes, fuel, breathing, boost = 0 }: Engine): { off: number; proven: boolean } {
+export function sureness(engine: Engine): { off: number; proven: boolean } {
+  const { strokes, fuel, breathing, boost = 0 } = engine;
+  // The published engines have cylinders of 25 to 800 cc on petrol and up to 2100 on diesel. Far outside that nothing was checked.
+  const each = (sizeOf(engine) / engine.cylinders) * 1e6;
+  if (each < 18 || each > (fuel === "diesel" ? 2600 : 1000)) return { off: 0.6, proven: false };
   if (strokes === 2) return breathing === "tuned" && fuel === "petrol" ? { off: 0.15, proven: true } : breathing === "small" && fuel === "petrol" ? { off: 0.3, proven: true } : { off: 0.6, proven: false };
   if (fuel === "petrol") return boost ? { off: 0.15, proven: true } : { off: 0.2, proven: true };
   return fuel === "diesel" && boost ? { off: 0.25, proven: true } : { off: 0.6, proven: false };

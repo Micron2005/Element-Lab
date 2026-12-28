@@ -178,7 +178,7 @@ function harmonics(wave: number[]): [first: number, rest: number] {
   for (let n = 3; n < 12; n += 2) rest += (n * size(n)) ** 2;
   return [size(1), Math.sqrt(rest)];
 }
-/** Coils of one phase do not all see the same pole at the same moment. This is what is left of their sum. */
+/** 0 when these numbers of coils and poles do not go together. Coils of one phase do not all see the same pole at the same moment. This is what is left of their sum. */
 export function factorOf(coils: number, poles: number, phases: number): number {
   const angles = Array.from({ length: coils }, (_, k) => (k * poles * Math.PI) / coils);
   const sector = Math.PI / phases;
@@ -192,7 +192,8 @@ export function factorOf(coils: number, poles: number, phases: number): number {
     s += sign * Math.sin(angle);
     n += 1;
   }
-  return n ? Math.hypot(c, s) / n : 0;
+  // Each phase must get its share of the coils, or some never pull at the right moment.
+  return n === coils / phases ? Math.hypot(c, s) / n : 0;
 }
 
 // ---- Coil shapes ---------------------------------------------------------------------------------------------------------

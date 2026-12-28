@@ -7,6 +7,7 @@ import { labEs } from "./messages/lab";
 import { betaEs } from "./messages/beta";
 import { buildEs } from "./messages/build";
 import { circuitEs } from "./messages/circuit";
+import { motionEs } from "./messages/motion";
 import { codeEs } from "./messages/code";
 import { insideEs } from "./messages/inside";
 
@@ -17,6 +18,7 @@ export const es: Record<MessageKey, string> = {
   "meta.bench": "Banco de experimentos",
   "meta.build": "Construir",
   "meta.circuits": "Circuitos",
+  "meta.motors": "Motores",
   "meta.play": "Jugar",
   "meta.elements": "Elementos",
   "meta.lab": "Laboratorio de fórmulas",
@@ -31,6 +33,7 @@ export const es: Record<MessageKey, string> = {
   "nav.bench": "Experimentos",
   "nav.build": "Construir",
   "nav.circuits": "Circuitos",
+  "nav.motors": "Motores",
   "nav.lab": "Fórmulas",
   "nav.chemicals": "Químicos",
   "nav.elements": "Elementos",
@@ -67,6 +70,10 @@ export const es: Record<MessageKey, string> = {
   "home.circuitsLabel": "CONECTA Y PRUEBA",
   "home.circuitsCopy": "Une pilas, motores, chips y sensores virtuales, pulsa los botones y descubre por qué funciona o se quema.",
   "home.circuitsAction": "Empezar a conectar",
+  "home.motorsTitle": "Motores",
+  "home.motorsLabel": "CREA Y PRUEBA",
+  "home.motorsCopy": "Crea tu propio motor para cualquier trabajo. Hazlo girar, bloquéalo y mira qué falla primero y qué lo mejoraría.",
+  "home.motorsAction": "Crear un motor",
   "home.labTitle": "Laboratorio de fórmulas",
   "home.labLabel": "MATERIALES E INGENIERÍA",
   "home.labCopy": "Explora cómo los ingredientes podrían afectar la resistencia, elasticidad, adherencia, costo y seguridad estimados de una fórmula.",
@@ -795,5 +802,6 @@ export const es: Record<MessageKey, string> = {
   ...insideEs,
   ...buildEs,
   ...circuitEs,
+  ...motionEs,
   ...codeEs,
 };

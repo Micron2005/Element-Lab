@@ -12,6 +12,8 @@ export interface ScenePart {
   key: string;
   mesh: MeshData;
   pose: Pose;
+  /** Where it is taken to be when the picture is fitted to its frame. Without it, something that turns would make the picture breathe. */
+  room?: Pose;
   colour: string;
   see: boolean;
 }
@@ -40,6 +42,7 @@ export interface BuildScene {
 }
 
 const FIELD = 24;
+const matrixOf = ({ r, t }: Pose) => new Matrix4().set(r[0][0], r[0][1], r[0][2], t[0], r[1][0], r[1][1], r[1][2], t[1], r[2][0], r[2][1], r[2][2], t[2], 0, 0, 0, 1);
 
 export function startScene(canvas: HTMLCanvasElement, onMark: (at: { x: number; y: number } | null) => void): BuildScene {
   const renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true });
@@ -157,7 +160,7 @@ export function startScene(canvas: HTMLCanvasElement, onMark: (at: { x: number; 
         item.back.color.set(new Color(part.colour).multiplyScalar(0.55));
         item.line.color.set(chosen ? 0x49d5c2 : 0x071012);
         item.line.opacity = chosen ? 0.95 : 0.4;
-        const box = part.see && part.mesh.triangles.length ? item.geometry.boundingBox?.clone().applyMatrix4(new Matrix4().copy(item.group.matrix)) : null;
+        const box = part.see && part.mesh.triangles.length ? item.geometry.boundingBox?.clone().applyMatrix4(part.room ? matrixOf(part.room) : new Matrix4().copy(item.group.matrix)) : null;
         if (box) {
           low.min(box.min);
           high.max(box.max);

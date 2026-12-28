@@ -17,6 +17,7 @@ It works for any project, and you don't need to know how to do it already.
 | [**Bench**](https://element-lab-seven.vercel.app/bench) | Mix 60+ ingredients and any of the 118 elements, set temperature, pressure and pH, then run the experiment and test the material. "See inside" shows what it is made of, down to the atoms |
 | [**Build**](https://element-lab-seven.vercel.app/build) | Design 3D parts from real materials, or from ones you mixed on the Bench. Choose whether they are 3D printed, cut or moulded, then test load, fit, pressure and spray. Download STL files for printing |
 | [**Circuits**](https://element-lab-seven.vercel.app/circuits) | Wire up 50 kinds of virtual parts, from batteries and LEDs to motors, sensors, driver chips and boards. Press the buttons, see the current flow, and find out what burns |
+| [**Motors**](https://element-lab-seven.vercel.app/motors) | Say what it should do and get a motor or engine to start from. Change any part, run it, jam it, and see what breaks first and which changes would help |
 | [**Elements**](https://element-lab-seven.vercel.app/elements) | Explore binding energy, stability, decay, fission and fusion for known and hypothetical nuclei |
 | [**Lab**](https://element-lab-seven.vercel.app/lab) | Design a material formula and estimate its strength, stretch, tack, cost and safety |
 | [**Chemicals**](https://element-lab-seven.vercel.app/chemicals) | Look up compound properties and hazard classifications from PubChem |
@@ -48,10 +49,11 @@ What it does not do yet:
 - **Parts.** Strengths come from published data sheets, and the formulas are checked against hand-worked cases. ([`src/lib/build`](src/lib/build))
 - **Fluids.** Nozzle tests account for viscosity, density and surface tension. ([`physics.ts`](src/lib/physics.ts))
 - **Circuits.** Every voltage and current is worked out as the circuit runs, with heat and breakage from data sheets, and checked against ngspice. ([`src/lib/circuit`](src/lib/circuit))
+- **Motors and engines.** Magnetic fields are worked out from the shape of the magnets and coils, and checked against three measured machines (within 13 %). Engines are checked against 30 real ones: most petrol four-strokes come out within 15 %, and kinds that miss by too much are marked as not proven. ([`src/lib/motion`](src/lib/motion))
 - **Code.** The same compiler version as in the Arduino program, built for the browser, and the Uno's chip simulated one instruction at a time with [avr8js](https://github.com/wokwi/avr8js). Your code never leaves your device unless you share it. ([`src/lib/code`](src/lib/code), [`scripts/uno`](scripts/uno))
 - **Nuclei.** Binding energies come from the liquid-drop mass formula, with measured values for light nuclei in fusion. ([`nuclear.ts`](src/lib/nuclear.ts), [`nuclearFusion.ts`](src/lib/nuclearFusion.ts))
 
-The models are kept separate from the interface and covered by about 900 automated tests. The app is in English and Spanish, works on phones and with a keyboard, and has reduced-motion and display settings.
+The models are kept separate from the interface and covered by about 970 automated tests. The app is in English and Spanish, works on phones and with a keyboard, and has reduced-motion and display settings.
 
 ## Run it on your own computer
 
