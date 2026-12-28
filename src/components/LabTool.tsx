@@ -294,7 +294,7 @@ export default function LabTool() {
             </div>
           </Panel>
           <Panel title={t("lab.ui.strengthContext")} subtitle={t("lab.ui.strengthContextNote")}>
-            {[[t("lab.ui.spiderSilk"), 1100], [t("lab.ui.steelWire"), 1000], [t("lab.ui.nylonFiber"), 900], ["Kevlar", 3600], [t("lab.ui.humanHair"), 200]].map(([name, value]) => (
+            {[[t("lab.ui.humanHair"), 200], [t("lab.ui.nylonFiber"), 900], [t("lab.ui.steelWire"), 1000], [t("lab.ui.spiderSilk"), 1100], ["Kevlar", 3600]].map(([name, value]) => (
               <div className="strength-row" key={name}><span>{name}</span><div className="bar-track"><div className="bar-fill" style={{ width: `${Math.min(100, result.tensileMPa / Math.max(3600, Number(value)) * 100)}%`, opacity: Number(value) === 3600 ? 0.6 : 1 }} /></div><span>{value} MPa</span></div>
             ))}
             <p className="small muted" style={{ marginBottom: 0 }}>{t("lab.ui.yourEstimate")} <strong>{result.tensileMPa.toFixed(0)} MPa</strong></p>

@@ -1,0 +1,232 @@
+import { sizeOf } from "./engine";
+import { ENGINE, ENGINE_LIMITS, MOTOR, MOTOR_LIMITS } from "./doc";
+import { needOf } from "./job";
+import { factsOf, phaseVolts, problemOf, running, safeAmps } from "./motor";
+import { strains, tryEngine } from "./tryEngine";
+import { tryMotor } from "./tryMotor";
+import type { Change, Design, EngineDesign, Job, MotorDesign, Msg, Report, Test } from "./types";
+
+const TURN = Math.PI / 30;
+export const run = (design: Design, test: Test): Report => (design.kind === "motor" ? tryMotor(design, test) : tryEngine(design, test));
+const neat = (n: number) => Number(n.toPrecision(n >= 100 ? 3 : 2));
+const m = (key: string, vars?: Msg["vars"]): Msg => ({ key: `motion.better.${key}`, vars });
+const a = (n: number, u: string) => ({ n, u });
+
+/** Same shape, another size. Electric sizes such as volts stay. */
+export function scaled(motor: MotorDesign, by: number): MotorDesign {
+  const out = { ...motor };
+  for (const key of ["out", "hole", "magnetOut", "magnetHole", "thick", "gap", "tall", "wire"] as const) {
+    const [low, high] = MOTOR_LIMITS[key]!;
+    out[key] = Math.min(high, Math.max(low, neat(motor[key] * by)));
+  }
+  if (motor.coils === "board") out.board = motor.board;
+  return out;
+}
+/** Thick wire is split into strands of about 0.3 mm, or the magnets that pass heat it. */
+const stranded = (wire: number) => Math.min(1000, Math.max(1, Math.round((wire / 0.3) ** 2)));
+/** Another number of turns in the same room: thinner wire for more of them. */
+export function wound(motor: MotorDesign, turns: number): MotorDesign {
+  const n = Math.min(2000, Math.max(1, Math.round(turns)));
+  const wire = Math.min(12, Math.max(0.03, Number((motor.wire * Math.sqrt(motor.turns / n)).toPrecision(3))));
+  return { ...motor, turns: n, wire, strands: stranded(wire) };
+}
+/** The turns that let the supply just reach the speed with a third to spare. */
+function suited(motor: MotorDesign, job: Job): MotorDesign {
+  const need = needOf(job);
+  const facts = factsOf(motor);
+  if (facts.problem) return motor;
+  const now = running(motor, facts, need.torque, need.rpm * TURN, 90);
+  return wound(motor, (motor.turns * 0.68 * phaseVolts(motor)) / now.volts);
+}
+/** A gear that brings a job to a speed the motor likes, from the ones that are easy to buy. */
+function geared(job: Job, low: number, high: number): Job {
+  const { rpm } = needOf({ ...job, gear: 1 });
+  if (rpm >= low && rpm <= high) return { ...job, gear: 1 };
+  const choices = [0.1, 0.2, 0.33, 0.5, 2, 3, 5, 10, 20, 30, 50, 100, 200, 300, 500, 1000];
+  const wish = Math.sqrt(low * high) / Math.max(1e-6, rpm);
+  return { ...job, gear: choices.reduce((x, y) => (Math.abs(Math.log(y / wish)) < Math.abs(Math.log(x / wish)) ? y : x)) };
+}
+
+const worst = (report: Report) => Math.max(0, ...report.findings.map((item) => (item.level === "ok" && item.used === undefined ? 0 : item.used ?? 0)));
+
+/** How far it is from good, with everything that is wrong counted, so that mending one of two faults shows. */
+const trouble = (report: Report) => report.findings.reduce((sum, item) => sum + Math.max(0, Math.log((item.used ?? 0) / 0.75 || 1)), 0);
+
+/** A motor sized for the job: the smallest of this shape that does it with some to spare. */
+export function suggestMotor(design: Design, volts: number): Design {
+  const { watts } = needOf(design.job);
+  // Small motors turn fast, big ones slowly.
+  const pace = Math.min(8000, Math.max(300, 3000 * (50 / Math.max(1, watts)) ** 0.25));
+  const job = geared(design.job, pace / 4, pace * 2);
+  const at = (size: number): Design => ({ ...design, kind: "motor", job, motor: suited({ ...scaled(MOTOR, size), volts }, job) });
+  // Too small gets hot and weak; too big flings its magnets off. So look from small to big, not half-way each time.
+  const tried = (size: number) => {
+    const plan = at(size);
+    const report = problemOf(plan.motor) ? null : tryMotor(plan, "job");
+    return { plan, used: report ? worst(report) : Infinity, good: report?.verdict === "pass" && worst(report) < 0.8 };
+  };
+  let best = tried(1);
+  let last = 0.1;
+  for (let size = 0.1; size < 14; size *= 1.3) {
+    const now = tried(size);
+    if (now.good) {
+      best = now;
+      for (let [low, high, k] = [last, size, 0]; k < 2; k += 1) { const half = tried(Math.sqrt(low * high)); if (half.good) { best = half; high = Math.sqrt(low * high); } else low = Math.sqrt(low * high); }
+      break;
+    }
+    if (now.used < best.used) best = now;
+    last = size;
+  }
+  // Every real driver has a limit. Twice what the job takes leaves room to speed up, and is kinder when it jams.
+  const need = needOf(job);
+  const facts = factsOf(best.plan.motor);
+  const limit = facts.problem ? 0 : neat(2 * running(best.plan.motor, facts, need.torque, need.rpm * TURN, 90).amps);
+  return { ...best.plan, motor: { ...best.plan.motor, limit: Math.min(1000, limit) } };
+}
+
+const KINDS: { upTo: number; engine: Partial<EngineDesign> }[] = [
+  { upTo: 700, engine: { bore: 39, stroke: 30, squeeze: 8, breathing: "small", bestAt: 5500, tank: 0.6 } },
+  { upTo: 9000, engine: { bore: 68, stroke: 45, squeeze: 9, breathing: "simple", bestAt: 2600, tank: 3 } },
+  { upTo: 25000, engine: { bore: 72, stroke: 72, squeeze: 9.5, breathing: "good", bestAt: 4500, tank: 12 } },
+  { upTo: 200000, engine: { bore: 80, stroke: 85, cylinders: 4, valves: 4, variable: true, squeeze: 10.5, breathing: "good", bestAt: 4000, block: "aluminium", rodOf: "steel", cooling: "water", tank: 50 } },
+  { upTo: Infinity, engine: { bore: 100, stroke: 92, cylinders: 8, valves: 4, variable: true, squeeze: 11, breathing: "good", bestAt: 4000, block: "iron", rodOf: "steel", cooling: "water", tank: 80 } },
+];
+/** Walls and rods that use six tenths of what the metal lasts. */
+export function strong(engine: EngineDesign, rpm: number): EngineDesign {
+  const now = strains(engine, rpm);
+  return { ...engine, wall: Math.max(2, neat((engine.wall * now.wall) / 0.6)), rod: Math.max(3, neat(engine.rod * Math.sqrt(now.rod / 0.6))) };
+}
+export function suggestEngine(design: Design): Design {
+  const { watts } = needOf(design.job);
+  const kind = KINDS.find((item) => watts <= item.upTo)!;
+  const engine = { ...ENGINE, ...kind.engine };
+  const job = geared(design.job, engine.bestAt * 0.75, engine.bestAt * 1.4);
+  const at = (size: number): Design => {
+    const [bore, stroke] = [neat(engine.bore * size), neat(engine.stroke * size)];
+    return { ...design, kind: "engine", job, engine: strong({ ...engine, bore: Math.max(8, bore), stroke: Math.max(6, stroke) }, needOf(job).rpm) };
+  };
+  // Nobody publishes engines with cylinders under about 25 cc, so nothing smaller is suggested.
+  let [low, high] = [Math.cbrt(25 / ((Math.PI / 4000) * engine.bore ** 2 * engine.stroke)), 2.5];
+  const least = at(low);
+  if (tryEngine(least, "job").verdict === "pass") return least;
+  let best = at(high);
+  for (let k = 0; k < 9; k += 1) {
+    const size = Math.sqrt(low * high);
+    const plan = at(size);
+    const report = tryEngine(plan, "job");
+    if (report.verdict !== "fail" && (report.findings[0].used ?? 9) < 0.75) { best = plan; high = size; } else low = size;
+  }
+  return best;
+}
+
+interface Idea { id: string; text: Msg; design: Design }
+function motorIdeas(design: Design): Idea[] {
+  const { motor, job } = design;
+  const out: Idea[] = [];
+  const add = (id: string, text: Msg, patch: Partial<MotorDesign>, more: Partial<Job> = {}) => out.push({ id, text, design: { ...design, motor: { ...motor, ...patch }, job: { ...job, ...more } } });
+  if (motor.sides === 1) add("sides", m("sides"), { sides: 2 });
+  if (!motor.steel) add("steel", m("steel"), { steel: true });
+  if (motor.grade !== "N52") add("grade", m("grade"), { grade: "N52" });
+  add("cooler", m("cooler"), { grade: "SmCo" });
+  if (motor.gap > 0.25) add("gap", m("gap", { n: a(neat(Math.max(0.2, motor.gap * 0.6)), "mm") }), { gap: neat(Math.max(0.2, motor.gap * 0.6)) });
+  add("thick", m("thick", { n: a(neat(motor.thick * 1.5), "mm") }), { thick: neat(motor.thick * 1.5) });
+  if (motor.coils === "wire") {
+    for (const by of [1.5, 0.67, 0.4]) { const next = wound(motor, motor.turns * by); if (next.turns !== motor.turns) add(`turns${by}`, m(by > 1 ? "moreTurns" : "fewerTurns", { n: next.turns, wire: a(next.wire, "mm") }), next); }
+    add("tall", m("tall", { n: a(neat(motor.tall * 1.5), "mm") }), { tall: neat(motor.tall * 1.5), wire: neat(motor.wire * 1.22) });
+  } else {
+    const copper = [35, 70, 105, 140].find((n) => n > motor.copper + 1);
+    if (copper) add("copper", m("copper", { n: a(copper, "µm") }), { copper });
+    add("layers", m("layers", { n: motor.layers + 2 }), { layers: motor.layers + 2 });
+    if (motor.layers > 2) add("fewLayers", m("fewLayers", { n: motor.layers - 2 }), { layers: motor.layers - 2 });
+    add("track", m("track", { n: a(neat(motor.track * 1.5), "mm") }), { track: neat(motor.track * 1.5) });
+  }
+  if (motor.coils === "wire" && motor.wire > 0.2) add("strands", m("strands", { n: motor.strands * 4 }), { strands: Math.min(1000, motor.strands * 4) });
+  add("size", m("size"), scaled(motor, 1.25));
+  add("volts", m("volts", { n: a(neat(motor.volts * 1.5), "V") }), { volts: neat(motor.volts * 1.5) });
+  const safe = safeAmps(motor);
+  if (safe > 0 && (motor.limit === 0 || safe < motor.limit)) add("limitTo", m("limitTo", { n: a(safe, "A") }), { limit: safe });
+  if (motor.limit > 0) add("limit", m("limit", { n: a(neat(motor.limit * 1.5), "A") }), { limit: neat(motor.limit * 1.5) });
+  for (const by of [2, 0.5]) add(`gear${by}`, m("gear", { n: neat(job.gear * by) }), {}, { gear: neat(job.gear * by) });
+  if (motor.cooling !== "metal") add("cool", m(motor.cooling === "fan" ? "metal" : "fan"), { cooling: motor.cooling === "fan" ? "metal" : "fan" });
+  return out;
+}
+function engineIdeas(design: Design): Idea[] {
+  const { engine, job } = design;
+  const { rpm } = needOf(job);
+  const out: Idea[] = [];
+  const add = (id: string, text: Msg, patch: Partial<EngineDesign>, more: Partial<Job> = {}) => out.push({ id, text, design: { ...design, engine: { ...engine, ...patch }, job: { ...job, ...more } } });
+  const gear = neat((job.gear * engine.bestAt * 1.1) / Math.max(1, rpm));
+  if (Math.abs(gear / job.gear - 1) > 0.15) add("gear", m("gear", { n: gear }), {}, { gear });
+  if (Math.abs(rpm / engine.bestAt - 1) > 0.2 && rpm > 500) add("bestAt", m("bestAt", { n: a(neat(rpm), "rpm") }), { bestAt: Math.min(20000, Math.max(300, neat(rpm))) });
+  for (const by of [1.1, 1.3]) { const bore = neat(engine.bore * by); add(`bore${by}`, m("bore", { n: a(bore, "mm") }), { bore, wall: neat(engine.wall * by), rod: neat(engine.rod * by) }); }
+  if (engine.cylinders < 12) { const n = engine.cylinders < 2 ? 2 : engine.cylinders + 2; add("cylinders", m("cylinders", { n }), { cylinders: n }); }
+  const next = { small: "simple", simple: "good", good: "tuned", tuned: null }[engine.breathing] as EngineDesign["breathing"] | null;
+  if (next) add("breathing", m(`breathing.${next}`), { breathing: next });
+  if (engine.valves === 2 && engine.strokes === 4) add("valves", m("valves"), { valves: 4 });
+  if (engine.boost < 2) add("boost", m("boost", { n: a(engine.boost + 0.5, "bar") }), { boost: engine.boost + 0.5 });
+  if (engine.boost > 0) add("lessBoost", m("boost", { n: a(Math.max(0, neat(engine.boost - 0.5)), "bar") }), { boost: Math.max(0, neat(engine.boost - 0.5)) });
+  for (const by of [1.5, -2]) add(`squeeze${by}`, m("squeeze", { n: engine.squeeze + by }), { squeeze: Math.min(25, Math.max(5, engine.squeeze + by)) });
+  add("stroke", m("stroke", { n: a(neat(engine.stroke * 0.8), "mm") }), { stroke: neat(engine.stroke * 0.8) });
+  const firm = strong(engine, rpm);
+  if (firm.wall > engine.wall * 1.05) add("wall", m("wall", { n: a(firm.wall, "mm") }), { wall: firm.wall });
+  if (firm.rod > engine.rod * 1.05) add("rod", m("rod", { n: a(firm.rod, "mm") }), { rod: firm.rod });
+  if (engine.rodOf !== "steel") add("rodOf", m("rodOf"), { rodOf: "steel" });
+  if (engine.cooling === "air") add("water", m("water"), { cooling: "water" });
+  return out;
+}
+const inside = ({ motor, engine }: Design) =>
+  Object.entries(MOTOR_LIMITS).every(([key, [low, high]]) => { const n = motor[key as keyof MotorDesign] as number; return n >= low && n <= high; }) &&
+  Object.entries(ENGINE_LIMITS).every(([key, [low, high]]) => { const n = engine[key as keyof EngineDesign] as number; return n >= low && n <= high; });
+
+const RANK = { fail: 2, unknown: 1, warn: 1, pass: 0 };
+/** Power drawn, or engine size where that is not worked out: what a better design uses less of. */
+const cost = (design: Design, report: Report) => {
+  const take = report.numbers.find((item) => item.label.key === "motion.num.takes" || item.label.key === "motion.num.fuel");
+  const n = take ? (take.value.vars!.n as { n: number }).n : sizeOf({ ...design.engine, bore: design.engine.bore / 1000, stroke: design.engine.stroke / 1000 });
+  return n;
+};
+/**
+ * Changes that were tried and came out better: they make a failing design pass or come closer, or a good one use clearly less power.
+ * When no single change is enough, the best ones are put together, up to four.
+ */
+export function* better(design: Design, test: Test): Generator<null, Change[], void> {
+  if (test === "most") return [];
+  const first = run(design, test);
+  const failing = first.verdict === "fail" || first.verdict === "warn";
+  const ideas = (from: Design) => (from.kind === "motor" ? motorIdeas(from) : engineIdeas(from)).filter((idea) => inside(idea.design));
+  const rate = (at: Design, report: Report) => (failing ? RANK[report.verdict] * 100 + Math.min(90, trouble(report)) : cost(at, report));
+  const was = rate(design, first);
+  // Mending a jam by making the motor too weak for its job would be no help.
+  const jobWas = test === "jam" ? RANK[run(design, "job").verdict] : 2;
+  const keeps = (at: Design) => test !== "jam" || RANK[run(at, "job").verdict] <= jobWas;
+  const found: (Change & { rate: number })[] = [];
+  for (const idea of ideas(design)) {
+    // A fan takes power of its own, which is not counted, so it is no saving.
+    if (idea.id === "cool" && !failing) continue;
+    const report = run(idea.design, test);
+    const now = rate(idea.design, report);
+    const passes = report.verdict === "pass" || (report.verdict === "warn" && first.verdict === "fail");
+    if (failing ? now < was - 0.03 : report.verdict === "pass" && now < was * 0.93) if (keeps(idea.design)) found.push({ ...idea, before: failing ? worst(first) : was, after: failing ? worst(report) : now, passes: failing ? passes : true, rate: now });
+    yield null;
+  }
+  found.sort((x, y) => x.rate - y.rate);
+  const best = found.slice(0, 5);
+  if (failing && first.verdict === "fail" && !found.some((item) => item.passes) && found.length) {
+    let at: Change & { rate: number } = found[0];
+    const texts = [at.text];
+    for (let k = 0; k < 3 && !at.passes; k += 1) {
+      let next = null as (typeof found)[number] | null;
+      for (const idea of ideas(at.design)) {
+        const report = run(idea.design, test);
+        const now = rate(idea.design, report);
+        if (now < (next?.rate ?? at.rate) - 0.01 && keeps(idea.design)) next = { ...idea, before: worst(first), after: worst(report), passes: report.verdict === "pass" || report.verdict === "warn", rate: now };
+        yield null;
+      }
+      if (!next) break;
+      texts.push(next.text);
+      at = next;
+    }
+    if (at.passes) best.unshift({ ...at, id: "together", text: m("together"), steps: texts });
+  }
+  return best.map(({ id, text, steps, design: plan, before, after, passes }) => ({ id, text, steps, design: plan, before, after, passes }));
+}

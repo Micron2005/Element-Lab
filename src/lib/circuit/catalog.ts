@@ -1,5 +1,5 @@
 import type { Limit, Running, Thermal, View } from "./engine";
-import { Awake, between, BipolarModel, Coil, halfBridge, Inputs, motor, signals, sink, source, stampDiode, stampFet, supply, volts, type Bipolar, type Fet, type Junction, type MotorSpec, type Side } from "./models";
+import { Awake, between, BipolarModel, Coil, halfBridge, hum, Inputs, motor, signals, sink, source, stampDiode, stampFet, supply, volts, type Bipolar, type Fet, type Junction, type MotorSpec, type Side } from "./models";
 import { ownDef } from "./own";
 import { amplifier, converter, linear } from "./power";
 import type { CircuitPart, OwnPart, Unit } from "./types";
@@ -57,6 +57,9 @@ export interface PartDef {
   plus?: string;
   minus?: string;
   sheet?: { label: string; url: string };
+  /** A board that can run code: its pins in the order the program numbers them, and the pin its chip runs on. */
+  ports?: string[];
+  rail?: string;
   /** Does something a person can see, hear or feel: the point of most circuits. */
   output?: boolean;
   /** Its coil kicks back when it is switched off. */
@@ -90,7 +93,7 @@ function battery(curve: Curve, cells: (part: CircuitPart) => number, most: (part
     return {
       stamp: (s, view) => source(s, view, 1, 0, between(curve.volts, part.values.charge) * cells(part), ohms()),
       heat: (_, i) => i[0] ** 2 * ohms(),
-      limits: (_, i) => [amps(i[0], most(part), "supply"), ...(i[0] > 0 ? [amps(i[0], 0.02, "charging")] : [])],
+      limits: (_, i) => [amps(i[0], most(part), "supply"), /* What a braking motor sends back for an instant is soon used again. */ { id: "charging", now: i[0], max: 0.02 }],
       read: (view, i) => ({ volts: view.v(0) - view.v(1), amps: -i[0] }),
     };
   };
@@ -630,7 +633,7 @@ const SENSE: PartDef[] = [
 
 // ---- Boards. Until code can run on them, each pin is set by hand. ----------------------------------------------------------------
 
-interface BoardSpec { pins: PinDef[]; /** How many of them are on the left side. */ left: number; io: string[]; logic: number; most: number; all: number; own: number; stand: number; out33: number; /** The most its 3.3 V side survives. */ max33: number; feed: string; feedMin: number; feedMax: number; five?: string; three: string; gnd: string }
+interface BoardSpec { pins: PinDef[]; /** How many of them are on the left side. */ left: number; io: string[]; logic: number; most: number; /** What the makers advise for one pin, when that is less. */ wise?: number; all: number; own: number; stand: number; out33: number; /** The most its 3.3 V side survives. */ max33: number; feed: string; feedMin: number; feedMax: number; five?: string; three: string; gnd: string; /** The capacitors on the board, at each pin with power, in farads. */ holds: Record<string, number> }
 const io = (id: string) => pin(id.toLowerCase(), "both", id, true);
 const names = (prefix: string, list: (number | string)[]) => list.map((n) => `${prefix}${n}`);
 const boardSpec = (left: string[], right: string[], more: Omit<BoardSpec, "pins" | "left" | "io" | "max33">, listen: string[] = []): BoardSpec => {
@@ -647,12 +650,14 @@ const boardSpec = (left: string[], right: string[], more: Omit<BoardSpec, "pins"
 };
 export const BOARDS: Record<string, BoardSpec> = {
   pico: boardSpec(["GP0", "GP1", "GND", ...names("GP", [2, 3, 4, 5]), "GND", ...names("GP", [6, 7, 8, 9]), "GND", ...names("GP", [10, 11, 12, 13]), "GND", "GP14", "GP15"], ["VBUS", "VSYS", "GND", "3V3", "GP28", "GND", "GP27", "GP26", "GP22", "GND", ...names("GP", [21, 20, 19, 18]), "GND", "GP17", "GP16"],
-    { logic: 3.3, most: 0.012, all: 0.05, own: 0.025, stand: 3.6, out33: 0.3, feed: "vsys", feedMin: 1.8, feedMax: 5.5, five: "vbus", three: "3v3", gnd: "gnd" }),
+    { logic: 3.3, most: 0.012, all: 0.05, own: 0.025, stand: 3.6, out33: 0.3, feed: "vsys", feedMin: 1.8, feedMax: 5.5, five: "vbus", three: "3v3", gnd: "gnd", holds: { vsys: 4.7e-5, "3v3": 4.7e-5 } }),
   esp32: boardSpec(["3V3", ...names("IO", [36, 39, 34, 35, 32, 33, 25, 26, 27, 14, 12]), "GND", "IO13", "VIN"], ["GND", ...names("IO", [23, 22]), "TX", "RX", "IO21", "GND", ...names("IO", [19, 18, 5, 17, 16, 4, 2, 15])],
-    { logic: 3.3, most: 0.02, all: 0.2, own: 0.08, stand: 3.6, out33: 0.5, feed: "vin", feedMin: 4.5, feedMax: 12, three: "3v3", gnd: "gnd" }, ["IO36", "IO39", "IO34", "IO35"]),
+    { logic: 3.3, most: 0.02, all: 0.2, own: 0.08, stand: 3.6, out33: 0.5, feed: "vin", feedMin: 4.5, feedMax: 12, three: "3v3", gnd: "gnd", holds: { vin: 1e-5, "3v3": 2.2e-5 } }, ["IO36", "IO39", "IO34", "IO35"]),
   uno: boardSpec(["VIN", "GND", "GND", "5V", "3V3", ...names("A", [0, 1, 2, 3, 4, 5])], [...names("D", [13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0]), "GND"],
-    { logic: 5, most: 0.02, all: 0.2, own: 0.045, stand: 5.5, out33: 0.05, feed: "vin", feedMin: 6.5, feedMax: 20, five: "5v", three: "3v3", gnd: "gnd" }),
+    { logic: 5, most: 0.04, wise: 0.02, all: 0.2, own: 0.045, stand: 5.5, out33: 0.05, feed: "vin", feedMin: 6.5, feedMax: 20, five: "5v", three: "3v3", gnd: "gnd", holds: { vin: 4.7e-5, "5v": 4.7e-5, "3v3": 1e-6 } }),
 };
+/** NCP1117 and LP2985, the Uno's own regulators, by their data sheets. */
+const [DROP5, DROP33] = [1.1, 0.2];
 export const PIN_MODES = ["read", "high", "low", "pwm", "servo"] as const;
 function board(kind: string): PartDef {
   const spec = BOARDS[kind];
@@ -662,10 +667,14 @@ function board(kind: string): PartDef {
   const pins = spec.io.map((id) => [id, at(id)] as const);
   const listens = spec.pins.flatMap((item, k) => (item.role === "in" ? [k] : []));
   return {
-    kind, group: "board", look: "board", inside: ["Si", "Cu", "Au"], level: "limits", pins: () => spec.pins, minus: spec.gnd,
+    kind, group: "board", look: "board", ...(kind === "uno" ? { ports: [...Array.from({ length: 14 }, (_, n) => `d${n}`), ...Array.from({ length: 6 }, (_, n) => `a${n}`)], rail: "5v" } : {}), inside: ["Si", "Cu", "Au"], level: "limits", pins: () => spec.pins, minus: spec.gnd,
     values: [value("hz", "Hz", 500, 1, 20000, { live: true }), value("duty", "%", 50, 0, 100, { live: true }), value("angle", "°", 90, 0, 180, { live: true })],
-    options: [{ key: "usb", values: ["yes", "no"], live: true }],
+    options: [{ key: "usb", values: ["yes", "no"], live: true }, ...(kind === "uno" ? [{ key: "by", values: ["hand", "code"] }] : [])],
     run: (part) => {
+      const coded = kind === "uno" && part.options.by === "code";
+      const numbered = Array.from({ length: 20 }, (_, n) => at(n < 14 ? `d${n}` : `a${n - 14}`));
+      /** 0 listens, 1 low, 2 high, 3 listens with the pull-up on. Until a program says otherwise, every pin listens. */
+      const told = new Uint8Array(20);
       // Which pin feeds the board while the USB cable is out.
       let by: "feed" | "five" | "three" | null = null;
       const usb = () => part.options.usb === "yes";
@@ -678,12 +687,14 @@ function board(kind: string): PartDef {
         const [round, up] = pulse(id);
         return (t + 1e-9) % round < up;
       };
+      // Without these a supply that is too weak would drop to nothing at once, and it does not.
+      const held = Object.entries(spec.holds).map(([id, farads]) => ({ k: at(id), farads, volts: 0 }));
       let now = 0;
       const fiveOut = () => five >= 0 && (usb() || (kind === "uno" && by === "feed"));
       const used = (view: View, i: ArrayLike<number>) => {
         const list: Limit[] = [];
         for (const [, k] of pins) {
-          if (i[k] !== 0) list.push(amps(i[k], spec.most, "pin", k));
+          if (i[k] !== 0) list.push({ ...amps(i[k], spec.most, "pin", k), ...(spec.wise ? { wise: spec.wise } : {}) });
           const v = view.v(k) - view.v(gnd);
           if (v > spec.logic) list.push({ id: "pinVolts", now: v, max: spec.stand, pin: k });
           else if (v < 0) list.push({ id: "pinBelow", now: -v, max: 0.5, pin: k });
@@ -695,13 +706,39 @@ function board(kind: string): PartDef {
         stamp: (s, view) => {
           for (const k of grounds) if (k !== gnd) s.g(k, gnd, 100);
           for (const k of listens) s.g(k, gnd, 1e-8);
+          for (const { k, farads, volts } of held) if (view.joined(k)) {
+            s.g(k, gnd, farads / view.dt);
+            s.i(gnd, k, (farads / view.dt) * volts);
+          }
           // Everything the board gives out comes in from here.
           const into = by === "five" ? five : by === "three" ? three : feed;
           if (!usb()) s.g(into, gnd, by ? spec.own / Math.max(1, view.v(into) - view.v(gnd)) : 1e-6);
+          if (coded) {
+            // The chip runs on the 5 V pin, and so do its outputs. 25 Ω is typical for this chip.
+            for (let n = 0; n < 20; n += 1) {
+              const k = numbered[n];
+              if (!view.joined(k)) continue;
+              if (told[n] === 1) s.g(k, gnd, 1 / 25);
+              else if (told[n] === 2) s.g(five, k, 1 / 25);
+              else {
+                s.g(k, gnd, 1e-8);
+                s.i(gnd, k, 1e-8 * hum(n, view.t));
+                if (told[n] === 3) s.g(five, k, 1 / 35000);
+              }
+            }
+            // With nothing coming in, it lives on what is left in the capacitors.
+            if (!usb() && !by) s.g(five, gnd, spec.own / 5);
+          }
           if (!usb() && !by) return;
           const from = usb() ? gnd : into;
-          if (fiveOut()) source(s, view, gnd, five, 5, 0.3, 0.75, 0, from);
-          if (usb() || by !== "three") source(s, view, gnd, three, 3.3, 0.3, spec.out33 * 1.5, 0, from);
+          // With too little coming in, the 5 V pin follows it from about 1.1 V below, and 3.3 V follows the 5 V pin.
+          const low = coded && fiveOut() && !usb() && s.region(view.v(feed) - view.v(gnd) < 5 + DROP5 ? 1 : 0) === 1;
+          if (low) source(s, view, feed, five, -DROP5, 0.3, 1.1, 0);
+          else if (fiveOut()) source(s, view, gnd, five, 5, 0.3, coded ? 1.1 : 0.75, 0, from);
+          const low33 = coded && (usb() || by !== "three") && s.region(view.v(five) - view.v(gnd) < 3.3 + DROP33 ? 1 : 0) === 1;
+          if (low33) source(s, view, five, three, -DROP33, 0.3, spec.out33 * 1.5, 0, from);
+          else if (usb() || by !== "three") source(s, view, gnd, three, 3.3, 0.3, spec.out33 * 1.5, 0, from);
+          if (coded) return;
           for (const [id, k] of pins) {
             if (mode(id) === "read") s.g(k, gnd, 1e-8);
             else if (high(id, now)) source(s, view, gnd, k, spec.logic, 35, Infinity, -Infinity, from);
@@ -710,13 +747,16 @@ function board(kind: string): PartDef {
         },
         settle: (view) => {
           now = view.t;
+          for (const item of held) item.volts = view.v(item.k) - view.v(gnd);
           const has = (k: number, least: number, now: boolean) => k >= 0 && view.v(k) - view.v(gnd) > (now ? least * 0.95 : least);
           const was = by;
           // It makes its own 5 V and 3.3 V, so those only count while nothing comes in where it should.
-          by = has(feed, spec.feedMin, was === "feed") ? "feed" : was === "feed" ? null : has(five, 4.5, was === "five") ? "five" : was === "five" ? null : has(three, 3, was === "three") ? "three" : null;
+          // Its regulator does not stop below that: it gives less, and the chip goes on with it.
+          by = has(feed, coded ? 3 : spec.feedMin, was === "feed") ? "feed" : was === "feed" ? null : has(five, 4.5, was === "five") ? "five" : was === "five" ? null : has(three, 3, was === "three") ? "three" : null;
         },
         next: (t) => {
           let soon = Infinity;
+          if (coded) return soon;
           for (const [id] of pins) if (mode(id) === "pwm" || mode(id) === "servo") {
             const [round, up] = pulse(id);
             const into = (t + 1e-9) % round;
@@ -725,13 +765,14 @@ function board(kind: string): PartDef {
           }
           return soon;
         },
+        ...(coded ? { tell: (states: Uint8Array) => told.set(states) } : {}),
         heat: () => 0,
         limits: (view, i) => [
           ...supply(view, feed, gnd, spec.feedMax),
           ...used(view, i),
           amps(pins.reduce((sum, [, k]) => sum + Math.abs(i[k]), 0), spec.all, "pins"), ...(usb() || by !== "three" ? [amps(i[three], spec.out33, "three", three)] : []), ...(fiveOut() ? [amps(i[five], 0.5, "five", five)] : []),
         ],
-        read: () => ({ on: usb() || by ? 1 : 0 }),
+        read: (view) => ({ on: (coded ? view.v(five) - view.v(gnd) > 2.7 : usb() || by) ? 1 : 0 }),
       };
     },
   };

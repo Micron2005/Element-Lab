@@ -58,7 +58,9 @@ Circuit test failed
 
 const STATIC_ALLOWLIST = new Set(`
 .circuit.json
+.motion.json
 ./testWorker.ts
+translateY(px)
 .build.json
 left:%;top:%
 [role=tab]
@@ -304,9 +306,12 @@ function scanI18n({ root = DEFAULT_ROOT } = {}) {
   ].filter((relativePath) =>
     !relativePath.endsWith(".test.ts") &&
     !relativePath.endsWith(".test.tsx") &&
+    !/[tT]esting\.ts$/.test(relativePath) &&
     !relativePath.startsWith("src/lib/i18n/") &&
     !relativePath.startsWith("src/app/api/") &&
-    relativePath !== "src/lib/assistantPrompt.ts",
+    relativePath !== "src/lib/assistantPrompt.ts" &&
+    // Arduino code, and words that only the compiler and the chip read. The examples carry both languages themselves.
+    !/^src\/lib\/code\/(?:compile|compiler|elf|examples|link|program|sketch)\.ts$/.test(relativePath),
   );
   const sourceFiles = new Map(relativeFiles.map((relativePath) => [relativePath, parseFile(root, relativePath)]));
   const { keys: messageKeys, values: englishValues } = dictionary(root, "src/lib/i18n/en.ts");

@@ -270,3 +270,6 @@ export const supply = (view: View, plus: number, minus: number, max: number): Li
   const v = view.v(plus) - view.v(minus);
   return v < 0 ? [{ id: "backwards", now: -v, max: 0.5, breaks: true }] : [{ id: "volts", now: v, max, breaks: true }];
 };
+
+/** What a pin that is held by nothing picks up from the wiring in the walls and from its neighbours, in volts. It never settles. */
+export const hum = (pin: number, t: number): number => Math.min(5, Math.max(0, 2.1 + 2.3 * Math.sin(2 * Math.PI * 50 * t + pin * 1.7) + 0.9 * Math.sin(2 * Math.PI * 133.7 * t + pin * 2.9)));

@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
+import { build } from "../code/testing";
 import { CATALOG, partDef } from "./catalog";
 import { checkWiring } from "./check";
 import { cleanCircuit, cleanOwn, connect, fromFile, keepOwn, patch, removePart, toFile } from "./clean";
@@ -23,7 +24,8 @@ const repairs = (circuit: Circuit, test: TestId = "work") => {
 };
 
 describe("ready-made circuits", () => {
-  it.each(STARTERS.filter((id) => id !== "broken"))("%s works, does not burn, and has no mistakes", (id) => {
+  beforeAll(async () => { for (const id of STARTERS) for (const part of starter(id, id).parts) if (part.code) await build(part.code); }, 30_000);
+  it.each(STARTERS.filter((id) => id !== "broken"))("%s works, does not burn, and has no mistakes", { timeout: 20_000 }, (id) => {
     const circuit = starter(id, id);
     expect(checkWiring(circuit)).toEqual([]);
     expect(runTest(circuit, "work")).toMatchObject({ verdict: "pass" });
@@ -145,6 +147,23 @@ describe("batteries", () => {
     const hours = (report.headline.vars!.hours as { n: number }).n;
     expect(hours).toBeGreaterThan(45);
     expect(hours).toBeLessThan(75);
+  });
+  it("starts from the charge the battery has, not from a full one", () => {
+    const hours = (charge: number) => (runTest(wire("x", { b: ["aa", { cells: "4", charge }], r: ["resistor", { ohms: 100, watts: "1" }] }, ["b.plus r.1", "r.2 b.minus"]), "battery").headline.vars!.hours as { n: number }).n;
+    const full = hours(100);
+    expect(hours(50) / full).toBeGreaterThan(0.4);
+    expect(hours(50) / full).toBeLessThan(0.65);
+    expect(hours(5) / full).toBeLessThan(0.1);
+  });
+  it("goes by the emptiest of two in a row", () => {
+    const hours = (a: number, b: number) => (runTest(wire("x", { a: ["aa", { charge: a }], b: ["aa", { charge: b }], r: ["resistor", { ohms: 100, watts: "1" }] }, ["a.plus r.1", "r.2 b.minus", "b.plus a.minus"]), "battery").headline.vars!.hours as { n: number }).n;
+    expect(hours(100, 20)).toBeLessThan(0.35 * hours(100, 100));
+    expect(hours(20, 100) / hours(100, 20)).toBeCloseTo(1, 1);
+  });
+  it("says a flat battery is too weak, not that the circuit is wrong", () => {
+    const led = (charge: number) => runTest(wire("x", { b: ["aa", { charge }], r: ["resistor", { ohms: 220 }], l: ["led"] }, ["b.plus r.1", "r.2 l.a", "l.k b.minus"]), "battery");
+    expect(led(100).verdict).toBe("pass");
+    expect(led(0)).toMatchObject({ verdict: "fail", headline: { key: expect.stringContaining("battery.never") } });
   });
   it("counts what is drawn while it is off", () => expect(runTest(wire("x", { b: ["aa", { cells: "4" }], r: ["resistor", { ohms: 1000 }], s: ["switch"], r2: ["resistor", { ohms: 330 }], l: ["led"] }, ["b.plus r.1 s.1", "s.2 r2.1", "r2.2 l.a", "l.k r.2 b.minus"]), "battery").findings.map((item) => item.id)).toContain("leak:b"));
 });

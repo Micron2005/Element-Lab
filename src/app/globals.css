@@ -4,7 +4,7 @@
   .input,.select,.textarea{font-size:16px}
   body .input,body .select,body .textarea{font-size:16px}
   body .unit-field .input{font-size:16px}
-  .nav-links a{display:inline-flex;min-width:44px;min-height:44px;align-items:center;justify-content:center}
+  .nav-links a{display:inline-flex;flex:0 0 auto;min-width:44px;min-height:44px;align-items:center;justify-content:center}
   body .button-small{min-height:44px}
   body .icon-button{width:44px;height:44px}
   .ingredient-row summary{min-height:44px;padding-block:14px}

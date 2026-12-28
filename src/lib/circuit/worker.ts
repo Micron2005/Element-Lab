@@ -1,5 +1,7 @@
+import { brainsFor, programs } from "../code/brains";
+import type { Uno } from "../code/uno";
 import { Sim, Unsettled } from "./engine";
-import type { Ask, Ran } from "./live";
+import type { Ask, BoardNow, Programs, Ran } from "./live";
 import type { Circuit } from "./types";
 
 /** Sends readings this often, and never works longer than this at a stretch, so a press of a button is never kept waiting. */
@@ -8,6 +10,7 @@ const WORK_MS = 35;
 
 const port = self as unknown as { onmessage: ((event: MessageEvent<Ask>) => void) | null; postMessage: (ran: Ran) => void };
 let sim: Sim | null = null;
+let brains = new Map<string, Uno>();
 let going = false;
 let speed = 1;
 let last = 0;
@@ -19,32 +22,55 @@ function tick() {
   last = now;
   const from = sim.t;
   const goal = from + wanted * speed;
+  const stopped = () => [...brains.values()].some((brain) => brain.stopped);
   try {
-    while (sim.t < goal && performance.now() - now < WORK_MS) sim.run(goal, 50);
+    while (sim.t < goal && !stopped() && performance.now() - now < WORK_MS) sim.run(goal, 50);
     port.postMessage(readings(sim, wanted > 0 ? (sim.t - from) / wanted : speed));
   } catch (error) {
     going = false;
     port.postMessage(error instanceof Unsettled ? { stuck: true } : { stuck: true, fault: error instanceof Error ? error.message : String(error) });
     return;
   }
+  if (stopped()) {
+    going = false;
+    return;
+  }
   setTimeout(tick, Math.max(0, EVERY_MS - (performance.now() - now)));
 }
-const readings = (from: Sim, pace: number): Ran => ({ t: from.t, parts: from.glance(), breaks: [...from.breaks], pace });
+function readings(from: Sim, pace: number): Ran {
+  const parts = from.glance();
+  const boards: Record<string, BoardNow> = {};
+  for (const [id, brain] of brains) {
+    const { use, lost, baud } = brain;
+    brain.lost = false;
+    boards[id] = { said: brain.hear(), lost, baud, line: use.line, stuckFor: Math.max(0, from.t - use.since), dips: use.dips, full: use.full, crashed: use.crashes > 0, pulses: use.pins.some((pin) => pin.pwmLine || pin.servo || pin.tone) };
+    // The board has a light of its own.
+    if (parts[id]) parts[id] = { ...parts[id], read: { ...parts[id].read, glow: brain.glow() } };
+  }
+  return { t: from.t, parts, breaks: [...from.breaks], pace, boards };
+}
 
-function begin(circuit: Circuit) {
+function begin(circuit: Circuit, made: Programs) {
   const was = going;
-  sim = new Sim(circuit);
+  programs.clear();
+  for (const [code, program] of made) programs.set(code, program);
+  brains = brainsFor(circuit);
+  sim = new Sim(circuit, undefined, brains);
   going = true;
   last = performance.now();
   if (!was) tick();
 }
 port.onmessage = ({ data }) => {
   try {
-    if (data.do === "run") begin(data.circuit);
+    if (data.do === "run") begin(data.circuit, data.programs);
     else if (data.do === "set") sim?.update(data.circuit);
     else if (data.do === "pace") speed = data.speed;
     else if (data.do === "pause") going = false;
-    else if (sim && !going) {
+    else if (data.do === "type") brains.get(data.part)?.type(data.text);
+    else {
+      for (const brain of brains.values()) brain.free();
+      if (data.do === "step") brains.get(data.part)?.step();
+      if (!sim || going) return;
       going = true;
       last = performance.now();
       tick();

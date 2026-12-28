@@ -22,6 +22,7 @@ const navItems = [
   ["nav.bench", "/bench"],
   ["nav.build", "/build"],
   ["nav.circuits", "/circuits"],
+  ["nav.motors", "/motors"],
   ["nav.lab", "/lab"],
   ["nav.chemicals", "/chemicals"],
   ["nav.elements", "/elements"],

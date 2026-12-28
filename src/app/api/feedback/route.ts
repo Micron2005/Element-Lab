@@ -47,7 +47,7 @@ export async function POST(request: Request) {
         Accept: "application/vnd.github+json",
         Authorization: `Bearer ${token}`,
         "Content-Type": "application/json",
-        "User-Agent": "Element-Lab-Beta-Feedback",
+        "User-Agent": "Science-Lab-Beta-Feedback",
         "X-GitHub-Api-Version": "2022-11-28",
       },
       body: JSON.stringify({

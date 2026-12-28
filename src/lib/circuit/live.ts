@@ -1,18 +1,40 @@
 import type { Fix } from "./fix";
 import type { Break, PartState } from "./engine";
+import type { Program } from "../code/program";
 import type { Circuit, TestId, TestReport } from "./types";
 
 /** What the page asks of the worker. `wiring` starts the circuit afresh; `settings` only turns knobs and presses buttons. */
 export type Ask =
-  | { do: "run"; circuit: Circuit }
+  | { do: "run"; circuit: Circuit; programs: Programs }
   | { do: "set"; circuit: Circuit }
   | { do: "pace"; speed: number }
   | { do: "pause" }
-  | { do: "go" };
+  | { do: "go" }
+  /** Runs on until the code of this board gets to another line. */
+  | { do: "step"; part: string }
+  /** Text sent to the board from the message window. */
+  | { do: "type"; part: string; text: string };
+/** Compiled code, by the code it was made from. */
+export type Programs = [code: string, program: Program][];
+/** What a board that runs code is up to. */
+export interface BoardNow {
+  /** What it sent since the last time, and whether there was more than could be kept. */
+  said: string;
+  lost: boolean;
+  baud: number;
+  line: number;
+  /** How long it has been at that line, in seconds. */
+  stuckFor: number;
+  dips: number;
+  full: boolean;
+  crashed: boolean;
+  /** Some pins switch too fast to follow by eye. */
+  pulses: boolean;
+}
 export type Ran =
-  | { t: number; parts: Record<string, PartState>; breaks: Break[]; pace: number }
+  | { t: number; parts: Record<string, PartState>; breaks: Break[]; pace: number; boards: Record<string, BoardNow> }
   | { stuck: true; fault?: string };
-export type TestAsk = { run: number; circuit: Circuit; test: TestId };
+export type TestAsk = { run: number; circuit: Circuit; test: TestId; programs: Programs };
 export type TestReply = { run: number; report: TestReport } | { run: number; fixes: Fix[]; ranOut: boolean };
 
 export interface Live {
@@ -31,7 +53,7 @@ export function startLive(onRan: (ran: Ran) => void): Live {
 
 export interface Tester {
   /** Tests the newest circuit. One that is still being tested is given up, as its answer is no longer wanted. */
-  test: (circuit: Circuit, test: TestId) => void;
+  test: (circuit: Circuit, test: TestId, programs: Programs) => void;
   stop: () => void;
 }
 export function startTester(on: { report: (circuit: Circuit, test: TestId, report: TestReport) => void; fixes: (circuit: Circuit, fixes: Fix[], ranOut: boolean) => void; fault: (why: string) => void }): Tester {
@@ -55,15 +77,15 @@ export function startTester(on: { report: (circuit: Circuit, test: TestId, repor
     };
   };
   return {
-    test: (circuit, test) => {
+    test: (circuit, test, programs) => {
       if (busy) {
         worker?.terminate();
         worker = null;
       }
       if (!worker) start();
       run += 1;
-      busy = { run, circuit, test, answered: false };
-      worker!.postMessage({ run, circuit, test } satisfies TestAsk);
+      busy = { run, circuit, test, programs, answered: false };
+      worker!.postMessage({ run, circuit, test, programs } satisfies TestAsk);
     },
     stop: () => worker?.terminate(),
   };

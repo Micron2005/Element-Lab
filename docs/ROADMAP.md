@@ -1,4 +1,4 @@
-# Where Element Lab is going
+# Where Science Lab is going
 
 One place to design, test and understand anything: chemistry, materials, mechanics, electronics, robotics.
 Written from the owner's messages of 2026-12-27. Only the items marked *approved* have the go-ahead to be built;
@@ -12,7 +12,10 @@ each of the others gets its own design first.
    - *your design*: what gave way, the numbers, and what to change;
    - *a limit of the app*: something it does not model yet, so the answer is unknown;
    - *a fault in the app*: a bug, with a way to report it.
-4. **For any project.** A web shooter with its fluid, reservoir, valve and nozzle is one project, not the theme.
+4. **For any project.** What the owner describes from their own projects is an example, never the theme.
+5. **No need to know the tool.** The owner on 2026-12-28: "I have a lot of projects where I don't know how to use certain tools, and I have ideas that those
+   tools don't have." So every page can be used by someone who has never done it: say what you want to make, get a working start, change it, and
+   learn why as you go. An idea that other software can't do is a reason to build it here, not a reason to say no.
 
 ## Steps
 
@@ -30,7 +33,8 @@ each of the others gets its own design first.
    grows; it cannot hold every chip.
    *Asked for by the owner on 2026-12-27:* they do not know how to design circuit boards, so the app must teach and guide: say what
    the job needs, suggest the chips and why, help place and connect them, and check each step. "So much better than KiCad."
-   Approved on 2026-12-27, in this order: circuits, your own code, coils and motors, circuit boards. *Stage 1 built:* **Circuits**.
+   Approved on 2026-12-27, in this order: circuits, your own code, coils and motors, circuit boards. *Built:* stage 1, **Circuits**, and stage 2, **your own Arduino code** on a virtual Uno.
+   *Being built:* making your own motors and engines (**Motors** page, first version done: flat motors and piston engines). Then the other kinds of motor and actuator, the full library, and any circuit board (`docs/superpowers/plans/2026-12-28-motors-actuators-boards.md`).
    Each later stage needs its own plan, shown to the owner first. Design: `docs/superpowers/specs/2026-12-27-electronics-and-motors-design.md`.
 6. **Robotics**: parts, motors and code together.
 

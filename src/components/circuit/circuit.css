@@ -127,3 +127,31 @@ html[data-motion="reduce"] :is(.circuit-flow, .circuit-spin) { animation: none; 
   .circuit-library { position: static; max-height: 46vh; }
   .circuit-frame { height: clamp(300px, 54vh, 500px); }
 }
+
+.code-panel { display: grid; min-width: 0; gap: 14px; }
+.code-panel > * { margin: 0; min-width: 0; }
+.code-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+.code-row .build-field { flex: 0 1 260px; }
+.code-row .code-send { flex: 1 1 220px; }
+.code-editor { display: grid; grid-template-columns: auto minmax(0, 1fr); height: clamp(260px, 52vh, 560px); overflow: hidden; border: 1px solid #35524d; border-radius: 12px; background: #0a1113; font: 14px/22px ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; }
+.code-editor:focus-within { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+.code-side { min-width: 46px; overflow: hidden; padding: 10px 0; border-right: 1px solid #24403b; background: #0e181a; color: #8fa7a3; text-align: right; user-select: none; -webkit-user-select: none; }
+.code-side span { display: block; height: 22px; padding: 0 10px 0 6px; border-left: 4px solid transparent; }
+.code-side .is-bad { border-color: #ff7b7b; background: #4a2020; color: #fff; }
+.code-side .is-mild { border-color: #e9b949; background: #41351a; color: #fff; }
+.code-side .is-here { border-color: var(--accent); background: #143531; color: #fff; }
+.code-editor textarea { width: 100%; height: 100%; padding: 10px 12px; border: 0; outline: 0; resize: none; background: transparent; color: #e6f1ef; font: inherit; tab-size: 2; white-space: pre; overflow: auto; }
+.code-answer { display: grid; gap: 10px; }
+.code-answer:empty { display: none; }
+.code-answer.is-old { opacity: .72; }
+.code-mistakes { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.code-mistakes li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; border-left: 3px solid #c65b5b; background: #0f1a1c; }
+.code-mistakes li.is-warn { border-color: #c99b3a; }
+.code-mistakes li > span { flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; }
+.code-said, .code-messages pre { margin: 0; overflow: auto; border: 1px solid #24403b; border-radius: 10px; padding: 10px 12px; background: #0a1113; color: #d8e7e4; font: 13px/1.5 ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.code-said { max-height: 220px; margin-top: 8px; }
+.code-messages { display: grid; gap: 10px; }
+.code-messages > * { margin: 0; }
+.code-messages pre { height: 190px; }
+.code-messages pre span { color: #9db3af; }
+@media (pointer: coarse) { .code-editor { font-size: 16px; } }

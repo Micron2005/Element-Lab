@@ -1,0 +1,264 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { download, fileName } from "@/lib/download";
+import { cleanDesign, emptyDesign, newId } from "@/lib/motion/doc";
+import { makeSay } from "@/lib/motion/format";
+import { startTester, type Tester } from "@/lib/motion/live";
+import { fromFile, MOTION_KEY, MOTION_OPEN_KEY, motions, toFile } from "@/lib/motion/store";
+import type { Change, Design, Job, Kind, Report, Test } from "@/lib/motion/types";
+import { decodeShare, readShareHash, type SharePayload } from "@/lib/share";
+import { change, deviceShelf, redo, startHistory, undo, type History, type SaveResult } from "@/lib/shelf";
+import { useT } from "../LocaleProvider";
+import ShareButton from "../ShareButton";
+import MotionTests from "./MotionTests";
+import Panels, { type Edit } from "./Panels";
+import Picture from "./Picture";
+import StartForm from "./StartForm";
+
+const FILE_END = ".motion.json";
+interface Notice { key: string; bad?: boolean }
+
+/** What a link in the address holds. The link is taken once: afterwards the design is the reader's own. */
+function linked(): { design: Design | null } | null {
+  const link = readShareHash(window.location.hash);
+  if (link === null) return null;
+  const payload = decodeShare(link)?.payload;
+  return { design: payload?.kind === "motion" ? { ...payload.motion, id: newId() } : null };
+}
+function open(): { design: Design | null; notice: Notice | null } {
+  try {
+    const link = linked();
+    if (link) return { design: link.design, notice: link.design ? { key: "motion.opened.link" } : { key: "motion.opened.badLink", bad: true } };
+    const last = deviceShelf().getItem(MOTION_OPEN_KEY);
+    return { design: last ? motions.load(deviceShelf(), last) : null, notice: null };
+  } catch {
+    return { design: null, notice: null };
+  }
+}
+function safeSave(design: Design): SaveResult {
+  try {
+    return motions.save(deviceShelf(), design, Date.now());
+  } catch {
+    return "blocked";
+  }
+}
+/** What the answer depends on: everything but the name. */
+const keyOf = (design: Design, test: Test) => JSON.stringify([test, design.kind, design.kind === "motor" ? design.motor : design.engine, design.job]);
+
+export default function MotionDesk() {
+  const { locale, t } = useT();
+  const [opening] = useState(open);
+  const [history, setHistory] = useState<History<Design> | null>(() => opening.design && startHistory(opening.design));
+  const design = history?.now ?? null;
+  const [notice, setNotice] = useState<Notice | null>(opening.notice);
+  const [test, setTest] = useState<Test>("job");
+  const [group, setGroup] = useState("job");
+  const [making, setMaking] = useState(false);
+  const [fault, setFault] = useState("");
+  const [found, setFound] = useState<{ key: string; report: Report; changes: Change[] | null } | null>(null);
+  const [saved, setSaved] = useState<{ design: Design | null; how: SaveResult }>({ design: opening.notice ? null : opening.design, how: "saved" });
+  const [theirs, setTheirs] = useState<Design | null>(null);
+  const [waiting, setWaiting] = useState<{ design: Design | null; why: SaveResult } | null>(null);
+  const say = useMemo(() => makeSay(t, locale === "es" ? "es" : "en-US"), [t, locale]);
+  const edit: Edit = useCallback((make, tag = "") => setHistory((now) => { if (!now) return now; const next = make(now.now); return next === now.now ? now : change(now, next, tag, Date.now()); }), []);
+
+  const show = useCallback((next: Design | null) => {
+    setWaiting(null);
+    setTheirs(null);
+    setTest("job");
+    setGroup("job");
+    setHistory(next && startHistory(next));
+    if (!next) try { deviceShelf().removeItem(MOTION_OPEN_KEY); } catch { /* Nothing was remembered then. */ }
+  }, []);
+  /** Nothing made is ever dropped: the present design is saved first, and if that fails the reader decides. Null goes to the first screen. */
+  const openDesign = useCallback((next: Design | null) => {
+    const how = !design || (saved.design === design && saved.how === "saved") ? "saved" : safeSave(design);
+    if (design) setSaved({ design, how });
+    if (how === "saved") show(next);
+    else setWaiting({ design: next, why: how });
+  }, [design, saved, show]);
+
+  const latest = useRef({ design, saved: saved.design, openDesign });
+  useEffect(() => { latest.current = { design, saved: saved.design, openDesign }; }, [design, saved, openDesign]);
+
+  const tester = useRef<Tester | null>(null);
+  const [asked, setAsked] = useState(0);
+  useEffect(() => {
+    let made: Tester | null = null;
+    try {
+      made = startTester({
+        report: (from, id, report) => setFound({ key: keyOf(from, id), report, changes: null }),
+        changes: (from, id, changes) => setFound((now) => (now?.key === keyOf(from, id) ? { ...now, changes } : now)),
+        made: (from) => {
+          setMaking(false);
+          // A new size for the design on the desk is one more change to it, which can be undone.
+          if (from.id === latest.current.design?.id) edit((now) => ({ ...from, name: now.name }));
+          else latest.current.openDesign(from);
+        },
+        fault: (why) => { setMaking(false); setFault(why); },
+      });
+    } catch (error) {
+      queueMicrotask(() => setFault(String(error)));
+    }
+    tester.current = made;
+    // Coming back to the page starts a new worker, which has to be asked again.
+    queueMicrotask(() => setAsked((n) => n + 1));
+    return () => { made?.stop(); tester.current = null; };
+  }, [edit]);
+  const key = design && keyOf(design, test);
+  useEffect(() => {
+    if (!asked || !key) return;
+    const timer = window.setTimeout(() => { if (latest.current.design) tester.current?.test(latest.current.design, test); }, 250);
+    return () => window.clearTimeout(timer);
+  }, [key, test, asked]);
+
+  const id = design?.id;
+  useEffect(() => {
+    if (readShareHash(window.location.hash) !== null) window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    // A link opened while this page is already here only changes the address.
+    const address = () => {
+      const link = linked();
+      if (!link) return;
+      window.history.replaceState(null, "", window.location.pathname + window.location.search);
+      setNotice(link.design ? { key: "motion.opened.link" } : { key: "motion.opened.badLink", bad: true });
+      if (link.design) latest.current.openDesign(link.design);
+    };
+    const other = (event: StorageEvent) => { if (id && event.key === MOTION_KEY) setTheirs(motions.inText(event.newValue, id)); };
+    window.addEventListener("hashchange", address);
+    window.addEventListener("storage", other);
+    return () => {
+      window.removeEventListener("hashchange", address);
+      window.removeEventListener("storage", other);
+    };
+  }, [id]);
+  useEffect(() => {
+    if (!design || saved.design === design) return;
+    const timer = window.setTimeout(() => setSaved({ design, how: safeSave(design) }), 400);
+    return () => window.clearTimeout(timer);
+  }, [design, saved]);
+  // Closing the page, or going to another tool, inside that moment must not lose the last change.
+  useEffect(() => {
+    const leave = () => { const last = latest.current; if (last.design && last.saved !== last.design) safeSave(last.design); };
+    window.addEventListener("pagehide", leave);
+    return () => {
+      window.removeEventListener("pagehide", leave);
+      leave();
+    };
+  }, []);
+
+  const otherVersion = useMemo(() => (theirs && design && JSON.stringify(theirs) !== JSON.stringify(cleanDesign(design)) ? theirs : null), [theirs, design]);
+  const share = useCallback((): SharePayload => ({ v: 1, kind: "motion", motion: latest.current.design ?? emptyDesign("", "motor") }), []);
+  function make(job: Job, kind: Kind, volts: number, name: string) {
+    if (!tester.current) return;
+    setMaking(true);
+    setFault("");
+    tester.current.make({ ...emptyDesign(name, kind), job }, kind, volts);
+  }
+  // An answer to another question is not shown while this one is worked out. An old answer to this one is, dimmed.
+  const answer = found && key && found.key.split(",{")[0] === key.split(",{")[0] ? found : null;
+
+  return (
+    <div className="build motion">
+      {notice && (
+        <div className={`share-banner${notice.bad ? " share-banner-invalid" : ""}`} role="status">
+          <div className="share-banner-copy"><p>{t(notice.key)}</p></div>
+          <button type="button" className="share-banner-close" aria-label={t("build.dismiss")} onClick={() => setNotice(null)}><span aria-hidden="true">×</span></button>
+        </div>
+      )}
+      {otherVersion && (
+        <div className="share-banner" role="status">
+          <div className="share-banner-copy"><p>{t("build.save.elsewhere")}</p></div>
+          <button type="button" className="button button-secondary share-banner-action" onClick={() => { edit(() => otherVersion); setTheirs(null); }}>{t("build.save.useOther")}</button>
+          <button type="button" className="share-banner-close" aria-label={t("build.dismiss")} onClick={() => setTheirs(null)}><span aria-hidden="true">×</span></button>
+        </div>
+      )}
+      {waiting && design && (
+        <div className="share-banner share-banner-invalid" role="alert">
+          <div className="share-banner-copy"><p>{t("build.leave", { name: design.name })} {t(`build.save.${waiting.why}`)}</p></div>
+          <button type="button" className="button button-primary share-banner-action" onClick={() => { download(fileName(design.name, FILE_END), toFile(design), "application/json"); show(waiting.design); }}>{t("build.leave.download")}</button>
+          <button type="button" className="button button-secondary share-banner-action" onClick={() => show(waiting.design)}>{t("build.leave.anyway")}</button>
+          <button type="button" className="button button-secondary share-banner-action" onClick={() => setWaiting(null)}>{t("build.leave.stay")}</button>
+        </div>
+      )}
+      {fault && <p className="build-problem build-problem-box" role="alert">{t("motion.fault", { detail: fault })}</p>}
+
+      {!design ? <StartForm making={making} onMake={make} onOwn={(kind) => openDesign(emptyDesign(t("motion.untitled"), kind))} /> : (
+        <>
+          <div className="build-bar">
+            <div className="build-field build-bar-name">
+              <label htmlFor="motion-name">{t("motion.name")}</label>
+              <input id="motion-name" className="input" value={design.name} maxLength={80} autoComplete="off" onChange={(event) => edit((now) => ({ ...now, name: event.target.value }), "name")} />
+            </div>
+            <button type="button" className="button button-secondary" disabled={!history?.past.length} onClick={() => setHistory((now) => now && undo(now))}>{t("build.undo")}</button>
+            <button type="button" className="button button-secondary" disabled={!history?.future.length} onClick={() => setHistory((now) => now && redo(now))}>{t("build.redo")}</button>
+            <span className={`build-saved${saved.how === "saved" ? "" : " is-bad"}`} role="status">{saved.design !== design ? t("build.saving") : saved.how === "saved" ? t("build.saved") : t(`build.save.${saved.how}`)}</span>
+          </div>
+          <div className="build-layout">
+            <div className="build-middle"><Picture key={design.id} design={design} onOpen={(next) => { setGroup(next); document.getElementById(`motion-${next}`)?.scrollIntoView({ block: "nearest" }); }} /></div>
+            <Panels design={design} edit={edit} open={group} onOpen={setGroup} />
+          </div>
+          <MotionTests design={design} test={test} onTest={setTest} report={answer?.report ?? null} current={answer?.key === key} changes={answer?.changes ?? null} say={say}
+            making={making} onResize={() => { setMaking(true); tester.current?.make(design, design.kind, design.motor.volts); }}
+            onChange={(next) => edit((now) => ({ ...next, id: now.id, name: now.name }))} />
+        </>
+      )}
+      <Files design={design} saved={saved.design} onOpen={openDesign}>{design && <ShareButton build={share} label={t("build.share")} />}</Files>
+      <p className="build-hint">{t("motion.safety")}</p>
+    </div>
+  );
+}
+
+function Files({ design, saved, onOpen, children }: { design: Design | null; saved: Design | null; onOpen: (design: Design | null) => void; children: React.ReactNode }) {
+  const { t } = useT();
+  const [problem, setProblem] = useState(false);
+  const [sure, setSure] = useState("");
+  const [gone, setGone] = useState(0);
+  // Read again after each save or delete.
+  const list = useMemo(() => {
+    void saved;
+    void gone;
+    try {
+      return motions.list(deviceShelf());
+    } catch {
+      return [];
+    }
+  }, [saved, gone]);
+  async function upload(file: File | undefined) {
+    if (!file) return;
+    const found = file.size > 2_000_000 ? null : fromFile(await file.text().catch(() => ""));
+    setProblem(!found);
+    // Always a copy: another tab may hold a newer save of the same one.
+    if (found) onOpen({ ...found, id: newId() });
+  }
+  return (
+    <section className="panel build-files" aria-labelledby="motion-files-title">
+      <h2 id="motion-files-title">{t("build.files")}</h2>
+      <div className="build-row">
+        {design && <button type="button" className="button button-secondary" onClick={() => onOpen(null)}>{t("build.files.new")}</button>}
+        {design && <button type="button" className="button button-secondary" onClick={() => download(fileName(design.name, FILE_END), toFile(design), "application/json")}>{t("build.files.download")}</button>}
+        <label className="button button-secondary build-upload"><input type="file" accept=".json,application/json" onChange={(event) => { void upload(event.target.files?.[0]); event.target.value = ""; }} />{t("build.files.upload")}</label>
+        {children}
+      </div>
+      {problem && <p className="build-problem" role="alert">{t("build.files.bad")}</p>}
+      <h3>{t("build.files.mine")}</h3>
+      {list.length === 0 ? <p className="build-hint">{t("build.files.none")}</p> : (
+        <ul className="build-list">
+          {list.map((item) => (
+            <li key={item.id}>
+              <button type="button" className="button button-secondary" disabled={item.id === design?.id} onClick={() => { const found = motions.load(deviceShelf(), item.id); if (found) onOpen(found); else setProblem(true); }}>{t("build.files.open", { name: item.name })}{item.id === design?.id ? ` (${t("build.files.now")})` : ""}</button>
+              {item.id !== design?.id && (
+                <button type="button" className="button button-secondary" aria-label={sure === item.id ? `${t("build.files.confirm")}: ${item.name}` : t("build.files.delete", { name: item.name })} onBlur={() => setSure("")} onClick={() => {
+                  if (sure !== item.id) return setSure(item.id);
+                  motions.remove(deviceShelf(), item.id);
+                  setSure("");
+                  setGone(gone + 1);
+                }}>{sure === item.id ? t("build.files.confirm") : "×"}</button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}

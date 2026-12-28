@@ -1,0 +1,43 @@
+.motion-start { display: grid; gap: 16px; }
+.motion-start > *, .motion-start .build-row { margin: 0; }
+.motion-start .build-picker { grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); }
+.motion .build-picker button[aria-pressed="true"] { border-color: var(--accent); background: #143531; }
+.motion .build-side { gap: 10px; }
+.motion-size { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 12px 16px; color: #c2d0ce; font-size: .95rem; }
+.motion-size span { flex: 1 1 110px; }
+.motion .motion-group { padding: 0; scroll-margin-top: 90px; }
+.motion .motion-group h2 { margin: 0; }
+.motion-group h2 button { display: flex; width: 100%; min-height: 52px; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 18px; border: 0; border-radius: inherit; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.motion-group h2 button:hover { color: var(--accent); }
+.motion-inside { display: grid; gap: 14px; padding: 2px 18px 18px; }
+.motion-inside > p { margin: 0; color: #c2d0ce; font-size: .93rem; line-height: 1.55; }
+.motion-inside .build-fields { align-items: start; }
+.motion-picture { display: grid; gap: 6px; }
+.motion-picture > .build-row { align-items: center; margin-top: 0; }
+.motion-apart { flex: 1 1 200px; }
+.motion-picture .build-row .button[aria-pressed="true"] { border-color: var(--accent); background: #143531; }
+.motion-test { margin-top: 16px; }
+.motion .build-fixes li > div > .build-hint { display: block; }
+.motion .build-result.is-warn { border-color: #7d6330; }
+.motion .build-result.is-old { opacity: .6; }
+.motion-curves { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 20px; }
+.motion-curve { display: flex; min-width: 0; flex-direction: column; gap: 6px; margin: 0; }
+.motion-curve figcaption { color: #d6e2df; font-size: .95rem; }
+.motion-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0; padding: 0; color: #c2d0ce; font-size: .85rem; list-style: none; }
+.motion-legend li { display: flex; align-items: center; gap: 6px; }
+.motion-plot { position: relative; min-width: 0; margin-top: auto; overflow: hidden; }
+.motion-plot > svg { display: block; touch-action: pan-y; }
+.motion-plot text { fill: #9eb1b5; font-family: inherit; font-size: 12px; }
+.motion-grid { stroke: #22343a; stroke-width: 1; }
+.motion-cross { stroke: #6f868b; stroke-width: 1; }
+.motion-dot { stroke: #0d1618; stroke-width: 2; }
+.motion-need { fill: #f0f5f4; stroke: #0d1618; stroke-width: 2; }
+.motion-plot .motion-need-name { fill: #f0f5f4; font-weight: 600; paint-order: stroke; stroke: #0d1618; stroke-width: 4px; }
+.motion-tip { position: absolute; top: 6px; display: grid; gap: 2px; padding: 7px 10px; border: 1px solid #35555a; border-radius: 8px; background: #101c1f; color: #c2d0ce; font-size: .82rem; pointer-events: none; }
+.motion-tip span { display: flex; align-items: center; gap: 6px; }
+.motion-tip strong { color: #f0f5f4; }
+.motion-table summary { display: flex; min-height: 44px; align-items: center; color: var(--accent); cursor: pointer; }
+.motion-table > div { overflow-x: auto; }
+.motion-table table { width: 100%; border-collapse: collapse; font-size: .9rem; font-variant-numeric: tabular-nums; }
+.motion-table th, .motion-table td { padding: 7px 14px 7px 0; border-bottom: 1px solid #22343a; text-align: left; font-weight: 400; }
+.motion-table thead th { color: #9eb1b5; font-size: .84rem; }

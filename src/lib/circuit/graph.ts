@@ -7,16 +7,25 @@ export interface Node {
   def: PartDef;
   pin: PinDef;
   ref: string;
+  /** For a pin of a board: what it is used for. "idle" when the code never touches it. */
+  mode?: PinMode;
 }
+export type PinMode = "read" | "pull" | "drive" | "idle";
+/** What each pin of a board that runs code was seen to do, by part and pin. */
+export type Uses = ReadonlyMap<string, PinMode>;
+
+export const runsCode = (part: CircuitPart) => part.options.by === "code";
 /** The circuit as nets with the parts around them. */
 export interface Graph {
   circuit: Circuit;
   parts: { part: CircuitPart; def: PartDef; pins: PinDef[] }[];
   netOf: (part: string, pin: string) => number | undefined;
   nets: Node[][];
+  modeOf: (part: CircuitPart, pin: string) => PinMode;
 }
 
-export function graphOf(circuit: Circuit): Graph {
+export function graphOf(circuit: Circuit, uses: Uses = new Map()): Graph {
+  const modeOf: Graph["modeOf"] = (part, pin) => (runsCode(part) ? uses.get(`${part.id}.${pin}`) ?? "idle" : (part.options[pin] ?? "read") === "read" ? "read" : "drive");
   const { of, pins } = findNets(circuit);
   const nets: Node[][] = pins.map(() => []);
   const parts = circuit.parts.flatMap((part) => {
@@ -26,9 +35,9 @@ export function graphOf(circuit: Circuit): Graph {
   for (const { part, def, pins: list } of parts) for (const pin of list) {
     const ref = `${part.id}.${pin.id}`;
     const net = of.get(ref);
-    if (net !== undefined) nets[net].push({ part, def, pin, ref });
+    if (net !== undefined) nets[net].push({ part, def, pin, ref, ...(pin.role === "both" ? { mode: modeOf(part, pin.id) } : {}) });
   }
-  return { circuit, parts, netOf: (part, pin) => of.get(`${part}.${pin}`), nets };
+  return { circuit, parts, netOf: (part, pin) => of.get(`${part}.${pin}`), nets, modeOf };
 }
 
 /** Every net that can be reached from these ones by going through parts. */
@@ -51,9 +60,9 @@ export function reach(graph: Graph, from: (number | undefined)[], blocked: { par
 }
 
 /** Sources of power: batteries, USB, a bench supply, or a board fed by its own cable. */
-export const supplies = (graph: Graph) => graph.parts.flatMap(({ part, def }) => {
+export const supplies = (graph: Graph) => graph.parts.flatMap(({ part, def, pins }) => {
   if (def.plus && def.minus) return [{ part, plus: graph.netOf(part.id, def.plus), minus: graph.netOf(part.id, def.minus) }];
-  return def.group === "board" && part.options.usb === "yes" ? [{ part, plus: undefined, minus: graph.netOf(part.id, def.minus!) }] : [];
+  return def.group === "board" && part.options.usb === "yes" ? [{ part, plus: undefined, minus: pins.filter((pin) => pin.role === "minus").map((pin) => graph.netOf(part.id, pin.id)).find((net) => net !== undefined) }] : [];
 });
 
 /** Things a person or the world changes, and the two ends to try. */

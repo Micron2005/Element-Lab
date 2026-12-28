@@ -1,6 +1,7 @@
 import { partDef } from "./catalog";
 import { fits, LIMITS } from "./clean";
 import type { PartState } from "./engine";
+import { runsCode } from "./graph";
 import { freeSpot } from "./layout";
 import { findNets } from "./nets";
 import type { Circuit, CircuitPart } from "./types";
@@ -10,7 +11,7 @@ const pick = (part: CircuitPart, circuit: Circuit, live: boolean) => {
   const keep = (set: Record<string, unknown>, liveKeys: string[]) => Object.entries(set).filter(([key]) => liveKeys.includes(key) === live).sort(([a], [b]) => (a < b ? -1 : 1));
   // What a board's pins do is changed while it runs, just as code would.
   const options = [...(def?.options.filter((item) => item.live).map((item) => item.key) ?? []), ...(def?.group === "board" ? def.pins(part).map((pin) => pin.id) : [])];
-  return [part.id, part.kind, keep(part.values, def?.values.filter((item) => item.live).map((item) => item.key) ?? []), keep(part.options, options)];
+  return [part.id, part.kind, keep(part.values, def?.values.filter((item) => item.live).map((item) => item.key) ?? []), keep(part.options, options), ...(live || !runsCode(part) ? [] : [part.code ?? ""])];
 };
 /** Everything that makes it a different circuit, so it has to start again. Turning a knob or moving a part does not. */
 export const buildKey = (circuit: Circuit): string => JSON.stringify([circuit.parts.map((part) => pick(part, circuit, false)), circuit.wires.map(({ a, b }) => [a, b]), circuit.own]);
@@ -21,13 +22,15 @@ export const testKey = (circuit: Circuit): string => JSON.stringify([buildKey(ci
 export function takeFix(now: Circuit, fixed: Circuit): Circuit {
   if (!fits(fixed)) return now;
   const old = new Map(now.parts.map((part) => [part.id, part]));
-  let next: Circuit = { ...fixed, id: now.id, name: now.name, parts: fixed.parts.map((part) => { const was = old.get(part.id); return was ? { ...part, name: was.name, at: was.at, turn: was.turn } : part; }) };
+  let next: Circuit = { ...fixed, id: now.id, name: now.name, parts: fixed.parts.map((part) => { const was = old.get(part.id); return was ? { ...part, name: was.name, at: was.at, turn: was.turn, ...(was.code === undefined ? {} : { code: was.code }) } : part; }) };
   for (const part of next.parts) if (!old.has(part.id)) {
     const at = freeSpot(next, part, part.at);
     next = { ...next, parts: next.parts.map((item) => (item.id === part.id ? { ...item, at } : item)) };
   }
   return next;
 }
+/** The circuit as it is on the desk: a board does what was last put on it, not what is being typed. */
+export const asLoaded = (circuit: Circuit, loaded: ReadonlyMap<string, string>): Circuit => (circuit.parts.some(runsCode) ? { ...circuit, parts: circuit.parts.map((part) => (runsCode(part) ? { ...part, code: loaded.get(part.id) } : part)) } : circuit);
 export const hasRoom = (circuit: Circuit) => circuit.parts.length < LIMITS.parts;
 
 export type Tone = "plus" | "minus" | number;

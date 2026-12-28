@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Break, PartState } from "@/lib/circuit/engine";
-import { startLive, type Live, type Ran } from "@/lib/circuit/live";
+import { startLive, type BoardNow, type Live, type Programs, type Ran } from "@/lib/circuit/live";
 import type { Circuit } from "@/lib/circuit/types";
 import { buildKey } from "@/lib/circuit/view";
 
@@ -12,8 +12,13 @@ export interface Now {
   kept: number;
   stuck: boolean;
   fault: string;
+  /** Boards that run code, and everything each has sent so far. */
+  boards: Record<string, BoardNow>;
+  sent: Record<string, string>;
 }
-const NOTHING: Now = { t: 0, parts: {}, breaks: [], kept: 1, stuck: false, fault: "" };
+const NOTHING: Now = { t: 0, parts: {}, breaks: [], kept: 1, stuck: false, fault: "", boards: {}, sent: {} };
+/** The message window keeps the newest letters. */
+const KEEP = 20000;
 
 /** The readings, kept outside React so that only what shows them is drawn twenty times a second. */
 export interface Readings {
@@ -37,7 +42,7 @@ export const useNow = (readings: Readings): Now => useSyncExternalStore(readings
 /** Only one thing out of the readings. Drawn again only when that changes. */
 export const useReading = <T extends string | number | boolean>(readings: Readings, pick: (now: Now) => T): T => useSyncExternalStore(readings.subscribe, () => pick(readings.get()), () => pick(NOTHING));
 
-export function useLive(circuit: Circuit, going: boolean, slower: number) {
+export function useLive(circuit: Circuit, going: boolean, slower: number, programs: Programs) {
   const [store] = useState(() => new Store());
   const [again, setAgain] = useState(0);
   const live = useRef<Live | null>(null);
@@ -51,7 +56,9 @@ export function useLive(circuit: Circuit, going: boolean, slower: number) {
       if ("stuck" in ran) return store.set({ ...now, stuck: !ran.fault, fault: ran.fault ?? "" });
       // Averaged over about a second, as one slow moment is not worth a word.
       const kept = Math.min(1, ran.pace * wanted.current.slower);
-      store.set({ t: ran.t, parts: ran.parts, breaks: ran.breaks, kept: now.kept * 0.95 + kept * 0.05, stuck: false, fault: "" });
+      const talked = Object.entries(ran.boards).filter(([, board]) => board.said);
+      const sent = talked.length ? { ...now.sent, ...Object.fromEntries(talked.map(([id, board]) => [id, `${now.sent[id] ?? ""}${board.said}`.slice(-KEEP)])) } : now.sent;
+      store.set({ t: ran.t, parts: ran.parts, breaks: ran.breaks, kept: now.kept * 0.95 + kept * 0.05, stuck: false, fault: "", boards: ran.boards, sent });
     };
     try {
       live.current = startLive(heard);
@@ -74,11 +81,16 @@ export function useLive(circuit: Circuit, going: boolean, slower: number) {
     last.current = key;
     store.set(NOTHING);
     live.current?.ask({ do: "pace", speed: 1 / wanted.current.slower });
-    live.current?.ask({ do: "run", circuit });
+    live.current?.ask({ do: "run", circuit, programs });
     if (!wanted.current.going) live.current?.ask({ do: "pause" });
-  }, [circuit, again, store]);
+  }, [circuit, again, store, programs]);
   useEffect(() => { live.current?.ask({ do: "pace", speed: 1 / slower }); }, [slower]);
   useEffect(() => { live.current?.ask({ do: going ? "go" : "pause" }); }, [going]);
 
-  return { readings: store as Readings, restart: useCallback(() => setAgain((n) => n + 1), []) };
+  return {
+    readings: store as Readings, restart: useCallback(() => setAgain((n) => n + 1), []),
+    step: useCallback((part: string) => live.current?.ask({ do: "step", part }), []),
+    type: useCallback((part: string, text: string) => live.current?.ask({ do: "type", part, text }), []),
+    clear: useCallback((part: string) => { const now = store.get(); store.set({ ...now, sent: { ...now.sent, [part]: "" } }); }, [store]),
+  };
 }

@@ -1,6 +1,6 @@
 import type { PartDef } from "./catalog";
 import type { Node } from "./graph";
-import { graphOf, reach, supplies, type Graph } from "./graph";
+import { graphOf, reach, runsCode, supplies, type Graph } from "./graph";
 import { msg, type Circuit, type CircuitPart, type Finding } from "./types";
 
 const DIODES = ["diode", "schottky", "zener"];
@@ -8,7 +8,7 @@ const TRANSISTORS = ["npn", "pnp", "nmos", "pmos"];
 const CONTACTS = ["button", "switch", "relay", "tilt"];
 
 /** A pin that pushes current out or pulls it in by itself. */
-const drives = ({ part, pin }: Node) => pin.role === "out" || (pin.role === "both" && (part.options[pin.id] ?? "read") !== "read");
+const drives = ({ pin, mode }: Node) => pin.role === "out" || (pin.role === "both" && mode === "drive");
 
 /** Mistakes that can be seen from the wiring alone, before anything runs. Worst first. */
 export function checkWiring(circuit: Circuit, graph: Graph = graphOf(circuit)): Finding[] {
@@ -30,7 +30,8 @@ export function checkWiring(circuit: Circuit, graph: Graph = graphOf(circuit)): 
     const owners = [...new Map(nodes.filter(drives).map((node) => [node.part.id, node])).values()];
     // Two pins of one board can fight as well.
     const own = nodes.filter(drives);
-    if (own.length > 1) add(`fight:${net}`, "fail", "fight", { a: { part: own[0].part.id, pin: own[0].pin.id }, b: { part: own[1].part.id, pin: own[1].pin.id } }, { part: owners[0].part.id });
+    // Those of one program may well do the same thing at the same time. When they do not, far too much flows, and that is seen.
+    if (own.length > 1) add(`fight:${net}`, own.every(({ part }) => runsCode(part) && part.id === own[0].part.id) ? "warn" : "fail", "fight", { a: { part: own[0].part.id, pin: own[0].pin.id }, b: { part: own[1].part.id, pin: own[1].pin.id } }, { part: owners[0].part.id });
     const gives = nodes.filter((node) => node.pin.role === "give");
     if (gives.length > 1) add(`twoSupplies:${net}`, "warn", "twoSupplies", { a: { part: gives[0].part.id }, b: { part: gives[1].part.id } }, { part: gives[0].part.id });
     if (gives.length && own.length) add(`fight:${net}`, "fail", "fight", { a: { part: own[0].part.id, pin: own[0].pin.id }, b: { part: gives[0].part.id, pin: gives[0].pin.id } }, { part: own[0].part.id });
@@ -55,7 +56,7 @@ export function checkWiring(circuit: Circuit, graph: Graph = graphOf(circuit)): 
         else add(`loose:${part.id}.${pin.id}`, pin.role === "out" || pin.role === "pull" || pin.role === "give" ? "warn" : "fail", "loose", { pin: ref }, ref);
         continue;
       }
-      const reads = (pin.role === "in" && !pin.held && def.kind !== "npn" && def.kind !== "pnp") || (def.group === "board" && pin.role === "both" && (part.options[pin.id] ?? "read") === "read" && graph.nets[net].length > 1);
+      const reads = (pin.role === "in" && !pin.held && def.kind !== "npn" && def.kind !== "pnp") || (def.group === "board" && pin.role === "both" && graph.modeOf(part, pin.id) === "read" && graph.nets[net].length > 1);
       if (reads && !holds(graph, net, ref)) add(`floating:${part.id}.${pin.id}`, "fail", def.kind === "pmos" || graph.nets[net].some((node) => node.pin.role === "pull") ? "needsPullUp" : graph.nets[net].some((node) => CONTACTS.includes(node.def.kind)) ? "needsPull" : "floating", { pin: ref }, ref);
     }
     // A chip and a board fed by nothing, or by one side only.
@@ -116,7 +117,7 @@ function bridged(graph: Graph, net: number): boolean {
 
 /** Does something always set this input's voltage, even with every switch open? */
 function holds(graph: Graph, net: number, self: { part: string }): boolean {
-  if (graph.nets[net].some((node) => node.part.id !== self.part && (drives(node) || ["give", "minus", "plus", "set"].includes(node.pin.role)))) return true;
+  if (graph.nets[net].some((node) => node.part.id !== self.part && (drives(node) || node.mode === "pull" || ["give", "minus", "plus", "set"].includes(node.pin.role)))) return true;
   const open = reach(graph, [net], { parts: (part, def) => part.id === self.part || CONTACTS.includes(def.kind) || TRANSISTORS.includes(def.kind) || def.group === "chip" || def.group === "drive" || def.group === "board" });
-  return [...open].some((other) => other !== net && graph.nets[other].some((node) => drives(node) || ["give", "minus", "plus"].includes(node.pin.role)));
+  return [...open].some((other) => other !== net && graph.nets[other].some((node) => drives(node) || node.mode === "pull" || ["give", "minus", "plus"].includes(node.pin.role)));
 }

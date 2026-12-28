@@ -5,8 +5,10 @@ import { nice } from "@/lib/build/format";
 import { partDef, PIN_MODES, type PartDef } from "@/lib/circuit/catalog";
 import { LIMITS, patch } from "@/lib/circuit/clean";
 import { pinName, showAmount } from "@/lib/circuit/format";
+import { runsCode } from "@/lib/circuit/graph";
 import { pinOf, type Circuit, type CircuitPart, type Unit } from "@/lib/circuit/types";
 import { wireFlows } from "@/lib/circuit/view";
+import { example } from "@/lib/code/examples";
 import { atomicNumber, elementFacts, elementStructure } from "@/lib/inside/elements";
 import { exampleAtom } from "@/lib/inside/structures";
 import { Choice } from "../build/fields";
@@ -66,17 +68,18 @@ function OneWire({ circuit, names, readings, onDelete, id }: Props & { id: strin
 const Fact = ({ name, value, bad }: { name: string; value: string; bad?: boolean }) => <div className={bad ? "is-bad" : undefined}><dt>{name}</dt><dd>{value}</dd></div>;
 
 function OnePart({ circuit, names, readings, edit, onJoin, onDelete, onCopy, onOwn, part }: Props & { part: CircuitPart }) {
-  const { t } = useT();
+  const { locale, t } = useT();
   const def = partDef(part.kind, circuit.own)!;
   const [mine, setMine] = useState("");
   const [other, setOther] = useState("");
   const [inside, setInside] = useState(false);
   const pins = pinsOf(circuit, part, t);
   const value = (key: string, next: number) => edit((now) => patch(now, part.id, (item) => ({ ...item, values: { ...item.values, [key]: next } })), `${part.id}:${key}`);
-  const option = (key: string, next: string) => edit((now) => patch(now, part.id, (item) => ({ ...item, options: { ...item.options, [key]: next } })));
+  const option = (key: string, next: string) => edit((now) => patch(now, part.id, (item) => ({ ...item, options: { ...item.options, [key]: next }, ...(key === "by" && next === "code" && !item.code?.trim() ? { code: example("blink", locale) } : {}) })));
+  const coded = runsCode(part);
   const board = def.group === "board";
   const modes = new Set(pins.map((pin) => part.options[pin.id]));
-  const values = def.values.filter((item) => !board || (item.key === "angle" ? modes.has("servo") : modes.has("pwm")));
+  const values = def.values.filter((item) => !board || (!coded && (item.key === "angle" ? modes.has("servo") : modes.has("pwm"))));
   const wires = circuit.wires.filter((wire) => pinOf(wire.a)[0] === part.id || pinOf(wire.b)[0] === part.id);
   const joined = new Set(wires.flatMap((wire) => [wire.a, wire.b]));
   const programmable = pins.filter((pin) => pin.role === "both");
@@ -93,7 +96,8 @@ function OnePart({ circuit, names, readings, edit, onJoin, onDelete, onCopy, onO
           {def.options.map((item) => <OptionField key={item.key} def={item} value={part.options[item.key]} onChange={(next) => option(item.key, next)} />)}
         </div>
       )}
-      {board && (
+      {coded && <button type="button" className="button button-secondary" onClick={() => { const code = document.getElementById("circuit-code"); code?.scrollIntoView({ block: "start" }); code?.querySelector("textarea")?.focus({ preventScroll: true }); }}>{t("code.go")}</button>}
+      {board && !coded && (
         <div className="circuit-modes">
           <h3>{t("circuit.chosen.modes")}</h3>
           <p className="build-hint">{t("circuit.chosen.modesNote")}</p>
