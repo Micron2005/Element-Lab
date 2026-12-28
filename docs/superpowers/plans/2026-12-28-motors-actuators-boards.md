@@ -18,6 +18,7 @@ uses, what fails first and what would make it better. Design any circuit board, 
 
 - No starter, default size, wording or test in the app is taken from one of the owner's projects.
 - Every formula and screen is tried on at least three very different cases: something the size of a coin, something hand-sized, something car-sized.
+- Nobody has to know the trade first. Each page starts with "what do you want it to do?" and gives a working start to change, with the reason for each choice.
 - A part that only makes sense for one project is not built. What it needs is built as a general tool instead.
 - Step 0 clears what is left: the Lab page still opens on a silk glue, and its list of ready formulas starts with two silk ones.
 
@@ -64,7 +65,7 @@ Engines, car motors and anything above 60 V can be given jobs but not wired up.
 
 - **Bought motors and actuators** follow their data sheets, so they are as good as those.
 - **Library engines** follow published power curves.
-- **Home-made engines** are worked out from their sizes. A first rough trial, one rule for all with nothing adjusted, came within 20 % on turning force and
+- **Home-made engines** are worked out from their sizes. A first rough trial, one rule for all with nothing adjusted, came within 21 % on turning force and
   36 % on power for a 163 cc single, a 1.8 L four and a 6.2 L V8 (makers' figures quoted from memory, to be looked up). It left out valves and
   tuned intakes, which is where the two car engines were too low. Not good enough to ship; step 2 has to improve it.
 - **Home-made motors** are worked out from the magnets' field through the coils. A first trial of the sums ran and gave believable numbers in a few

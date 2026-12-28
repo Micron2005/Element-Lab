@@ -13,6 +13,9 @@ each of the others gets its own design first.
    - *a limit of the app*: something it does not model yet, so the answer is unknown;
    - *a fault in the app*: a bug, with a way to report it.
 4. **For any project.** What the owner describes from their own projects is an example, never the theme.
+5. **No need to know the tool.** The owner on 2026-12-28: "I have a lot of projects where I don't know how to use certain tools, and I have ideas that those
+   tools don't have." So every page can be used by someone who has never done it: say what you want to make, get a working start, change it, and
+   learn why as you go. An idea that other software can't do is a reason to build it here, not a reason to say no.
 
 ## Steps
 
