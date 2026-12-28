@@ -1,9 +1,9 @@
-import type { Change, Design, Kind, Report, Test } from "./types";
+import type { Change, Design, Report, Test, With } from "./types";
 import type { Ask, Reply } from "./worker";
 
 export interface Tester {
   test: (design: Design, test: Test) => void;
-  make: (design: Design, kind: Kind, volts: number) => void;
+  make: (design: Design, how: With, volts: number) => void;
   stop: () => void;
 }
 /** Works everything out beside the page, so the page never stops. Answers to older questions are dropped. */
@@ -23,7 +23,7 @@ export function startTester(on: { report: (design: Design, test: Test, report: R
   worker.onerror = (event) => { event.preventDefault(); on.fault(event.message || "worker"); };
   return {
     test: (design, test) => send({ id: (id += 1), do: "test", design, test }),
-    make: (design, kind, volts) => send({ id: (id += 1), do: "make", design, kind, volts }),
+    make: (design, how, volts) => send({ id: (id += 1), do: "make", design, how, volts }),
     stop: () => worker.terminate(),
   };
 }

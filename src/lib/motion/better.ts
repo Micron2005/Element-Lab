@@ -1,14 +1,20 @@
+import { tryBought } from "./bought";
 import { sizeOf } from "./engine";
-import { ENGINE, ENGINE_LIMITS, MOTOR, MOTOR_LIMITS } from "./doc";
+import { ENGINE, ENGINE_LIMITS, MOTOR, MOTOR_LIMITS, PULL_LIMITS, ROUND_LIMITS, STEP_LIMITS, SWING_LIMITS } from "./doc";
+import { boughtIdeas, pullIdeas, roundIdeas, stepIdeas, swingIdeas, type Idea } from "./ideas";
 import { needOf } from "./job";
 import { factsOf, phaseVolts, problemOf, running, safeAmps } from "./motor";
+import { geared, neat, suggestBought, suggestPull, suggestRound, suggestStep, suggestSwing, worst } from "./size";
+import { tryStep } from "./step";
 import { strains, tryEngine } from "./tryEngine";
 import { tryMotor } from "./tryMotor";
-import type { Change, Design, EngineDesign, Job, MotorDesign, Msg, Report, Test } from "./types";
+import { tryPull, trySwing } from "./tryPull";
+import { tryRound } from "./tryRound";
+import type { Change, Design, EngineDesign, Job, Kind, MotorDesign, Msg, Report, Test, With } from "./types";
 
 const TURN = Math.PI / 30;
-export const run = (design: Design, test: Test): Report => (design.kind === "motor" ? tryMotor(design, test) : tryEngine(design, test));
-const neat = (n: number) => Number(n.toPrecision(n >= 100 ? 3 : 2));
+const TRY: Record<Kind, (design: Design, test: Test) => Report> = { motor: tryMotor, round: tryRound, step: tryStep, pull: tryPull, swing: trySwing, engine: tryEngine, bought: tryBought };
+export const run = (design: Design, test: Test): Report => TRY[design.kind](design, test);
 const m = (key: string, vars?: Msg["vars"]): Msg => ({ key: `motion.better.${key}`, vars });
 const a = (n: number, u: string) => ({ n, u });
 
@@ -38,17 +44,6 @@ function suited(motor: MotorDesign, job: Job): MotorDesign {
   const now = running(motor, facts, need.torque, need.rpm * TURN, 90);
   return wound(motor, (motor.turns * 0.68 * phaseVolts(motor)) / now.volts);
 }
-/** A gear that brings a job to a speed the motor likes, from the ones that are easy to buy. */
-function geared(job: Job, low: number, high: number): Job {
-  const { rpm } = needOf({ ...job, gear: 1 });
-  if (rpm >= low && rpm <= high) return { ...job, gear: 1 };
-  const choices = [0.1, 0.2, 0.33, 0.5, 2, 3, 5, 10, 20, 30, 50, 100, 200, 300, 500, 1000];
-  const wish = Math.sqrt(low * high) / Math.max(1e-6, rpm);
-  return { ...job, gear: choices.reduce((x, y) => (Math.abs(Math.log(y / wish)) < Math.abs(Math.log(x / wish)) ? y : x)) };
-}
-
-const worst = (report: Report) => Math.max(0, ...report.findings.map((item) => (item.level === "ok" && item.used === undefined ? 0 : item.used ?? 0)));
-
 /** How far it is from good, with everything that is wrong counted, so that mending one of two faults shows. */
 const trouble = (report: Report) => report.findings.reduce((sum, item) => sum + Math.max(0, Math.log((item.used ?? 0) / 0.75 || 1)), 0);
 
@@ -119,7 +114,25 @@ export function suggestEngine(design: Design): Design {
   return best;
 }
 
-interface Idea { id: string; text: Msg; design: Design }
+/** A design made for its job alone. */
+export function make(design: Design, how: With, volts: number): Design {
+  const from = { ...design, job: { ...design.job, gear: 1 } };
+  switch (how) {
+    case "round": return suggestRound(from, volts, "brushless");
+    case "brushed": return suggestRound(from, volts, "brushed");
+    case "step": return suggestStep(from, volts);
+    case "pull": return suggestPull(from, volts, "plunger");
+    case "voice": case "hold": return suggestPull(from, volts, how);
+    case "swing": return suggestSwing(from, volts);
+    case "engine": return suggestEngine(from);
+    case "bought": return suggestBought(from);
+    default: return suggestMotor(from, volts);
+  }
+}
+/** The same way of making it as the design already has. */
+export const voltsOf = (design: Design): number => (design.kind === "engine" ? 24 : design.kind === "bought" ? design.bought.supply : design[design.kind].volts);
+export const howOf = (design: Design): With => (design.kind === "round" && design.round.drive === "brushed" ? "brushed" : design.kind === "pull" && design.pull.works !== "plunger" ? design.pull.works : design.kind);
+
 function motorIdeas(design: Design): Idea[] {
   const { motor, job } = design;
   const out: Idea[] = [];
@@ -174,16 +187,20 @@ function engineIdeas(design: Design): Idea[] {
   if (engine.cooling === "air") add("water", m("water"), { cooling: "water" });
   return out;
 }
-const inside = ({ motor, engine }: Design) =>
-  Object.entries(MOTOR_LIMITS).every(([key, [low, high]]) => { const n = motor[key as keyof MotorDesign] as number; return n >= low && n <= high; }) &&
-  Object.entries(ENGINE_LIMITS).every(([key, [low, high]]) => { const n = engine[key as keyof EngineDesign] as number; return n >= low && n <= high; });
+const LIMITS: Record<Exclude<Kind, "bought">, Partial<Record<string, [number, number]>>> = { motor: MOTOR_LIMITS, round: ROUND_LIMITS, step: STEP_LIMITS, pull: PULL_LIMITS, swing: SWING_LIMITS, engine: ENGINE_LIMITS };
+const inside = (design: Design) => {
+  if (design.kind === "bought") return true;
+  const own = design[design.kind] as unknown as Record<string, number>;
+  return Object.entries(LIMITS[design.kind]).every(([key, range]) => own[key] >= range![0] && own[key] <= range![1]);
+};
+const IDEAS: Record<Kind, (design: Design, failing: boolean) => Idea[]> = { motor: motorIdeas, engine: engineIdeas, round: roundIdeas, step: stepIdeas, pull: pullIdeas, swing: swingIdeas, bought: boughtIdeas };
 
 const RANK = { fail: 2, unknown: 1, warn: 1, pass: 0 };
-/** Power drawn, or engine size where that is not worked out: what a better design uses less of. */
+/** Power drawn, or the size where that is not worked out: what a better design uses less of. */
 const cost = (design: Design, report: Report) => {
-  const take = report.numbers.find((item) => item.label.key === "motion.num.takes" || item.label.key === "motion.num.fuel");
-  const n = take ? (take.value.vars!.n as { n: number }).n : sizeOf({ ...design.engine, bore: design.engine.bore / 1000, stroke: design.engine.stroke / 1000 });
-  return n;
+  const take = ["average", "takes", "fuel", "weightAll"].map((id) => report.numbers.find((item) => item.label.key === `motion.num.${id}`)).find(Boolean);
+  if (take) return (take.value.vars!.n as { n: number }).n;
+  return design.kind === "engine" ? sizeOf({ ...design.engine, bore: design.engine.bore / 1000, stroke: design.engine.stroke / 1000 }) : 1;
 };
 /**
  * Changes that were tried and came out better: they make a failing design pass or come closer, or a good one use clearly less power.
@@ -193,7 +210,7 @@ export function* better(design: Design, test: Test): Generator<null, Change[], v
   if (test === "most") return [];
   const first = run(design, test);
   const failing = first.verdict === "fail" || first.verdict === "warn";
-  const ideas = (from: Design) => (from.kind === "motor" ? motorIdeas(from) : engineIdeas(from)).filter((idea) => inside(idea.design));
+  const ideas = (from: Design) => IDEAS[from.kind](from, failing).filter((idea) => inside(idea.design));
   const rate = (at: Design, report: Report) => (failing ? RANK[report.verdict] * 100 + Math.min(90, trouble(report)) : cost(at, report));
   const was = rate(design, first);
   // Mending a jam by making the motor too weak for its job would be no help.

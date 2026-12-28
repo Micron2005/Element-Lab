@@ -7,6 +7,7 @@ import { betaEn } from "./messages/beta";
 import { buildEn } from "./messages/build";
 import { circuitEn } from "./messages/circuit";
 import { motionEn } from "./messages/motion";
+import { motionPartsEn } from "./messages/motionParts";
 import { codeEn } from "./messages/code";
 import { insideEn } from "./messages/inside";
 
@@ -17,7 +18,7 @@ export const en = {
   "meta.bench": "Experiment Bench",
   "meta.build": "Build",
   "meta.circuits": "Circuits",
-  "meta.motors": "Motors & engines",
+  "meta.motors": "Motors & actuators",
   "meta.play": "Play",
   "meta.elements": "Elements",
   "meta.lab": "Formula lab",
@@ -69,9 +70,9 @@ export const en = {
   "home.circuitsLabel": "WIRE & TEST",
   "home.circuitsCopy": "Join virtual batteries, motors, chips and sensors, press the buttons, and find out why it works or burns.",
   "home.circuitsAction": "Start wiring",
-  "home.motorsTitle": "Motors & engines",
+  "home.motorsTitle": "Motors & actuators",
   "home.motorsLabel": "MAKE & TEST",
-  "home.motorsCopy": "Make your own motor or engine for any job. Run it, jam it, and see what breaks first and what would make it better.",
+  "home.motorsCopy": "Make your own motor, engine or actuator for any job, or pick a real one. Run it, jam it, and see what breaks first and what would make it better.",
   "home.motorsAction": "Make a motor",
   "home.labTitle": "Formula lab",
   "home.labLabel": "MATERIALS & ENGINEERING",
@@ -802,6 +803,7 @@ export const en = {
   ...buildEn,
   ...circuitEn,
   ...motionEn,
+  ...motionPartsEn,
   ...codeEn,
 } as const;
 

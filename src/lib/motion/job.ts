@@ -44,10 +44,15 @@ export function needOf(job: Job, own = 0): Need {
     // Through a screw: each turn moves it on by one thread.
     const speed = job.kind === "hold" ? 0 : job.travel / job.within;
     rpm = (speed / job.screw) * 60;
-    torque = (job.force * job.screw) / 1000 / (2 * Math.PI) / SCREW_KEEPS;
+    const turned = (force: number) => (force * job.screw) / 1000 / (2 * Math.PI) / SCREW_KEEPS;
+    torque = turned(job.force);
     const { moving } = job.kind === "hold" ? { moving: 1 } : shares(job);
+    // The first quarter of the way is for getting up to speed, the load and the motor itself.
+    const quarter = job.within / 4;
+    const load = turned((job.moveKg * speed) / 1000 / quarter) / job.gear / keeps;
+    const mine = (own * rpm * job.gear * Math.PI) / 30 / quarter;
     const at = { rpm: rpm * job.gear, torque: torque / job.gear / keeps };
-    return { out: { rpm, torque }, ...at, watts: (job.force * speed) / 1000, long: { rpm: at.rpm * moving, torque: at.torque * Math.sqrt(moving) } };
+    return { out: { rpm, torque }, rpm: at.rpm, torque: at.torque + load + mine, watts: (job.force * speed) / 1000, long: { rpm: at.rpm * moving, torque: Math.hypot(at.torque, (load + mine) / Math.SQRT2) * Math.sqrt(moving) } };
   }
   if (job.kind === "lift") {
     const radius = job.drum / 2000;

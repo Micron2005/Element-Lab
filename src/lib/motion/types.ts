@@ -39,7 +39,7 @@ export interface MotorDesign {
   limit: number;
   cooling: "still" | "open" | "fan" | "metal";
 }
-export type Grade = "N35" | "N42" | "N52" | "SmCo" | "ferrite";
+export type Grade = "N35" | "N42" | "N42SH" | "N52" | "SmCo" | "ferrite";
 
 /** Sizes in millimetres, boost in bar above the air outside. */
 export interface EngineDesign {
@@ -101,6 +101,8 @@ export interface Job {
 export type JobKind = Job["kind"];
 export const KINDS = ["round", "motor", "step", "pull", "swing", "engine", "bought"] as const;
 export type Kind = (typeof KINDS)[number];
+/** What to make it with, as asked on the first screen: a kind, or one way of making that kind. */
+export type With = Kind | "brushed" | "voice" | "hold";
 export interface Design {
   id: string;
   name: string;

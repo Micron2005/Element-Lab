@@ -76,8 +76,11 @@ export interface PullFacts {
 const OHMS: Record<Metal, number> = { copper: 1, aluminium: 1.64 };
 const KILOS: Record<Metal, number> = { copper: 8960, aluminium: 2700 };
 const JOULES: Record<Metal, number> = { copper: 385, aluminium: 897 };
-/** Paint, plating and roughness keep steel from truly touching steel. */
-const TOUCH = 0.05e-3;
+/**
+ * Paint, plating, roughness and faces that are not quite square keep steel from truly touching steel. This, the looseness of the sleeve,
+ * the depth of the seat, the reach of a cone and the leak to the case were set on three sizes of bought solenoid and then checked on three others.
+ */
+const TOUCH = 0.2e-3;
 const mm = 1e-3;
 
 /** Where the steel is and what room it leaves for the coil. */
@@ -141,7 +144,7 @@ function iron(d: PullDesign): PullFacts {
   const metal = (Math.PI / 4) * (d.wire * mm) ** 2;
   const metres = d.turns * Math.PI * (s.coilIn + s.coilOut) * mm;
   // Magnetism that takes the short way from the core to the case, for each metre of coil.
-  const leak = (2 * Math.PI * MU0) / Math.log((s.coilOut * mm) / r);
+  const leak = (1.2 * (2 * Math.PI * MU0)) / Math.log((s.coilOut * mm) / r);
   const rim = Math.PI * ((d.out / 2) ** 2 - s.coilOut ** 2) * mm * mm;
   const holds = d.works === "hold";
   /** How easily magnetism crosses the air between the two faces. */
@@ -150,16 +153,16 @@ function iron(d: PullDesign): PullFacts {
     if (holds) { const [inner, outer] = [area / x + 1.63 * r + 2 * r * Math.log(1 + r / x), rim / x + 2 * 1.63 * s.coilOut * mm]; return (MU0 * inner * outer) / (inner + outer); }
     const round = 1.63 * r + 2 * r * Math.log(1 + r / x);
     if (d.face === "flat") return MU0 * (area / x + round);
-    // A cone of 60 degrees reaches into its seat: ring by ring, the way between the two slanted faces is half of the way still to go.
+    // A cone of 60 degrees reaches into its seat: the way between the two slanted faces is less than half of the way still to go.
     const tip = r / Math.tan(Math.PI / 6);
     const into = Math.max(0, 1 - x / tip);
     // What is no longer inside the seat faces it from further off.
-    const slanted = (area * into ** 2 * 2) / (x * 0.5) + (area * (1 - into ** 2)) / x;
+    const slanted = (area * into ** 2 * 2) / (x * 0.4) + (area * (1 - into ** 2)) / x;
     return MU0 * (slanted + round);
   };
   // The plunger slides through the end of the case in a thin sleeve. A magnet's core is one piece with its base.
-  const slide = holds ? Infinity : (MU0 * Math.PI * d.core * mm * s.end * mm) / ((0.1 + 0.004 * d.core) * mm);
-  const foot = holds ? tall : 0.35 * tall;
+  const slide = holds ? Infinity : (MU0 * Math.PI * d.core * mm * s.end * mm) / (1.6 * (0.1 + 0.004 * d.core) * mm);
+  const foot = holds ? tall : 0.12 * tall;
   interface Link { long: number; iron: boolean }
   const state = (x: number, amps: number) => {
     const density = (d.turns * Math.abs(amps)) / tall;

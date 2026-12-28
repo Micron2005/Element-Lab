@@ -2,11 +2,12 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { download, fileName } from "@/lib/download";
-import { cleanDesign, emptyDesign, newId } from "@/lib/motion/doc";
+import { howOf, voltsOf } from "@/lib/motion/better";
+import { cleanDesign, emptyDesign, newId, slim, startOf } from "@/lib/motion/doc";
 import { makeSay } from "@/lib/motion/format";
 import { startTester, type Tester } from "@/lib/motion/live";
 import { fromFile, MOTION_KEY, MOTION_OPEN_KEY, motions, toFile } from "@/lib/motion/store";
-import type { Change, Design, Job, Kind, Report, Test } from "@/lib/motion/types";
+import type { Change, Design, Job, Report, Test, With } from "@/lib/motion/types";
 import { decodeShare, readShareHash, type SharePayload } from "@/lib/share";
 import { change, deviceShelf, redo, startHistory, undo, type History, type SaveResult } from "@/lib/shelf";
 import { useT } from "../LocaleProvider";
@@ -44,7 +45,7 @@ function safeSave(design: Design): SaveResult {
   }
 }
 /** What the answer depends on: everything but the name. */
-const keyOf = (design: Design, test: Test) => JSON.stringify([test, design.kind, design.kind === "motor" ? design.motor : design.engine, design.job]);
+const keyOf = (design: Design, test: Test) => JSON.stringify([test, design.kind, design[design.kind], design.job]);
 
 export default function MotionDesk() {
   const { locale, t } = useT();
@@ -148,12 +149,12 @@ export default function MotionDesk() {
   }, []);
 
   const otherVersion = useMemo(() => (theirs && design && JSON.stringify(theirs) !== JSON.stringify(cleanDesign(design)) ? theirs : null), [theirs, design]);
-  const share = useCallback((): SharePayload => ({ v: 1, kind: "motion", motion: latest.current.design ?? emptyDesign("", "motor") }), []);
-  function make(job: Job, kind: Kind, volts: number, name: string) {
+  const share = useCallback((): SharePayload => ({ v: 1, kind: "motion", motion: slim(latest.current.design ?? emptyDesign("", "motor")) }), []);
+  function make(job: Job, how: With, volts: number, name: string) {
     if (!tester.current) return;
     setMaking(true);
     setFault("");
-    tester.current.make({ ...emptyDesign(name, kind), job }, kind, volts);
+    tester.current.make({ ...startOf(name, how, job), job }, how, volts);
   }
   // An answer to another question is not shown while this one is worked out. An old answer to this one is, dimmed.
   const answer = found && key && found.key.split(",{")[0] === key.split(",{")[0] ? found : null;
@@ -183,7 +184,7 @@ export default function MotionDesk() {
       )}
       {fault && <p className="build-problem build-problem-box" role="alert">{t("motion.fault", { detail: fault })}</p>}
 
-      {!design ? <StartForm making={making} onMake={make} onOwn={(kind) => openDesign(emptyDesign(t("motion.untitled"), kind))} /> : (
+      {!design ? <StartForm making={making} onMake={make} onOwn={(how, job) => openDesign(startOf(t("motion.untitled"), how, job))} onOpen={openDesign} /> : (
         <>
           <div className="build-bar">
             <div className="build-field build-bar-name">
@@ -199,7 +200,7 @@ export default function MotionDesk() {
             <Panels design={design} edit={edit} open={group} onOpen={setGroup} />
           </div>
           <MotionTests design={design} test={test} onTest={setTest} report={answer?.report ?? null} current={answer?.key === key} changes={answer?.changes ?? null} say={say}
-            making={making} onResize={() => { setMaking(true); tester.current?.make(design, design.kind, design.motor.volts); }}
+            making={making} onResize={() => { setMaking(true); tester.current?.make(design, howOf(design), voltsOf(design)); }}
             onChange={(next) => edit((now) => ({ ...next, id: now.id, name: now.name }))} />
         </>
       )}

@@ -5,7 +5,8 @@ import { a, m, row } from "./turner";
 import type { Design, Report, Test } from "./types";
 
 const STANDS = 130;
-export const pullOff = (d: PullDesign) => (d.works === "voice" ? 0.2 : 0.35);
+/** How far off it was for real ones, see the trial in the plan: 5 lifting magnets, 11 loudspeaker coils, solenoids of 7 sizes. */
+export const pullOff = (d: PullDesign) => ({ voice: 0.2, plunger: 0.35, hold: 0.45 })[d.works];
 
 /** The electric half of any coil that moves something: current, heat, and what is safe. */
 function coilSide(volts: number, limit: number, ohms: number, coil: Store, body: Store | null) {
@@ -80,6 +81,7 @@ export function pullMover(d: PullDesign): Mover {
     problem: facts.problem, unit: "N", far: hold ? 0 : d.stroke, force: facts.problem ? () => 0 : hold ? (left) => facts.force(left, side.warm) : force,
     back: voice ? "itself" : spring > 0 ? "spring" : "nothing",
     go: (stroke) => {
+      if (hold) return { there: 0, home: 0 };
       if (stroke.way > d.stroke * 1.0001 || facts.problem) return { there: null, home: null };
       const there = travel(d, facts.ohms * hotter(60), (left, amps) => facts.force(at(left), amps), (left, amps) => facts.linked(at(left), amps), stroke, facts.movingKg, () => spring, side.first);
       if (voice) return { there, home: there };

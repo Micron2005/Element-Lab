@@ -57,6 +57,141 @@ Circuit test failed
 `.trim().split("\n");
 
 const STATIC_ALLOWLIST = new Set(`
+28BYJ-48 5 V geared stepper (Kiatronics)
+BMW i3 drive motor
+Caterpillar 3406C marine, E rating 580 bhp
+Caterpillar C7.1 marine, E rating 500 bhp
+Festo DMSP-10 fluidic muscle (RM-CM ends)
+Ledex B14HD-L magnetic latching box frame, conical plunger, X56 coil
+Ledex B22-L-254-M-36 magnetic latching box frame, 60 deg conical plunger
+Shenzhen Zonhen ZHO-0420S-05A4.5 (SparkFun ROB-11015)
+VW/Audi 2.0 TDI EA288 (engine code CRUA)
+VW/SEAT 1.8 TFSI 16V (engine code BYT)
+28BYJ-48 5 V geared stepper (Kiatronics)
+BMW i3 drive motor
+Caterpillar 3406C marine, E rating 580 bhp
+Caterpillar C7.1 marine, E rating 500 bhp
+Festo DMSP-10 fluidic muscle (RM-CM ends)
+Ledex B14HD-L magnetic latching box frame, conical plunger, X56 coil
+Ledex B22-L-254-M-36 magnetic latching box frame, 60 deg conical plunger
+Shenzhen Zonhen ZHO-0420S-05A4.5 (SparkFun ROB-11015)
+VW/Audi 2.0 TDI EA288 (engine code CRUA)
+VW/SEAT 1.8 TFSI 16V (engine code BYT)
+28BYJ-48 5 V geared stepper (Kiatronics)
+BMW i3 drive motor
+Caterpillar 3406C marine, E rating 580 bhp
+Caterpillar C7.1 marine, E rating 500 bhp
+Festo DMSP-10 fluidic muscle (RM-CM ends)
+Ledex B14HD-L magnetic latching box frame, conical plunger, X56 coil
+Ledex B22-L-254-M-36 magnetic latching box frame, 60 deg conical plunger
+Shenzhen Zonhen ZHO-0420S-05A4.5 (SparkFun ROB-11015)
+VW/Audi 2.0 TDI EA288 (engine code CRUA)
+VW/SEAT 1.8 TFSI 16V (engine code BYT)
+28BYJ-48 5 V geared stepper (Kiatronics)
+BMW i3 drive motor
+Caterpillar 3406C marine, E rating 580 bhp
+Caterpillar C7.1 marine, E rating 500 bhp
+Festo DMSP-10 fluidic muscle (RM-CM ends)
+Ledex B14HD-L magnetic latching box frame, conical plunger, X56 coil
+Ledex B22-L-254-M-36 magnetic latching box frame, 60 deg conical plunger
+Shenzhen Zonhen ZHO-0420S-05A4.5 (SparkFun ROB-11015)
+VW/Audi 2.0 TDI EA288 (engine code CRUA)
+VW/SEAT 1.8 TFSI 16V (engine code BYT)
+28BYJ-48 5 V geared stepper (Kiatronics)
+BMW i3 drive motor
+Caterpillar 3406C marine, E rating 580 bhp
+Caterpillar C7.1 marine, E rating 500 bhp
+Festo DMSP-10 fluidic muscle (RM-CM ends)
+Ledex B14HD-L magnetic latching box frame, conical plunger, X56 coil
+Ledex B22-L-254-M-36 magnetic latching box frame, 60 deg conical plunger
+Shenzhen Zonhen ZHO-0420S-05A4.5 (SparkFun ROB-11015)
+VW/Audi 2.0 TDI EA288 (engine code CRUA)
+VW/SEAT 1.8 TFSI 16V (engine code BYT)
+28BYJ-48 5 V geared stepper (Kiatronics)
+BMW i3 drive motor
+Caterpillar 3406C marine, E rating 580 bhp
+Caterpillar C7.1 marine, E rating 500 bhp
+Festo DMSP-10 fluidic muscle (RM-CM ends)
+Ledex B14HD-L magnetic latching box frame, conical plunger, X56 coil
+Ledex B22-L-254-M-36 magnetic latching box frame, 60 deg conical plunger
+Shenzhen Zonhen ZHO-0420S-05A4.5 (SparkFun ROB-11015)
+VW/Audi 2.0 TDI EA288 (engine code CRUA)
+VW/SEAT 1.8 TFSI 16V (engine code BYT)
+28BYJ-48 5 V geared stepper (Kiatronics)
+ATO FY86EL400A NEMA 34
+Actuonix L12-50-100-12 (50 mm, 100:1, 12 V)
+Actuonix PQ12-63-12 (20 mm, 63:1, 12 V)
+Adafruit 413 large push-pull solenoid
+Adafruit TT gearbox motor 1:48 (#3777)
+Audi 2.0 l 5V (engine code ALT)
+A·t
+BMW i3 drive motor
+Cambridge Technology 6240H galvanometer scanner
+Caterpillar 3406C marine, E rating 580 bhp
+Caterpillar C7.1 marine, E rating 500 bhp
+Chevrolet Performance LS3 6.2 l V8 crate engine
+Cummins R2.8 turbo diesel crate engine
+DFRobot FIT0489-C worm gear motor
+DLE-20 petrol model aircraft engine
+DSServo DS3235 35 kg servo (270°)
+Dynalloy Flexinol actuator wire 0.127 mm (0.005 in)
+Dynalloy Flexinol actuator wire 0.254 mm (0.010 in)
+Dynalloy Flexinol actuator wire 0.508 mm (0.020 in)
+Eclipse Magnetics M52172/12VDC energise-to-hold, 25 mm
+Eclipse Magnetics M52176/12VDC energise-to-hold, 65 mm
+FEETECH FS90 micro servo
+FEETECH FS90R continuous rotation servo
+Festo DMSP-10 fluidic muscle (RM-CM ends)
+Festo DMSP-20-100N-RM-CM fluidic muscle
+Festo DSBC-63-250-PPSA-N3 ISO 15552 cylinder
+Festo DSNU-20-100-PPS-A round cylinder
+H2W NCC05-18-060-2X moving-coil voice coil
+H2W NCM02-05-005-4JB moving-magnet voice coil
+H2W TMR-060-45-100-2V limited-angle torque motor
+Hitec HS-422 standard servo
+Hobbywater 6374 140KV sealed motor
+Honda GCV170 lawn mower engine
+Hydrokit double-acting cylinder 16/25, stroke 100
+Ledex B14HD-L magnetic latching box frame, conical plunger, X56 coil
+Ledex B22-L-254-M-36 magnetic latching box frame, 60 deg conical plunger
+Ledex Low Profile Size 5EC, 129415-027 coil
+Ledex rotary solenoid Size 1E, 45 deg, 030 coil
+Ledex rotary solenoid Size 6S, 45 deg, 024 coil
+Mabuchi FA-130RA-18100
+Mabuchi FK-180SH-14180
+Mabuchi RS-540SH-5045
+Nissan Leaf 2012 drive motor
+Nissan Leaf 2017 drive motor (EM57, 40 kWh car)
+Novanta IMS LM17A200A NEMA 17 linear stepper, screw A
+O.S. Engines 95AX glow engine
+ODrive BotWheel hub motor
+ODrive D6374 150KV
+PI PICMA Bender PL140.10
+PI PICMA stack P-885.91
+Pololu 150:1 Micro Metal Gearmotor HPCB 12V (#3042)
+Pololu 30:1 Metal Gearmotor 37Dx68L 12V with encoder (#4752)
+Precision Microdrives 304-016.002 cylinder vibration motor
+Precision Microdrives 310-103 coin vibration motor
+Prince PMC-5624 Royal welded cylinder, 4 x 24 in
+Progressive Automations PA-01, 6 in stroke, 112 lb, 12 V
+SOYO SY20STH30-0604A NEMA 8 (Pololu #1204)
+SOYO SY42STH38-1684A NEMA 17 (Pololu #2267)
+SOYO SY57STH76-2804A NEMA 23 (Pololu #1478)
+ServoCity 638286 HD precision planetary gearmotor
+Shenzhen Zonhen ZHO-0420S-05A4.5 (SparkFun ROB-11015)
+StepperOnline 17HS19-2004S1 NEMA 17
+VW/Audi 2.0 TDI EA288 (engine code CRUA)
+VW/SEAT 1.8 TFSI 16V (engine code BYT)
+Yamaha CP2 (MT-07, 2025)
+https://archive.org/download/BMWTechnicalTrainingDocuments/ST1403a%20I1%20Complete%20Vehicle/20140404_BMW.pdf
+https://cdn.sparkfun.com/datasheets/Robotics/ZHO-0420S-05A4.5%20SPECIFICATION.pdf
+https://media.digikey.com/pdf/Data%20Sheets/DFRobot%20PDFs/FIT0489-C_Web.pdf
+https://mm.digikey.com/Volume0/opasdata/d220001/medias/docus/7121/m52171%20all%20versions.pdf
+https://neurophysics.ucsd.edu/Manuals/Cambridge/Cambridge%20Technology%20Model%206240H%20Galvanometer%20Optical%20Scanner.pdf
+https://www.acomee.com.mx/catalogos/catalogosp/PRINCE-MANUFACTURING%20CYLINDERS,%20VALVES,%20PUPMS%20AND%20MOTORS.pdf
+iFlight iPower GM4108H-120T gimbal motor
+mN·m/A
+maxon RE 40 148867 (24 V, 150 W)
 .circuit.json
 .motion.json
 ./testWorker.ts

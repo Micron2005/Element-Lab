@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { better, run, suggestEngine, suggestMotor } from "./better";
+import { better, make, run } from "./better";
 import { cleanDesign, emptyDesign, ENGINE, JOB, MOTOR } from "./doc";
 import { EXAMPLES } from "./examples";
-import { enginePieces, motorPieces } from "./mesh";
+import { lookOf } from "./look";
 import { type Change, type Design, type EngineDesign, type Job, type MotorDesign, type Test } from "./types";
 
 const design = (kind: Design["kind"], parts: { motor?: Partial<MotorDesign>; engine?: Partial<EngineDesign>; job?: Partial<Job> } = {}): Design => ({ ...emptyDesign("x", kind), motor: { ...MOTOR, ...parts.motor }, engine: { ...ENGINE, ...parts.engine }, job: { ...JOB, ...parts.job } });
@@ -10,8 +10,7 @@ const kept = new Map<string, Design>();
 const made = (id: string): Design => {
   if (kept.has(id)) return kept.get(id)!;
   const item = EXAMPLES.find((one) => one.id === id)!;
-  const from = { ...emptyDesign(id, item.kind), job: item.job };
-  const start = item.kind === "motor" ? suggestMotor(from, item.volts) : suggestEngine(from);
+  const start = make({ ...emptyDesign(id, "round"), job: item.job }, item.how, item.volts);
   kept.set(id, start);
   return start;
 };
@@ -23,7 +22,7 @@ describe("a start from nothing but a job", () => {
     const report = run(start, "job");
     expect(report.verdict).toBe("pass");
     expect(cleanDesign(start)).toEqual(start);
-    const pieces = start.kind === "motor" ? motorPieces(start.motor, 0) : enginePieces(start.engine).pieces;
+    const { pieces } = lookOf(start, 0)!;
     for (const { mesh } of pieces) expect([...mesh.points].every(Number.isFinite) && mesh.triangles.length > 0).toBe(true);
     // Flat out on a stand nothing else may give way before the job's own speed.
     expect(run(start, "most").curve.length).toBeGreaterThan(20);

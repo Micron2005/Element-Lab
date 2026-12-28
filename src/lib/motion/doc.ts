@@ -2,14 +2,14 @@ import { blank, cleanBought, jobsFor } from "./bought";
 import type { PullDesign, SwingDesign } from "./pull";
 import type { RoundDesign } from "./round";
 import type { StepDesign } from "./step";
-import { type Design, type EngineDesign, type Job, type Kind, KINDS, type MotorDesign } from "./types";
+import { type Design, type EngineDesign, type Job, type Kind, KINDS, type MotorDesign, type With } from "./types";
 
 export const MOTOR: MotorDesign = {
   coils: "wire", out: 90, hole: 34, count: 9, poles: 12, magnet: "disc", magnetOut: 84, magnetHole: 52, cover: 0.8, grade: "N42", thick: 5, sides: 2, steel: true, gap: 1,
   turns: 40, wire: 0.6, strands: 6, tall: 6, layers: 4, track: 0.3, space: 0.2, copper: 70, board: 1.6, volts: 24, limit: 0, cooling: "open",
 };
 export const ROUND: RoundDesign = {
-  drive: "brushless", magnets: "outside", iron: 50, hole: 20, shell: 80, long: 20, slots: 12, poles: 14, tooth: 5, yoke: 3.5, gap: 0.5, thick: 3, cover: 0.85, grade: "N42", sheet: 0.35,
+  drive: "brushless", magnets: "outside", iron: 50, hole: 20, shell: 80, long: 20, slots: 12, poles: 14, tooth: 5, yoke: 3.5, gap: 0.5, thick: 3, cover: 0.85, grade: "N42SH", sheet: 0.35,
   turns: 20, wire: 0.7, strands: 1, join: "star", brush: "carbon", volts: 24, limit: 0, cooling: "open",
 };
 export const BRUSHED: RoundDesign = { ...ROUND, drive: "brushed", iron: 24, hole: 4, shell: 40, long: 25, slots: 5, poles: 2, tooth: 4, yoke: 3.6, gap: 0.6, thick: 4, cover: 0.75, grade: "ferrite", sheet: 0.5, turns: 40, wire: 0.45, volts: 12 };
@@ -28,6 +28,14 @@ export const JOB: Job = {
 };
 export const newId = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
 export const emptyDesign = (name: string, kind: Kind): Design => fitJob({ id: newId(), name, kind, motor: { ...MOTOR }, round: { ...ROUND }, step: { ...STEP }, pull: { ...PULL }, swing: { ...SWING }, bought: blank("brushed"), engine: { ...ENGINE }, job: { ...JOB } });
+/** An untouched one of any sort, to type sizes into. */
+export function startOf(name: string, how: With, job: Job = JOB): Design {
+  const kind: Kind = how === "brushed" ? "round" : how === "voice" || how === "hold" ? "pull" : how;
+  const design = { ...emptyDesign(name, kind), job: { ...job } };
+  if (how === "brushed") design.round = { ...BRUSHED };
+  if (how === "voice" || how === "hold") design.pull = { ...(how === "voice" ? VOICE : HOLD) };
+  return fitJob(design);
+}
 /** Gives it a job it can do, when the one it has makes no sense for this kind. */
 export function fitJob(design: Design): Design {
   const jobs = jobsFor(design);
@@ -57,7 +65,7 @@ export const JOB_LIMITS: Limits<Job> = {
   force: [0, 1e6], travel: [0.001, 10000], moveKg: [0, 100000], screw: [0.1, 200], angle: [0.1, 3600], armKg: [0, 10000], arm: [0, 10000], rub: [0, 10000], within: [0.0005, 600], often: [0.001, 20000], keep: [0, 3600], apart: [0, 50],
 };
 const CHOICES: Record<string, readonly unknown[]> = {
-  coils: ["wire", "board"], magnet: ["arc", "disc", "block"], grade: ["N35", "N42", "N52", "SmCo", "ferrite"], sides: [1, 2], cooling: ["still", "open", "fan", "metal", "air", "water"],
+  coils: ["wire", "board"], magnet: ["arc", "disc", "block"], grade: ["N35", "N42", "N42SH", "N52", "SmCo", "ferrite"], sides: [1, 2], cooling: ["still", "open", "fan", "metal", "air", "water"],
   strokes: [2, 4], fuel: ["petrol", "diesel", "glow"], valves: [2, 4], breathing: ["small", "simple", "good", "tuned"], block: ["iron", "aluminium", "steel"], rodOf: ["steel", "aluminium"], kind: ["spin", "lift", "drive", "push", "turn", "hold"],
   drive: ["brushless", "brushed"], magnets: ["outside", "inside"], join: ["star", "delta"], brush: ["metal", "carbon"], steps: [200, 400], works: ["plunger", "voice", "hold"], face: ["flat", "cone"], metal: ["copper", "aluminium"],
 };

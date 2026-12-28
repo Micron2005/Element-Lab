@@ -1,6 +1,6 @@
 import type { Warmth } from "./heat";
 import { armOf } from "./job";
-import { a, cannot, HEAT_OFF, heatUsed, level, m, outside, row, sumUp, time } from "./turner";
+import { a, cannot, HEAT_OFF, heatUsed, level, m, meant, outside, row, sumUp, time } from "./turner";
 import type { Design, Finding, Msg, Report, Test } from "./types";
 
 /** What it moves: a steady force against it (newtons or newton metres), a weight to speed up (kg or kg m²) and how far (mm or degrees). */
@@ -13,6 +13,8 @@ export interface Mover {
   far: number;
   /** Force with this much of its way still to go, at rest, with full supply. */
   force: (left: number) => number;
+  /** A job shorter than its way uses the first part of it. The others are set so that they arrive at the end, where a coil is strongest. */
+  fromStart?: true;
   /** What brings it back: itself, a spring in it, or nothing. */
   back: "itself" | "spring" | "nothing";
   /** Seconds there and back, or null when it never arrives. */
@@ -77,11 +79,12 @@ export function tryMover(mover: Mover, { job }: Pick<Design, "job">, test: Test)
   const reach = stroke.way / Math.max(1e-9, far);
   if (!holds) findings.push({ id: "reach", used: reach > 1.0001 ? reach : Math.min(1, reach) * 0.5, level: reach > 1.0001 ? "fail" : "ok", text: m(reach > 1.0001 ? "find.reachNo" : "find.reach", { far: a(far, place) }) });
   // The weakest place of the way decides.
-  const spots = holds ? [stroke.way] : Array.from({ length: 21 }, (_, k) => (Math.min(far, stroke.way) * k) / 20);
+  const last = mover.fromStart ? Math.max(0, far - stroke.way) : 0;
+  const spots = holds ? [stroke.way] : Array.from({ length: 21 }, (_, k) => last + (Math.min(far, stroke.way) * k) / 20);
   const weakest = spots.reduce((x, y) => (mover.force(y) < mover.force(x) ? y : x));
   const has = mover.force(weakest);
   const force = stroke.load / Math.max(1e-12, has);
-  if (has <= 0 || stroke.load > 0) findings.push({ id: "force", used: Math.min(99, has <= 0 ? 99 : force), level: has <= 0 ? "fail" : level(force, off), text: m(force > 1 || has <= 0 ? "find.pushLow" : "find.push", { need: a(stroke.load, unit), has: a(Math.max(0, has), unit), left: a(weakest, place) }) });
+  if (has <= 0 || stroke.load > 0) findings.push({ id: "force", used: Math.min(99, has <= 0 ? 99 : force), level: has <= 0 ? "fail" : level(force, off), text: m(`find.push${force > 1 || has <= 0 ? "Low" : ""}${weakest === 0 ? "All" : ""}`, { need: a(stroke.load, unit), has: a(Math.max(0, has), unit), left: a(weakest, place) }) });
   const go = holds ? { there: 0, home: 0 } : mover.go(stroke);
   const round = 60 / job.often;
   if (!holds) {
@@ -114,12 +117,12 @@ export function tryMover(mover: Mover, { job }: Pick<Design, "job">, test: Test)
   findings.push(...mover.extra(stroke, job));
   const average = electric ? electric.takes * moving + electric.holds * kept : 0;
   return {
-    ...base, findings, need: { rpm: stroke.way, torque: stroke.load }, ...sumUp(findings),
+    ...base, findings, need: { rpm: mover.fromStart ? last : Math.min(far, stroke.way), torque: stroke.load }, ...sumUp(findings),
     numbers: [
       row("needs", stroke.load, unit), row("weakest", Math.max(0, has), unit), ...(!holds && go.there !== null ? [row("there", go.there, "s")] : []),
       ...(electric ? [row("takesOn", holds ? electric.holds : electric.takes, "W"), row("average", average, "W"), row("supply", (holds ? electric.holds : electric.takes) / electric.volts, "A")] : []),
       ...(mover.uses?.(stroke, job) ?? []), ...(warm ? [row("end", warm.at, "°C")] : []),
-    ].filter((item) => Number.isFinite((item.value.vars!.n as { n: number }).n)),
+    ].filter(meant),
   };
 }
 export { outside };

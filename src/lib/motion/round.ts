@@ -73,6 +73,8 @@ export const slotDeep = (d: RoundDesign) => (outsideOf(d) ? (d.iron - d.hole) / 
 export const outsideOf = (d: RoundDesign) => d.drive === "brushed" || d.magnets === "outside";
 const lip = (d: RoundDesign) => Math.max(0.2, Math.min(0.3 * d.tooth, 0.2 * slotDeep(d)));
 
+/** Thickness of the shoe at the face of a tooth, and how many teeth a coil goes around. */
+export const windowOf = (d: RoundDesign) => ({ lip: lip(d), span: d.drive === "brushed" ? Math.max(1, Math.floor(d.slots / d.poles)) : windFactor(d.slots, d.poles).span });
 export function slotOf(d: RoundDesign): { area: number; wide: number; narrow: number; fill: number } {
   const [deep, tip] = [slotDeep(d), lip(d)];
   const way = outsideOf(d) ? -1 : 1;
@@ -158,7 +160,9 @@ function work(d: RoundDesign): RoundFacts {
     const place = Math.log(size / 0.01) / Math.log(steps);
     if (place <= 0) return 1;
     const k = Math.floor(place);
-    for (const n of [k, k + 1]) kept[n] ??= solve(0.01 * steps ** n).b / idle.b;
+    // Force levels off once the iron is full. It never falls when the current rises.
+    for (let n = kept.length; n <= Math.min(k + 1, 70); n += 1) kept[n] = Math.max(solve(0.01 * steps ** n).b / idle.b, n ? kept[n - 1] / steps : 0);
+    if (k + 1 > 70) return (kept[70] * 0.01 * steps ** 70) / size;
     return kept[k] + (kept[k + 1] - kept[k]) * (place - k);
   };
 
@@ -179,8 +183,9 @@ function work(d: RoundDesign): RoundFacts {
     r = (ohmsPerMetre(metal) * metres) / d.poles ** 2;
     drop = d.brush === "metal" ? 0.2 : 1.2;
   } else {
-    e = 2 * wind.factor * series * idle.b * R * L;
-    r = (ohmsPerMetre(metal) * metres) / 3;
+    // Set once against 22 bought motors: a tenth of the magnetism slips past the coils, and leads and loose loops add a fifth to the wire.
+    e = 2 * wind.factor * series * idle.b * R * L * 0.9;
+    r = (1.2 * ohmsPerMetre(metal) * metres) / 3;
     if (d.join === "delta") { e /= Math.sqrt(3); r /= 3; }
   }
 
@@ -199,7 +204,7 @@ function work(d: RoundDesign): RoundFacts {
   };
   const bearing = 0.00015 * ((across * 1000) / 28) ** 2.5;
   // Carbon is pressed on hard so that it does not jump; metal fingers hardly touch.
-  const rub = brushed ? (d.brush === "carbon" ? 0.25 * 25000 * 2 * (0.35 * R) ** 3 : 0.15 * 0.1 * 0.2 * R) : 0;
+  const rub = brushed ? (d.brush === "carbon" ? 0.25 * 60000 * 2 * (0.35 * R) ** 3 : 0.15 * 0.1 * 0.2 * R) : 0;
   const turning = outside && !brushed ? across / 2 : outside ? R : R - gap;
   const drag = (omega: number) => (omega > 0 ? bearing + rub + ironWatts(omega) / omega + 0.5 * airDrag(turning, omega) : 0);
   const wall = d.slots * L * (2 * deep + side * 2);

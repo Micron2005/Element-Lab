@@ -11,7 +11,7 @@ export const HEAT_OFF = 0.3;
 export const level = (used: number, off: number): Finding["level"] => (used * (1 - off) > 1 ? "fail" : used * (1 + off) > 1 ? "warn" : "ok");
 // Two digits say all that such a sum knows.
 const two = (n: number) => Number(n.toPrecision(2));
-export const time = (seconds: number): Msg => (seconds < 1 ? m("time.ms", { n: two(seconds * 1000) }) : seconds < 90 ? m("time.s", { n: two(seconds) }) : seconds < 5400 ? m("time.min", { n: two(seconds / 60) }) : m("time.h", { n: two(seconds / 3600) }));
+export const time = (seconds: number): Msg => (seconds < 0.1 ? m("time.ms", { n: two(seconds * 1000) }) : seconds < 90 ? m("time.s", { n: two(seconds) }) : seconds < 5400 ? m("time.min", { n: two(seconds / 60) }) : m("time.h", { n: two(seconds / 3600) }));
 export const outside = 25;
 
 export interface Turning { amps: number; /** Volts it needs, against what it can get. */ volts: number; has: number; copper: number; /** Watts from the supply. */ takes: number }
@@ -69,11 +69,13 @@ export function sumUp(findings: Finding[]): Pick<Report, "verdict" | "headline">
   const doubt = findings.some((item) => item.level === "warn" && item.used !== undefined);
   return {
     verdict: failed ? "fail" : doubt ? "warn" : "pass",
-    headline: failed ? m("head.no", { why: m(`why.${worst.id}`) }) : doubt ? m("head.close", { why: m(`why.${worst.id}`) }) : m("head.yes", { spare: a(Math.min(999, (1 / Math.max(used, 0.01) - 1) * 100), "%") }),
+    headline: failed ? m("head.no", { why: m(`why.${worst.id}`) }) : doubt ? m("head.close", { why: m(`why.${worst.id}`) }) : used > 0.97 ? m("head.yesJust") : m("head.yes", { spare: a(Math.min(999, (1 / Math.max(used, 0.01) - 1) * 100), "%") }),
   };
 }
 export const cannot = (problem: string, off: number): Report => ({ verdict: "fail", headline: m("head.cannot"), findings: [{ id: "made", level: "fail", text: { key: problem }, used: 9 }], numbers: [], notes: [], curve: [], need: null, off });
 
+/** Numbers worth showing. Past 400 °C a coil is gone, and how hot the sum says it gets means nothing. */
+export const meant = ({ value }: Report["numbers"][number]) => { const { n, u } = value.vars!.n as { n: number; u: string }; return Number.isFinite(n) && !(u === "°C" && n > 400); };
 export function tryTurner(turner: Turner, { job }: Pick<Design, "job">, test: Test): Report {
   const { off, stands, room } = turner;
   const heatOff = turner.heatOff ?? HEAT_OFF;
@@ -151,8 +153,9 @@ export function tryTurner(turner: Turner, { job }: Pick<Design, "job">, test: Te
     ...base, findings, need: { rpm: need.rpm, torque: need.torque }, ...sumUp(findings),
     numbers: [
       row("needs", need.torque, "N·m"), row("at", need.rpm, "rpm"), row("gives", turner.most(omega), "N·m"),
-      row("takes", now.takes, "W"), row("useful", (100 * need.watts) / Math.max(1e-12, now.takes), "%"), row("supply", now.takes / turner.volts, "A"),
+      // What it would take means nothing when the supply cannot give it.
+      ...(volts > 1 ? [] : [row("takes", now.takes, "W"), row("useful", (100 * need.watts) / Math.max(1e-12, now.takes), "%"), row("supply", now.takes / turner.volts, "A")]),
       ...(knows ? [row("second", heat.second, "°C"), ...(seconds >= 60 ? [row("minute", heat.minute, "°C")] : []), row("end", heat.at, "°C")] : []),
-    ].filter((item) => Number.isFinite((item.value.vars!.n as { n: number }).n)),
+    ].filter(meant),
   };
 }

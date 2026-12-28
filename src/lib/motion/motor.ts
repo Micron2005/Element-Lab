@@ -6,6 +6,7 @@ import type { Grade, MotorDesign } from "./types";
 export const GRADES: Record<Grade, { br: number; fades: number; hot: number; density: number }> = {
   N35: { br: 1.19, fades: 0.0012, hot: 80, density: 7500 },
   N42: { br: 1.3, fades: 0.0012, hot: 80, density: 7500 },
+  N42SH: { br: 1.3, fades: 0.0012, hot: 150, density: 7500 },
   N52: { br: 1.45, fades: 0.0012, hot: 70, density: 7500 },
   SmCo: { br: 1.05, fades: 0.0004, hot: 300, density: 8300 },
   ferrite: { br: 0.39, fades: 0.002, hot: 250, density: 4900 },

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { motionEn, motionEs } from "../i18n/messages/motion";
+import { motionEn as firstEn, motionEs as firstEs } from "../i18n/messages/motion";
+import { motionPartsEn, motionPartsEs } from "../i18n/messages/motionParts";
 import { better, run } from "./better";
 import { cleanDesign, emptyDesign, ENGINE, ENGINE_LIMITS, JOB, JOB_LIMITS, MOTOR, MOTOR_LIMITS } from "./doc";
 import { EXAMPLES, REAL } from "./examples";
@@ -9,6 +10,9 @@ import { enginePieces, enginePose } from "./mesh";
 import { factsOf, mostTorque, problemOf, running, topSpeed, warm } from "./motor";
 import { fromFile, toFile } from "./store";
 import { TESTS, type Change, type Design, type EngineDesign, type Job, type MotorDesign, type Msg, type Test } from "./types";
+
+const motionEn = { ...firstEn, ...motionPartsEn };
+const motionEs = { ...firstEs, ...motionPartsEs };
 
 const TURN = Math.PI / 30;
 const design = (kind: Design["kind"], parts: { motor?: Partial<MotorDesign>; engine?: Partial<EngineDesign>; job?: Partial<Job> } = {}): Design => ({ ...emptyDesign("x", kind), motor: { ...MOTOR, ...parts.motor }, engine: { ...ENGINE, ...parts.engine }, job: { ...JOB, ...parts.job } });

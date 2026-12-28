@@ -1,14 +1,21 @@
 import { JOB } from "./doc";
-import type { EngineDesign, Job, Kind } from "./types";
+import type { EngineDesign, Job, With } from "./types";
 
 /** Jobs of very different sizes. Nothing about the motor is stored: it is worked out from the job each time. */
-export const EXAMPLES: { id: string; kind: Kind; volts: number; job: Job }[] = [
-  { id: "turntable", kind: "motor", volts: 3.7, job: { ...JOB, kind: "spin", torque: 0.0004, rpm: 300, minutes: 10 } },
-  { id: "fan", kind: "motor", volts: 12, job: { ...JOB, kind: "spin", torque: 0.03, rpm: 1500, minutes: 240 } },
-  { id: "winch", kind: "motor", volts: 24, job: { ...JOB, kind: "lift", liftKg: 20, drum: 50, liftSpeed: 0.15, minutes: 5 } },
-  { id: "bike", kind: "motor", volts: 48, job: { ...JOB, kind: "drive", driveKg: 100, wheel: 680, kmh: 25, slope: 4, front: 0.5, minutes: 60 } },
-  { id: "generator", kind: "engine", volts: 24, job: { ...JOB, kind: "spin", torque: 7, rpm: 3000, minutes: 60 } },
-  { id: "car", kind: "engine", volts: 24, job: { ...JOB, kind: "drive", driveKg: 1100, wheel: 600, kmh: 110, slope: 2, front: 2, minutes: 60 } },
+export const EXAMPLES: { id: string; how: With; volts: number; job: Job }[] = [
+  { id: "turntable", how: "motor", volts: 3.7, job: { ...JOB, kind: "spin", torque: 0.0004, rpm: 300, minutes: 10 } },
+  { id: "fan", how: "motor", volts: 12, job: { ...JOB, kind: "spin", torque: 0.03, rpm: 1500, minutes: 240 } },
+  { id: "winch", how: "motor", volts: 24, job: { ...JOB, kind: "lift", liftKg: 20, drum: 50, liftSpeed: 0.15, minutes: 5 } },
+  { id: "bike", how: "motor", volts: 48, job: { ...JOB, kind: "drive", driveKg: 100, wheel: 680, kmh: 25, slope: 4, front: 0.5, minutes: 60 } },
+  { id: "drill", how: "brushed", volts: 18, job: { ...JOB, kind: "spin", torque: 2, rpm: 900, minutes: 4 } },
+  { id: "rover", how: "bought", volts: 6, job: { ...JOB, kind: "drive", driveKg: 3, wheel: 65, kmh: 4, slope: 10, front: 0.05, minutes: 60 } },
+  { id: "table", how: "step", volts: 24, job: { ...JOB, kind: "push", force: 60, travel: 200, moveKg: 5, screw: 8, within: 4, often: 6, keep: 0, minutes: 120 } },
+  { id: "latch", how: "pull", volts: 12, job: { ...JOB, kind: "push", force: 5, travel: 6, moveKg: 0.02, within: 0.1, often: 4, keep: 1, minutes: 60 } },
+  { id: "joint", how: "bought", volts: 6, job: { ...JOB, kind: "turn", angle: 90, armKg: 0.2, arm: 120, within: 0.5, often: 10, keep: 1, minutes: 60 } },
+  { id: "flap", how: "swing", volts: 5, job: { ...JOB, kind: "turn", angle: 40, armKg: 0.003, arm: 10, upright: false, rub: 0.0003, within: 0.08, often: 20, keep: 0.5, minutes: 30 } },
+  { id: "door", how: "hold", volts: 12, job: { ...JOB, kind: "hold", force: 200, apart: 0.1, minutes: 600 } },
+  { id: "generator", how: "engine", volts: 24, job: { ...JOB, kind: "spin", torque: 7, rpm: 3000, minutes: 60 } },
+  { id: "car", how: "engine", volts: 24, job: { ...JOB, kind: "drive", driveKg: 1100, wheel: 600, kmh: 110, slope: 2, front: 2, minutes: 60 } },
 ];
 
 type Fuelled = Pick<EngineDesign, "fuel" | "strokes"> & { turbo?: boolean };

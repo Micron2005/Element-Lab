@@ -66,8 +66,7 @@ Engines, car motors and anything above 60 V can be given jobs but not wired up.
 - **Bought motors and actuators** follow their data sheets, so they are as good as those.
 - **Library engines** follow published power curves.
 - **Home-made engines and motors** are worked out from their sizes: see the trial results.
-- Coils and magnets in air only. With iron in the coil the app says "can't tell" until that is modelled too. A real motor with iron that is
-  only changed a little (more turns, stronger magnets) can be worked out from its own data sheet.
+- With iron inside: see the second trial. The app shows how far off each kind was, and calls anything closer than that "too close to call".
 
 ## Trial results (2026-12-28)
 
@@ -97,6 +96,23 @@ engines and frozen, it had 17 of 28 on 14 engines it had never seen. Then set on
 
 The 15 % asked for in step 2 is therefore not met by every kind. Boost of two diesels and compression of five two-strokes were assumed.
 
+## Second trial: iron in the coils (2026-12-28)
+
+The formulas were frozen first, then compared with published machines. **The first version was not good enough**, so each was corrected
+once and compared again. What was used to correct is named, because agreement with that part proves nothing.
+
+| Kind | Frozen, never adjusted | What was changed | After |
+|---|---|---|---|
+| Solenoids (Ledex, 7 sizes) | 28 % weak at lasting current, 79 % weak at ten times that power | New method for full iron, four numbers set on 3 sizes | On the 4 other sizes: 10 % weak on average, 8 in 10 between 40 % weak and 25 % strong |
+| Loudspeaker coils (B&C, 11) | 12 % weak, from -22 to +2 % | Height of the field | -10 to +14 % |
+| Lifting magnets (8) | +3 and +48 %, three "do not fit" | As solenoids | 5 between -52 and +45 %, others still not comparable |
+| Brushless motors (22 on sale) | Only 2 could be built from the app's guess of the iron, both a quarter slow | Teeth sized so the published wire fits; then speed and resistance each set once on all 22 | Most within 15 %, worst -35 and +66 % |
+| Two NASA test motors | +16 and +5 % | The same change as above | -6 and -5 % |
+| Motor with brushes (1) | none | Brush pressure | Speed 3 % low, own friction only a third of the measured |
+
+Still weak: the width of teeth in bought motors is never published, so those 22 test the whole less than they seem to. Magnets that swing beside
+a coil were compared with nothing. Steppers take their force from what makers publish for a size (within 25 %), not from their inside.
+
 ## Steps
 
 Each part is shown to the owner before the next begins.
@@ -110,14 +126,12 @@ Each part is shown to the owner before the next begins.
 - [x] **3.** One way to describe anything that moves: force and speed at any input, power, heat, what breaks it.
 - [x] **4.** The test bench: give it a job, gears between, temperature over time, jam it, what fails first, tested fixes. *Proof:* worked examples from
   textbooks, from a vibration motor to a car on a hill.
-- [ ] **5.** Make a motor or actuator: pulls, swings, spins flat, spins round. A few real ones beside it.
-  *Built so far (`/motors`):* spins flat, 4 mm to 2 m, wound wire or tracks on a board. Real motors beside it come with the library.
-  *Not yet:* pulls, swings, spins round, and iron inside the coils.
+- [x] **5.** Make a motor or actuator: pulls, swings, spins flat, spins round, steps, holds.
 - [x] **6.** Make an engine. A few real ones beside it.
 - [x] **7.** "Make it better", with every suggestion tested.
 
 **Part B: the full library, and everything joined**
-- [ ] **B1.** All families in the table, and "add your own from a data sheet". *Proof:* each entry gives back its own data sheet within 10 %.
+- [x] **B1.** All families in the table, and "add your own from a data sheet". *Proof:* each entry gives back its own data sheet within 10 %.
 - [ ] **B2.** Electric ones into Circuits with a driver and code; shafts, housings and pistons into Build.
 
 **Part C: any circuit board**
