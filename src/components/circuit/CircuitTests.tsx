@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { nice } from "@/lib/build/format";
 import type { Fix } from "@/lib/circuit/fix";
-import { startTester, type Tester } from "@/lib/circuit/live";
+import { startTester, type Programs, type Tester } from "@/lib/circuit/live";
 import { TEST_IDS, type Circuit, type Msg, type TestId, type TestReport } from "@/lib/circuit/types";
 import { testKey } from "@/lib/circuit/view";
 import { NumberField, Tick } from "../build/fields";
@@ -21,12 +21,12 @@ interface Found {
 }
 
 /** Tests the circuit in the background a moment after each change, and looks for fixes when something is wrong. */
-function useTests(circuit: Circuit, test: TestId, onFault: (why: string) => void) {
+function useTests(circuit: Circuit, test: TestId, programs: Programs, onFault: (why: string) => void) {
   const tester = useRef<Tester | null>(null);
   const [found, setFound] = useState<Found | null>(null);
   const key = useMemo(() => `${test}${testKey(circuit)}`, [circuit, test]);
-  const latest = useRef({ circuit, onFault });
-  useEffect(() => { latest.current = { circuit, onFault }; }, [circuit, onFault]);
+  const latest = useRef({ circuit, programs, onFault });
+  useEffect(() => { latest.current = { circuit, programs, onFault }; }, [circuit, programs, onFault]);
   const [asked, setAsked] = useState(0);
   useEffect(() => {
     const keyOf = (from: Circuit, id: TestId) => `${id}${testKey(from)}`;
@@ -47,14 +47,15 @@ function useTests(circuit: Circuit, test: TestId, onFault: (why: string) => void
   }, []);
   useEffect(() => {
     if (!asked) return;
-    const timer = window.setTimeout(() => tester.current?.test(latest.current.circuit, test), 350);
+    const timer = window.setTimeout(() => tester.current?.test(latest.current.circuit, test, latest.current.programs), 350);
     return () => window.clearTimeout(timer);
   }, [key, test, asked]);
   return found && { ...found, current: found.key === key };
 }
 
-export default function CircuitTests({ circuit, test, onTest, say, edit, onFix, onShow, onFault }: {
+export default function CircuitTests({ circuit, programs, test, onTest, say, edit, onFix, onShow, onFault }: {
   circuit: Circuit;
+  programs: Programs;
   test: TestId;
   onTest: (test: TestId) => void;
   say: (message: Msg) => string;
@@ -66,7 +67,7 @@ export default function CircuitTests({ circuit, test, onTest, say, edit, onFix, 
   const { locale, t } = useT();
   const { isOn } = useBeta();
   const tabs = useRef<HTMLDivElement>(null);
-  const found = useTests(circuit, test, onFault);
+  const found = useTests(circuit, test, programs, onFault);
   const [wasTest, setWasTest] = useState(test);
   // An answer to another question is not shown while this one is worked out. An old answer to this one is, dimmed.
   const [stale, setStale] = useState(false);
@@ -113,7 +114,7 @@ export default function CircuitTests({ circuit, test, onTest, say, edit, onFix, 
                 <ul className="build-findings">
                   {[...report.findings].sort((a, b) => RANK[a.level] - RANK[b.level]).map((item) => (
                     <li key={item.id} className={`is-${item.level}`}>
-                      <span>{say(item.text)}</span>
+                      <span>{item.where && item.level !== "ok" && <strong>{t(`circuit.where.${item.where}`)} </strong>}{say(item.text)}</span>
                       <span className="circuit-finding-end">
                         {item.used !== undefined && item.used < 10 && <em>{t("build.test.used", { percent: nice(item.used * 100, locale) })}</em>}
                         {item.part && circuit.parts.some((part) => part.id === item.part) && <button type="button" className="button button-secondary" aria-label={`${t("circuit.test.show")}: ${say(item.text)}`} onClick={() => onShow({ part: item.part! })}>{t("circuit.test.show")}</button>}

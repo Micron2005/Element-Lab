@@ -244,7 +244,8 @@ export class Sim {
       const nodes = names.map((pin) => {
         const net = of.get(`${part.id}.${pin.id}`);
         // A loose pin on a small part has a voltage worth showing. On a big chip it would only slow things down.
-        return net !== undefined ? at[net] : names.length > 8 && pin.id !== def.rail ? OPEN : this.size++;
+        // Everything a chip does is measured from its minus pin, so that one always counts.
+        return net !== undefined ? at[net] : names.length > 8 && pin.id !== def.rail && pin.id !== def.minus ? OPEN : this.size++;
       });
       const run = def.run(part);
       for (let i = 0; i < (run.inner ?? 0); i += 1) nodes.push(this.size++);

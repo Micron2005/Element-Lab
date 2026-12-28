@@ -7,7 +7,7 @@ import { explain, functions, wrap, type Mistake } from "./sketch";
 /** What is the same for every sketch: the headers and libraries, and a way to run each tool on some files. */
 export interface Tools {
   kit: ReadonlyMap<string, Uint8Array>;
-  run: (tool: "cc1plus" | "as" | "ld", args: string[], files: Iterable<[path: string, data: Uint8Array | string]>, wanted: string) => Promise<{ said: string; out: Uint8Array | null }>;
+  run: (tool: "cc1plus" | "as" | "ld", args: string[], files: Iterable<[path: string, data: Uint8Array | string]>, wanted: string) => Promise<{ said: string; out: Uint8Array | null; died: boolean }>;
 }
 export interface Compiled {
   program?: Program;
@@ -30,7 +30,8 @@ export async function compile(code: string, { kit, run }: Tools): Promise<Compil
 
   const text = await run("cc1plus", FLAGS, [...part("/i/"), ["/w/sketch.cpp", wrap(code)]], "/w/o.s");
   const mistakes = explain(code, text.said);
-  if (!text.out || / (?:fatal )?error: /.test(text.said)) return { mistakes: mistakes.length ? mistakes : [{ id: "other", line: 0, column: 0, raw: text.said.slice(0, 2000) }], said: text.said };
+  if (text.died && !mistakes.some((item) => !item.mild)) return { mistakes: [{ id: "gaveUp", line: 0, column: 0, raw: text.said.slice(-300) }, ...mistakes], said: text.said };
+  if (!text.out || / (?:fatal )?error: /.test(text.said)) return { mistakes: mistakes.some((item) => !item.mild) ? mistakes : [{ id: "other", line: 0, column: 0, raw: text.said.slice(0, 2000) }, ...mistakes], said: text.said };
   const object = await run("as", ["-mmcu=avr5", "/w/o.s", "-o", "/w/o.o"], [["/w/o.s", text.out]], "/w/o.o");
   if (!object.out) return { mistakes: [{ id: "other", line: 0, column: 0, raw: object.said.slice(0, 2000) }], said: object.said };
   const linked = await run("ld", LINK, [...part("/l/"), ["/w/o.o", object.out]], "/w/o.elf");

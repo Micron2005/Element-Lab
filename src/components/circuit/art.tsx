@@ -71,7 +71,7 @@ const REAL: Record<PartDef["look"], Art> = {
   chip: ({ w, h }) => <><Box w={w} h={h} fill="#1b2123" edge="#ffffff33" /><path d={`M-7 ${-h / 2}a7 7 0 0 0 14 0`} fill="#0c1112" /></>,
   ldr: () => <><Legs from={15} /><circle r={16} fill="#e6dcc2" stroke="#9d9274" /><path d="M-9 -7H9V-2H-9V3H9V8H-9" fill="none" stroke="#b0522f" strokeWidth={2.2} /></>,
   bead: ({ def, show }) => <><Legs from={10} />{def.kind === "tilt" ? <><rect x={-14} y={-9} width={28} height={18} rx={4} fill="#c2a14c" /><circle cx={show.on ? 6 : -6} r={5} fill="#f0f4f5" /></> : <ellipse rx={12} ry={11} fill="#2b3134" stroke="#7a868a" />}</>,
-  board: ({ def, w, h }) => <><Box w={w} h={h} fill={def.kind === "pico" ? "#1f7a4d" : def.kind === "uno" ? "#13707d" : "#23292c"} r={8} /><rect x={-16} y={-h / 2 - 5} width={32} height={20} rx={3} fill="#c2cbce" /><rect x={-22} y={-22} width={44} height={def.kind === "uno" ? 74 : 44} rx={3} fill="#14191b" stroke="#ffffff22" /></>,
+  board: ({ def, w, h, show }) => <><Box w={w} h={h} fill={def.kind === "pico" ? "#1f7a4d" : def.kind === "uno" ? "#13707d" : "#23292c"} r={8} /><rect x={-16} y={-h / 2 - 5} width={32} height={20} rx={3} fill="#c2cbce" /><rect x={-22} y={-22} width={44} height={def.kind === "uno" ? 74 : 44} rx={3} fill="#14191b" stroke="#ffffff22" />{def.kind === "uno" && <g transform={`translate(0 ${-h / 2 + 34})`}><Glow colour="#ffb347" light={show.light} r={13} /><rect x={-4} y={-2.5} width={8} height={5} rx={1} fill="#ffb347" opacity={0.25 + 0.75 * show.light} /></g>}</>,
 };
 
 const ends = (inner: number) => `M-36 0H${-inner}M${inner} 0H36`;

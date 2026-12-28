@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Made by scripts/uno from the compiler's source.
+    "public/uno/**",
   ]),
 ]);
 

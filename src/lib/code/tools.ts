@@ -4,6 +4,8 @@ import { unpack, type Tools } from "./compile";
 
 /** Changes whenever one of the files does, so an old copy is never mixed with a new one. */
 export const TOOLS_AT = "/uno/1/";
+/** What has to come in the first time. */
+export const TOOLS_BYTES = 5_370_000;
 const KEPT = "elementlab.uno.1";
 
 interface Module {
@@ -50,15 +52,17 @@ export async function tools({ file, loader }: Source): Promise<Tools> {
         m.HEAP32[(table >> 2) + k] = at;
       });
       m.HEAP32[(table >> 2) + all.length] = 0;
+      let died = false;
       try {
         m._start(all.length, table);
       } catch (error) {
-        // They stop by throwing. Anything else, such as no memory left, is worth telling.
-        if (typeof (error as { status?: unknown })?.status !== "number") say(`${name}: ${error instanceof Error ? error.message : String(error)}`);
+        // They stop by throwing. Anything else means it broke off half-way, as when there is no memory left.
+        died = typeof (error as { status?: unknown })?.status !== "number";
+        if (died) said.push(`${name}: ${error instanceof Error ? error.message : String(error)}`);
       }
       let out: Uint8Array | null = null;
-      try { out = m.FS.readFile(wanted); } catch { /* it made nothing, and has said why */ }
-      return { said: said.join("\n"), out };
+      try { if (!died) out = m.FS.readFile(wanted); } catch { /* it made nothing, and has said why */ }
+      return { said: said.join("\n"), out, died };
     },
   };
 }

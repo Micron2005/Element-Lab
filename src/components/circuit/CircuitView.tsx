@@ -70,7 +70,7 @@ function showOf(part: CircuitPart, state: PartState | undefined, going: boolean,
   const { read } = state;
   const rpm = read.rpm ?? 0;
   return {
-    light: round(Math.min(1, Math.sqrt(Math.max(0, read.light ?? 0))), 0.04),
+    light: round(Math.min(1, Math.sqrt(Math.max(0, read.light ?? read.glow ?? 0))), 0.04),
     ...(read.red === undefined ? {} : { rgb: [read.red, read.green, read.blue].map((level) => round(Math.min(1, Math.sqrt(level)), 0.05)) as [number, number, number] }),
     spin: going && Math.abs(rpm) > 1 ? Math.sign(rpm) * Math.max(1, Math.min(8, Math.round(Math.log2(Math.abs(rpm)) - 4))) : 0,
     angle: round(read.angle ?? 90, 1), on: closed || read.pulled === 1 || read.sound === 1 || (part.kind === "relay" && read.pulled === 1), blown: read.blown === 1,

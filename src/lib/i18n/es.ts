@@ -7,6 +7,7 @@ import { labEs } from "./messages/lab";
 import { betaEs } from "./messages/beta";
 import { buildEs } from "./messages/build";
 import { circuitEs } from "./messages/circuit";
+import { codeEs } from "./messages/code";
 import { insideEs } from "./messages/inside";
 
 export const es: Record<MessageKey, string> = {
@@ -794,4 +795,5 @@ export const es: Record<MessageKey, string> = {
   ...insideEs,
   ...buildEs,
   ...circuitEs,
+  ...codeEs,
 };

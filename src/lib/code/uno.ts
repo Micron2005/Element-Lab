@@ -74,6 +74,8 @@ export interface Use {
   /** Serial.print before Serial.begin. */
   unsent: number;
   sleeps: boolean;
+  /** It sits in an empty loop that nothing can end. */
+  endless: boolean;
   said: number;
 }
 
@@ -84,7 +86,7 @@ const decode = (opcode: number): Op => {
   return op;
 };
 const table = new WeakMap<Program, Op[]>();
-const [SLEEP, RETI, SEI, SLEEP_BITS, UART_ON, HEAP] = [0x9588, 0x9518, 0x9478, 0x53, 0xc1, "__brkval"];
+const [SLEEP, RETI, SEI, JUMP_TO_SELF, SLEEP_BITS, UART_ON, HEAP] = [0x9588, 0x9518, 0x9478, 0xcfff, 0x53, 0xc1, "__brkval"];
 
 export class Uno implements Brain {
   /** When the program began, in the circuit's time. */
@@ -130,7 +132,7 @@ export class Uno implements Brain {
     new Uint8Array(this.words.buffer).set(program.flash.subarray(0, 0x8000));
     // Working out what each word means takes a moment, so tests that run the same program again and again share it.
     this.ops = (table.get(program) ?? table.set(program, Array.from(this.words, decode)).get(program)!).slice();
-    this.use = { pins: Array.from({ length: PINS }, pinUse), loops: 0, lastLoop: 0, line: 0, since: 0, dips: 0, lowest: Infinity, crashes: 0, full: false, serial: false, unsent: 0, sleeps: false, said: 0 };
+    this.use = { pins: Array.from({ length: PINS }, pinUse), loops: 0, lastLoop: 0, line: 0, since: 0, dips: 0, lowest: Infinity, crashes: 0, full: false, serial: false, unsent: 0, sleeps: false, endless: false, said: 0 };
     this.watch();
   }
 
@@ -143,6 +145,8 @@ export class Uno implements Brain {
     };
     for (let k = 0; k < program.lines.length; k += 2) {
       const line = program.lines[k + 1];
+      // A function and its first line often share a place. The last one named there is the one that is about to run.
+      if (program.lines[k + 2] === program.lines[k]) continue;
       at(program.lines[k], () => {
         if (line === use.line) return;
         use.line = line;
@@ -154,7 +158,12 @@ export class Uno implements Brain {
       const byte = program.at[name];
       if (byte !== undefined) at(byte, (cpu) => { const n = cpu.data[24]; if (n < PINS) note(use.pins[n], cpu, n); });
     };
-    if (program.at.loop !== undefined) at(program.at.loop, () => { use.loops += 1; use.lastLoop = this.time; });
+    if (program.at.loop !== undefined) at(program.at.loop, () => {
+      use.loops += 1;
+      use.lastLoop = this.time;
+      // A loop() of a single line never gets to another one, but each round is a step.
+      if (this.stepping) this.stopped = true;
+    });
     call("pinMode", (pin, cpu) => { if (cpu.data[22] === 1) { pin.output = true; pin.outputLine ||= use.line; } else if (cpu.data[22] === 2) pin.pullup = true; });
     call("digitalWrite", (pin, cpu) => { if (cpu.data[22]) pin.wroteHigh ||= use.line || -1; else pin.wroteLow ||= use.line || -1; });
     call("digitalRead", (pin, _, n) => this.reads(pin, n, false));
@@ -441,6 +450,7 @@ export class Uno implements Brain {
 
   /** What it did, up to now. */
   finish(): Use {
+    this.use.endless = this.powered && this.words[this.cpu.pc] === JUMP_TO_SELF;
     this.use.pins.forEach((pin, n) => { if (this.states[n] === HIGH) { pin.highFor += this.time - this.since[n]; this.since[n] = this.time; } });
     return this.use;
   }

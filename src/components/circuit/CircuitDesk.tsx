@@ -12,7 +12,8 @@ import { makeCircuit, type Plan } from "@/lib/circuit/make";
 import { starter, STARTERS } from "@/lib/circuit/starters";
 import { CIRCUIT_KEY, CIRCUIT_OPEN_KEY, circuits } from "@/lib/circuit/store";
 import type { Circuit, CircuitPart, Msg, TestId } from "@/lib/circuit/types";
-import { hasRoom, takeFix } from "@/lib/circuit/view";
+import { asLoaded, hasRoom, takeFix } from "@/lib/circuit/view";
+import { example } from "@/lib/code/examples";
 import { download, fileName } from "@/lib/download";
 import { decodeShare, encodeShare, MAX_ENCODED_LENGTH, readShareHash, type SharePayload } from "@/lib/share";
 import { change, deviceShelf, redo, startHistory, undo, type History, type SaveResult } from "@/lib/shelf";
@@ -20,12 +21,14 @@ import { Choice, Tick } from "../build/fields";
 import { useT } from "../LocaleProvider";
 import ShareButton from "../ShareButton";
 import CircuitTests from "./CircuitTests";
+import CodePanel from "./CodePanel";
 import CircuitView, { type Chosen } from "./CircuitView";
 import { Slider } from "./fields";
 import Library from "./Library";
 import MakeForm from "./MakeForm";
 import OwnForm from "./OwnForm";
 import PartPanel, { type Edit } from "./PartPanel";
+import { useCode } from "./useCode";
 import { useLive, useNow, useReading, type Readings } from "./useLive";
 
 interface Notice {
@@ -87,11 +90,17 @@ export default function CircuitDesk() {
   const say = useMemo(() => makeSay(t, words, circuit), [t, words, circuit]);
   const edit: Edit = useCallback((make, tag = "") => setHistory((now) => { const next = make(now.now); return next === now.now ? now : change(now, next, tag, Date.now()); }), []);
   // A button is only closed while it is held, so that is never saved.
-  const running = useMemo(() => (pressed.size ? { ...circuit, parts: circuit.parts.map((part) => (pressed.has(part.id) ? { ...part, options: { ...part.options, closed: "yes" } } : part)) } : circuit), [circuit, pressed]);
-  const { readings, restart } = useLive(running, going, slower);
+  const live = useRef<() => void>(() => undefined);
+  const code = useCode(useCallback(() => live.current(), []));
+  const loaded = useMemo(() => asLoaded(circuit, code.loaded), [circuit, code.loaded]);
+  const running = useMemo(() => (pressed.size ? { ...loaded, parts: loaded.parts.map((part) => (pressed.has(part.id) ? { ...part, options: { ...part.options, closed: "yes" } } : part)) } : loaded), [loaded, pressed]);
+  const { readings, restart, step, type, clear } = useLive(running, going, slower, code.programs);
+  useEffect(() => { live.current = () => { restart(); setGoing(true); }; }, [restart]);
+  const { empty } = code;
 
   const show = useCallback((next: Circuit) => {
     setWaiting(null);
+    empty();
     setHistory(startHistory(next));
     setChosen(null);
     setTest("work");
@@ -101,7 +110,7 @@ export default function CircuitDesk() {
     setGoing(true);
     setSlower(1);
     setPage(next.parts.length ? "desk" : "start");
-  }, []);
+  }, [empty]);
   /** Nothing made is ever dropped: the present circuit is saved first, and if that fails the reader decides. */
   const openCircuit = useCallback((next: Circuit) => {
     const how = !circuit.parts.length || (saved.circuit === circuit && saved.how === "saved") ? "saved" : safeSave(circuit);
@@ -153,7 +162,8 @@ export default function CircuitDesk() {
 
   function add(kind: string) {
     if (!hasRoom(circuit)) return;
-    const part = makePart(kind, circuit.own);
+    // A board that can run code comes with a first program.
+    const part = makePart(kind, circuit.own, partDef(kind)?.ports ? { options: { by: "code" }, code: example("blink", locale) } : {});
     edit((now) => {
       const beside = chosen && "part" in chosen ? now.parts.find((item) => item.id === chosen.part) : now.parts[now.parts.length - 1];
       const near: [number, number] = beside ? [beside.at[0] + roomOf(now, beside)[0] + roomOf(now, part)[0] + 2, beside.at[1]] : [0, 0];
@@ -223,7 +233,7 @@ export default function CircuitDesk() {
           </ul>
           <h3>{t("circuit.start.examples")}</h3>
           <ul className="build-picker">
-            {STARTERS.map((id) => <li key={id}><button type="button" onClick={() => openCircuit(starter(id, t(`circuit.starter.${id}`)))}><strong>{t(`circuit.starter.${id}`)}</strong><span>{t(`circuit.starter.${id}.copy`)}</span></button></li>)}
+            {STARTERS.map((id) => <li key={id}><button type="button" onClick={() => openCircuit(starter(id, t(`circuit.starter.${id}`), locale))}><strong>{t(`circuit.starter.${id}`)}</strong><span>{t(`circuit.starter.${id}.copy`)}</span></button></li>)}
           </ul>
         </section>
       )}
@@ -271,7 +281,8 @@ export default function CircuitDesk() {
             </div>
             <PartPanel circuit={circuit} names={names} readings={readings} chosen={chosen} edit={edit} onChoose={setChosen} onJoin={join} onDelete={remove} onCopy={copy} onOwn={setOwning} />
           </div>
-          {circuit.parts.length > 0 && <CircuitTests circuit={circuit} test={test} onTest={setTest} say={say} edit={edit} onFault={setFault} onShow={(what) => { setChosen(what); document.querySelector(".circuit-view")?.scrollIntoView({ block: "center" }); }} onFix={(fix) => edit((now) => takeFix(now, fix.circuit))} />}
+          <CodePanel circuit={circuit} names={names} readings={readings} code={code} going={going} chosen={chosen && "part" in chosen ? chosen.part : null} edit={edit} onGoing={setGoing} onStep={step} onType={type} onClear={clear} />
+          {circuit.parts.length > 0 && <CircuitTests circuit={loaded} programs={code.programs} test={test} onTest={setTest} say={say} edit={edit} onFault={setFault} onShow={(what) => { setChosen(what); document.querySelector(".circuit-view")?.scrollIntoView({ block: "center" }); }} onFix={(fix) => edit((now) => takeFix(now, fix.circuit))} />}
         </>
       )}
 
@@ -297,7 +308,7 @@ function RunBar({ readings, circuit, going, slower, onGoing, onSlower, onRestart
   const { locale, t } = useT();
   const now = useNow(readings);
   const kept = Math.round(now.kept * 100);
-  const pulsing = slower === 1 && circuit.parts.some((part) => { const modes = Object.values(part.options); return modes.includes("servo") || (part.values.hz > 20 && modes.includes("pwm")); });
+  const pulsing = slower === 1 && (Object.values(now.boards).some((board) => board.pulses) || circuit.parts.some((part) => { const modes = Object.values(part.options); return modes.includes("servo") || (part.values.hz > 20 && modes.includes("pwm")); }));
   return (
     <div className="circuit-run">
       <div className="circuit-runrow">

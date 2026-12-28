@@ -18,6 +18,7 @@ export interface Board {
   /** Where it was at the end of the run in which it got round the fewest times. */
   line: number;
   stuckFor: number;
+  endless: boolean;
   uses: Use[];
 }
 const LEAST: (keyof PinUse)[] = ["pwmLeast"];
@@ -37,7 +38,7 @@ export function boards(circuit: Circuit, runs: Trial[]): Board[] {
         return [key, FIRST.includes(key) ? numbers.find(Boolean) ?? 0 : LEAST.includes(key) ? Math.min(...numbers) : Math.max(...numbers)];
       })) as unknown as PinUse;
     });
-    return [{ part, pins, loops: slowest.use.loops, seconds: Math.max(...all.map((item) => item.seconds)), line: slowest.use.line, stuckFor: slowest.seconds - slowest.use.since, uses: all.map((item) => item.use) }];
+    return [{ part, pins, loops: slowest.use.loops, seconds: Math.max(...all.map((item) => item.seconds)), line: slowest.use.line, stuckFor: slowest.seconds - slowest.use.since, endless: slowest.use.endless, uses: all.map((item) => item.use) }];
   });
 }
 
@@ -52,7 +53,8 @@ function pinsNear(graph: Graph, board: CircuitPart, part: CircuitPart): number[]
   return Array.from({ length: 20 }, (_, n) => n).filter((n) => { const net = graph.netOf(board.id, pinId(n)); return net !== undefined && near.has(net); });
 }
 const loose = (graph: Graph, board: CircuitPart, n: number) => graph.netOf(board.id, pinId(n)) === undefined;
-const line = (n: number) => Math.max(0, n);
+/** Now and then a place in the program belongs to no line of the code. */
+const line = (n: number): Msg => (n > 0 ? msg("circuit.code.line", { n }) : msg("circuit.code.somewhere"));
 const ref = (part: CircuitPart, n: number) => ({ part: part.id, pin: pinId(n) });
 
 /** Things in the code, or between the code and the wiring, that are wrong or about to be, whatever the circuit is for. */
@@ -96,7 +98,7 @@ export function codeTrouble(graph: Graph, all: Board[]): Finding[] {
 
 /** Why the program does not make this part do anything. Null when the code did its share, so the reason is in the wiring. */
 export function whyCode(graph: Graph, part: CircuitPart, all: Board[]): Finding | null {
-  for (const { part: board, pins, loops, seconds, line: at, stuckFor } of all) {
+  for (const { part: board, pins, loops, seconds, line: at, stuckFor, endless } of all) {
     const near = pinsNear(graph, board, part);
     if (!near.length) continue;
     const why = (id: string, level: Finding["level"], vars: Msg["vars"] = {}, more: Partial<Finding> = {}): Finding => ({ id: `code.${id}:${part.id}`, level, part: part.id, where: "code", text: say(id, { part: { part: part.id }, board: { part: board.id }, ...vars }), ...more });
@@ -116,7 +118,8 @@ export function whyCode(graph: Graph, part: CircuitPart, all: Board[]): Finding 
     if (flat !== undefined) return why("cannotDim", "fail", { pin: ref(board, flat), line: line(pins[flat].pwmLine) }, { part: board.id, pin: pinId(flat), id: `code.cannotDim:${board.id}.${pinId(flat)}` });
     // The program was only followed for a while. What it would have done later is not known.
     const now = { pin: ref(board, used[0] ?? near[0]), now: amount(Number(seconds.toPrecision(2)), "s") };
-    if (loops < 3 && at) return why("waiting", "unknown", { ...now, line: at, long: amount(Number(stuckFor.toPrecision(2)), "s") });
+    if (endless) return why("endless", "fail", { pin: ref(board, used[0] ?? near[0]), line: line(at) });
+    if (loops < 3 && at) return why("waiting", "unknown", { ...now, line: line(at), long: amount(Number(stuckFor.toPrecision(2)), "s") });
     return why("neverOn", "unknown", now);
   }
   return null;

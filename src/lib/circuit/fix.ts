@@ -260,7 +260,8 @@ export function findFixes(circuit: Circuit, test: TestId, before: TestReport, mi
     }
   }
   const first = fails(before)[0];
-  if (test === "work" && first && !solved) {
+  // No wire helps against a mistake in the code.
+  if (test === "work" && first && !solved && first.where !== "code") {
     const found = missing(circuit, first.id, end, Math.max(300, 5 * usual));
     if (found) fixes.unshift(found);
   }

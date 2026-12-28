@@ -6,6 +6,7 @@ import { labEn } from "./messages/lab";
 import { betaEn } from "./messages/beta";
 import { buildEn } from "./messages/build";
 import { circuitEn } from "./messages/circuit";
+import { codeEn } from "./messages/code";
 import { insideEn } from "./messages/inside";
 
 export const en = {
@@ -793,6 +794,7 @@ export const en = {
   ...insideEn,
   ...buildEn,
   ...circuitEn,
+  ...codeEn,
 } as const;
 
 export type MessageKey = keyof typeof en;

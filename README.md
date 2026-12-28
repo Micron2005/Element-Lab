@@ -15,7 +15,7 @@ Mix materials and see what forms, build molecules, or split a nucleus and watch 
 | [**Play**](https://element-lab-seven.vercel.app/play) | Game-style quests and a daily challenge, checked by the same models the lab uses |
 | [**Bench**](https://element-lab-seven.vercel.app/bench) | Combine 60+ ingredients, set temperature, pressure and pH, then run the experiment and test the material |
 | [**Build**](https://element-lab-seven.vercel.app/build) | Design 3D parts from real materials, or ones mixed on the Bench, then test load, fit, pressure and spray. When a part fails, it says why and offers fixes. Download STL files |
-| [**Circuits**](https://element-lab-seven.vercel.app/circuits) | Wire virtual parts, from batteries and LEDs to motor drivers, press the buttons and see the current flow. When something burns or does nothing, it says why and offers fixes it has tested |
+| [**Circuits**](https://element-lab-seven.vercel.app/circuits) | Wire virtual parts, from batteries and LEDs to motor drivers, press the buttons and see the current flow. When something burns or does nothing, it says why and offers fixes it has tested. An Arduino Uno runs your own code, and you are told whether a mistake is in the code or in the wiring |
 | [**Lab**](https://element-lab-seven.vercel.app/lab) | Design a material formula and estimate its strength, stretch, tack, cost and safety |
 | [**Elements**](https://element-lab-seven.vercel.app/elements) | Explore binding energy, stability, decay, fission and fusion for known and hypothetical nuclei |
 | [**Chemicals**](https://element-lab-seven.vercel.app/chemicals) | Look up compound properties and hazard classifications from PubChem |
@@ -30,8 +30,9 @@ Mix materials and see what forms, build molecules, or split a nucleus and watch 
 - **Fluid model.** Nozzle tests account for viscosity, density and surface tension. ([`physics.ts`](src/lib/physics.ts))
 - **Part testing.** Strengths come from published data sheets, and the formulas are checked against hand-worked cases. ([`src/lib/build`](src/lib/build))
 - **Circuit engine.** Works out every voltage and current as it runs, with heat and breakage from data sheets, and is checked against ngspice. ([`src/lib/circuit`](src/lib/circuit))
+- **Arduino code.** The compiler the Arduino program uses, built for the browser, and a virtual copy of the Uno's chip that runs the result one instruction at a time, joined to the circuit. Code never leaves the device. ([`src/lib/code`](src/lib/code), [`scripts/uno`](scripts/uno))
 - **Accessible and bilingual.** English and Spanish, with reduced-motion support and display settings.
-- **Tested.** The simulation code is kept separate from the interface and covered by over 500 automated tests.
+- **Tested.** The simulation code is kept separate from the interface and covered by over 800 automated tests.
 
 ## Tech
 
