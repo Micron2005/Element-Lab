@@ -84,8 +84,11 @@ export function tryMotor(design: Design, test: Test): Report {
   }
   if (test === "most") {
     const top = topSpeed(motor, facts);
-    const best = curve.reduce((x, y) => (y.watts > x.watts ? y : x));
-    const hold = lasting(motor, facts, Math.min(omega, top * TURN * 0.6));
+    // What it gives past the speed where the magnets come off is never reached.
+    const last = Math.min(top, facts.flies);
+    const edge = mostTorque(motor, facts, last * TURN);
+    const best = curve.filter((point) => point.rpm <= last).reduce((x, y) => (y.watts > x.watts ? y : x), { rpm: last, torque: edge, watts: edge * last * TURN });
+    const hold = lasting(motor, facts, Math.min(omega, last * TURN * 0.6));
     const findings: Finding[] = [...madeOf(motor), ...pull];
     const flying = (top / facts.flies) ** 2;
     findings.push({ id: "flies", level: flying > 1 ? "fail" : flying > 0.6 ? "warn" : "ok", used: flying, text: m("find.flies", { n: a(facts.flies, "rpm") }) });

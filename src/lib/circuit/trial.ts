@@ -39,12 +39,14 @@ const SAMPLES = 60;
 const PRESS_AT = 0.5;
 /** A program that has not set a pin by now is not going to at once. */
 const WAKES_BY = 0.05;
+/** Light and warmth are there before the power comes on, and a program may look at them only once, in setup(). */
+const there = (input: Input) => input.key === "light" || input.key === "celsius";
 
 /** Runs a circuit from switched off, with these switches and sensors as set, and then lets go of them. */
 export function runTrial(circuit: Circuit, set: [Input, boolean][], seconds = 1.2, { budget = 60000, end = Infinity, enough, given, bounce = false }: { budget?: number; end?: number; /** What drives the boards instead of their programs. */ given?: ReadonlyMap<string, Brain>; /** Contacts jump a few times as they close, as real ones do. */ bounce?: boolean; /** Nothing more to wait for: it may stop here. */ enough?: (parts: Map<string, Seen>) => boolean } = {}): Trial {
   const brains: Map<string, Uno> = given ? new Map() : brainsFor(circuit);
-  const later = brains.size > 0 && set.some(([, on]) => on);
-  const sim = new Sim(withInputs(circuit, later ? set.map(([input]) => [input, false]) : set), Math.max(0.02, seconds / 100), given ?? brains);
+  const later = brains.size > 0 && set.some(([input, on]) => on && !there(input));
+  const sim = new Sim(withInputs(circuit, later ? set.map(([input, on]) => [input, on && there(input)]) : set), Math.max(0.02, seconds / 100), given ?? brains);
   let pressed = !later;
   const parts = new Map<string, Seen>(sim.ids.map((id) => [id, { most: {}, least: {}, volts: [0, 0], amps: 0, felt: 0, twitch: 0, peaks: [], hot: ROOM_C, hotMax: Infinity }]));
   const drawn = new Map<string, number>();

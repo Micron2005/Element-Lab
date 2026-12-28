@@ -159,3 +159,16 @@ describe("words", () => {
     expect([[0.012, "N·m"], [1500, "g"], [0.5, "h"], [36000, "W"], [0.02, "L/h"], [3000, "rpm"]].map(([n, u]) => showAmount({ n: n as number, u: u as string }, "en-US").replace("\u00a0", " "))).toEqual(["12 mN·m", "1.5 kg", "30 min", "36 kW", "20 mL/h", "3,000 rpm"]);
   });
 });
+
+describe("a motor that would fly apart before its best speed", () => {
+  it("only claims the power it can reach", () => {
+    const from = design("motor", { motor: { volts: 48, turns: 4 } });
+    const flies = factsOf(from.motor).flies;
+    expect(topSpeed(from.motor, factsOf(from.motor))).toBeGreaterThan(flies);
+    const report = run(from, "most");
+    const { watts, rpm } = report.headline.vars as Record<string, { n: number }>;
+    expect(rpm.n).toBeLessThanOrEqual(flies);
+    expect(watts.n).toBeCloseTo(mostTorque(from.motor, factsOf(from.motor), rpm.n * TURN) * rpm.n * TURN, 3);
+    expect(report.findings.find((item) => item.id === "flies")?.level).toBe("fail");
+  });
+});

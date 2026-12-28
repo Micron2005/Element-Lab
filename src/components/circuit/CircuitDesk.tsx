@@ -376,7 +376,8 @@ function Files({ circuit, page, onOpen, onNew, onMake, saved, children }: { circ
     if (!file) return;
     const found = file.size > 2_000_000 ? null : fromFile(await file.text().catch(() => ""));
     setProblem(!found);
-    if (found) onOpen(list.some((item) => item.id === found.id) ? { ...found, id: newId() } : found);
+    // Always a copy: another tab may hold a newer save of the same one.
+    if (found) onOpen({ ...found, id: newId() });
   }
   return (
     <section className="panel build-files" aria-labelledby="circuit-files-title">

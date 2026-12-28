@@ -148,6 +148,23 @@ describe("batteries", () => {
     expect(hours).toBeGreaterThan(45);
     expect(hours).toBeLessThan(75);
   });
+  it("starts from the charge the battery has, not from a full one", () => {
+    const hours = (charge: number) => (runTest(wire("x", { b: ["aa", { cells: "4", charge }], r: ["resistor", { ohms: 100, watts: "1" }] }, ["b.plus r.1", "r.2 b.minus"]), "battery").headline.vars!.hours as { n: number }).n;
+    const full = hours(100);
+    expect(hours(50) / full).toBeGreaterThan(0.4);
+    expect(hours(50) / full).toBeLessThan(0.65);
+    expect(hours(5) / full).toBeLessThan(0.1);
+  });
+  it("goes by the emptiest of two in a row", () => {
+    const hours = (a: number, b: number) => (runTest(wire("x", { a: ["aa", { charge: a }], b: ["aa", { charge: b }], r: ["resistor", { ohms: 100, watts: "1" }] }, ["a.plus r.1", "r.2 b.minus", "b.plus a.minus"]), "battery").headline.vars!.hours as { n: number }).n;
+    expect(hours(100, 20)).toBeLessThan(0.35 * hours(100, 100));
+    expect(hours(20, 100) / hours(100, 20)).toBeCloseTo(1, 1);
+  });
+  it("says a flat battery is too weak, not that the circuit is wrong", () => {
+    const led = (charge: number) => runTest(wire("x", { b: ["aa", { charge }], r: ["resistor", { ohms: 220 }], l: ["led"] }, ["b.plus r.1", "r.2 l.a", "l.k b.minus"]), "battery");
+    expect(led(100).verdict).toBe("pass");
+    expect(led(0)).toMatchObject({ verdict: "fail", headline: { key: expect.stringContaining("battery.never") } });
+  });
   it("counts what is drawn while it is off", () => expect(runTest(wire("x", { b: ["aa", { cells: "4" }], r: ["resistor", { ohms: 1000 }], s: ["switch"], r2: ["resistor", { ohms: 330 }], l: ["led"] }, ["b.plus r.1 s.1", "s.2 r2.1", "r2.2 l.a", "l.k r.2 b.minus"]), "battery").findings.map((item) => item.id)).toContain("leak:b"));
 });
 

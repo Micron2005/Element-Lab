@@ -326,29 +326,42 @@ function testBattery(circuit: Circuit, end: number): TestReport {
   const missing = noProgram(circuit);
   if (missing) return missing;
   const list = outputs(graph);
-  const at = (charge: number) => ({ ...circuit, parts: circuit.parts.map((part) => (isBattery(part) ? { ...part, values: { ...part.values, charge } } : part)) });
+  // Starts from the charge each battery is set to, and empties them together.
+  const at = (left: number) => ({ ...circuit, parts: circuit.parts.map((part) => (isBattery(part) ? { ...part, values: { ...part.values, charge: part.values.charge * left } } : part)) });
   let seconds = follow(circuit, 1.5);
   const total = (run: Trial) => cells.reduce((sum, part) => sum + Math.max(0, run.drawn.get(part.id) ?? 0), 0);
-  let first = trials(at(100), end);
+  let first = trials(at(1), end);
   if (isSlow(circuit) && list.length && first.every((run) => run.finished && !list.some(({ part }) => acts(part, run.parts.get(part.id)!)))) {
     seconds = PATIENCE;
-    first = trials(at(100), end, seconds, 8000);
+    first = trials(at(1), end, seconds, 8000);
   }
   if (first.some((run) => !run.finished)) return report("unknown", c("note.unsettled"), []);
   const busy = first.reduce((a, b) => (total(b) > total(a) ? b : a));
   const rest = first.find((run) => run.set.every(([input, on]) => !input.person || !on)) ?? first[0];
-  const main = cells.reduce((a, b) => ((busy.drawn.get(b.id) ?? 0) > (busy.drawn.get(a.id) ?? 0) ? b : a));
+  // The one that runs out first.
+  const pace = (part: CircuitPart) => {
+    const drawn = Math.max(1e-7, busy.drawn.get(part.id) ?? 0);
+    return drawn / (capacity(part, drawn) * Math.max(1e-6, part.values.charge));
+  };
+  const main = cells.reduce((a, b) => (pace(b) > pace(a) ? b : a));
+  const start = main.values.charge;
   const doing = list.filter(({ part }) => acts(part, busy.parts.get(part.id)!));
-  if (list.length && !doing.length) return report("unknown", c("battery.idle"), [], { blame: "design" });
+  if (list.length && !doing.length) {
+    // Too empty to run it is another matter than a circuit that never works.
+    const fresh = { ...circuit, parts: circuit.parts.map((part) => (isBattery(part) ? { ...part, values: { ...part.values, charge: 100 } } : part)) };
+    if (cells.some((part) => part.values.charge < 100) && trials(fresh, end, seconds).some((run) => list.some(({ part }) => acts(part, run.parts.get(part.id)!)))) return report("fail", c("battery.never"), []);
+    return report("unknown", c("battery.idle"), [], { blame: "design" });
+  }
   if (busy.breaks.length) return report("fail", c("work.breaks", { part: { part: busy.breaks[0].part } }), pastLimits(circuit, [busy]));
 
   let hours = 0;
   let stopped = 0;
   let now = busy;
-  for (let k = 0; k < CHARGES.length; k += 1) {
-    const from = CHARGES[k];
-    const to = CHARGES[k + 1] ?? 0;
-    if (k) now = runTrial(at(from), busy.set, seconds, { budget: budgetOf(circuit), end });
+  const levels = start > 0 ? [start, ...CHARGES.filter((charge) => charge < start)] : [];
+  for (let k = 0; k < levels.length; k += 1) {
+    const from = levels[k];
+    const to = levels[k + 1] ?? 0;
+    if (k) now = runTrial(at(from / start), busy.set, seconds, { budget: budgetOf(circuit), end });
     if (!now.finished) return report("unknown", c("note.unsettled"), []);
     // Barely drawing anything any more means it has stopped, even if it twitched at the start.
     if (total(now) < 0.15 * total(busy) || !doing.every(({ part }) => acts(part, now.parts.get(part.id)!)) || cells.some((part) => now.parts.get(part.id)!.most.tripped)) {
@@ -361,7 +374,7 @@ function testBattery(circuit: Circuit, end: number): TestReport {
   const idle = Math.max(0, rest.drawn.get(main.id) ?? 0);
   const always = rest === busy || idle > 0.9 * (busy.drawn.get(main.id) ?? 0);
   const perDay = Math.max(0.01, Math.min(24, circuit.tests.battery.hoursPerDay));
-  const full = capacity(main, idle);
+  const full = Math.max(1e-9, (capacity(main, idle) * start) / 100);
   // Each day uses part of it at work and part of it at rest.
   const share = perDay / hours + (idle > 1e-6 ? ((24 - perDay) * idle) / full : 0);
   const days = always ? hours / 24 : 1 / share;

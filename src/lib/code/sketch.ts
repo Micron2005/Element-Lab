@@ -6,7 +6,7 @@ import { SKETCH } from "./link";
  */
 
 /** The code with comments, text and # lines blanked out, every character still in its place. */
-export function bare(code: string): string {
+export function bare(code: string, hash?: (at: number, end: number) => void): string {
   const out = code.split("");
   const blank = (from: number, to: number) => { for (let k = from; k < to; k += 1) if (out[k] !== "\n") out[k] = " "; };
   let lineStart = true;
@@ -21,6 +21,7 @@ export function bare(code: string): string {
       blank(k + 1, end - 1);
     } else if (code[k] === "#" && lineStart) {
       while (end < code.length && (code[end] !== "\n" || code[end - 1] === "\\")) end += 1;
+      hash?.(k, end);
       blank(k, end);
     }
     if (code[k] === "\n") lineStart = true;
@@ -69,16 +70,59 @@ export function functions(code: string): { at: number; promise: string; name: st
   return found;
 }
 
-/** The source as the compiler gets it. Lines and columns stay those of the code. */
+/** One side of an #if: which one, and the # lines that lead to it. */
+interface Side { id: number; lines: string[] }
+/** The # lines that matter to a promise: what each function is inside of, and the names given to values. */
+function hashes(code: string, places: number[]): { sides: Side[][]; names: { at: number; name: string; value: string }[] } {
+  const lines: { at: number; text: string }[] = [];
+  bare(code, (at, end) => lines.push({ at, text: code.slice(at, end).replace(/\/\*[^]*?(?:\*\/|$)|\/\/.*/g, " ").trimEnd() }));
+  const names: { at: number; name: string; value: string }[] = [];
+  let open: Side[] = [];
+  let next = 0;
+  const sides = places.map((place) => {
+    for (; next < lines.length && lines[next].at < place; next += 1) {
+      const { text } = lines[next];
+      if (/^#\s*if/.test(text)) open = [...open, { id: next, lines: [text] }];
+      else if (/^#\s*el/.test(text) && open.length) open = [...open.slice(0, -1), { id: next, lines: [...open[open.length - 1].lines, text] }];
+      else if (/^#\s*endif/.test(text)) open = open.slice(0, -1);
+    }
+    return open;
+  });
+  for (const { at, text } of lines) {
+    const [, name, value] = /^#\s*define\s+(\w+)[ \t]+([^]+)$/.exec(text) ?? [];
+    if (name) names.push({ at, name, value: value.replace(/\\\n/g, " ").trim() });
+  }
+  return { sides, names };
+}
+
+/**
+ * The source as the compiler gets it. Lines and columns stay those of the code.
+ * All functions are promised before the first. If that one is inside an #if it may be left out, so they are promised again
+ * further on, until a place that always counts. Names #defined later on are filled in, as the Arduino program does.
+ */
 export function wrap(code: string): string {
   const all = functions(code);
-  const top = `#include <Arduino.h>\n#line 1 "${SKETCH}"\n`;
-  if (!all.length) return `${top}${code}\n`;
-  const { at } = all[0];
-  const before = code.slice(0, at);
-  const line = before.split("\n").length;
-  const column = at - (before.lastIndexOf("\n") + 1);
-  return `${top}${before}\n${all.map((item) => item.promise).join("\n")}\n#line ${line} "${SKETCH}"\n${" ".repeat(column)}${code.slice(at)}\n`;
+  const { sides, names } = hashes(code, all.map((item) => item.at));
+  const promises = (place: number, later = names.filter((item) => item.at > all[place].at)) => all.map(({ at, promise }, k) => {
+    let text = promise;
+    for (let round = 0; later.length && round < 4; round += 1) for (const item of later) if (item.at < at && text.includes(item.name)) text = text.replace(new RegExp(`\\b${item.name}\\b`, "g"), () => item.value);
+    const inside = sides[k].filter((side) => !sides[place].some((other) => other.id === side.id));
+    return [...inside.flatMap((side) => side.lines), text, ...inside.map(() => "#endif")].join("\n");
+  }).join("\n");
+  let out = `#include <Arduino.h>\n#line 1 "${SKETCH}"\n`;
+  let from = 0;
+  const done = new Set<number>();
+  for (let k = 0; k < all.length && done.size < 20; k += 1) {
+    const side = sides[k].at(-1)?.id ?? -1;
+    if (done.has(side)) continue;
+    done.add(side);
+    const { at } = all[k];
+    const before = code.slice(0, at);
+    out += `${code.slice(from, at)}\n${promises(k)}\n#line ${before.split("\n").length} "${SKETCH}"\n${" ".repeat(at - (before.lastIndexOf("\n") + 1))}`;
+    from = at;
+    if (side < 0) break;
+  }
+  return `${out}${code.slice(from)}\n`;
 }
 
 /** The message is "code.mistake.<id>". Lines count from 1; 0 when it is about the whole program. */

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { codeEn } from "../i18n/messages/code";
 import { cleanCircuit, fromFile, LIMITS, toFile } from "./clean";
-import { blink, button, coded, lit, look, ON, OUT, read, sketch, uno } from "./codeTesting";
+import { blink, button, coded, lit, look, ON, OUT, read, sketch, uno, type Parts } from "./codeTesting";
 import { wire } from "./doc";
 import { runTest } from "./tests";
 import { asLoaded, buildKey, takeFix, testKey } from "./view";
@@ -14,6 +14,11 @@ describe("a board that runs code", { timeout: 40_000 }, () => {
   });
   it("sees a button that switches between on and off", async () => {
     expect(look(await lit(sketch(`${OUT} pinMode(2, INPUT_PULLUP);`, "int now = digitalRead(2);\nif (was == HIGH && now == LOW) on = !on;\nwas = now;\ndigitalWrite(5, on);\ndelay(20);", "bool on = false;\nint was = HIGH;\n"), button))).toMatchObject({ verdict: "pass" });
+  });
+  it("lets code look at the light only once, as it starts", async () => {
+    const light = { parts: { p: ["ldr"], q: ["resistor", { ohms: 10000 }] } as Parts, nets: ["u.5v p.1", "p.2 q.1 u.a0", "q.2 u.gnd2"] };
+    expect(look(await lit(sketch(`${OUT} if (analogRead(A0) > 500) ${ON}`), light))).toMatchObject({ verdict: "pass", ids: ["works:l"] });
+    expect(look(await lit(sketch(`${OUT} if (analogRead(A0) < 200) ${ON}`), light))).toMatchObject({ verdict: "pass", ids: ["works:l"] });
   });
   it("waits for code that takes its time", async () => {
     expect(look(await lit(sketch(`${OUT} delay(4000);`, ON)))).toMatchObject({ verdict: "pass" });
