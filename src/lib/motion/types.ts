@@ -1,4 +1,8 @@
+import type { BoughtDesign } from "./bought";
 import type { Breathing, Fuel } from "./engine";
+import type { PullDesign, SwingDesign } from "./pull";
+import type { RoundDesign } from "./round";
+import type { StepDesign } from "./step";
 
 /** A flat motor: coils that lie flat and stand still, magnets that turn above them, or on both sides. Sizes in millimetres. */
 export interface MotorDesign {
@@ -60,7 +64,7 @@ export interface EngineDesign {
 }
 
 export interface Job {
-  kind: "spin" | "lift" | "drive";
+  kind: "spin" | "lift" | "drive" | "push" | "turn" | "hold";
   torque: number;
   rpm: number;
   liftKg: number;
@@ -76,13 +80,37 @@ export interface Job {
   /** Turns of the motor for each turn of what it drives. */
   gear: number;
   minutes: number;
+  /** Push or pull: newtons against it, how far (mm), the weight that has to speed up (kg), and how far a screw moves it each turn (mm). */
+  force: number;
+  travel: number;
+  moveKg: number;
+  screw: number;
+  /** Turn part of the way and back: degrees, the weight, how far its middle is from the shaft (mm), whether it is lifted against gravity, and rubbing (N·m). */
+  angle: number;
+  armKg: number;
+  arm: number;
+  upright: boolean;
+  rub: number;
+  /** Both of those: seconds for one way, how often each minute, and seconds it stays there. */
+  within: number;
+  often: number;
+  keep: number;
+  /** Hold still: paint, dirt or air between the two, mm. */
+  apart: number;
 }
-export type Kind = "motor" | "engine";
+export type JobKind = Job["kind"];
+export const KINDS = ["round", "motor", "step", "pull", "swing", "engine", "bought"] as const;
+export type Kind = (typeof KINDS)[number];
 export interface Design {
   id: string;
   name: string;
   kind: Kind;
   motor: MotorDesign;
+  round: RoundDesign;
+  step: StepDesign;
+  pull: PullDesign;
+  swing: SwingDesign;
+  bought: BoughtDesign;
   engine: EngineDesign;
   job: Job;
 }
@@ -107,6 +135,9 @@ export interface Report {
   notes: Msg[];
   /** The most it gives at each speed, for a short while. Empty when that is not known. */
   curve: CurvePoint[];
+  /** What the curve runs along when that is not speed: `rpm` then holds the way still to go. */
+  along?: "mm" | "°";
+  unit?: "N" | "N·m";
   need: { rpm: number; torque: number } | null;
   /** How far off force can be, as a share. */
   off: number;
