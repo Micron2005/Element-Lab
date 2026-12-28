@@ -1,6 +1,8 @@
 import { partDef, FETS } from "./catalog";
 import { checkWiring } from "./check";
-import { graphOf, reach, supplies, type Graph } from "./graph";
+import { programs } from "../code/brains";
+import { boards, codeDid, codeTrouble, usesOf, whyCode, type Board } from "./code";
+import { graphOf, reach, runsCode, supplies, type Graph } from "./graph";
 import { brokeText, limitAmount } from "./limits";
 import { combinations, runTrial, type Seen, type Trial } from "./trial";
 import { amount, msg, type Blame, type Circuit, type CircuitPart, type Finding, type Msg, type TestId, type TestReport } from "./types";
@@ -23,21 +25,24 @@ const outputs = (graph: Graph) => graph.parts.filter(({ def }) => def.output);
 const isBattery = (part: CircuitPart) => part.values.charge !== undefined;
 
 /** Things that switch very fast are followed for a shorter time. */
-const fastest = (circuit: Circuit) => Math.max(0, ...circuit.parts.filter((part) => Object.values(part.options).includes("pwm")).map((part) => part.values.hz ?? 0));
+const fastest = (circuit: Circuit) => Math.max(0, ...circuit.parts.filter((part) => !runsCode(part) && Object.values(part.options).includes("pwm")).map((part) => part.values.hz ?? 0));
 const isFast = (circuit: Circuit) => fastest(circuit) > 60;
-const follow = (circuit: Circuit, seconds: number) => (fastest(circuit) > 2000 ? 0.25 : isFast(circuit) ? 0.6 : seconds);
+/** A board that runs code. It is followed long enough to start, see a button go down and get round a few times. */
+const hasCode = (circuit: Circuit) => circuit.parts.some(runsCode);
+const CODE_SECONDS = 2.5;
+const follow = (circuit: Circuit, seconds: number) => (hasCode(circuit) ? Math.min(5, Math.max(CODE_SECONDS, seconds)) : fastest(circuit) > 2000 ? 0.25 : isFast(circuit) ? 0.6 : seconds);
 /** Steps for one run. Fast pulses need many; anything else that needs more than this is going nowhere. */
 const BUDGET = 60000;
-const budgetOf = (circuit: Circuit) => (isFast(circuit) ? 400000 : BUDGET);
+const budgetOf = (circuit: Circuit) => (isFast(circuit) || hasCode(circuit) ? 400000 : BUDGET);
 /** One run for each way to set the switches. Stops at `end`; when there would not be time for all of them, it tries fewer ways. */
-function trials(circuit: Circuit, end: number, seconds = 1.5, budget = budgetOf(circuit)): Trial[] {
+function trials(circuit: Circuit, end: number, seconds = 1.5, budget = budgetOf(circuit), more: { few?: boolean; exactly?: boolean; enough?: (parts: Map<string, Seen>) => boolean } = {}): Trial[] {
   const from = Date.now();
-  let sets = combinations(circuit);
+  let sets = combinations(circuit, more.few);
   const runs: Trial[] = [];
   while (runs.length < sets.length) {
-    const run = runTrial(circuit, sets[runs.length], follow(circuit, seconds), { budget, end });
+    const run = runTrial(circuit, sets[runs.length], more.exactly ? seconds : follow(circuit, seconds), { budget, end, enough: more.enough });
     runs.push(run);
-    if (!run.finished) break;
+    if (!run.finished || (more.enough?.(run.parts) ?? false)) break;
     if (runs.length === 1 && (Date.now() - from) * sets.length > (end - from) / 3) sets = combinations(circuit, true);
   }
   return runs;
@@ -54,7 +59,9 @@ function gaveOut(circuit: Circuit, runs: Trial[]): Finding[] {
 
 /** Long enough for slow capacitors, when the short look saw nothing happen. */
 const PATIENCE = 30;
-const isSlow = (circuit: Circuit) => !isFast(circuit) && circuit.parts.some((part) => part.kind === "cap");
+/** And for programs that take their time. */
+const CODE_PATIENCE = 10;
+const isSlow = (circuit: Circuit) => !isFast(circuit) && !hasCode(circuit) && circuit.parts.some((part) => part.kind === "cap");
 
 /** Limits that were passed, worst first, one line for each part. */
 export function pastLimits(circuit: Circuit, runs: Trial[], near = 1): Finding[] {
@@ -124,7 +131,7 @@ function whyNot(circuit: Circuit, graph: Graph, part: CircuitPart, runs: Trial[]
     }
     if (chip.kind === "driverLimit" && all.some((most) => most.on && most.limit < 0.02)) return why("limitZero", { chip: { part: chip.id } }, { part: chip.id });
   }
-  const idle = graph.parts.find(({ part: item, def: other, pins }) => other.group === "board" && pins.filter((pin) => pin.role === "both").every((pin) => (item.options[pin.id] ?? "read") === "read" ) && pins.some((pin) => pin.role === "both" && graph.netOf(item.id, pin.id) !== undefined));
+  const idle = graph.parts.find(({ part: item, def: other, pins }) => other.group === "board" && !runsCode(item) && pins.filter((pin) => pin.role === "both").every((pin) => (item.options[pin.id] ?? "read") === "read" ) && pins.some((pin) => pin.role === "both" && graph.netOf(item.id, pin.id) !== undefined));
   if (idle) return why("boardIdle", { board: { part: idle.part.id } }, { part: idle.part.id });
   const asleep = graph.parts.find(({ part: item, def: other }) => other.group === "board" && runs.every((run) => run.parts.get(item.id)?.most.on === 0));
   if (asleep) return why("boardOff", { board: { part: asleep.part.id } }, { part: asleep.part.id });
@@ -158,15 +165,22 @@ function weak(circuit: Circuit, graph: Graph, runs: Trial[]): Finding[] {
 }
 
 const report = (verdict: TestReport["verdict"], headline: Msg, findings: Finding[], more: Partial<TestReport> = {}): TestReport => ({ verdict, headline, findings, notes: [], numbers: [], ...(verdict === "pass" ? {} : { blame: verdict === "unknown" ? "limit" as Blame : "design" as Blame }), ...more });
-const byHand = (graph: Graph): Msg[] => (graph.parts.some(({ def }) => def.group === "board") ? [c("note.byHand")] : []);
+const byHand = (graph: Graph, all: Board[] = []): Msg[] => [...(graph.parts.some(({ part, def }) => def.group === "board" && !runsCode(part)) ? [c("note.byHand")] : []), ...(all.length ? [c("note.followed", { now: amount(Number(Math.max(...all.map((item) => item.seconds)).toPrecision(2)), "s") })] : [])];
+/** A board that should run code but has none that works: nothing about it can be tested yet. */
+function noProgram(circuit: Circuit): TestReport | null {
+  const part = circuit.parts.find((item) => runsCode(item) && !programs.has(item.code ?? ""));
+  return part ? report("fail", c("code.none", { board: { part: part.id } }), [{ id: `code.none:${part.id}`, level: "fail", part: part.id, where: "code", text: c((part.code ?? "").trim() ? "code.mistakes" : "code.empty", { board: { part: part.id } }) }]) : null;
+}
 const unknownParts = (graph: Graph): Finding[] => graph.parts.filter(({ def }) => def.group === "own" && def.level === "limits").map(({ part }) => ({ id: `ownLimits:${part.id}`, level: "unknown", part: part.id, text: c("why.ownLimits", { part: { part: part.id } }) }));
 
 function testWork(circuit: Circuit, end: number, patient: boolean): TestReport {
-  const graph = graphOf(circuit);
-  const wiring = checkWiring(circuit, graph);
+  let graph = graphOf(circuit);
+  let wiring = checkWiring(circuit, graph);
   const list = outputs(graph);
   if (!circuit.parts.length) return report("unknown", c("work.empty"), [], { blame: "design" });
   if (!supplies(graph).length) return report("fail", c("work.noPower"), wiring);
+  const missing = noProgram(circuit);
+  if (missing) return missing;
   let runs = trials(circuit, end, 1.5, patient ? undefined : budgetOf(circuit) / 6);
   const stillIn = (all: Trial[]) => list.filter(({ part }) => !all.some((run) => acts(part, run.parts.get(part.id)!)));
   let idle = stillIn(runs);
@@ -179,27 +193,45 @@ function testWork(circuit: Circuit, end: number, patient: boolean): TestReport {
       filling = longer.some((run) => run.changing);
     }
   }
+  if (hasCode(circuit) && patient && runs.every((run) => run.finished) && (idle.length || boards(circuit, runs).some((board) => board.loops < 3))) {
+    // It may only be slow. A longer look, until everything has done something.
+    const longer = trials(circuit, end, CODE_PATIENCE, budgetOf(circuit) * 2, { few: true, exactly: true, enough: (parts) => idle.length > 0 && idle.every(({ part }) => acts(part, parts.get(part.id)!)) });
+    runs = [...runs, ...longer.filter((run) => run.finished)];
+    idle = stillIn(runs);
+  }
+  const code = boards(circuit, runs);
+  if (code.length) {
+    // Now it is known what the code does with each pin, the wiring can be looked at with that in mind.
+    graph = graphOf(circuit, usesOf(code));
+    wiring = checkWiring(circuit, graph);
+  }
   const past = pastLimits(circuit, runs);
   const out = gaveOut(circuit, runs);
   const waiting = idle.length > 0 && filling && ![...past, ...out, ...wiring].some((item) => item.level === "fail");
-  const reasons = waiting ? [] : idle.map(({ part }) => whyNot(circuit, graph, part, runs));
+  const powered = (part: CircuitPart) => runs.some((run) => run.parts.get(part.id)?.most.on);
+  const reasons = waiting ? [] : idle.map(({ part }) => (code.every((board) => powered(board.part)) && !runs.some((run) => run.breaks.some((item) => item.part === part.id)) && whyCode(graph, part, code)) || whyNot(circuit, graph, part, runs));
+  const trouble = [...codeTrouble(graph, code), ...(reasons.some((item) => !item.id.startsWith("code.")) ? codeDid(graph, idle.map(({ part }) => part), code) : [])];
   const good: Finding[] = list.filter((item) => !idle.includes(item) && !past.some((bad) => bad.part === item.part.id && bad.id.startsWith("broke"))).map(({ part }) => ({ id: `works:${part.id}`, level: "ok", part: part.id, text: c("work.acts", { part: { part: part.id } }) }));
 
   // A switch that changes nothing is a mistake even when everything runs.
   const inputs = runs[0].set.map(([input]) => input);
   if (list.length && !idle.length) for (const input of inputs.filter((item) => item.person)) {
     const k = inputs.indexOf(input);
-    const same = (a: Trial, b: Trial) => list.every(({ part }) => acts(part, a.parts.get(part.id)!) === acts(part, b.parts.get(part.id)!) && Math.abs(a.parts.get(part.id)!.amps - b.parts.get(part.id)!.amps) < 0.02 * (Math.abs(a.parts.get(part.id)!.amps) + 1e-4));
+    const same = (a: Trial, b: Trial) => list.every(({ part }) => acts(part, a.parts.get(part.id)!) === acts(part, b.parts.get(part.id)!) && Math.abs(a.parts.get(part.id)!.amps - b.parts.get(part.id)!.amps) < 0.02 * (Math.abs(a.parts.get(part.id)!.amps) + 1e-4))
+      // A program can answer in other ways too: a message, or a pin that is high for longer.
+      && [...a.boards].every(([id, one]) => { const two = b.boards.get(id)!; return one.said === two.said && one.use.pins.every((pin, n) => Math.abs(pin.highFor - two.use.pins[n].highFor) < 0.05 && Math.abs(pin.changes - two.use.pins[n].changes) < 2 + pin.changes * 0.05); });
     const pairs = runs.filter((run) => !run.set[k][1]).map((run) => [run, runs.find((other) => other !== run && other.set.every(([, on], n) => on === (n === k ? true : run.set[n][1])))] as const);
     if (pairs.some(([, b]) => b) && pairs.every(([a, b]) => !b || same(a, b))) wiring.push({ id: `noEffect:${input.part}`, level: "warn", part: input.part, text: c("work.noEffect", { part: { part: input.part } }) });
   }
   const seen = new Set<string>();
-  const all = [...reasons, ...out, ...past, ...weak(circuit, graph, runs), ...wiring].filter((item) => !seen.has(item.id) && seen.add(item.id));
-  const findings = [...all.filter((item) => item.level === "fail"), ...unknownParts(graph), ...all.filter((item) => item.level === "warn"), ...good];
-  const notes = [...(runs.length > 1 ? [c("note.tried", { count: runs.length })] : []), ...byHand(graph)];
+  const all = [...reasons, ...out, ...past, ...trouble, ...(trouble.some((item) => item.id.startsWith("code.dips")) ? [] : weak(circuit, graph, runs)), ...wiring].map((item) => (code.length && !item.where && item.level !== "ok" ? { ...item, where: "wiring" as const } : item)).filter((item) => !seen.has(item.id) && seen.add(item.id));
+  const findings = [...all.filter((item) => item.level === "fail"), ...all.filter((item) => item.level === "unknown"), ...unknownParts(graph), ...all.filter((item) => item.level === "warn"), ...all.filter((item) => item.level === "ok"), ...good];
+  const notes = [...(runs.length > 1 ? [c("note.tried", { count: runs.length })] : []), ...byHand(graph, code)];
   const known = past.length ? c("work.breaks", { part: { part: past[0].part! } }) : out.length ? c("work.gaveOut", { part: { part: out[0].part! } }) : c("work.mistake");
   if (runs.some((run) => !run.finished)) return findings.some((item) => item.level === "fail" && !reasons.includes(item)) ? report("fail", known, findings, { notes }) : report("unknown", c("note.unsettled"), findings.filter((item) => !reasons.includes(item)), { notes });
   if (waiting) return report("unknown", c("work.waiting", { part: { part: idle[0].part.id } }), findings, { notes });
+  // It ran out of time before the code got that far. That says nothing about whether it works.
+  if (idle.length && !findings.some((item) => item.level === "fail")) return report("unknown", c("code.unseen", { part: { part: idle[0].part.id } }), findings, { notes });
   if (idle.length) return report("fail", c("work.idle", { part: { part: idle[0].part.id }, count: idle.length }), findings, { notes });
   if (findings.some((item) => item.level === "fail")) return report("fail", known, findings, { notes });
   if (findings.some((item) => item.level === "unknown")) return report("unknown", c("work.partly"), findings, { notes });
@@ -224,6 +256,8 @@ function worstCase(circuit: Circuit): Circuit {
 function testBurn(circuit: Circuit, end: number): TestReport {
   const graph = graphOf(circuit);
   if (!supplies(graph).length) return report("unknown", c("work.noPower"), checkWiring(circuit, graph), { blame: "design" });
+  const missing = noProgram(circuit);
+  if (missing) return missing;
   const asBuilt = trials(circuit, end);
   const worst = trials(worstCase(circuit), end, 12);
   const runs = [...asBuilt, ...worst];
@@ -237,7 +271,7 @@ function testBurn(circuit: Circuit, end: number): TestReport {
   // With a motor held still, a fuse that goes is a fuse that did its job.
   const out = gaveOut(circuit, circuit.parts.some((part) => part.options.jam === "yes") ? [] : jam ? asBuilt : runs);
   const saved = gaveOut(circuit, runs).filter((item) => !out.some((other) => other.id === item.id)).map((item): Finding => ({ ...item, id: `saved:${item.part}`, level: "ok", text: c("burn.saved", { part: { part: item.part! } }) }));
-  const notes = [c(jam ? "burn.noteJam" : "burn.note"), ...byHand(graph)];
+  const notes = [c(jam ? "burn.noteJam" : "burn.note"), ...byHand(graph, boards(circuit, runs))];
   const fails = all.filter((item) => item.level === "fail");
   const findings = [...coils.filter((item) => item.level === "fail"), ...fails, ...out, ...unknownParts(graph), ...coils.filter((item) => item.level === "warn"), ...hot, ...saved, ...all.filter((item) => item.level === "ok").slice(0, 3)];
   if (findings.some((item) => item.level === "fail")) return report("fail", fails.length ? c("burn.fail", { part: { part: fails[0].part! } }) : out.length ? c("work.gaveOut", { part: { part: out[0].part! } }) : c("work.mistake"), findings, { notes });
@@ -260,6 +294,8 @@ function testBattery(circuit: Circuit, end: number): TestReport {
   const graph = graphOf(circuit);
   const cells = circuit.parts.filter(isBattery);
   if (!cells.length) return report("unknown", c("battery.none"), [], { blame: "design" });
+  const missing = noProgram(circuit);
+  if (missing) return missing;
   const list = outputs(graph);
   const at = (charge: number) => ({ ...circuit, parts: circuit.parts.map((part) => (isBattery(part) ? { ...part, values: { ...part.values, charge } } : part)) });
   let seconds = follow(circuit, 1.5);
@@ -312,13 +348,13 @@ function testBattery(circuit: Circuit, end: number): TestReport {
   const leak = ((24 - perDay) * idle) / full;
   if (!always && leak > perDay / hours) findings.push({ id: `leak:${main.id}`, level: "warn", part: main.id, text: c("battery.leak", { now: amount(idle, "A") }) });
   if (main.kind === "coin" && drawn > 0.003) findings.push({ id: `coin:${main.id}`, level: "warn", part: main.id, text: c("battery.coin", { part: { part: main.id }, now: amount(drawn, "A") }) });
-  const notes = [c("battery.note"), ...byHand(graph)];
+  const notes = [c("battery.note"), ...byHand(graph, boards(circuit, first))];
   if (hours <= 0) return report("fail", c("battery.never"), findings, { notes });
   return report("pass", c(always ? "battery.passAlways" : "battery.pass", { hours: amount(hours, "h"), days: Number(days.toPrecision(2)) }), findings, { notes, numbers });
 }
 
 /** Answers within about ten seconds, or says that it could not. A test that is not patient gives up on slow or troublesome circuits sooner. */
-export function runTest(circuit: Circuit, id: TestId, end = Date.now() + 10000, patient = true): TestReport {
+export function runTest(circuit: Circuit, id: TestId, end = Date.now() + (hasCode(circuit) ? 30000 : 10000), patient = true): TestReport {
   try {
     return id === "work" ? testWork(circuit, end, patient) : id === "burn" ? testBurn(circuit, end) : testBattery(circuit, end);
   } catch (error) {

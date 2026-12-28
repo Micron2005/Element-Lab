@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.0.0",
+    "avr8js": "0.21.2",
     "jspdf": "^4.2.1",
     "manifold-3d": "4.0.0",
     "next": "16.5.3",

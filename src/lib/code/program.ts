@@ -1,0 +1,21 @@
+/** A program as it goes onto the board, with what is needed to say which line it is at. */
+export interface Program {
+  /** The code it was made from, to see whether that has changed since. */
+  code: string;
+  /** What is written into the board's memory, from address 0. */
+  flash: Uint8Array;
+  /** Places where a line of the code starts: address, line, address, line. */
+  lines: number[];
+  /** Where functions worth watching start. */
+  at: Record<string, number>;
+  /** Bytes of memory its variables always take, of 2048. */
+  ram: number;
+}
+export const FLASH_BYTES = 32256;
+export const RAM_BYTES = 2048;
+
+/** Functions that say which pin the code means, by the name the compiler gives them. */
+export const WATCHED = {
+  setup: "setup", loop: "loop", pinMode: "pinMode", digitalWrite: "digitalWrite", digitalRead: "digitalRead", analogRead: "analogRead", analogWrite: "analogWrite",
+  pulseIn: "pulseIn", write: "_ZN14HardwareSerial5writeEh", attach: "_ZN5Servo6attachEi", attachWide: "_ZN5Servo6attachEiii", tone: "_Z4tonehjm",
+} as const;

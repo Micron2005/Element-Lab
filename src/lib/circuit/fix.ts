@@ -1,7 +1,7 @@
 import { partDef } from "./catalog";
 import { fits } from "./clean";
 import { makePart, newId } from "./doc";
-import { graphOf, type Graph, supplies } from "./graph";
+import { graphOf, runsCode, type Graph, supplies } from "./graph";
 import { freeSpot } from "./layout";
 import { runTest } from "./tests";
 import { amount, msg, type Circuit, type CircuitPart, type Finding, type Msg, type Ref, type TestId, type TestReport } from "./types";
@@ -164,7 +164,7 @@ function drafts(circuit: Circuit, finding: Finding): Draft[] {
     if (what === "lowSupply" || what === "headroom" || what === "tooHeavy" || what === "dim" || what === "tooLittle") higher();
     if ((what === "headroom" || overloaded) && def.kind === "reg5") say("buck", me, setPart(circuit, part.id, { volts: 5 }, {}, "buck"));
     if (what === "headroom" && def.kind === "reg5") say("boost", me, setPart(circuit, part.id, { volts: 5 }, {}, "boost"));
-    if (reason === "supply" || what === "tripped" || what === "sags" || what === "fuse") stronger();
+    if (reason === "supply" || what === "tripped" || what === "sags" || what === "fuse" || what === "code.dips" || what === "code.lowVolts") stronger();
     if (what === "noGuard") say("guard", me, setPart(circuit, part.id, {}, { guard: "yes" }));
     if (what === "limitZero" || (what === "limit" && def.kind === "driverLimit")) {
       const near = graph.nets[graph.netOf(part.id, "ilim") ?? -1]?.find((node) => node.def.kind === "resistor");
@@ -190,6 +190,11 @@ function drafts(circuit: Circuit, finding: Finding): Draft[] {
       for (const to of new Set([minusRef, plusRef, ...ends, ...nets])) if (to && open(to)) say("joinPin", { pin: { part: part.id, pin }, to: { part: to.split(".")[0], pin: to.split(".")[1] } }, join(circuit, ref, to));
     }
     if (reason === "volts" && overloaded && def.kind === "cap") for (const rated of [16, 25, 50, 100]) if (rated > part.values.rated) say("rated", { ...me, now: amount(rated, "V") }, setPart(circuit, part.id, { rated }));
+  }
+  if (finding.move && part) {
+    const { from, to } = finding.move;
+    const [old, now] = [`${part.id}.${from}`, `${part.id}.${to}`];
+    say("moveWire", { pin: { part: part.id, pin: from }, to: { part: part.id, pin: to } }, { ...circuit, wires: circuit.wires.map((wire) => ({ ...wire, a: wire.a === old ? now : wire.a, b: wire.b === old ? now : wire.b })) });
   }
   if (what === "noGround") {
     const [, a, b] = finding.id.split(":");
@@ -220,7 +225,7 @@ function once(fixes: Fix[]): Fix[] {
 const fails = (report: TestReport) => report.findings.filter((item) => item.level === "fail");
 
 /** Fixes that were put into a copy of the circuit, tested again, and helped without breaking anything else. */
-export function findFixes(circuit: Circuit, test: TestId, before: TestReport, milliseconds = 12000): { fixes: Fix[]; /** Time was up before everything was tried. */ ranOut: boolean } {
+export function findFixes(circuit: Circuit, test: TestId, before: TestReport, milliseconds = circuit.parts.some(runsCode) ? 25000 : 12000): { fixes: Fix[]; /** Time was up before everything was tried. */ ranOut: boolean } {
   // A battery test that failed did so because the circuit does not work.
   if (test === "battery" && before.verdict === "fail") return findFixes(circuit, "work", runTest(circuit, "work"), milliseconds);
   const end = Date.now() + milliseconds;

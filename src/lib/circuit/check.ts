@@ -8,7 +8,7 @@ const TRANSISTORS = ["npn", "pnp", "nmos", "pmos"];
 const CONTACTS = ["button", "switch", "relay", "tilt"];
 
 /** A pin that pushes current out or pulls it in by itself. */
-const drives = ({ part, pin }: Node) => pin.role === "out" || (pin.role === "both" && (part.options[pin.id] ?? "read") !== "read");
+const drives = ({ pin, mode }: Node) => pin.role === "out" || (pin.role === "both" && mode === "drive");
 
 /** Mistakes that can be seen from the wiring alone, before anything runs. Worst first. */
 export function checkWiring(circuit: Circuit, graph: Graph = graphOf(circuit)): Finding[] {
@@ -55,7 +55,7 @@ export function checkWiring(circuit: Circuit, graph: Graph = graphOf(circuit)): 
         else add(`loose:${part.id}.${pin.id}`, pin.role === "out" || pin.role === "pull" || pin.role === "give" ? "warn" : "fail", "loose", { pin: ref }, ref);
         continue;
       }
-      const reads = (pin.role === "in" && !pin.held && def.kind !== "npn" && def.kind !== "pnp") || (def.group === "board" && pin.role === "both" && (part.options[pin.id] ?? "read") === "read" && graph.nets[net].length > 1);
+      const reads = (pin.role === "in" && !pin.held && def.kind !== "npn" && def.kind !== "pnp") || (def.group === "board" && pin.role === "both" && graph.modeOf(part, pin.id) === "read" && graph.nets[net].length > 1);
       if (reads && !holds(graph, net, ref)) add(`floating:${part.id}.${pin.id}`, "fail", def.kind === "pmos" || graph.nets[net].some((node) => node.pin.role === "pull") ? "needsPullUp" : graph.nets[net].some((node) => CONTACTS.includes(node.def.kind)) ? "needsPull" : "floating", { pin: ref }, ref);
     }
     // A chip and a board fed by nothing, or by one side only.
@@ -116,7 +116,7 @@ function bridged(graph: Graph, net: number): boolean {
 
 /** Does something always set this input's voltage, even with every switch open? */
 function holds(graph: Graph, net: number, self: { part: string }): boolean {
-  if (graph.nets[net].some((node) => node.part.id !== self.part && (drives(node) || ["give", "minus", "plus", "set"].includes(node.pin.role)))) return true;
+  if (graph.nets[net].some((node) => node.part.id !== self.part && (drives(node) || node.mode === "pull" || ["give", "minus", "plus", "set"].includes(node.pin.role)))) return true;
   const open = reach(graph, [net], { parts: (part, def) => part.id === self.part || CONTACTS.includes(def.kind) || TRANSISTORS.includes(def.kind) || def.group === "chip" || def.group === "drive" || def.group === "board" });
-  return [...open].some((other) => other !== net && graph.nets[other].some((node) => drives(node) || ["give", "minus", "plus"].includes(node.pin.role)));
+  return [...open].some((other) => other !== net && graph.nets[other].some((node) => drives(node) || node.mode === "pull" || ["give", "minus", "plus"].includes(node.pin.role)));
 }

@@ -3,7 +3,7 @@ import { newId, startTests } from "./doc";
 import { BEHAVIOURS, OWN, OWN_PINS, OWN_SHAPE } from "./own";
 import { pinOf, type Circuit, type CircuitPart, type OwnPart, type Wire } from "./types";
 
-export const LIMITS = { parts: 60, wires: 300, own: 20, name: 60, mark: 12, sheet: 300 };
+export const LIMITS = { code: 20000, parts: 60, wires: 300, own: 20, name: 60, mark: 12, sheet: 300 };
 /** More than this would be left out when it is opened again. */
 export const fits = (circuit: Circuit) => circuit.parts.length <= LIMITS.parts && circuit.wires.length <= LIMITS.wires;
 export const FILE_KIND = "element-lab-circuit";
@@ -12,6 +12,8 @@ type Raw = Record<string, unknown>;
 const isRaw = (value: unknown): value is Raw => typeof value === "object" && value !== null && !Array.isArray(value);
 const list = (value: unknown, most: number): Raw[] => (Array.isArray(value) ? value.filter(isRaw).slice(0, most) : []);
 const text = (value: unknown, most: number, fallback = ""): string => (typeof value === "string" ? value.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, "").slice(0, most) : fallback);
+/** Code keeps its lines and tabs. Letters that show text in another order than it is in are left out: they can hide what it does. */
+export const cleanCode = (value: unknown): string | undefined => (typeof value === "string" ? value.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, "").slice(0, LIMITS.code) : undefined);
 /** "constructor" and its like already mean something on every object, so they cannot be ids. */
 const isId = (value: unknown): value is string => typeof value === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(value) && !(value in {});
 const pick = <T extends string>(value: unknown, from: readonly T[], fallback: T): T => (from.includes(value as T) ? (value as T) : fallback);
@@ -54,6 +56,8 @@ function cleanPart(raw: Raw, own: OwnPart[], seen: Set<string>): CircuitPart | n
     turn: raw.turn === 90 || raw.turn === 180 || raw.turn === 270 ? raw.turn : 0,
   };
   if (def.group === "board") for (const pin of def.pins(part)) if (pin.role === "both" && options[pin.id] !== undefined) part.options[pin.id] = pick(options[pin.id], PIN_MODES, "read");
+  const code = def.ports ? cleanCode(raw.code) : undefined;
+  if (code !== undefined) part.code = code;
   return part;
 }
 

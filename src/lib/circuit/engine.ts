@@ -56,6 +56,8 @@ export class Stamps {
 export interface View {
   /** Voltage of a terminal. */
   v: (terminal: number) => number;
+  /** Is this pin joined to anything? */
+  joined: (terminal: number) => boolean;
   t: number;
   dt: number;
 }
@@ -88,6 +90,30 @@ export interface Running {
   read?: (view: View, amps: ArrayLike<number>) => Readings;
   /** Changed settings, such as a pressed button. */
   change?: () => void;
+  /** What a program makes each of a board's pins do. */
+  tell?: (states: Uint8Array) => void;
+}
+
+/** A program that runs on one of the parts, and works with the circuit through the pins of that part. */
+export interface Brain {
+  join: (host: BrainHost) => void;
+  /** Works up to this moment. */
+  run: (until: number) => void;
+  /** How long the circuit may go on before the program wants to look at its pins again, in seconds. */
+  readonly look: number;
+  readonly time: number;
+  /** Paused on a line. */
+  readonly stopped: boolean;
+}
+export interface BrainHost {
+  now: () => number;
+  /** Brings the circuit up to this moment, so that its voltages are those of now. */
+  catchUp: (t: number) => void;
+  volts: (pin: number) => number;
+  joined: (pin: number) => boolean;
+  /** The voltage the chip itself runs on. */
+  supply: () => number;
+  tell: (states: Uint8Array) => void;
 }
 
 /** How a part warms up. Above `max` it stops working. */
@@ -153,6 +179,8 @@ export interface PartState {
 }
 
 export class Unsettled extends Error {}
+/** More work than was allowed. */
+class Exhausted extends Error {}
 
 export class Sim {
   t = 0;
@@ -170,8 +198,38 @@ export class Sim {
   private B = new Float64Array(0);
   private X = new Float64Array(0);
 
-  constructor(circuit: Circuit, private readonly most = 0.02) {
+  private readonly brains: Brain[] = [];
+  private left = Infinity;
+  private end = Infinity;
+  private each?: (switched: boolean) => void;
+
+  constructor(circuit: Circuit, private readonly most = 0.02, brains: ReadonlyMap<string, Brain> = new Map()) {
     this.load(circuit);
+    for (const [id, brain] of brains) this.employ(id, brain, circuit);
+  }
+
+  private employ(id: string, brain: Brain, circuit: Circuit) {
+    const item = this.held.find((entry) => entry.part.id === id);
+    const def = item && partDef(item.part.kind, circuit.own);
+    if (!item?.run.tell || !def?.ports) return;
+    const pins = def.pins(item.part);
+    const place = (name: string) => pins.findIndex((pin) => pin.id === name);
+    const at = def.ports.map(place);
+    const [rail, ground] = [place(def.rail!), place(def.minus!)];
+    const { view } = item;
+    this.brains.push(brain);
+    brain.join({
+      now: () => this.t,
+      catchUp: (t) => { if (t > this.t) this.advance(t); },
+      volts: (n) => (item.broken ? 0 : view.v(at[n]) - view.v(ground)),
+      joined: (n) => item.nodes[at[n]] !== OPEN,
+      supply: () => (item.broken ? 0 : view.v(rail) - view.v(ground)),
+      tell: (states) => {
+        item.run.tell!(states);
+        this.fresh = true;
+        this.dt = 1e-6;
+      },
+    });
   }
 
   private load(circuit: Circuit) {
@@ -186,21 +244,39 @@ export class Sim {
       const nodes = names.map((pin) => {
         const net = of.get(`${part.id}.${pin.id}`);
         // A loose pin on a small part has a voltage worth showing. On a big chip it would only slow things down.
-        return net !== undefined ? at[net] : names.length > 8 ? OPEN : this.size++;
+        return net !== undefined ? at[net] : names.length > 8 && pin.id !== def.rail ? OPEN : this.size++;
       });
       const run = def.run(part);
       for (let i = 0; i < (run.inner ?? 0); i += 1) nodes.push(this.size++);
       this.held.push({
         part, run, nodes, pins: names.length, stamps: new Stamps(), amps: new Float64Array(nodes.length), temp: ROOM_C, thermal: def.thermal?.(part), broken: false, watts: 0,
         peaks: new Map(), slow: new Map(), joules: 0, charge: 0, seconds: 0, seen: new Float64Array(names.length * 2 + 1), seenFor: 0,
-        view: { t: 0, dt: this.dt, v: (k) => (nodes[k] < 0 ? 0 : this.volts[nodes[k]]) },
+        view: { t: 0, dt: this.dt, v: (k) => (nodes[k] < 0 ? 0 : this.volts[nodes[k]]), joined: (k) => nodes[k] !== OPEN },
       });
     }
+    this.order();
     this.volts = new Float64Array(this.size);
     this.before = new Float64Array(this.size);
     this.A = new Float64Array(this.size * this.size);
     this.B = new Float64Array(this.size);
     this.X = new Float64Array(this.size);
+  }
+
+  /** Numbers the equations so that those that touch the fewest others are worked away first. That leaves far less to work out. */
+  private order() {
+    const near = Array.from({ length: this.size }, () => new Set<number>());
+    for (const { nodes } of this.held) for (const a of nodes) for (const b of nodes) if (a >= 0 && b >= 0 && a !== b) near[a].add(b);
+    const place = new Int32Array(this.size).fill(-1);
+    for (let k = 0; k < this.size; k += 1) {
+      let best = -1;
+      for (let i = 0; i < this.size; i += 1) if (place[i] < 0 && (best < 0 || near[i].size < near[best].size)) best = i;
+      place[best] = k;
+      for (const a of near[best]) {
+        near[a].delete(best);
+        for (const b of near[best]) if (a !== b) near[a].add(b);
+      }
+    }
+    for (const { nodes } of this.held) nodes.forEach((node, k) => { if (node >= 0) nodes[k] = place[node]; });
   }
 
   /** New settings for the same wiring: a pressed button or a turned knob. */
@@ -266,7 +342,8 @@ export class Sim {
       // Late rounds take smaller strides, which settles pairs of parts that push each other back and forth.
       const stride = round < 15 ? 1 : round < 40 ? 0.5 : 0.2;
       for (let i = 0; i < n; i += 1) volts[i] += stride * (X[i] - volts[i]);
-      if (worst < 1 && round > 0 && !moving) {
+      // The guess carried on from the last step: when the first round already agrees with it, it is the answer.
+      if (worst < 1 && !moving) {
         volts.set(X);
         return true;
       }
@@ -333,7 +410,8 @@ export class Sim {
       }
       this.before.set(start);
       this.lastDt = dt;
-      this.dt = Math.min(this.most, dt * (off < 0.1 ? 3 : off < 0.3 ? 2 : off < 1 ? 1.3 : 0.8));
+      // Nearly still: the next step can be much longer. It is checked against its guess all the same.
+      this.dt = Math.min(this.most, dt * (!this.fresh && off < 0.02 ? 10 : off < 0.1 ? 3 : off < 0.3 ? 2 : off < 1 ? 1.3 : 0.8));
       break;
     }
     // Something switches by the clock now: what came before says nothing about what comes next.
@@ -398,14 +476,35 @@ export class Sim {
 
   /** Runs to a moment in time. Gives up, and says so, after too much work. `each` is told of every step, and whether something switched in it. */
   run(until: number, budget = Infinity, each?: (switched: boolean) => void, end = Infinity): boolean {
-    let left = budget;
-    while (this.t < until - 1e-12) {
-      if (left <= 0 || (this.steps % 64 === 0 && Date.now() > end)) return false;
-      this.step(until);
-      each?.(this.fresh);
-      left -= 1;
+    [this.left, this.each, this.end] = [budget, each, end];
+    try {
+      if (!this.brains.length) this.advance(until);
+      // Programs go first, a little at a time, and the circuit follows. Whenever a pin changes or is looked at, it catches up at once.
+      while (this.t < until - 1e-12) {
+        let goal = until;
+        for (const brain of this.brains) goal = Math.min(goal, this.t + (this.brains.length > 1 ? Math.min(1e-4, brain.look) : brain.look));
+        for (const brain of this.brains) brain.run(goal);
+        const stopped = this.brains.find((brain) => brain.stopped);
+        if (stopped) {
+          if (stopped.time > this.t) this.advance(stopped.time);
+          return true;
+        }
+        this.advance(goal);
+        if (Date.now() > end) return false;
+      }
+      return true;
+    } catch (error) {
+      if (error instanceof Exhausted) return false;
+      throw error;
     }
-    return true;
+  }
+  private advance(until: number) {
+    while (this.t < until - 1e-12) {
+      if (this.left <= 0 || (this.steps % 64 === 0 && Date.now() > this.end)) throw new Exhausted();
+      this.step(until);
+      this.each?.(this.fresh);
+      this.left -= 1;
+    }
   }
 
   /** Forgets the peaks and averages so far, so a new stretch can be measured. */
@@ -482,33 +581,52 @@ function zeroNet(circuit: Circuit, of: Map<string, number>): number {
   return best;
 }
 
-/** Gauss elimination with the largest pivot. False when there is no single answer. */
+/**
+ * Gauss elimination. It keeps to the given order unless a pivot is much smaller than another in its column, and passes over
+ * everything that is zero, which is most of it. False when there is no single answer.
+ */
+let filled = new Int32Array(64);
 function eliminate(A: Float64Array, B: Float64Array, X: Float64Array, n: number): boolean {
+  if (filled.length < n) filled = new Int32Array(n * 2);
+  const columns = filled;
   for (let p = 0; p < n; p += 1) {
     let best = p;
-    for (let r = p + 1; r < n; r += 1) if (Math.abs(A[r * n + p]) > Math.abs(A[best * n + p])) best = r;
-    const pivot = A[best * n + p];
-    if (Math.abs(pivot) < 1e-14) return false;
+    let most = Math.abs(A[p * n + p]);
+    const own = most;
+    for (let r = p + 1, at = r * n + p; r < n; r += 1, at += n) {
+      const size = Math.abs(A[at]);
+      if (size > most) {
+        most = size;
+        best = r;
+      }
+    }
+    if (!(most >= 1e-14)) return false;
+    if (own >= most * 0.1) best = p;
+    const row = p * n;
     if (best !== p) {
-      for (let c = p; c < n; c += 1) {
-        const held = A[p * n + c];
-        A[p * n + c] = A[best * n + c];
-        A[best * n + c] = held;
+      for (let c = p, from = best * n; c < n; c += 1) {
+        const held = A[row + c];
+        A[row + c] = A[from + c];
+        A[from + c] = held;
       }
       const held = B[p];
       B[p] = B[best];
       B[best] = held;
     }
+    const pivot = A[row + p];
+    let count = 0;
+    for (let c = p + 1; c < n; c += 1) if (A[row + c] !== 0) columns[count++] = c;
     for (let r = p + 1; r < n; r += 1) {
-      const f = A[r * n + p] / pivot;
-      if (f === 0) continue;
-      for (let c = p + 1; c < n; c += 1) A[r * n + c] -= f * A[p * n + c];
+      const to = r * n;
+      if (A[to + p] === 0) continue;
+      const f = A[to + p] / pivot;
+      for (let k = 0; k < count; k += 1) A[to + columns[k]] -= f * A[row + columns[k]];
       B[r] -= f * B[p];
     }
   }
   for (let r = n - 1; r >= 0; r -= 1) {
     let sum = B[r];
-    for (let c = r + 1; c < n; c += 1) sum -= A[r * n + c] * X[c];
+    for (let c = r + 1, row = r * n; c < n; c += 1) sum -= A[row + c] * X[c];
     X[r] = sum / A[r * n + r];
   }
   return true;

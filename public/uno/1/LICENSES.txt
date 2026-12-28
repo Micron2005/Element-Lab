@@ -1,0 +1,21 @@
+What compiles code for the Arduino Uno here, and where its source is
+
+GNU C++ 7.3.0 for AVR with Microchip's changes (cc1plus) - GNU General Public License, version 3 or later
+  https://archive.ubuntu.com/ubuntu/pool/universe/g/gcc-avr/gcc-avr_7.3.0+Atmel3.7.0.orig.tar.xz
+  https://archive.ubuntu.com/ubuntu/pool/universe/g/gcc-avr/gcc-avr_7.3.0+Atmel3.7.0-1.debian.tar.xz
+GNU assembler and linker 2.42 (as, ld) - GNU General Public License, version 3 or later
+  https://ftp.gnu.org/gnu/binutils/binutils-2.42.tar.xz
+GMP 6.3.0, MPFR 4.2.1 and MPC 1.3.1 (inside cc1plus) - GNU Lesser General Public License, version 3 or later
+  https://ftp.gnu.org/gnu/gmp/gmp-6.3.0.tar.xz  https://ftp.gnu.org/gnu/mpfr/mpfr-4.2.1.tar.xz  https://ftp.gnu.org/gnu/mpc/mpc-1.3.1.tar.gz
+libgcc 7.3.0 - GNU General Public License, version 3 or later, with the GCC Runtime Library Exception: it does not cover your own program
+  in the source of GNU C++ above
+avr-libc 2.0.0 - modified BSD license - https://archive.ubuntu.com/ubuntu/pool/universe/a/avr-libc/
+Arduino AVR core 1.8.6 and EEPROM - GNU Lesser General Public License, version 2.1 or later - https://github.com/arduino/ArduinoCore-avr
+Servo 1.2.2 - GNU Lesser General Public License, version 2.1 or later - https://github.com/arduino-libraries/Servo
+Stepper 1.1.3 - GNU Lesser General Public License, version 2.1 or later - https://github.com/arduino-libraries/Stepper
+Emscripten 3.1.6, which turned the tools into WebAssembly - MIT license - https://github.com/emscripten-core/emscripten
+
+The scripts next to this file (build.sh, entry.c, pack.mjs and kit.mjs) build all of it again from those sources and list their checksums.
+The license texts are at https://www.gnu.org/licenses/ and in each source. None of it comes with any warranty.
+
+The chip itself is simulated with avr8js 0.21.2 - MIT license, Copyright (c) Uri Shaked - https://github.com/wokwi/avr8js

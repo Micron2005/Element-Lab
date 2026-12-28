@@ -25,6 +25,8 @@ export interface CircuitPart {
   options: Record<string, string>;
   at: [number, number];
   turn: 0 | 90 | 180 | 270;
+  /** What a board that runs code is told to do. */
+  code?: string;
 }
 
 /** Joins two pins, each written "part.pin". */
@@ -71,6 +73,10 @@ export interface Finding {
   part?: string;
   pin?: string;
   blame?: Blame;
+  /** With a board that runs code: is it the code or the wiring? */
+  where?: "code" | "wiring";
+  /** A wire that would help at another pin of the same part. */
+  move?: { from: string; to: string };
 }
 export type TestId = "work" | "burn" | "battery";
 export const TEST_IDS: TestId[] = ["work", "burn", "battery"];
