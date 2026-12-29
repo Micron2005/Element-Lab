@@ -1,5 +1,6 @@
 import { install } from "./builtins";
 import { compile } from "./compile";
+import { Files, Flash } from "./files";
 import { plainModule } from "./modules";
 import { parse } from "./parse";
 import { Mod } from "./values";
@@ -21,6 +22,7 @@ export function runPlain(code: string, { single = false, seconds = 20 } = {}): s
       mod.d.set("ticks_add", fn("ticks_add", 2, 2, (_, [a, b]) => at.bin("+", a, b)));
       return mod;
     } }, install);
+    vm.builtins.set("open", new Files(vm, new Flash(868_352, () => {})).open());
   } catch (error) { return `${error instanceof Error ? error.message : String(error)}\n`; }
   vm.run(seconds);
   return out;

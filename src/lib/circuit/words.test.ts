@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { circuitEn, circuitEs } from "../i18n/messages/circuit";
+import { modulesEn, modulesEs } from "../i18n/messages/modules";
 import { CATALOG, GROUPS, PIN_MODES } from "./catalog";
 import { emptyCircuit, makePart, wire } from "./doc";
 import { Sim } from "./engine";
@@ -12,7 +13,7 @@ import { starter, STARTERS } from "./starters";
 import { runTest } from "./tests";
 import { TEST_IDS, type Circuit, type Msg, type OwnBehaviour } from "./types";
 
-const books = { en: circuitEn as Record<string, string>, es: circuitEs as Record<string, string> };
+const books = { en: { ...circuitEn, ...modulesEn } as Record<string, string>, es: { ...circuitEs, ...modulesEs } as Record<string, string> };
 const missing = new Set<string>();
 /** Like the app's own translator, but remembers anything that would show as a bare key or an unfilled gap. */
 const speak = (book: Record<string, string>) => (key: string, vars: Record<string, string | number> = {}) => {
