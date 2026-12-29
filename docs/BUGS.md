@@ -384,3 +384,34 @@ Q10 [ ] LOW Spanish form: "Espesor" for viscosity -> "Viscosidad"
 Q11 [ ] LOW custom.ts:269,285: an ingredient made in Spanish gets an English note after a reload
 Q12 [ ] LOW bench/compare.ts: the same mix in other amounts is told as different; parts of 0 % are told
 Q13 [ ] LOW reactions.ts:71 copper sulfate counted with 249.7 g/mol (use 159.6); own polymer ticked "Protein" needs almost no enzyme
+
+# ROUND 6 — B (mechanics) and D (browser)
+R1 [x] HIGH build/fromMotion.ts:111: an engine sent to Build was tested at a third of its real peak pressure (mm taken for metres), so walls that burst passed
+R2 [ ] MED robot/report.ts:149-180, sim.ts:184: one short touch at the start hides crawling and slipping, and the code is blamed
+R3 [ ] MED robot/report.ts:122,170,210: a robot that goes round in a small circle is told it moved too little
+R4 [ ] MED machine/better.ts:238: the blocked test of a flow machine passes, then offers a change that makes it unsafe
+R5 [ ] MED build/fromMotion.ts:94,108: the tests prepared for motors (shaft stands upright) and engines (piston is no closure) cannot give an answer
+R6 [ ] LOW robot/report.ts:109: "further away than the arm is long" when a joint limit is the reason; better.ts:40 works the new length out from the full arm
+R7 [ ] LOW build/fix.ts:40-52: "make it stronger" on a tank shrinks the room inside without a word
+R8 [ ] LOW build/load.ts:186: wrong reason for a hole that runs sideways through a bar
+R9 [ ] LOW build/making.ts:113: a tank with an opening is still "closed all round"
+S1 [x] HIGH board/parts.ts:36: every negative place in the file for board makers had an apostrophe in front
+S2 [ ] MED BenchTool swapMix, LabTool: a typed mix is lost after looking at two presets; old undo stays after an edit
+S3 [ ] MED CustomIngredientForm: Save with a missing field seems dead (message far above, no focus, no alert)
+S4 [ ] MED CircuitDesk OwnForm: "Make a part from its data sheet" opens out of view
+S5 [ ] MED bench/compare.ts:191: a mix that never sets is shown as setting faster
+S6 [ ] LOW KeepFocus: focus lands past the thing that just opened (quest, empty table, help me make it, new, show everything)
+S7 [ ] LOW replaced.ts: missing or null values and unknown keys not told; an empty name is told wrongly
+S8 [ ] LOW motion: a fraction of a turn is used until reload, then rounded
+S9 [ ] LOW board/parts.ts:15: Spanish parts list mixes decimal signs
+
+# ROUND 6 — A (circuits, code, boards)
+T1 [ ] HIGH circuit/tests.ts staysLit: a power LED across the battery is told "never goes off" because the search goes through plus and minus nets; stop there, and only when it is brightest while the pin is high
+T2 [ ] MED fix.ts missing(): offers to power a servo from its own signal pin, and the servo test passes with half the way; never join a plus to a signal pin, and ask for the angle it was told
+T3 [ ] MED fix.ts crossed(): swaps a relay's coil pin with a contact and the relay never pulls again, yet passes
+T4 [ ] MED tests.ts neverOff: any capacitor on the gate switches the test off, however small
+T5 [ ] MED circuit.fix.npnBetweenUp does not say that high and low change places
+T6 [ ] LOW models.ts Reserve: a bench supply used as a steady current is called too much for an LED because of the first moment
+T7 [ ] LOW fix.ts: finding fixes took 31 s with a limit of 25 s
+T8 [ ] LOW board/check.ts:262: a part lying over the hole in the middle gets no warning
+T9 [ ] LOW no fix offered for a relay coil straight on a pin, nor for a servo on a Pico with + forgotten

@@ -1,8 +1,7 @@
 import { itemOf } from "../motion/bought";
-import { runAt } from "../motion/engine";
 import { lookOf } from "../motion/look";
 import type { Piece } from "../motion/mesh";
-import { peakOf } from "../motion/tryEngine";
+import { strains } from "../motion/tryEngine";
 import type { Design as Motion } from "../motion/types";
 import { newDesign, newPart, newStep, tidy } from "./doc";
 import { PRINTER } from "./making";
@@ -108,6 +107,6 @@ function cylinderOf(design: Design, motion: Motion, say: Say, wall: string, gap:
   const cylinder = newPart(say("build.motor.cylinder"), newStep("tube", "mm", { outside: `${size(bore)} + 2*${wall}`, wall, length: `${size(stroke + tall + left)} + ${head}`, floor: head }), { material: engine.block === "aluminium" ? "aluminium" : "steel", making: "cut" });
   const piston = newPart(say("build.motor.piston"), newStep("tube", "mm", { outside: `${size(bore)} - 2*${gap}`, wall: size(Math.max(0.6, bore * 0.06)), length: size(tall), floor: size(crown) }), { material: "aluminium", making: "cut", at: ["0", "0", `${head} + ${size(left)}`] });
   design.parts = [cylinder, piston];
-  design.tests.pressure = { part: cylinder.id, bar: Math.round(peakOf(engine, runAt(engine, engine.bestAt)) / 1e5), margin: 2, staysOn: false };
+  design.tests.pressure = { part: cylinder.id, bar: Math.round(strains(engine, engine.bestAt).peak / 1e5), margin: 2, staysOn: false };
   return design;
 }

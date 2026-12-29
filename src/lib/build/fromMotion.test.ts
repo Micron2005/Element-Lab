@@ -2,9 +2,10 @@ import Module from "manifold-3d";
 import { beforeAll, describe, expect, it } from "vitest";
 import { make } from "../motion/better";
 import { fromItem } from "../motion/bought";
-import { emptyDesign } from "../motion/doc";
+import { emptyDesign, ENGINE } from "../motion/doc";
 import { EXAMPLES } from "../motion/examples";
 import { LIBRARY } from "../motion/library";
+import { strains } from "../motion/tryEngine";
 import { cleanDesign } from "./clean";
 import { buildFrom } from "./fromMotion";
 import { resolveDesign } from "./resolve";
@@ -63,5 +64,12 @@ describe("a motor in the Build page", () => {
     const by = 0.15;
     const tiny = buildFrom({ ...small, swing: { ...small.swing, hole: small.swing.hole * by, tall: small.swing.tall * by, magnet: small.swing.magnet * by, thick: small.swing.thick * by, away: small.swing.away * by } }, say);
     if (!("why" in tiny)) expect(runTest(tiny, "make").findings.filter((item) => item.level === "fail").map((item) => item.id)).toEqual([]);
+  });
+  it.each([{}, { bore: 100, stroke: 110, squeeze: 18, fuel: "diesel" as const }, { boost: 0.8 }])("a cylinder is tested at the peak pressure of its engine: %o", (own) => {
+    const motion = { ...emptyDesign("x", "engine"), engine: { ...ENGINE, ...own } };
+    const design = buildFrom(motion, say);
+    if ("why" in design) throw new Error(design.why);
+    expect(design.tests.pressure.bar).toBe(Math.round(strains(motion.engine, motion.engine.bestAt).peak / 1e5));
+    expect(design.tests.pressure.bar).toBeGreaterThan(35);
   });
 });

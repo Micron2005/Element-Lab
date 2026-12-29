@@ -157,6 +157,9 @@ describe("numbers and files", () => {
     const list = shopping(laid, circuit, partNames(circuit, (key) => key), { cap: "Capacitor", resistor: "Resistor" }, "en");
     expect(list.reduce((sum, item) => sum + item.items.length, 0)).toBe(laid.items.length);
     expect(placement(laid).split("\r\n").length).toBe(laid.items.filter((item) => !item.foot.off).length + 2);
+    // A machine reads these places, so none of them may be written as text.
+    expect(placement(laid)).toMatch(/,-\d+\.\d{3}mm,/);
+    expect(placement(laid)).not.toContain("'");
     expect(table([["=1+1", "-2.5", "a,b"]])).toBe("\ufeff'=1+1,-2.5,\"a,b\"\r\n");
   });
   it("becomes a plate with holes for the Build page", () => {
