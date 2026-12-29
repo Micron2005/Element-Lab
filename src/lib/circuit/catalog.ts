@@ -1,5 +1,5 @@
 import type { Limit, Running, Thermal, View } from "./engine";
-import { Awake, between, BipolarModel, Coil, halfBridge, hum, Inputs, motor, rate, ServoDrive, signals, sink, source, stampDiode, stampFet, supply, volts, type Bipolar, type Fet, type Junction, type MotorSpec, type Side } from "./models";
+import { Awake, between, BipolarModel, Coil, halfBridge, hum, Inputs, motor, rate, ServoDrive, signals, sink, source, stampDiode, stampFet, stampGivesWay, supply, volts, type Bipolar, type Fet, type Junction, type MotorSpec, type Side } from "./models";
 import { chipOf } from "../code/boards";
 import { ownDef } from "./own";
 import { amplifier, converter, linear } from "./power";
@@ -193,7 +193,7 @@ const BASIC: PartDef[] = [
   { kind: "coil", group: "basic", pins: two, look: "coil", inside: ["Cu", "Fe"], coil: [["1", "2"]], values: [value("henry", "H", 1e-4, 1e-7, 10), value("ohms", "Ω", 0.2, 0.001, 1000), value("most", "A", 1, 0.001, 50)], options: [], thermal: (part) => ({ perWatt: 60 / (part.values.most ** 2 * part.values.ohms), seconds: 60, max: 125 }),
     run: (part) => {
       const coil = new Coil(() => part.values.ohms, () => part.values.henry);
-      return { stamp: (s, view) => coil.stamp(s, view, 0, 1), settle: (view) => coil.settle(view, 0, 1), heat: () => coil.amps ** 2 * part.values.ohms, limits: (_, i) => [amps(i[0], part.values.most)] };
+      return { stamp: (s, view) => coil.stamp(s, view, 0, 1), rough: (view) => coil.rough(view, 0, 1), settle: (view) => coil.settle(view, 0, 1), heat: () => coil.amps ** 2 * part.values.ohms, limits: (_, i) => [amps(i[0], part.values.most)] };
     } },
   { kind: "fuse", group: "basic", pins: two, look: "fuse", inside: ["Cu"], values: [value("rated", "A", 0.5, 0.05, 30)], options: [],
     run: (part) => {
@@ -312,7 +312,9 @@ function bipolar(sign: 1 | -1): PartDef["run"] {
       stamp: (s, view) => {
         model.stamp(s, view, 0, 1, 2, 3, 4);
         // Past its limit it gives way instead of holding any voltage.
-        stampDiode(s, view, sign > 0 ? 2 : 0, sign > 0 ? 0 : 2, { is: 1e-16, n: 1, rs: 1, back: spec().volts * 1.2 });
+        stampGivesWay(s, view, sign > 0 ? 2 : 0, sign > 0 ? 0 : 2, spec().volts * 1.2);
+        // Base and emitter take far less the wrong way round. That is what gives a transistor away that is put in backwards.
+        stampGivesWay(s, view, sign > 0 ? 1 : 2, sign > 0 ? 2 : 1, 7, 5);
       },
       settle: (_, i) => model.settle(i[0]),
       limits: (view, i) => [amps(i[0], spec().most), volts(view, 0, 2, spec().volts), amps(i[1], spec().most / 4, "base")],

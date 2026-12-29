@@ -30,6 +30,11 @@ export interface Trial {
   drawn: Map<string, number>;
   /** False when it was too much work to follow to the end. */
   finished: boolean;
+  /** The moment it got to, in seconds, and whether it stopped there because the equations had no answer. */
+  reached: number;
+  stuck: boolean;
+  /** Followed for a shorter time than usual, since so much happens in it. */
+  cut?: boolean;
   /** A capacitor was still filling or emptying when it ended. */
   changing: boolean;
   /** What the program of each board did, how long it was followed, and what it sent. */
@@ -60,6 +65,7 @@ export function runTrial(circuit: Circuit, set: [Input, boolean][], seconds = 1.
   const caps = circuit.parts.filter((part) => part.kind === "cap").map((part) => part.id);
   const filled = new Map<string, number[]>();
   let finished = true;
+  let stuck = false;
   // Between two samples a pin may have pulsed many times, so it is also looked at just before each change.
   // Such a moment counts for what a part gets at most, not for a battery that dips for an instant.
   let awake = brains.size ? Infinity : 0;
@@ -120,11 +126,12 @@ export function runTrial(circuit: Circuit, set: [Input, boolean][], seconds = 1.
   } catch (error) {
     if (!(error instanceof Unsettled)) throw error;
     finished = false;
+    stuck = true;
   }
   const changing = [...filled.values()].some(([, half, late, last]) => Math.abs(last - late) > 0.01 && Math.sign(last - late) === Math.sign(late - half) && Math.abs(last - late) > 0.01 * Math.abs(last));
   const boards = new Map([...brains].map(([id, brain]) => [id, { use: brain.finish(), seconds: sim.t, said: brain.hear() }]));
   const speeding = sim.ids.filter((id) => sim.state(id)?.read.speeding === 1);
-  return { speeding, set, parts, breaks: [...sim.breaks], drawn, finished, changing, boards };
+  return { speeding, set, parts, breaks: [...sim.breaks], drawn, finished, reached: sim.t, stuck, changing, boards };
 }
 
 function keep(sim: Sim, parts: Map<string, Seen>, heat = true) {
@@ -156,9 +163,16 @@ export function between(circuit: Circuit): [Input, boolean][][] {
   return [null, 1 / 3, 2 / 3].flatMap((share) => hands.map((on) => inputs.map((input): [Input, boolean] => (sensors.includes(input) ? [at(input, share), true] : [input, on]))));
 }
 
-/** Ways to set the switches and sensors: all of them for up to four, otherwise none, each alone, and all together. */
+/** Every way there is, for what only comes on with the right few pressed, as a lock with a code does. Null when that is too many. */
+export function everyWay(circuit: Circuit): [Input, boolean][][] | null {
+  const inputs = inputsOf(graphOf(circuit));
+  if (inputs.length > 9) return null;
+  return Array.from({ length: 2 ** inputs.length }, (_, n) => inputs.map((input, k): [Input, boolean] => [input, Boolean(n & (1 << k))]));
+}
+
+/** Ways to set the switches and sensors: all of them for up to four, otherwise none, each alone, all but each one, and all together. */
 export function combinations(circuit: Circuit, few = false): [Input, boolean][][] {
   const inputs = inputsOf(graphOf(circuit));
   if (inputs.length <= (few ? 1 : 4)) return Array.from({ length: 2 ** inputs.length }, (_, n) => inputs.map((input, k) => [input, Boolean(n & (1 << k))]));
-  return [inputs.map((input) => [input, false]), ...inputs.map((one) => inputs.map((input): [Input, boolean] => [input, input === one])), inputs.map((input) => [input, true])];
+  return [inputs.map((input) => [input, false]), ...inputs.map((one) => inputs.map((input): [Input, boolean] => [input, input === one])), inputs.map((input) => [input, true]), ...(few ? [] : inputs.map((one) => inputs.map((input): [Input, boolean] => [input, input !== one])))];
 }

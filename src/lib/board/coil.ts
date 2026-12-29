@@ -197,7 +197,7 @@ export function closest(coils: Coils, far = 1, enough = -Infinity): number {
     // The two sides of one lap may meet in the tip of a narrow coil. Only another lap must stay away.
     if (p.line === q.line && alongside(turns[p.line], p.lap, q.lap)) continue;
     // A line and the hole it ends in, and a lead and the lap it goes on as.
-    const close = (e: XY, shape: Shape) => "a" in shape && Math.min(Math.hypot(e[0] - shape.a[0], e[1] - shape.a[1]), Math.hypot(e[0] - shape.b[0], e[1] - shape.b[1])) < 6 * Math.min(shape.r, (p.shape as { r: number }).r);
+    const close = (e: XY, shape: Shape) => "a" in shape && Math.min(Math.hypot(e[0] - shape.a[0], e[1] - shape.a[1]), Math.hypot(e[0] - shape.b[0], e[1] - shape.b[1])) < Math.max(6 * Math.min(shape.r, (p.shape as { r: number }).r), Math.min(0.6, 1.5 * far));
     const touch = p.line >= 0 && q.line >= 0 ? Math.abs(p.line - q.line) === 1 && ends.get(p.line)!.some((end) => { const e = end.split(",").map(Number) as XY; return ends.get(q.line)!.includes(end) && close(e, p.shape) && close(e, q.shape); })
       : p.line < 0 && q.line >= 0 ? "a" in p.shape && ends.get(q.line)!.includes(spot(p.shape.a)) : q.line < 0 && p.line >= 0 ? "a" in q.shape && ends.get(p.line)!.includes(spot(q.shape.a)) : false;
     if (touch) continue;

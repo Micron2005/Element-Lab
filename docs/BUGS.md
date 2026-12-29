@@ -248,9 +248,9 @@ G7 [x] circuit/code.ts:213 whyCode wrong pin named with two wrong pins (r6)
 
 # ROUND 4
 ## K = chemistry (scripts r4/C)
-K1 [ ] ghsSpanish localizeGhsHazardStatement combined codes H300+H310+H330 only first
-K2 [ ] pictograms Acute Toxic/Corrosive/Compressed Gas/Explosive/Environmental Hazard Spanish; route PICTOGRAM_NAMES
-K3 [ ] api/chemical route:99 slice(0,15): one per H-code, drop Not Classified if real, no limit
+K1 [x] ghsSpanish localizeGhsHazardStatement combined codes H300+H310+H330 only first
+K2 [x] pictograms Acute Toxic/Corrosive/Compressed Gas/Explosive/Environmental Hazard Spanish; route PICTOGRAM_NAMES
+K3 [x] api/chemical route:99 slice(0,15): one per H-code, drop Not Classified if real, no limit
 K4 [ ] reactions.ts:747 violent mixes: alkali+alcohol/glycerol/latex; alkali/Al + halogen; H2+O2/Cl2; F+water; P in air; conc peroxide + organic/metal/FeCl3; Zn+S; Hg+Al
 K5 [ ] simulate.ts:406 & 972 threshold 0.5% -> toxic level 3/radioactive any amount
 K6 [ ] materialTests heatTest: H2, ethanol, methanol burn in air
@@ -275,25 +275,25 @@ K24 [ ] formula.ts:158 tiny genipin
 K25 [ ] sodium 0.0001%; sodium + dry citric acid
 K26 [ ] keratin+NaOH dissolves; vulcanized tack; pib+CA 0.46 wet tox 0 cured 2
 ## J = circuits/boards round 4 (scripts r4/A)
-J1 [ ] HIGH power.ts:17 reg+caps+switch -> "could not follow": use sink(s,view,0,1,own); 9V->reg5->reg33 still unknown
-J2 [ ] HIGH catalog.ts:315 bipolar() breakdown diode conducts forward: C/E swapped "works"; add swapped-CE message
-J3 [ ] HIGH engine.ts:539 first step after a pin switches not checked (fresh skips off): boost 10.7 V vs ngspice 38.7; burn wrongly passes
-J4 [ ] HIGH check.ts:57,132 highest/lowest must follow contacts/fuses/diodes + reg OUT + board 5V/3V3/VBUS/GND (backwards flyback diode missed)
-J5 [ ] HIGH check.ts:112,115 guards: count "pull" pins as driving; same net-following (backwards MOSFETs pass / wrong reason)
-J6 [ ] HIGH check.ts:172 pull-down hides no-shared-minus; fix.ts:56 must never join collector to a signal pin
-J7 [ ] MED fix.ts:56,172-179 + tests.ts:244 reject drafts that add noEffect or leave an output always on; noEffect for sensors too
-J8 [ ] MED tests.ts:244 sensor that changes nothing passes silently
-J9 [ ] MED check.ts:103 straight: allow diodes (reg turned behind Schottky)
-J10 [ ] MED trial.ts:160 >4 switches: try each against all-others-on, and pairs
-J11 [ ] MED tests.ts:43 BUDGET 60000 too small: 555 from ~100 Hz "could not follow"
-J12 [ ] MED board/coil.ts:31-39 fixed middle spot ignores asked gap: 0.1 mm track "does not fit" on 2/6 layers
-J13 [ ] MED add "turn the battery round" fix draft
-J14 [ ] MED check.ts:112 contact on gate net cancels guards (USB/battery sharing false alarm)
-J15 [ ] MED fix.ts:176 555 RESET loose -> offers minus, should be plus
-J16 [ ] MED check.ts:75 comparator open-collector into base needs pull-up, not OUT-to-plus
-J17 [ ] MED check.ts:117 coilSplit for TB6612/driver channels, not only steppers
+J1 [x] HIGH power.ts:17 reg+caps+switch -> "could not follow": use sink(s,view,0,1,own); 9V->reg5->reg33 still unknown
+J2 [x] HIGH catalog.ts:315 bipolar() breakdown diode conducts forward: C/E swapped "works"; add swapped-CE message
+J3 [x] HIGH engine.ts:539 first step after a pin switches not checked (fresh skips off): boost 10.7 V vs ngspice 38.7; burn wrongly passes
+J4 [x] HIGH check.ts:57,132 highest/lowest must follow contacts/fuses/diodes + reg OUT + board 5V/3V3/VBUS/GND (backwards flyback diode missed)
+J5 [x] HIGH check.ts:112,115 guards: count "pull" pins as driving; same net-following (backwards MOSFETs pass / wrong reason)
+J6 [x] HIGH check.ts:172 pull-down hides no-shared-minus; fix.ts:56 must never join collector to a signal pin
+J7 [x] MED fix.ts:56,172-179 + tests.ts:244 reject drafts that add noEffect or leave an output always on; noEffect for sensors too
+J8 [x] MED tests.ts:244 sensor that changes nothing passes silently
+J9 [x] MED check.ts:103 straight: allow diodes (reg turned behind Schottky)
+J10 [x] MED trial.ts:160 >4 switches: try each against all-others-on, and pairs
+J11 [x] MED tests.ts:43 BUDGET 60000 too small: 555 from ~100 Hz "could not follow"
+J12 [x] MED board/coil.ts:31-39 fixed middle spot ignores asked gap: 0.1 mm track "does not fit" on 2/6 layers
+J13 [x] MED add "turn the battery round" fix draft
+J14 [x] MED check.ts:112 contact on gate net cancels guards (USB/battery sharing false alarm)
+J15 [x] MED fix.ts:176 555 RESET loose -> offers minus, should be plus
+J16 [x] MED check.ts:75 comparator open-collector into base needs pull-up, not OUT-to-plus
+J17 [x] MED check.ts:117 coilSplit for TB6612/driver channels, not only steppers
 J18 [ ] MED BJT H-bridge: four diodes to the supply, not one across the motor
-J19 [ ] MED check.ts:138 Uno relay without diode must fail for the transistor; relay COM taken as the switch
+J19 [x] MED check.ts:138 Uno relay without diode must fail for the transistor; relay COM taken as the switch
 J20 [ ] LOW knob fix bypasses knob; no fix for common overloads; Uno->PMOS needs NPN; gateLow false warn; soft-latch OFF; reg5 GND loose burn unknown; keypad slow
 ## L = motors/machines/robots/build round 4 (scripts r4/B)
 L1 [ ] HIGH circuit/fromMotion.ts:462 bridge driver bench limited to 1.5*steady -> 8/10 passing own brushed designs fail in Circuits; use ~3x up to 60 A as the ESC branch does

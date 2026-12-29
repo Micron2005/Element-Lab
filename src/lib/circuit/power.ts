@@ -1,5 +1,5 @@
 import type { Limit, Running, Stamps, View } from "./engine";
-import { BODY, source, stampDiode, supply } from "./models";
+import { BODY, sink, source, stampDiode, supply } from "./models";
 
 /** Diodes that come with the way such a chip is made. They only matter when it is joined up wrongly: in, minus, out. */
 function strays(s: Stamps, view: View, back = true) {
@@ -14,14 +14,23 @@ export function linear(volts: number, drop: number, most: number, limit: number,
   return {
     stamp: (s, view) => {
       const vin = view.v(0) - view.v(1);
-      s.g(0, 1, vin > 1 ? own / vin : 1e-6);
+      // What the chip itself uses. As a smooth curve: a step at 1 V left the solver standing there while a capacitor drained.
+      sink(s, view, 0, 1, own);
       const ohms = 0.05;
       const region = s.region(vin - drop >= volts ? 0 : vin > drop ? 1 : 2);
       strays(s, view);
       if (region === 0) return source(s, view, 1, 2, volts, ohms, most * 1.5, 0, 0);
       if (region === 2) return s.g(0, 2, 1e-7);
       // Too little comes in: the output follows the input, a fixed amount below it.
-      source(s, view, 0, 2, -drop, ohms, most * 1.5, 0);
+      // Just above where it starts it can only give a little. A sudden start would leave no answer for one whose minus is loose.
+      const share = Math.min(1, (vin - drop) / 0.3);
+      const cap = most * 1.5 * share;
+      source(s, view, 0, 2, -drop, ohms, cap, 0);
+      if (share < 1 && (view.v(0) - view.v(2) - drop) / ohms > cap) {
+        const slope = (most * 1.5) / 0.3;
+        s.gm(0, 2, 0, 1, slope);
+        s.i(0, 2, -slope * vin);
+      }
     },
     limits: (view, i) => [...supply(view, 0, 1, limit), amps(i[2], most)],
     heat: (view, i) => Math.max(0, (view.v(0) - view.v(1)) * i[0] + (view.v(2) - view.v(1)) * i[2]),

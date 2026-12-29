@@ -48,6 +48,13 @@ export function stampDiode(s: Stamps, view: View, a: number, k: number, junction
   s.curve(a, k, v, amps, slope);
 }
 
+/** Lets current through only from `k` to `a`, once it is pushed past this many volts. The other way round it does nothing: that is up to the rest of the part. */
+export function stampGivesWay(s: Stamps, view: View, a: number, k: number, back: number, backOhms = 1) {
+  const v = view.v(a) - view.v(k);
+  const past = v < -back + 1 ? diode({ is: 0, n: 1, rs: 1, back, backOhms }, v) : [0, 0];
+  s.curve(a, k, v, past[0] + 1e-12 * v, past[1] + 1e-12);
+}
+
 /**
  * A voltage behind a resistance, held between `minus` and `plus`, that gives between `least` and `most` amps out of `plus`.
  * The amps come in at `from`, which for a regulator is its supply pin.
@@ -88,12 +95,26 @@ export class Coil {
     s.g(a, b, g);
     s.i(a, b, g * (l * (last * this.amps - earlier * this.earlier) - push));
   }
-  settle(view: View, a: number, b: number, push = 0, extraOhms = 0) {
+  private next(view: View, a: number, b: number, push: number, extraOhms: number) {
     const l = this.henry() / view.dt;
     const [now, last, earlier] = rate(view);
-    const next = (view.v(a) - view.v(b) - push + l * (last * this.amps - earlier * this.earlier)) / (this.ohms() + extraOhms + l * now);
+    return (view.v(a) - view.v(b) - push + l * (last * this.amps - earlier * this.earlier)) / (this.ohms() + extraOhms + l * now);
+  }
+  settle(view: View, a: number, b: number, push = 0, extraOhms = 0) {
+    const next = this.next(view, a, b, push, extraOhms);
     this.earlier = this.amps;
     this.amps = next;
+    this.most = Math.max(Math.abs(next), this.most * Math.exp(-view.dt / 0.01));
+  }
+  private most = 0;
+  /**
+   * How much too long this step is for what the current does in it; 1 is as long as it should be.
+   * A step that does not look back counts all of it at the current it ends with. In a converter, which lives off a coil
+   * that empties into a capacitor, that would lose most of what the coil held.
+   */
+  rough(view: View, a: number, b: number) {
+    const change = Math.abs(this.next(view, a, b, 0, 0) - this.amps);
+    return change / ((rate(view)[2] ? 0.2 : 0.03) * Math.max(1e-3, this.most, Math.abs(this.amps)));
   }
 }
 

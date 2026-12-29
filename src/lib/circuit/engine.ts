@@ -118,6 +118,8 @@ export interface Running {
   flips?: (view: View, amps: ArrayLike<number>) => boolean;
   /** Keeps what the next step needs. */
   settle?: (view: View, amps: ArrayLike<number>) => void;
+  /** Was this step too long for what went on inside the part? Above 1 it was longer than it should be. */
+  rough?: (view: View) => number;
   /** The next moment something happens by the clock. */
   next?: (t: number) => number;
   /** The longest step, in seconds, in which what goes on inside can still be followed. */
@@ -241,6 +243,7 @@ export class Sim {
   private lastDt = 0;
   private dt = 1e-6;
   private fresh = true;
+  private heading = new Float64Array(0);
   private A = new Float64Array(0);
   private B = new Float64Array(0);
   private X = new Float64Array(0);
@@ -316,6 +319,7 @@ export class Sim {
     this.before = new Float64Array(this.size);
     this.start = new Float64Array(this.size);
     this.guess = new Float64Array(this.size);
+    this.heading = new Float64Array(this.size);
     this.A = new Float64Array(this.size * this.size);
     this.B = new Float64Array(this.size);
     this.X = new Float64Array(this.size);
@@ -402,7 +406,8 @@ export class Sim {
   /** One round of Newton's method after another until nothing moves. Leaves the answer in `volts`. `hold` ties every net to where it was. */
   private solve(dt: number, hold = 0, from?: Float64Array): boolean {
     const { size: n, A, B, X, volts } = this;
-    for (let round = 0; round < 80; round += 1) {
+    const { heading } = this;
+    for (let round = 0; round < 120; round += 1) {
       A.fill(0);
       B.fill(0);
       for (let i = 0; i < n; i += 1) A[i * n + i] = LEAK;
@@ -442,14 +447,18 @@ export class Sim {
       if (!this.edge) return false;
       let worst = 0;
       let moved = 0;
+      let same = 0;
       for (let i = 0; i < n; i += 1) {
         const change = Math.abs(X[i] - volts[i]);
+        same += (X[i] - volts[i]) * heading[i];
+        heading[i] = X[i] - volts[i];
         if (!Number.isFinite(change)) return false;
         worst = Math.max(worst, change / (5e-5 + 2e-5 * Math.abs(X[i])));
         moved = Math.max(moved, change);
       }
       // Late rounds take smaller strides, which settles pairs of parts that push each other back and forth.
-      const stride = round < 15 ? 1 : round < 40 ? 0.5 : 0.2;
+      // Unless it goes the same way every time: then it is only a long way off, and small strides would keep it from ever getting there.
+      const stride = round < 15 || (same > 0 && moved < 1) ? 1 : round < 40 ? 0.5 : 0.2;
       for (let i = 0; i < n; i += 1) volts[i] += stride * (X[i] - volts[i]);
       // The guess carried on from the last step: when the first round already agrees with it, it is the answer.
       if (worst < 1 && !moving) {
@@ -524,6 +533,9 @@ export class Sim {
       }
       let off = 0;
       if (!this.fresh) for (let i = 0; i < this.size; i += 1) off = Math.max(off, Math.abs(this.volts[i] - guess[i]) / (0.02 + 0.01 * Math.abs(this.volts[i])));
+      let rough = 0;
+      for (const item of this.held) if (!item.broken && item.run.rough) rough = Math.max(rough, item.run.rough(item.view));
+      off = Math.max(off, rough);
       if (off > 2 && !small) {
         dt = Math.max(MIN_STEP, dt / (off > 20 ? 6 : 2));
         continue;
@@ -532,6 +544,8 @@ export class Sim {
       this.lastDt = dt;
       // Nearly still: the next step can be much longer. It is checked against its guess all the same.
       this.dt = Math.min(this.most, dt * (!this.fresh && off < 0.02 ? 10 : off < 0.1 ? 3 : off < 0.3 ? 2 : off < 1 ? 1.3 : 0.8));
+      // More than about twice as long, and the next step could not look back.
+      if (rough > 0.05) this.dt = Math.min(this.dt, 2 * dt);
       break;
     }
     // Something switches by the clock now: what came before says nothing about what comes next.

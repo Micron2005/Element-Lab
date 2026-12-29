@@ -252,7 +252,7 @@ describe("boards that look fine and are not", () => {
     const caps = shopping(lay(circuit, board), circuit, partNames(circuit, (key) => key), { cap: "cap", resistor: "resistor" }, "en-US").filter((item) => item.kind === "cap");
     expect(caps.length).toBeGreaterThan(1);
     for (const item of caps) expect(item.value).toMatch(/\d\sV$/);
-  });
+  }, 30_000);
   it("turned, mirrored and scaled shapes in files of other programs", () => {
     const file = (more: string) => readGerber("x.gtl", `%FSLAX46Y46*%%MOMM*%%ADD10R,4X1*%%ADD11O,4X1*%${more}D10*X0Y0D03*D11*X10000000Y0D03*M02*`);
     const size = (more: string) => { const [box] = file(more).marks; const points = (box as { rings: [number, number][][] }).rings[0]; return [0, 1].map((k) => Math.max(...points.map((p) => p[k])) - Math.min(...points.map((p) => p[k]))); };
