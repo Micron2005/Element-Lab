@@ -369,3 +369,18 @@ P14 [x] LOW ShootTest: damaged cartridge B text is thrown away
 P15 [x] LOW targets under 44 px: x in saved lists, compiler licences link, display switches
 P16 [x] LOW /elements: 7 buttons with a name that lacks their visible text
 P17 [x] LOW /motors: a scrolling box that takes no keyboard focus
+
+# ROUND 6 — C (chemistry, atoms). Kept for the debugging stage, after the new tools are built
+Q1 [ ] MED bench/reactions.ts:607-624, materialTests.ts:56,448: a trace of crosslinker (activity 0.01) makes gelatin a permanent gel; ask for activity >= SETS_FROM (also genipin, transglutaminase, alginate film with a trace of CaCl2)
+Q2 [ ] MED bench/custom.ts:173: English "1,000" is read as 1 without a word; keep the decimal comma for Spanish only
+Q3 [ ] MED bench/shootTest.ts:82, BenchTool: after an own ingredient is deleted, the nozzle test of an old run tests plain water
+Q4 [ ] MED bench/simulate.ts: running a mix with a deleted ingredient (or bath) gives a sure answer without it; clear bathId on delete
+Q5 [ ] MED bench/compare.ts: shows internal ids of deleted ingredients; no word when an ingredient's own values were changed
+Q6 [ ] MED ingredients.ts:199: Lab says chitosan does not dissolve in dilute formic acid
+Q7 [ ] LOW ElementCard: arsenic "melts at 817, boils at 616"; it turns straight to gas at 616 °C
+Q8 [ ] LOW elements.data.json: nobelium's usual charge is 2+
+Q9 [ ] LOW api/chemical pickHazards drops H360F beside H360D; Spanish H360D, H350i, H361d/f texts
+Q10 [ ] LOW Spanish form: "Espesor" for viscosity -> "Viscosidad"
+Q11 [ ] LOW custom.ts:269,285: an ingredient made in Spanish gets an English note after a reload
+Q12 [ ] LOW bench/compare.ts: the same mix in other amounts is told as different; parts of 0 % are told
+Q13 [ ] LOW reactions.ts:71 copper sulfate counted with 249.7 g/mol (use 159.6); own polymer ticked "Protein" needs almost no enzyme
