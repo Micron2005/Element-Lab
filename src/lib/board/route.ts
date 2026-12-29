@@ -1,4 +1,4 @@
-import { newId, viaAmps, widthFor } from "./heat";
+import { newId, widthFor } from "./heat";
 import { boundsOf, inside, padShape, toLine, type Shape } from "./geometry";
 import { padOnLayer, type Laid, type PadOn } from "./netlist";
 import { middleLayer, type Track, type Via, type XY } from "./types";
@@ -214,9 +214,11 @@ export function route(laid: Laid, amps: (net: number) => number = () => 0, { kep
     for (const place of targets ?? []) { goal[place] = turn; const x = (place % cells) % nx; const y = Math.floor((place % cells) / nx); l = Math.min(l, x); r = Math.max(r, x); t = Math.min(t, y); b = Math.max(b, y); }
     const guess = (cell: number) => { if (!targets) return 0; const x = cell % nx; const y = Math.floor(cell / nx); const dx = Math.max(0, l - x, x - r); const dy = Math.max(0, t - y, y - b); return Math.max(dx, dy) + 0.4142 * Math.min(dx, dy); };
     const hard = press === Infinity;
+    // Inside the board copper is thinner and keeps its heat, so strong currents stay outside.
+    const outside = widths[top] > board.width * 1.05;
     const owner = net + 1;
     const free = (kind: number, place: number) => fixed[kind][place] === 0 || fixed[kind][place] === owner;
-    for (const place of starts) { cost[place] = 0; from[place] = -1; seen[place] = turn; let kind = 0; for (let k = top; k > 0; k -= 1) if (free(k, place) && !used[k][place]) { kind = k; break; } kindAt[place] = kind; queue.push(guess(place % cells), place); }
+    for (const place of starts) { if (outside && middleLayer(board, layers[Math.floor(place / cells)])) continue; cost[place] = 0; from[place] = -1; seen[place] = turn; let kind = 0; for (let k = top; k > 0; k -= 1) if (free(k, place) && !used[k][place]) { kind = k; break; } kindAt[place] = kind; queue.push(guess(place % cells), place); }
     const viaCost = (cell: number) => { let sum = 0; for (let k = 0; k < L; k += 1) { const place = k * cells + cell; if (!free(K, place)) return Infinity; if (used[K][place]) sum += hard ? Infinity : used[K][place] * press * 3 + dear[place]; } return sum; };
     while (queue.size) {
       const place = queue.pop();
@@ -238,12 +240,15 @@ export function route(laid: Laid, amps: (net: number) => number = () => 0, { kep
         for (let k = top; k >= 0; k -= 1) if (free(k, next) && !used[k][next]) { kind = k; break; }
         if (kind < 0) { if (!free(0, next) || hard) continue; kind = 0; clash = used[0][next]; }
         const slim = kind < top && !atGoal ? 1.5 * (1 - widths[kind] / widths[top]) : 0;
-        const price = cost[place] + long * (1 + slim + dear[next]) + clash * press;
+        // A corner costs a little, so that lines come out straight.
+        const back = from[place];
+        const bend = back >= 0 && place - back !== next - place ? 0.35 : 0;
+        const price = cost[place] + long * (1 + slim + dear[next]) + bend + clash * press;
         if (seen[next] !== turn || price < cost[next]) { cost[next] = price; from[next] = place; kindAt[next] = kind; seen[next] = turn; queue.push(price + guess(c * nx + a), next); }
       }
       if (L > 1) {
         const down = viaCost(cell);
-        if (down < Infinity) for (let k = 0; k < L; k += 1) if (k !== layer) {
+        if (down < Infinity) for (let k = 0; k < L; k += 1) if (k !== layer && !(outside && middleLayer(board, layers[k]))) {
           const next = k * cells + cell;
           if (done[next] === turn) continue;
           const price = cost[place] + VIA / step + down;
@@ -339,8 +344,6 @@ export function route(laid: Laid, amps: (net: number) => number = () => 0, { kep
     if (last && way.viaEnd) vias.push({ id: newId(), at: at(last.place % cells), ...via });
     if (home) join(home, last.place);
   }
-  // One hole carries only so much: strong nets get a second one beside it where there is room, and the check says so where there is not.
-  void viaAmps;
   return { tracks, vias, open: [...failed.values()].flat() };
 }
 /** Leaves out points in the middle of a straight line. */

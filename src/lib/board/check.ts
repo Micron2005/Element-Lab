@@ -1,5 +1,6 @@
 import { apart, boundsOf, inside, Near, padShape, type Shape } from "./geometry";
-import { neckWarmer, ohmsOf, viaAmps, warmer, widthFor } from "./heat";
+import { bridges } from "./bridges";
+import { neckWarmer, ohmsOf, viaAmps, widthFor } from "./heat";
 import { lineOf, MAKERS, thicknesses } from "./makers";
 import { padOnLayer, solidsOf, type Laid, type PadOn } from "./netlist";
 import { middleLayer, type Track, type Via, type XY } from "./types";
@@ -70,7 +71,7 @@ export function checkBoard(laid: Laid, amps: (ref: string) => number): Checked {
   const netAt = (k: number): number => { const set = lump.get(root(k)); return !set ? -1 : set.size > 1 ? -2 : [...set][0]; };
 
   // ---- Layers filled with copper ----
-  const isles = fillLayers(laid, (piece) => netAt(piece.k), pieces, near);
+  const isles = fillLayers(laid, (piece) => netAt(piece.k), pieces);
   for (const isle of isles) for (let n = 1; n < isle.length; n += 1) { beside[isle[0]].push(isle[n]); beside[isle[n]].push(isle[0]); pieces[root(isle[n])].group = root(isle[0]); }
   lump.clear();
   for (const piece of pieces) if (piece.pad) { const r = root(piece.k); let set = lump.get(r); if (!set) lump.set(r, (set = new Set())); set.add(piece.pad.net); }
@@ -217,12 +218,11 @@ export function checkBoard(laid: Laid, amps: (ref: string) => number): Checked {
   if (Math.max(w, h) > limits.largest[0] || Math.min(w, h) > limits.largest[1]) problems.push({ id: "large", level: "fail", key: "makerLarge", numbers: { need: limits.largest[0], other: limits.largest[1] }, words });
   const order = { fail: 0, warn: 1, ok: 2 };
   problems.sort((a, b) => order[a.level] - order[b.level]);
-  void warmer;
   return { problems, owner, open, tracks };
 }
 
 /** Lumps of pieces that a filled layer joins. The copper is worked out square by square, and only runs on where it is wide enough to count. */
-function fillLayers(laid: Laid, netOf: (piece: Piece) => number, pieces: Piece[], near: Near<Piece>): number[][] {
+function fillLayers(laid: Laid, netOf: (piece: Piece) => number, pieces: Piece[]): number[][] {
   const { board } = laid;
   const [W, H] = board.shape === "round" ? [board.size[0], board.size[0]] : board.size;
   const out: number[][] = [];
@@ -245,6 +245,10 @@ function fillLayers(laid: Laid, netOf: (piece: Piece) => number, pieces: Piece[]
     };
     for (const piece of pieces) if (piece.on(layer) && netOf(piece) !== net) clear(piece.shape, board.gap + step / 2, 0);
     for (const hole of board.holes) clear({ a: hole.at, b: hole.at, r: hole.across / 2 }, 0.4, 0);
+    const others = [...pieces.filter((piece) => piece.on(layer) && netOf(piece) !== net).map((piece) => piece.shape), ...board.holes.map((hole): Shape => ({ a: hole.at, b: hole.at, r: hole.across / 2 + 0.2 }))];
+    // Legs stand free, but for their bridges.
+    const legs = pieces.filter((piece) => piece.pad?.hole && piece.on(layer) && netOf(piece) === net);
+    for (const piece of legs) clear(piece.shape, board.gap, 0);
     // Copper that hangs together gets the same number.
     const lake = new Int32Array(nx * ny).fill(-1);
     let count = 0;
@@ -255,15 +259,17 @@ function fillLayers(laid: Laid, netOf: (piece: Piece) => number, pieces: Piece[]
       count += 1;
     }
     const joined: number[][] = Array.from({ length: count }, () => []);
-    for (const piece of pieces) if (piece.on(layer) && netOf(piece) === net) {
+    for (const piece of legs) for (const { to } of bridges(board, piece.pad!, others)) {
+      const cell = Math.floor((to[1] + H / 2) / step) * nx + Math.floor((to[0] + W / 2) / step);
+      if (lake[cell] >= 0 && !joined[lake[cell]].includes(piece.k)) joined[lake[cell]].push(piece.k);
+    }
+    for (const piece of pieces) if (piece.on(layer) && netOf(piece) === net && !piece.pad?.hole) {
       const [l, t, r, b] = boundsOf(piece.shape);
       const met = new Set<number>();
-      const more = board.gap + step;
-      for (let y = Math.max(0, Math.floor((t - more + H / 2) / step)); y < Math.min(ny, Math.ceil((b + more + H / 2) / step)); y += 1) for (let x = Math.max(0, Math.floor((l - more + W / 2) / step)); x < Math.min(nx, Math.ceil((r + more + W / 2) / step)); x += 1) if (lake[y * nx + x] >= 0) { const p: XY = [(x + 0.5) * step - W / 2, (y + 0.5) * step - H / 2]; if (apart({ a: p, b: p, r: 0 }, piece.shape) < (piece.kind === "track" ? step / 2 : more)) met.add(lake[y * nx + x]); }
+            for (let y = Math.max(0, Math.floor((t + H / 2) / step)); y < Math.min(ny, Math.ceil((b + H / 2) / step)); y += 1) for (let x = Math.max(0, Math.floor((l + W / 2) / step)); x < Math.min(nx, Math.ceil((r + W / 2) / step)); x += 1) if (lake[y * nx + x] >= 0) { const p: XY = [(x + 0.5) * step - W / 2, (y + 0.5) * step - H / 2]; if (apart({ a: p, b: p, r: 0 }, piece.shape) < step / 2) met.add(lake[y * nx + x]); }
       for (const n of met) joined[n].push(piece.k);
     }
     out.push(...joined.filter((list) => list.length > 1));
   }
-  void near;
   return out;
 }

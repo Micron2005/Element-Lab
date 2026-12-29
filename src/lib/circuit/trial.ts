@@ -19,6 +19,8 @@ export interface Seen {
   /** Where its temperature is heading. */
   hot: number;
   hotMax: number;
+  /** At each pin, the current that lasted at least a fifth of a second, as heat counts it. */
+  flow: number[];
 }
 export interface Trial {
   set: [Input, boolean][];
@@ -37,6 +39,8 @@ export interface Trial {
 }
 
 const SAMPLES = 60;
+/** So many of them are a fifth of a second, in a trial of the usual length. */
+const FIFTH = 10;
 /** Programs often do something the moment a button goes down, so they get to see it happen, once they have got to loop(). */
 const PRESS_AT = 0.5;
 /** A program that has not set a pin by now is not going to at once. */
@@ -50,7 +54,8 @@ export function runTrial(circuit: Circuit, set: [Input, boolean][], seconds = 1.
   const later = brains.size > 0 && set.some(([input, on]) => on && !there(input));
   const sim = new Sim(withInputs(circuit, later ? set.map(([input, on]) => [input, on && there(input)]) : set), Math.max(0.02, seconds / 100), given ?? brains);
   let pressed = !later;
-  const parts = new Map<string, Seen>(sim.ids.map((id) => [id, { most: {}, least: {}, volts: [0, 0], amps: 0, felt: 0, twitch: 0, peaks: [], hot: ROOM_C, hotMax: Infinity }]));
+  const parts = new Map<string, Seen>(sim.ids.map((id) => [id, { most: {}, least: {}, volts: [0, 0], amps: 0, felt: 0, twitch: 0, peaks: [], hot: ROOM_C, hotMax: Infinity, flow: [] }]));
+  const last = new Map<string, number[][]>(sim.ids.map((id) => [id, []]));
   const drawn = new Map<string, number>();
   const caps = circuit.parts.filter((part) => part.kind === "cap").map((part) => part.id);
   const filled = new Map<string, number[]>();
@@ -73,6 +78,11 @@ export function runTrial(circuit: Circuit, set: [Input, boolean][], seconds = 1.
       seen.volts = [Math.min(seen.volts[0], across), Math.max(seen.volts[1], across)];
       seen.amps = Math.max(seen.amps, Math.abs(state.amps[0] ?? 0));
       seen.felt = sim.felt(id);
+      if (!steady) continue;
+      const recent = last.get(id)!;
+      recent.push(state.amps.map((amps) => amps * amps));
+      if (recent.length > FIFTH) recent.shift();
+      if (recent.length === FIFTH) recent[0].forEach((_, pin) => { seen.flow[pin] = Math.max(seen.flow[pin] ?? 0, Math.sqrt(recent.reduce((sum, item) => sum + item[pin], 0) / FIFTH)); });
     }
   };
   try {
