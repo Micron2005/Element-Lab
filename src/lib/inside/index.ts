@@ -98,6 +98,7 @@ function productsOf(lessonId: LessonId, present: string[]): ProductStructureId[]
     case "alginate-fe-zn": return [
       ...(present.includes("fecl3") ? ["iron-link" as const] : []),
       ...(present.includes("zncl2") ? ["zinc-link" as const] : []),
+      ...(present.includes("cuso4") ? ["copper-link" as const] : []),
     ];
     case "borax-pva": return ["borate-link"];
     case "transglutaminase": return ["isopeptide"];

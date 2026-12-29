@@ -56,7 +56,7 @@ describe("play quests", () => {
     const pack = savePack({
       title: "Generated",
       quests: [{ type: "mix", title: "A mix", targets: { minTack: 1 } }],
-    })!;
+    })!.pack;
 
     expect(daily?.id).toBe("daily:2025-04-12");
     expect(questById(`pack:${pack.id}:0`)?.title).toBe("A mix");

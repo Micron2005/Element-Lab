@@ -40,6 +40,7 @@ import { KNOWN_MOLECULES } from "@/lib/play/molecule";
 import { compileTemplate, describeTargets, type MixTargets, type QuestTemplate } from "@/lib/play/templates";
 import {
   deletePack,
+  MAX_PACKS,
   loadPacks,
   PACKS_CHANGE_EVENT,
   PACKS_KEY,
@@ -558,8 +559,8 @@ export default function PlayTool() {
         setShareNotice({ invalid: true });
         return;
       }
-      setOpenedPackId(saved.id);
-      setShareNotice({ message: loadPacks().some((pack) => pack.id === saved.id) ? t("play.ui.packAdded", { title: saved.title }) : t("keep.full") });
+      if (saved.saved === "saved") setOpenedPackId(saved.pack.id);
+      setShareNotice({ message: saved.saved === "saved" ? t("play.ui.packAdded", { title: saved.pack.title }) : saved.saved === "limit" ? t("play.ui.packLimit", { most: MAX_PACKS }) : t("keep.full") });
     }
     openPackLink();
     window.addEventListener("hashchange", openPackLink);
@@ -666,7 +667,12 @@ export default function PlayTool() {
       setPackMessage(t("ui.packSaveError"));
       return;
     }
-    setOpenedPackId(saved.id);
+    // Nothing typed is lost: the editor stays open until it is really kept.
+    if (saved.saved !== "saved") {
+      setPackMessage(saved.saved === "limit" ? t("play.ui.packLimit", { most: MAX_PACKS }) : t("keep.full"));
+      return;
+    }
+    setOpenedPackId(saved.pack.id);
     closePackEditor();
   }
 

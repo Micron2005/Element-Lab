@@ -4,7 +4,7 @@ import { atomicNumber, elementFacts } from "../inside/elements";
 import { ELEMENT_BENCH_ALIASES, elementSymbolOf, WATER_REACTIVE_METAL_IDS } from "./elementIngredients";
 import { benchById, localizeBenchIngredient } from "./library";
 import { fluidFromMix } from "./shootTest";
-import { workShare } from "./simulate";
+import { DRY_PRODUCTS, evaporates, workShare } from "./simulate";
 import { looseState } from "./state";
 import type { BenchIngredient, Experiment, RunResult } from "./types";
 import { DEFAULT_LOCALE, tr, type Locale, type MessageKey } from "../i18n";
@@ -288,6 +288,16 @@ const THERMAL: Record<string, ThermalEntry[]> = {
   cnt: [{ tempC: 550, kind: "decompose", text: "bench.model.material.thermal.nanotubes" }],
 };
 
+/** The share that leaves as gas once it has broken down, from the formula. For everything else about half is a fair guess. */
+const BREAKS_AWAY: Record<string, (tempC: number) => number> = {
+  "sodium-bicarbonate": () => 0.37,
+  caco3: () => 0.44,
+  "citric-acid": () => 1,
+  graphene: () => 1,
+  cnt: () => 1,
+  // First the oxygen goes, and from 100 °C the water that is left.
+  "hydrogen-peroxide": (tempC) => (tempC >= 100 ? 1 : 0.47),
+};
 /** Their vapor needs only a spark, from this many degrees on. */
 const SPARK_LIGHTS: Record<string, number> = { "element-h": -273, methanol: 11, ethanol: 17, "acetic-acid": 40, "formic-acid": 50, glycerol: 160 };
 /** What only needs one plain sentence with its name in it. */
@@ -393,7 +403,10 @@ function heatTestCore(
   setup: HeatSetup,
   locale: Locale,
 ): HeatReport {
-  const parts = presentIngredients(experiment);
+  // A film, a thread or a baked piece is dry already: what was in it to pour it is gone.
+  const all = presentIngredients(experiment);
+  const stays = all.filter(({ ingredient }) => !evaporates(ingredient.id));
+  const parts = DRY_PRODUCTS.includes(result.product) && stays.length && stays.length < all.length ? presentIngredients({ ...experiment, parts: stays.map(({ ingredient, pct }) => ({ id: ingredient.id, pct })) }) : all;
   const confidence = result.confidence;
   const metricDefaults = [
     { label: tr(locale, "bench.model.material.maxTemperature"), value: `${setup.maxTempC} °C` },
@@ -594,7 +607,7 @@ function heatTestCore(
   for (const { event, ingredientId } of firedCandidates) {
     if (!ingredientId) continue;
     if (event.kind === "evaporate") evaporatedIds.set(ingredientId, setup.minutes < 2 ? 0.5 : 1);
-    if (event.kind === "decompose") decomposedIds.add(ingredientId);
+    if (event.kind === "decompose" || event.kind === "gas") decomposedIds.add(ingredientId);
   }
   const pctById = new Map(parts.map(({ ingredient, pct }) => [ingredient.id, pct]));
   const massLostPct = Math.max(
@@ -606,7 +619,7 @@ function heatTestCore(
         0,
       ) +
         [...decomposedIds].reduce(
-          (sum, id) => sum + 0.5 * (pctById.get(id) ?? 0),
+          (sum, id) => sum + (BREAKS_AWAY[id]?.(setup.maxTempC) ?? 0.5) * (pctById.get(id) ?? 0),
           0,
         ),
     ),
@@ -671,7 +684,7 @@ function heatTestCore(
     stable: "bench.model.material.none",
     unsafe: "bench.model.material.none",
   };
-  const changeKey = changeKeys[verdict];
+  const changeKey = verdict === "dries-out" && mostSevere?.kind === "gas" ? "bench.model.material.change.gas" : changeKeys[verdict];
   const headline = verdict === "stable"
     ? tr(locale, "bench.model.material.staysStable", { temperature: setup.maxTempC })
     : tr(locale, "bench.model.material.atTemperature", {
@@ -698,6 +711,9 @@ function heatTestCore(
 
 /** Chalk gives off CO₂ in acid, and these metals give off hydrogen. */
 const FIZZES_IN_ACID = new Set(["caco3", "zno", "iron-powder", "element-mg", "element-al", "element-zn", "element-mn", "element-cr", "element-sn", "element-ni", "element-co", "sodium-bicarbonate"]);
+
+/** Strong lye opens the oxide skin of these and gives off hydrogen too. Zinc takes far longer. */
+const FIZZES_IN_LYE: Record<string, number> = { "element-al": 1, "element-zn": 30 };
 
 export type DissolveLiquid = "water" | "salt-water" | "acidic" | "alkaline";
 export type DissolveVerdict =
@@ -795,15 +811,15 @@ function dissolveTestCore(
   // A trace of gelatin does not decide for the whole piece.
   const gelatinPresent = parts.some(({ ingredient, pct }) => ingredient.id === "gelatin" && pct > formers * 0.3);
   const solidPct = parts.reduce((sum, { ingredient, pct }) => sum + (ingredient.category === "solvent" || ingredient.volatile ? 0 : pct), 0);
-  const eaten = setup.liquid === "acidic" ? parts.filter(({ ingredient }) => FIZZES_IN_ACID.has(ingredient.id)) : [];
+  const eaten = setup.liquid === "acidic" ? parts.filter(({ ingredient }) => FIZZES_IN_ACID.has(ingredient.id)) : setup.liquid === "alkaline" ? parts.filter(({ ingredient }) => ingredient.id in FIZZES_IN_LYE) : [];
   const fizzes = eaten.length > 0 && eaten.reduce((sum, { pct }) => sum + pct, 0) >= solidPct / 2;
   const permanentlyCrosslinked = [...active].some((id) =>
     PERMANENT_CROSSLINKS.has(id),
   );
-  if (eaten.length) notes.push(tr(locale, "bench.model.material.fizzes", { ingredients: eaten.map(({ ingredient }) => ingredientName(ingredient, locale)).join(", ") }));
+  if (eaten.length) notes.push(tr(locale, setup.liquid === "alkaline" ? "bench.model.material.fizzesLye" : "bench.model.material.fizzes", { ingredients: eaten.map(({ ingredient }) => ingredientName(ingredient, locale)).join(", ") }));
   if (fizzes && !formers) {
     verdict = "dissolves";
-    tRef = loose === "powder" ? 5 : 300;
+    tRef = (loose === "powder" ? 5 : 300) * (setup.liquid === "alkaline" ? Math.max(...eaten.map(({ ingredient }) => FIZZES_IN_LYE[ingredient.id])) : 1);
   } else if (gelatinPresent && !permanentlyCrosslinked) {
     if (setup.tempC >= 35) {
       verdict = "dissolves";
@@ -855,6 +871,7 @@ function dissolveTestCore(
             : "no-change";
     }
   }
+  if (setup.liquid === "alkaline" && parts.some(({ ingredient, pct }) => ingredient.id === "dopamine" && pct >= 0.1)) notes.push(tr(locale, "bench.model.material.dopamineDarkens"));
   const timeSeconds =
     verdict === "swells"
       ? (600 * setup.thicknessMm ** 2) /

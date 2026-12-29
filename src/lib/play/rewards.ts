@@ -1,3 +1,4 @@
+import { entries, keepUnread } from "../keep";
 import type { DailyProgress } from "./daily";
 import { DAILY_POOL } from "./daily";
 import type { PlayProgress } from "./progress";
@@ -150,6 +151,7 @@ export function recordWeekly(id: string, stars: Stars): WeeklyProgress {
   const progress = loadWeeklyProgress();
   const next = { done: { ...progress.done, [id]: Math.max(progress.done[id] ?? 0, stars) as Stars } };
   if (typeof window !== "undefined") {
+    keepUnread(WEEKLY_PROGRESS_KEY, entries("done"), Object.keys(progress.done).length);
     try { window.localStorage.setItem(WEEKLY_PROGRESS_KEY, JSON.stringify(next)); } catch { return next; }
     window.dispatchEvent(new Event(WEEKLY_CHANGE_EVENT));
   }

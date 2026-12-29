@@ -5,7 +5,7 @@ import {
   CUSTOM_STORAGE,
   parseStoredCustom,
 } from "@/lib/bench/custom";
-import { readKept } from "@/lib/keep";
+import { entries, keepUnread, readKept } from "@/lib/keep";
 import { setCustomIngredients } from "@/lib/bench/library";
 import type { BenchIngredient } from "@/lib/bench/types";
 
@@ -40,13 +40,16 @@ export function useCustomIngredients(): {
     };
   }, []);
 
-  const persist = useCallback((next: BenchIngredient[]) => {
+  const persist = useCallback((next: BenchIngredient[], from: BenchIngredient[]) => {
+    keepUnread(CUSTOM_STORAGE, entries(), from.length);
     localStorage.setItem(CUSTOM_STORAGE, JSON.stringify(next));
     setCustomIngredients(next);
     setList(next);
   }, []);
 
+  // Another tab may have added some since this page opened, so each change starts from what is kept now.
   function save(ingredient: BenchIngredient) {
+    const list = loadCustomIngredients();
     const existing = list.some((item) => item.id === ingredient.id);
     if (!existing && list.length >= MAX_CUSTOM_INGREDIENTS) {
       throw new Error(TOO_MANY);
@@ -54,10 +57,11 @@ export function useCustomIngredients(): {
     const next = existing
       ? list.map((item) => (item.id === ingredient.id ? ingredient : item))
       : [...list, ingredient];
-    persist(next);
+    persist(next, list);
   }
 
   const saveMany = useCallback((ingredients: BenchIngredient[]) => {
+    const list = loadCustomIngredients();
     const next = [...list];
     for (const ingredient of ingredients) {
       const existingIndex = next.findIndex((item) => item.id === ingredient.id);
@@ -67,12 +71,13 @@ export function useCustomIngredients(): {
         next.push(ingredient);
       }
     }
-    persist(next);
+    persist(next, list);
     return next;
-  }, [list, persist]);
+  }, [persist]);
 
   function remove(id: string) {
-    persist(list.filter((ingredient) => ingredient.id !== id));
+    const list = loadCustomIngredients();
+    persist(list.filter((ingredient) => ingredient.id !== id), list);
   }
 
   return { list, ready, save, saveMany, remove };

@@ -20,6 +20,7 @@ export type LessonId =
   | "hrp-crosslinking" | "catechol-oxidation" | "catechol-iron" | "genipin-amine" | "glutaraldehyde-amine"
   | "chitosan-solubility" | "gelatin-thermogel" | "silk-beta-sheet" | "cyanoacrylate" | "pu-moisture-cure"
   | "latex-cure" | "latex-vulcanized" | "protease-digestion" | "sodium-water" | "violent-mix" | "bicarbonate-bubbles"
+  | "acid-curd" | "heat-gel"
   | "filler-reinforcement" | "iron-acid" | "metal-gas" | "chalk-acid";
 
 export interface Change {
@@ -32,7 +33,7 @@ export interface Change {
 
 export const LESSON_CHANGES: Record<LessonId, Change> = {
   "alginate-calcium": { remove: ["cacl2", "caco3"] },
-  "alginate-fe-zn": { remove: ["fecl3", "zncl2"] },
+  "alginate-fe-zn": { remove: ["fecl3", "zncl2", "cuso4"] },
   "borax-pva": { remove: ["borax"] },
   transglutaminase: { conditions: { tempC: 90 } },
   "phenol-oxidase": { remove: ["tyrosinase", "laccase"] },
@@ -52,6 +53,8 @@ export const LESSON_CHANGES: Record<LessonId, Change> = {
   "sodium-water": { swapFor: "nacl" },
   // Which one goes depends on the mix: see changedExperiment.
   "violent-mix": {},
+  "acid-curd": { remove: ["acetic-acid", "formic-acid", "citric-acid"] },
+  "heat-gel": { conditions: { tempC: 25 } },
   "bicarbonate-bubbles": { remove: ["acetic-acid", "formic-acid", "citric-acid"] },
   "filler-reinforcement": { remove: ["graphene", "cnt", "silica", "cnf", "graphene-oxide", "gold-np", "silver-np"] },
   "iron-acid": { remove: ["acetic-acid", "formic-acid", "citric-acid"] },
@@ -76,7 +79,7 @@ export const LESSONS_EN: Record<LessonId, LessonText> = {
   "alginate-fe-zn": {
     what: {
       simple: "The metal ions grab the seaweed chains and tie them together, and the liquid turns into a gel.",
-      standard: "Iron carries a 3+ charge and zinc 2+. The –COO⁻ groups on alginate are negative, so each ion attracts groups from more than one chain and links them.",
+      standard: "Iron carries a 3+ charge, zinc and copper 2+. The –COO⁻ groups on alginate are negative, so each ion attracts groups from more than one chain and links them.",
       deeper: "Iron(III) can hold carboxylate groups from up to three chains, which makes a tighter network than zinc. Zinc bonds more weakly and less selectively than calcium.",
     },
     why: {
@@ -320,6 +323,32 @@ export const LESSONS_EN: Record<LessonId, LessonText> = {
     },
     change: "Take out the substance that sets it off.",
   },
+  "acid-curd": {
+    what: {
+      simple: "Acid makes the protein in milk or soy clump together into soft white lumps. That is how cottage cheese starts.",
+      standard: "These proteins float in water because their charges push them apart. Acid adds H⁺ and cancels the negative charges. Near pH 4.6 nothing keeps them apart, so they clump.",
+      deeper: "Every protein has a pH where its plus and minus charges balance, its isoelectric point: about 4.6 for casein and 4.5 for soy. Below it the chains become positive, push each other away again and slowly redissolve.",
+    },
+    why: {
+      simple: "Lumps do not stick together well, so you get curds and watery liquid, not one solid piece.",
+      standard: "Only weak forces hold the curds: oily patches and hydrogen bonds. Press the water out and heat them, and they join into a firmer mass.",
+      deeper: "Casein is held in milk as tiny balls with calcium phosphate inside. Acid dissolves that too, so acid curds are softer than those made with rennet.",
+    },
+    change: "Leave out the acid.",
+  },
+  "heat-gel": {
+    what: {
+      simple: "Heat makes the balled-up proteins open, tangle and stick to each other. It is what egg white does in a pan.",
+      standard: "The proteins are folded into balls. Above about 70 °C they unfold, and parts that were hidden inside now meet parts of other chains and hold on to them.",
+      deeper: "Unfolding frees sulfur (–SH) and oily groups. The –SH groups swap with S–S bridges on neighbours and make covalent links, so cooling does not bring the liquid back.",
+    },
+    why: {
+      simple: "The net keeps the water inside, so the liquid becomes a soft solid.",
+      standard: "It takes enough protein, about 8% or more, for the net to reach from one side to the other. With less it only turns cloudy.",
+      deeper: "Close to the isoelectric point or with much salt the gel is white and grainy; far from it, with little salt, it is clear and fine-stranded. This model does not tell those apart.",
+    },
+    change: "Do not heat it.",
+  },
   "bicarbonate-bubbles": {
     what: {
       simple: "The acid and the baking soda swap parts and make carbon dioxide gas. That is the fizz.",
@@ -498,6 +527,7 @@ export const PRODUCT_LOOKS_EN: Record<ProductStructureId, { name: string; look: 
   "carbon-dioxide": { name: "Carbon dioxide", look: "The gas in the bubbles. One carbon between two oxygens, in a straight line." },
   hydrogen: { name: "Hydrogen gas", look: "Two hydrogen atoms that share one pair of electrons. It burns very easily." },
   "calcium-link": { name: "Calcium link", look: "One calcium ion held by –COO⁻ groups from two different chains. Water also touches the calcium, but is not drawn." },
+  "copper-link": { name: "Copper link", look: "One copper ion held by –COO⁻ groups from two different chains. Drawn in a simple form." },
   "zinc-link": { name: "Zinc link", look: "One zinc ion held by –COO⁻ groups from two different chains. Drawn in a simple form." },
   "iron-link": { name: "Iron link", look: "One iron ion held by –COO⁻ groups from three chains. Drawn in a simple form." },
   "iron-catechol": { name: "Iron–catechol link", look: "One iron held by three catechol rings, two oxygens from each. This is the form near pH 8." },

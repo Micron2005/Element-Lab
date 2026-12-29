@@ -1,3 +1,4 @@
+import { entries, keepUnread } from "../keep";
 import { questsIn, QUESTS, type Stars } from "./quests";
 
 export interface PlayProgress {
@@ -46,6 +47,7 @@ export function recordStars(questId: string, stars: Stars): PlayProgress {
     },
   };
   if (typeof window !== "undefined") {
+    keepUnread(PROGRESS_KEY, entries("stars"), Object.keys(progress.stars).length);
     try {
       window.localStorage.setItem(PROGRESS_KEY, JSON.stringify(next));
     } catch {

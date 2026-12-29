@@ -19,7 +19,7 @@ export const LESSONS_ES: Record<LessonId, LessonText> = {
   "alginate-fe-zn": {
     what: {
       simple: "Los iones de metal sujetan las cadenas de alga y las atan entre sí, y el líquido se convierte en gel.",
-      standard: "El hierro lleva carga 3+ y el zinc 2+. Los grupos –COO⁻ del alginato son negativos, así que cada ion atrae grupos de más de una cadena y las une.",
+      standard: "El hierro lleva carga 3+; el zinc y el cobre, 2+. Los grupos –COO⁻ del alginato son negativos, así que cada ion atrae grupos de más de una cadena y las une.",
       deeper: "El hierro(III) puede sujetar grupos carboxilato de hasta tres cadenas, y eso da una red más cerrada que con el zinc. El zinc se une con menos fuerza y de forma menos selectiva que el calcio.",
     },
     why: {
@@ -263,6 +263,32 @@ export const LESSONS_ES: Record<LessonId, LessonText> = {
     },
     change: "Quita la sustancia que lo provoca.",
   },
+  "acid-curd": {
+    what: {
+      simple: "El ácido hace que la proteína de la leche o la soja se junte en grumos blancos y blandos. Así empieza el queso fresco.",
+      standard: "Estas proteínas flotan en el agua porque sus cargas las separan. El ácido añade H⁺ y anula las cargas negativas. Cerca de pH 4,6 ya nada las separa y se agrupan.",
+      deeper: "Cada proteína tiene un pH en el que sus cargas se compensan, su punto isoeléctrico: 4,6 en la caseína y 4,5 en la soja. Más abajo las cadenas quedan positivas, se repelen y se redisuelven poco a poco.",
+    },
+    why: {
+      simple: "Los grumos no se pegan bien entre sí, así que salen cuajos y un líquido aguado, no una pieza sólida.",
+      standard: "A los grumos solo los sujetan fuerzas débiles: zonas grasas y puentes de hidrógeno. Si sacas el agua y los calientas, se unen en una masa más firme.",
+      deeper: "En la leche la caseína forma bolitas con fosfato de calcio dentro. El ácido también lo disuelve, y por eso estos cuajos son más blandos que los hechos con cuajo animal.",
+    },
+    change: "No pongas el ácido.",
+  },
+  "heat-gel": {
+    what: {
+      simple: "El calor abre las proteínas enrolladas, que se enredan y se pegan entre sí. Es lo que hace la clara de huevo en la sartén.",
+      standard: "Las proteínas están plegadas en bolas. A más de unos 70 °C se abren, y partes que estaban escondidas se encuentran con las de otras cadenas y se sujetan.",
+      deeper: "Al abrirse quedan libres grupos de azufre (–SH) y zonas grasas. Los –SH se intercambian con puentes S–S vecinos y forman enlaces covalentes, así que al enfriar no vuelve a ser líquido.",
+    },
+    why: {
+      simple: "La red guarda el agua dentro, y el líquido se vuelve un sólido blando.",
+      standard: "Hace falta bastante proteína, un 8 % o más, para que la red llegue de un lado a otro. Con menos solo se enturbia.",
+      deeper: "Cerca del punto isoeléctrico o con mucha sal el gel es blanco y granuloso; lejos y con poca sal, claro y fino. Este modelo no distingue esos casos.",
+    },
+    change: "No lo calientes.",
+  },
   "bicarbonate-bubbles": {
     what: {
       simple: "El ácido y el bicarbonato intercambian partes y forman gas dióxido de carbono. Eso es la efervescencia.",
@@ -439,6 +465,7 @@ export const PRODUCT_LOOKS_ES: Record<ProductStructureId, { name: string; look: 
   "carbon-dioxide": { name: "Dióxido de carbono", look: "El gas de las burbujas. Un carbono entre dos oxígenos, en línea recta." },
   hydrogen: { name: "Gas hidrógeno", look: "Dos átomos de hidrógeno que comparten un par de electrones. Arde con mucha facilidad." },
   "calcium-link": { name: "Enlace de calcio", look: "Un ion de calcio sujeto por grupos –COO⁻ de dos cadenas distintas. El agua también toca el calcio, pero no está dibujada." },
+  "copper-link": { name: "Enlace de cobre", look: "Un ion de cobre sujeto por grupos –COO⁻ de dos cadenas distintas. Dibujado de forma sencilla." },
   "zinc-link": { name: "Enlace de zinc", look: "Un ion de zinc sujeto por grupos –COO⁻ de dos cadenas distintas. Dibujado de forma sencilla." },
   "iron-link": { name: "Enlace de hierro", look: "Un ion de hierro sujeto por grupos –COO⁻ de tres cadenas. Dibujado de forma sencilla." },
   "iron-catechol": { name: "Enlace hierro–catecol", look: "Un hierro sujeto por tres anillos de catecol, con dos oxígenos de cada uno. Es la forma cerca de pH 8." },

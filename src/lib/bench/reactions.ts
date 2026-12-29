@@ -104,7 +104,7 @@ export function gassingMetals(ctx: Pick<ReactionContext, "present" | "effectiveP
 }
 
 /** Ions and swollen chains only meet in a liquid. Two dry powders side by side do nothing. */
-const IN_WATER = new Set(["alginate-calcium", "alginate-fe-zn", "borax-pva", "transglutaminase", "phenol-oxidase", "hrp-crosslinking", "catechol-oxidation", "catechol-iron", "chitosan-solubility", "gelatin-thermogel", "protease-digestion"]);
+const IN_WATER = new Set(["alginate-calcium", "alginate-fe-zn", "borax-pva", "transglutaminase", "phenol-oxidase", "hrp-crosslinking", "catechol-oxidation", "catechol-iron", "chitosan-solubility", "gelatin-thermogel", "protease-digestion", "acid-curd", "heat-gel"]);
 const IN_LIQUID = new Set(["genipin-amine", "glutaraldehyde-amine"]);
 export function wetFactor(id: string, ctx: ReactionContext): number {
   if (IN_WATER.has(id)) return ctx.waterPct < 1 ? 0 : clamp01(ctx.waterPct / 10);
@@ -118,6 +118,11 @@ export function wetFactor(id: string, ctx: ReactionContext): number {
 /** Parts of sulfur to 100 parts of rubber. Soft rubber has 1 to 5; from about 30 it is ebonite, hard as a comb. */
 export const sulfurPerRubber = (ctx: Pick<ReactionContext, "amount">): number =>
   ctx.amount("latex") > 0 ? (100 * ctx.amount("sulfur")) / ctx.amount("latex") : 0;
+
+/** Milk casein and soy protein fall out of the water where acid takes their charge away. Whey does not. The protein itself soaks up some acid, so the mix may measure a little too sour here. */
+const CURDLES = ["casein", "soy-protein"];
+/** Round proteins that unfold and set when they are heated, like egg white. Casein does not. */
+export const HEAT_SETS: readonly string[] = ["whey-protein", "soy-protein"];
 
 /** Water, or something that is mostly water, above a trace. */
 const wet = (ctx: ReactionContext) => ctx.waterPct >= 1;
@@ -328,9 +333,9 @@ export const REACTIONS: Reaction[] = [
   }),
   rule({
     id: "alginate-fe-zn",
-    name: "Alginate–iron or zinc",
+    name: "Alginate–iron, zinc or copper",
     needs: (_exp, present) =>
-      present.has("alginate") && (present.has("fecl3") || present.has("zncl2")),
+      present.has("alginate") && hasAny(present, ["fecl3", "zncl2", "cuso4"]),
     fit: (ctx) => {
       const ph = windowActivity(ctx.effectivePH, 4, 10, 1);
       const reasons = ph === 0
@@ -340,14 +345,14 @@ export const REACTIONS: Reaction[] = [
               ph: reasonPH(ctx.effectivePH),
             })]
           : [];
-      const amount = enough(ctx, ["fecl3", "zncl2"], ["alginate"], 0.1);
+      const amount = enough(ctx, ["fecl3", "zncl2", "cuso4"], ["alginate"], 0.1);
       return { activity: ph * amount.factor, reasons: ph > 0 ? [...reasons, ...amount.reasons] : reasons };
     },
     network: 0.8,
-    networkFor: (ctx) => (ctx.present.has("fecl3") ? 0.8 : 0.5),
+    networkFor: (ctx) => (ctx.present.has("fecl3") ? 0.8 : ctx.present.has("cuso4") ? 0.7 : 0.5),
     setSeconds: 5,
     effects: {},
-    mechanism: "Iron or zinc ions form ionic junctions between alginate chains.",
+    mechanism: "Iron, zinc or copper ions form ionic junctions between alginate chains.",
   }),
   rule({
     id: "borax-pva",
@@ -771,6 +776,35 @@ export const REACTIONS: Reaction[] = [
     setSeconds: 0,
     effects: { wetToxicity: 3, skin: 3, product: "dangerous" },
     mechanism: "One substance takes electrons very easily and another gives them away, so much heat comes free at once.",
+  }),
+  rule({
+    id: "acid-curd",
+    name: "Protein curdles in acid",
+    needs: (_exp, present) => hasAny(present, CURDLES) && hasAny(present, acidIds),
+    fit: (ctx) => {
+      const activity = windowActivity(ctx.effectivePH, 3, 5.2, 0.4);
+      return { activity, reasons: [tr("en", activity > 0 ? "bench.reaction.reason.curdles" : ctx.effectivePH < 3 ? "bench.reaction.reason.curdTooSour" : "bench.reaction.reason.curdNotSour", { ph: reasonPH(ctx.effectivePH) })] };
+    },
+    network: 0,
+    setSeconds: 0,
+    effects: {},
+    mechanism: "Near pH 4.6 these protein chains lose their charge, stop pushing each other away and clump together.",
+  }),
+  rule({
+    id: "heat-gel",
+    name: "Protein sets with heat",
+    needs: (exp, present) => hasAny(present, HEAT_SETS) && exp.conditions.tempC >= 60,
+    fit: (ctx) => {
+      const { tempC, cureMinutes } = ctx.experiment.conditions;
+      const protein = HEAT_SETS.reduce((sum, id) => sum + ctx.amount(id), 0);
+      if (protein < 6) return { activity: 0, reasons: [tr("en", "bench.reaction.reason.heatGelThin")] };
+      const activity = clamp01((tempC - 65) / 10) * clamp01(cureMinutes / 10) * clamp01((protein - 4) / 4);
+      return { activity, reasons: [tr("en", activity >= 0.8 ? "bench.reaction.reason.heatGel" : "bench.reaction.reason.heatGelCold")] };
+    },
+    network: 0.5,
+    setSeconds: 600,
+    effects: {},
+    mechanism: "Heat unfolds the proteins, and the opened chains bond to each other. Cooling does not undo it, as in a boiled egg.",
   }),
   rule({
     id: "bicarbonate-bubbles",

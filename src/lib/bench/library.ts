@@ -530,7 +530,7 @@ export const benchLibrary: BenchIngredient[] = [
   }),
   legacy("genipin", "additive", ["inert"]),
   legacy("glutaraldehyde", "additive", ["inert"]),
-  legacy("dopamine", "additive", ["amine", "phenol", "catechol"]),
+  legacy("dopamine", "additive", ["amine", "phenol", "catechol"], { water: "dissolves" }),
   added("hydrogen-peroxide", "Hydrogen peroxide", "additive", "H₂O₂", ["oxidizer"], {
     density: 1.45,
     costPerKg: 1,

@@ -1,4 +1,4 @@
-import { deviceShelf } from "./shelf";
+import { deviceShelf, putAside } from "./shelf";
 
 /** Small things the tools remember between visits. A browser that is full, or lets nothing be saved, must never stop a page. */
 export type Kept = "saved" | "full" | "blocked";
@@ -18,10 +18,33 @@ export function readKept(key: string): { value: unknown; damaged: boolean } {
   try {
     return { value: JSON.parse(text), damaged: false };
   } catch {
-    keepText(`${key}.damaged`, text);
+    aside(key);
     return { value: undefined, damaged: true };
   }
 }
+function aside(key: string): void {
+  try {
+    putAside(deviceShelf(), key);
+  } catch {
+    // No room or not allowed: then the next save does not work either.
+  }
+}
+/** To be called before a list is written again: when less of it could be read than is there, the old text is put aside first. */
+export function keepUnread(key: string, count: (value: unknown) => number, read: number): void {
+  const text = peek(key);
+  if (!text) return;
+  try {
+    if (count(JSON.parse(text)) === read) return;
+  } catch {
+    // Not even readable as text.
+  }
+  aside(key);
+}
+/** How many entries there are in a list, or in one part of an object. Not a number where there is none. */
+export const entries = (part?: string) => (value: unknown): number => {
+  const inside = part === undefined ? value : (value as Record<string, unknown> | null)?.[part];
+  return part === undefined ? (Array.isArray(inside) ? inside.length : NaN) : inside && typeof inside === "object" && !Array.isArray(inside) ? Object.keys(inside).length : NaN;
+};
 export function keepText(key: string, text: string): Kept {
   try {
     deviceShelf().setItem(key, text);

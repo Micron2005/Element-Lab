@@ -256,14 +256,14 @@ K5 [x] simulate.ts:406 & 972 threshold 0.5% -> toxic level 3/radioactive any amo
 K6 [x] materialTests heatTest: H2, ethanol, methanol burn in air
 K7 [x] nuclearScene:63 no mode -> "stable" (Pt-182, Pb-193, Pu-232, Lu-151, Re-169, Fm-241, Bh-265, Na-18)
 K8 [x] nuclearScene:199 neutronHit B-10 (n,a) Li-6 (n,a) He-3 (n,p) N-14 (n,p) He-4 bounce when energy<0
-K9 [ ] shelf.ts save on damaged list wipes; play/progress recordStars; packs savePack
-K10 [ ] packs.ts:214 31st pack deletes oldest; full storage says saved
-K11 [ ] cnf / graphene oxide film 0 MPa dissolves
-K12 [ ] silk film w/o trigger: low strength, dissolves
-K13 [ ] simulate:639 "Dry powder" for latex+pva, PU+gelatin, CA+nylon
-K14 [ ] casein pH 4.6 curdles; alginate+Cu gels; whey 12% 80C sets
-K15 [ ] materialTests:587 baking soda 37% loss, H2O2; dry PVA film loses 90%; nylon+formic after cast
-K16 [ ] materialTests:895 dissolve: Al/Zn alkaline; dopamine
+K9 [x] shelf.ts save on damaged list wipes; play/progress recordStars; packs savePack
+K10 [x] packs.ts:214 31st pack deletes oldest; full storage says saved
+K11 [x] cnf / graphene oxide film 0 MPa dissolves
+K12 [x] silk film w/o trigger: low strength, dissolves
+K13 [x] simulate:639 "Dry powder" for latex+pva, PU+gelatin, CA+nylon
+K14 [x] casein pH 4.6 curdles; alginate+Cu gels; whey 12% 80C sets
+K15 [x] materialTests:587 baking soda 37% loss, H2O2; dry PVA film loses 90%; nylon+formic after cast
+K16 [x] materialTests:895 dissolve: Al/Zn alkaline; dopamine
 K17 [ ] formula.ts lab: nylon+water strengths, plain water, alginate w/o Ca 1 s
 K18 [ ] compare.ts:68 0.0 MPa
 K19 [ ] molecule formula order NH3 HCl HF HCN PH3
@@ -273,7 +273,7 @@ K22 [ ] Po-214 text elements.ts:17,137
 K23 [ ] makeElement gas target foil :56,:133; Sc best route sort
 K24 [ ] formula.ts:158 tiny genipin
 K25 [x] sodium 0.0001%; sodium + dry citric acid
-K26 [ ] keratin+NaOH dissolves; vulcanized tack; pib+CA 0.46 wet tox 0 cured 2
+K26 [x] keratin+NaOH dissolves; vulcanized tack; pib+CA 0.46 wet tox 0 cured 2
 ## J = circuits/boards round 4 (scripts r4/A)
 J1 [x] HIGH power.ts:17 reg+caps+switch -> "could not follow": use sink(s,view,0,1,own); 9V->reg5->reg33 still unknown
 J2 [x] HIGH catalog.ts:315 bipolar() breakdown diode conducts forward: C/E swapped "works"; add swapped-CE message

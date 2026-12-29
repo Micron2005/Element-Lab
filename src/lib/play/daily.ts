@@ -1,3 +1,4 @@
+import { entries, keepUnread } from "../keep";
 import { DEFAULT_CONDITIONS } from "../bench/conditions";
 import type { Experiment } from "../bench/types";
 import type { Stars } from "./quests";
@@ -157,6 +158,7 @@ export function recordDaily(key: string, stars: Stars): DailyProgress {
   const progress = loadDailyProgress();
   const next = { done: { ...progress.done, [key]: Math.max(progress.done[key] ?? 0, stars) as Stars } };
   if (typeof window !== "undefined") {
+    keepUnread(DAILY_PROGRESS_KEY, entries("done"), Object.keys(progress.done).length);
     try {
       window.localStorage.setItem(DAILY_PROGRESS_KEY, JSON.stringify(next));
     } catch {

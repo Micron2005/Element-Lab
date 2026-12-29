@@ -23,6 +23,18 @@ export function deviceShelf(): Shelf {
   }
 }
 
+/** Before something is written over what could not be read, the old text goes under a name of its own. Nothing is ever thrown away unread. */
+export function putAside(shelf: Pick<Shelf, "getItem" | "setItem">, key: string): void {
+  const text = shelf.getItem(key);
+  if (!text) return;
+  for (let k = 1; ; k += 1) {
+    const spot = `${key}.damaged${k > 1 ? k : ""}`;
+    const there = shelf.getItem(spot);
+    if (there === text) return;
+    if (there === null || k >= 9) { shelf.setItem(spot, text); return; }
+  }
+}
+
 export interface Listed {
   id: string;
   name: string;
@@ -34,6 +46,19 @@ export function makeStore<T extends Named>(key: string, openKey: string, clean: 
   const read = (shelf: Pick<Shelf, "getItem">): Kept<T>[] => {
     const raw: unknown = JSON.parse(shelf.getItem(key) ?? "[]");
     return Array.isArray(raw) ? raw.filter((item): item is Kept<T> => Boolean(item?.design)) : [];
+  };
+  /** What is there, with whatever cannot be read put aside before it is written over. */
+  const readForWriting = (shelf: Shelf): Kept<T>[] => {
+    let kept: Kept<T>[] = [];
+    let whole = false;
+    try {
+      kept = read(shelf);
+      whole = kept.length === (JSON.parse(shelf.getItem(key) ?? "[]") as unknown[]).length;
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+    }
+    if (!whole) putAside(shelf, key);
+    return kept;
   };
   const load = (shelf: Pick<Shelf, "getItem">, id: string): T | null => {
     try {
@@ -57,10 +82,9 @@ export function makeStore<T extends Named>(key: string, openKey: string, clean: 
     save(shelf: Shelf, design: T, now: number): SaveResult {
       let kept: Kept<T>[];
       try {
-        kept = read(shelf);
+        kept = readForWriting(shelf);
       } catch (error) {
-        if (!(error instanceof SyntaxError)) return "blocked";
-        kept = [];
+        return error instanceof DOMException && error.name === "QuotaExceededError" ? "full" : "blocked";
       }
       const others = kept.filter((item) => item.design.id !== design.id);
       if (others.length === kept.length && kept.length >= MAX_DESIGNS) return "limit";
@@ -74,7 +98,7 @@ export function makeStore<T extends Named>(key: string, openKey: string, clean: 
     },
     remove(shelf: Shelf, id: string): boolean {
       try {
-        shelf.setItem(key, JSON.stringify(read(shelf).filter((item) => item.design.id !== id)));
+        shelf.setItem(key, JSON.stringify(readForWriting(shelf).filter((item) => item.design.id !== id)));
         return true;
       } catch {
         return false;

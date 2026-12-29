@@ -32,7 +32,7 @@ export function eventParticipantIds(
       add("alginate", "cacl2", "caco3");
       break;
     case "alginate-fe-zn":
-      add("alginate", "fecl3", "zncl2");
+      add("alginate", "fecl3", "zncl2", "cuso4");
       break;
     case "borax-pva":
       add("pva", "borax");
@@ -83,6 +83,12 @@ export function eventParticipantIds(
       break;
     case "sodium-water":
       add(...WATER_REACTIVE_METAL_IDS, "water");
+      break;
+    case "acid-curd":
+      add("casein", "soy-protein", "acetic-acid", "formic-acid", "citric-acid");
+      break;
+    case "heat-gel":
+      add("whey-protein", "soy-protein", "water");
       break;
     case "violent-mix":
       add(...clashes(experiment).flatMap(({ a, b }) => [a, b]));
