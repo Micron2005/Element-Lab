@@ -469,6 +469,7 @@ export const en = {
   "ui.starsEarnedToday": "Stars earned today:",
   "ui.streak": "Streak:",
   "ui.days": "days",
+  "ui.day": "day",
   "ui.chapters": "Chapters",
   "ui.playLocked": "Earn a star on the previous quest to unlock",
   "ui.locked": "Locked",

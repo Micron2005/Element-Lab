@@ -213,7 +213,7 @@ export function analyzeNucleus(z: number, n: number, locale: Locale = DEFAULT_LO
     halfS = ways[0]?.[1] ?? Infinity;
   }
   const modeIds = ways.map(([id]) => id);
-  const modes = [...new Set(modeIds.map((id) => tr(locale, MODE_KEY[id], id === "alpha" ? { q: qAlpha.toFixed(1) } : undefined)))];
+  const modes = [...new Set(modeIds.map((id) => tr(locale, MODE_KEY[id], id === "alpha" ? { q: Number(qAlpha.toFixed(1)).toLocaleString(locale === "es" ? "es" : "en-US", { minimumFractionDigits: 1 }) } : undefined)))];
 
   const sz = stableZ(a);
   const stableN = Math.round(a - sz);

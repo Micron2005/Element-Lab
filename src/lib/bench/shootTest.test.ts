@@ -136,8 +136,7 @@ describe("shootTest", () => {
   it("reports when a falls-short strand is still wet at ground impact", () => {
     const exp = experiment(
       [
-        { id: "cyanoacrylate", pct: 10 },
-        { id: "water", pct: 90 },
+        { id: "cyanoacrylate", pct: 100 },
       ],
       "extrude-air",
     );
@@ -159,8 +158,7 @@ describe("shootTest", () => {
   it("reports setting before a non-falls-short target when set time fits the flight", () => {
     const exp = experiment(
       [
-        { id: "cyanoacrylate", pct: 10 },
-        { id: "water", pct: 90 },
+        { id: "cyanoacrylate", pct: 100 },
       ],
       "extrude-air",
     );

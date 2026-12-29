@@ -434,7 +434,7 @@ export const labEs = {
   "report.nucleusTitle": "Núcleo: {name}-{mass}",
   "report.nucleus": "Núcleo",
   "report.status": "Estado",
-  "report.halfLife": "Vida media",
+  "report.halfLife": "Semivida",
   "report.modes": "Modos",
   "report.fissility": "Fisilidad",
   "report.neither": "Ninguno",

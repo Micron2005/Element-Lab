@@ -1,0 +1,150 @@
+import { describe, expect, it } from "vitest";
+import { DEFAULT_CONDITIONS } from "./conditions";
+import { dissolveTest, heatTest, stretchTest, DEFAULT_DISSOLVE, DEFAULT_HEAT, DEFAULT_STRETCH } from "./materialTests";
+import { findBestMixes } from "./optimize";
+import { DEFAULT_SHOT, fluidFromMix, shootTest } from "./shootTest";
+import { simulate } from "./simulate";
+import { searchableBenchIngredients } from "./library";
+import { combineAtTip } from "./twoPart";
+import type { Conditions, Experiment } from "./types";
+
+type Mix = [string, number][];
+const exp = (parts: Mix, conditions: Partial<Conditions> = {}): Experiment => ({ parts: parts.map(([id, pct]) => ({ id, pct })), conditions: { ...DEFAULT_CONDITIONS, ...conditions } });
+const run = (parts: Mix, conditions: Partial<Conditions> = {}) => simulate(exp(parts, conditions));
+const film = { forming: "cast-film" } as const, oven = { forming: "heat-cure" } as const;
+
+describe("what a real bench would say", () => {
+  it("dissolves in what really dissolves it", () => {
+    expect(run([["chitosan", 2], ["acetic-acid", 98]], film)).toMatchObject({ product: "film", tensileMPa: 80 });
+    expect(run([["gelatin", 10], ["acetic-acid", 90]], film).product).toBe("film");
+    expect(run([["nylon66", 10], ["formic-acid", 90]], film).product).toBe("film");
+  });
+  it("makes nothing solid out of water, gas or metal powder", () => {
+    for (const conditions of [film, oven]) for (const id of ["water", "ethanol", "element-o", "iron-powder"]) expect(run([[id, 100]], conditions).product, id).toBe("nothing");
+    expect(run([["ethanol", 100]], { forming: "extrude-air", tempC: 80 }).product).toBe("nothing");
+  });
+  it("leaves a glue liquid until it cures", () => {
+    for (const id of ["pu", "cyanoacrylate"]) expect(run([[id, 100]], { ...film, atmosphere: "nitrogen" }).product, id).toBe("solution");
+    expect(run([["latex", 97], ["sulfur", 3]], { ...oven, tempC: -20 }).product).toBe("solution");
+    expect(run([["latex", 97], ["sulfur", 3]], { ...oven, tempC: 150, cureMinutes: 0 }).product).toBe("solution");
+    expect(run([["latex", 97], ["sulfur", 3]], { ...oven, tempC: 150 })).toMatchObject({ product: "solid", tensileMPa: 30 });
+    expect(run([["pu", 90], ["water", 10]], { atmosphere: "nitrogen" }).product).toBe("solid");
+    expect(run([["cyanoacrylate", 95], ["formic-acid", 5]], { atmosphere: "nitrogen" }).product).toBe("solution");
+  });
+  it("forgets a bath that is not used any more", () => {
+    const parts: Mix = [["spider-silk", 55], ["water", 45]];
+    expect(run(parts, { mixRpm: 300, bathId: "ethanol" })).toEqual(run(parts, { mixRpm: 300 }));
+  });
+  it("only looks at shares, not at how big the numbers are", () => {
+    const small = run([["gelatin", 5], ["water", 25]], { tempC: 20 }), big = run([["gelatin", 16.6666667], ["water", 83.3333333]], { tempC: 20 });
+    expect(small.product).toBe("gel");
+    expect(small.tensileMPa).toBeCloseTo(big.tensileMPa, 3);
+  });
+  it("gives soft gels that stretch, and stronger ones with more in them", () => {
+    const thin = run([["gelatin", 10], ["water", 90]], { tempC: 20 }), thick = run([["gelatin", 20], ["water", 80]], { tempC: 20 });
+    expect(thin.elongationPct).toBeGreaterThan(50);
+    expect(thin.tensileMPa).toBeGreaterThan(0.01);
+    expect(thin.tensileMPa).toBeLessThan(0.1);
+    expect(thick.tensileMPa / thin.tensileMPa).toBeCloseTo(4, 1);
+  });
+  it("gives a dry film the same strength however thin the solution was", () => {
+    const strengths = [2, 10, 50].map((pct) => run([["pva", pct], ["water", 100 - pct]], film).tensileMPa);
+    expect(new Set(strengths).size).toBe(1);
+    // A thread from twice as much silk is thicker, not stronger: it holds twice as much.
+    const holds = [10, 20].map((pct) => { const e = exp([["spider-silk", pct], ["water", 100 - pct]], { forming: "extrude-bath", bathId: "ethanol" }); return shootTest(e, simulate(e), DEFAULT_SHOT).holdsKg ?? 0; });
+    expect(holds[1] / holds[0]).toBeCloseTo(2, 1);
+  });
+  it("needs enough of what links the chains", () => {
+    expect(run([["alginate", 2], ["water", 97.99], ["cacl2", 0.01]]).product).toBe("solution");
+    expect(run([["alginate", 2], ["water", 97], ["cacl2", 1]]).product).toBe("gel");
+    expect(run([["alginate", 2], ["water", 97.99], ["cacl2", 0.01]]).events[0].reasons.join()).toContain("about 0.2% of the mix is needed");
+    expect(simulate(exp([["alginate", 2], ["water", 97.99], ["cacl2", 0.01]]), "es").events[0].reasons.join()).toContain("cerca del 0,2 %");
+  });
+  it("lets acid clot latex with or without sulfur, and chalk only in acid", () => {
+    expect(run([["latex", 94], ["formic-acid", 5], ["sulfur", 1]]).product).toBe("clumps");
+    expect(run([["latex", 90], ["caco3", 10]]).product).toBe("solution");
+  });
+  it("changes little when a setting changes little", () => {
+    const pairs: [Partial<Conditions>, Partial<Conditions>, Mix][] = [
+      [{ tempC: 38 }, { tempC: 39 }, [["gelatin", 20], ["water", 78], ["transglutaminase", 2]]],
+      [{ tempC: 5 }, { tempC: 6 }, [["gelatin", 20], ["water", 78], ["transglutaminase", 2]]],
+      [{ ...film, mixRpm: 799 }, { ...film, mixRpm: 800 }, [["silk-fibroin", 20], ["water", 80]]],
+    ];
+    for (const [before, after, parts] of pairs) {
+      const [a, b] = [run(parts, before), run(parts, after)];
+      expect(b.tensileMPa / a.tensileMPa).toBeGreaterThan(0.9);
+      expect(b.tensileMPa / a.tensileMPa).toBeLessThan(1.1);
+      expect(b.setSeconds).toBe(a.setSeconds);
+    }
+    const [less, more] = [1, 1.01].map((pct) => run([["silk-fibroin", 10], ["water", 89], ["hrp", 0.5], ["hydrogen-peroxide", pct]]).tensileMPa);
+    expect(more / less).toBeGreaterThan(0.95);
+  });
+  it("says when it was not given the time to set", () => {
+    const parts: Mix = [["chitosan", 3], ["acetic-acid", 50], ["water", 46], ["genipin", 1]];
+    expect(run(parts, { tempC: 37, cureMinutes: 5 }).warnings.some((item) => item.text.startsWith("It needs about 4.0 h to set. You gave it 5 min"))).toBe(true);
+    expect(run(parts, { tempC: 37, cureMinutes: 300 }).warnings.some((item) => item.text.includes("You gave it"))).toBe(false);
+  });
+});
+
+describe("shooting", () => {
+  const shot = (parts: Mix, conditions: Partial<Conditions> = {}) => { const e = exp(parts, conditions); return shootTest(e, simulate(e), DEFAULT_SHOT); };
+  it("clogs on what sits in the cartridge, whatever happens outside", () => {
+    for (const forming of ["beaker", "extrude-air"] as const) expect(shot([["alginate", 2], ["water", 97], ["cacl2", 1]], { forming }).verdict).toBe("sets-in-cartridge");
+    expect(shot([["alginate", 2], ["water", 98]], { forming: "extrude-bath", bathId: "cacl2" }).verdict).not.toBe("sets-in-cartridge");
+  });
+  it("cannot shoot wet salt, wet chalk or ice, and syrup is thicker than water", () => {
+    for (const mix of [[["nacl", 95], ["water", 5]], [["caco3", 90], ["water", 10]], [["sorbitol", 95], ["water", 5]]] as Mix[]) expect(shot(mix).verdict).toBe("too-thick");
+    expect(shot([["water", 100]], { tempC: -20 }).verdict).toBe("too-thick");
+    const syrup = exp([["sorbitol", 65], ["water", 35]]);
+    expect(fluidFromMix(syrup, simulate(syrup)).viscosityPas ?? 0).toBeGreaterThan(0.02);
+  });
+  it("does not care which side of a two-part shot is called A", () => {
+    const a = exp([["alginate", 4], ["water", 96]]), b = exp([["cacl2", 2], ["water", 98]]);
+    const [one, other] = [combineAtTip(a, b.parts, { ratioA: 1, ratioB: 1 }), combineAtTip(b, a.parts, { ratioA: 1, ratioB: 1 })].map((mix) => simulate(mix));
+    expect(one.product).toBe("gel");
+    expect(other.product).toBe("gel");
+    expect(other.tensileMPa).toBe(one.tensileMPa);
+  });
+});
+
+describe("the other tests", () => {
+  const heat = (parts: Mix, maxTempC: number, minutes = 10, atmosphere: "air" | "nitrogen" = "air") => { const e = exp(parts); return heatTest(e, simulate(e), { ...DEFAULT_HEAT, maxTempC, minutes, atmosphere }); };
+  it("knows when elements and small molecules melt, boil and burn", () => {
+    expect(heat([["element-ga", 100]], 60).verdict).toBe("melts");
+    expect(heat([["sorbitol", 100]], 150).verdict).toBe("melts");
+    expect(heat([["sodium-hydroxide", 100]], 400).verdict).toBe("melts");
+    expect(heat([["genipin", 100]], 900, 10, "nitrogen").verdict).toBe("chars");
+    expect(heat([["element-p", 100]], 100).verdict).toBe("burns");
+    expect(heat([["element-mg", 100]], 700).verdict).toBe("burns");
+    expect(heat([["element-w", 100]], 700).verdict).toBe("stable");
+  });
+  it("loses less water in one minute than in ten, and vinegar boils like water", () => {
+    expect(heat([["water", 100]], 100, 1).massLostPct).toBe(50);
+    expect(heat([["water", 100]], 100, 10).massLostPct).toBe(100);
+    expect(heat([["acetic-acid", 100]], 101).massLostPct).toBe(100);
+  });
+  const dissolve = (parts: Mix, conditions: Partial<Conditions>, liquid: "water" | "acidic", tempC = 20) => { const e = exp(parts, conditions); return dissolveTest(e, simulate(e), { ...DEFAULT_DISSOLVE, liquid, tempC }); };
+  it("lets acid eat chalk and iron, but not linked chitosan", () => {
+    for (const id of ["caco3", "iron-powder"]) { expect(dissolve([[id, 100]], {}, "acidic").verdict, id).toBe("dissolves"); expect(dissolve([[id, 100]], {}, "water").verdict, id).toBe("no-change"); }
+    expect(dissolve([["chitosan", 3], ["acetic-acid", 96], ["glutaraldehyde", 1]], film, "acidic").verdict).toBe("swells");
+    expect(dissolve([["latex", 99.5], ["gelatin", 0.5]], film, "water", 40).verdict).not.toBe("dissolves");
+  });
+  it("draws a pull curve whose area is the energy it tells", () => {
+    for (const e of [exp([["pu", 100]], { humidityPct: 70 }), exp([["pva", 10], ["water", 90]], film), exp([["zein", 20], ["ethanol", 80]], film)]) {
+      const report = stretchTest(e, simulate(e), DEFAULT_STRETCH);
+      const area = Math.PI * (DEFAULT_STRETCH.diameterMm / 2000) ** 2 * (DEFAULT_STRETCH.lengthMm / 1000) * 1e6;
+      const under = report.curve.slice(1).reduce((sum, point, index) => sum + ((point.strainPct - report.curve[index].strainPct) / 100) * (point.stressMPa + report.curve[index].stressMPa) / 2, 0) * area;
+      expect(report.energyJ! / under).toBeCloseTo(1, 1);
+    }
+  });
+});
+
+describe("Find best mix", () => {
+  it("finds one that does the whole job for the goal the page starts with", { timeout: 60_000 }, () => {
+    const goal = { minTensileMPa: 200, minElongationPct: 20, skinSafe: true };
+    const [best] = findBestMixes(goal, { pool: searchableBenchIngredients().map(({ id }) => id), maxIngredients: 4, budget: 2500, seed: 1 });
+    expect(best.result.tensileMPa).toBeGreaterThanOrEqual(200);
+    expect(best.result.elongationPct).toBeGreaterThanOrEqual(20);
+    expect(best.result.skin).toBeLessThanOrEqual(1);
+  });
+});

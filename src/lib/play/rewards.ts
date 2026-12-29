@@ -77,26 +77,28 @@ export const BADGES: readonly Badge[] = [
   { id: "five-three-stars", titleKey: "play.reward.badge.fiveThreeStars", descKey: "play.reward.badge.fiveThreeStarsDesc", icon: "stars", earned: (s) => Object.values(s.progress.stars).filter((stars) => stars === 3).length >= 5 },
   { id: "all-mixing", titleKey: "play.reward.badge.allMixing", descKey: "play.reward.badge.allMixingDesc", icon: "mix", earned: (s) => mixIds.every((id) => hasStar(s, id)) },
   { id: "first-nuclear", titleKey: "play.reward.badge.firstNuclear", descKey: "play.reward.badge.firstNuclearDesc", icon: "atom", earned: (s) => nucleusIds.some((id) => hasStar(s, id)) },
-  { id: "streak-3", titleKey: "play.reward.badge.streak3", descKey: "play.reward.badge.streak3Desc", icon: "streak", earned: (s) => dailyStreak(s.daily.done, s.today) >= 3 },
-  { id: "streak-7", titleKey: "play.reward.badge.streak7", descKey: "play.reward.badge.streak7Desc", icon: "streak", earned: (s) => dailyStreak(s.daily.done, s.today) >= 7 },
-  { id: "streak-30", titleKey: "play.reward.badge.streak30", descKey: "play.reward.badge.streak30Desc", icon: "streak", earned: (s) => dailyStreak(s.daily.done, s.today) >= 30 },
+  { id: "streak-3", titleKey: "play.reward.badge.streak3", descKey: "play.reward.badge.streak3Desc", icon: "streak", earned: (s) => longestStreak(s.daily.done) >= 3 },
+  { id: "streak-7", titleKey: "play.reward.badge.streak7", descKey: "play.reward.badge.streak7Desc", icon: "streak", earned: (s) => longestStreak(s.daily.done) >= 7 },
+  { id: "streak-30", titleKey: "play.reward.badge.streak30", descKey: "play.reward.badge.streak30Desc", icon: "streak", earned: (s) => longestStreak(s.daily.done) >= 30 },
   { id: "first-weekly", titleKey: "play.reward.badge.firstWeekly", descKey: "play.reward.badge.firstWeeklyDesc", icon: "week", earned: (s) => completedWeeklySets(s.weekly) > 0 },
   { id: "first-daily", titleKey: "play.reward.badge.firstDaily", descKey: "play.reward.badge.firstDailyDesc", icon: "daily", earned: (s) => Object.values(s.daily.done).some((stars) => stars > 0) },
   { id: "first-pack", titleKey: "play.reward.badge.firstPack", descKey: "play.reward.badge.firstPackDesc", icon: "pack", earned: (s) => s.playedPack },
   { id: "nuclear-set", titleKey: "play.reward.badge.nuclearSet", descKey: "play.reward.badge.nuclearSetDesc", icon: "atom", earned: (s) => nucleusIds.every((id) => hasStar(s, id)) },
 ];
 
-function dailyStreak(done: Record<string, Stars>, today: string): number {
-  const date = new Date(`${today}T00:00:00Z`);
-  let key = today;
-  if ((done[key] ?? 0) < 1) date.setUTCDate(date.getUTCDate() - 1);
-  let count = 0;
-  for (;;) {
-    key = date.toISOString().slice(0, 10);
-    if ((done[key] ?? 0) < 1) return count;
-    count += 1;
-    date.setUTCDate(date.getUTCDate() - 1);
+/** The best run of days ever: a badge that was earned stays earned. */
+function longestStreak(done: Record<string, Stars>): number {
+  let best = 0;
+  let run = 0;
+  let last = NaN;
+  for (const key of Object.keys(done).filter((day) => done[day] >= 1).sort()) {
+    const day = Date.parse(`${key}T00:00:00Z`) / 86_400_000;
+    if (!Number.isFinite(day)) continue;
+    run = day === last + 1 ? run + 1 : 1;
+    last = day;
+    best = Math.max(best, run);
   }
+  return best;
 }
 
 export function earnedBadges(state: RewardState): Badge[] {

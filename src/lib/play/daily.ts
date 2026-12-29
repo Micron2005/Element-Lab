@@ -113,11 +113,10 @@ export function dailyKey(d = new Date()): string {
 }
 
 export function dailyFor(key: string, locale: Locale = DEFAULT_LOCALE): { id: string; template: QuestTemplate } {
-  let index = hashString(key) % DAILY_POOL.length;
-  if (validKey(key)) {
-    const yesterdayIndex = hashString(shiftDay(key, -1)) % DAILY_POOL.length;
-    if (index === yesterdayIndex) index = (index + 1) % DAILY_POOL.length;
-  }
+  // Eight steps a day go once around all 21 before any comes back.
+  const index = validKey(key)
+    ? (((Date.parse(`${key}T00:00:00Z`) / 86_400_000) * 8) % DAILY_POOL.length + DAILY_POOL.length) % DAILY_POOL.length
+    : hashString(key) % DAILY_POOL.length;
   const source = DAILY_POOL[index];
   const dailyKeys = DAILY_MESSAGE_KEYS[index];
   const template = source.type === "molecule" || !dailyKeys

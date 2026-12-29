@@ -111,9 +111,9 @@ describe("play quests", () => {
 
     const slime = questById("mix-slime") as MixQuest;
     const weakerSlime = mix([
-      { id: "pva", pct: 5 },
-      { id: "borax", pct: 2 },
-      { id: "water", pct: 93 },
+      { id: "alginate", pct: 2 },
+      { id: "cacl2", pct: 1 },
+      { id: "water", pct: 97 },
     ]);
     expect(slime.grade(weakerSlime, run(weakerSlime)).stars).toBe(1);
 

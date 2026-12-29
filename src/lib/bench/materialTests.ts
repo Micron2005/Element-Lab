@@ -1,8 +1,10 @@
 import { fmtTime } from "../formula";
 import { CUSTOM_PREFIX } from "./custom";
-import { WATER_REACTIVE_METAL_IDS } from "./elementIngredients";
+import { atomicNumber, elementFacts } from "../inside/elements";
+import { ELEMENT_BENCH_ALIASES, elementSymbolOf, WATER_REACTIVE_METAL_IDS } from "./elementIngredients";
 import { benchById, localizeBenchIngredient } from "./library";
 import { fluidFromMix } from "./shootTest";
+import { workShare } from "./simulate";
 import { looseState } from "./state";
 import type { BenchIngredient, Experiment, RunResult } from "./types";
 import { DEFAULT_LOCALE, tr, type Locale, type MessageKey } from "../i18n";
@@ -26,10 +28,13 @@ interface PresentIngredient {
 function presentIngredients(experiment: Experiment): PresentIngredient[] {
   const amounts = new Map<string, number>();
   for (const part of experiment.parts) {
-    if (part.pct > 0 && Number.isFinite(part.pct)) {
+    if (part.pct > 0 && Number.isFinite(part.pct) && benchById[part.id]) {
       amounts.set(part.id, (amounts.get(part.id) ?? 0) + part.pct);
     }
   }
+  // Only shares matter, as in the run itself.
+  const whole = [...amounts.values()].reduce((sum, pct) => sum + pct, 0);
+  if (Math.abs(whole - 100) > 0.01) for (const [id, pct] of amounts) amounts.set(id, (pct / whole) * 100);
   return [...amounts].flatMap(([id, pct]) => {
     const ingredient = benchById[id];
     return ingredient ? [{ ingredient, pct }] : [];
@@ -176,21 +181,22 @@ function stretchTestCore(
   const breakN = strengthMPa * 1e6 * areaM2;
   const holdsKg = breakN / 9.81;
   const breakLengthMm = setup.lengthMm * (1 + elongationPct / 100);
+  const rubbery =
+    result.elongationPct >= 200 || percentWithTag(parts, "elastomer") >= 10;
+  // The area under the curve that is drawn below.
   const energyJ =
-    0.5 *
+    workShare(rubbery && !flows) *
     strengthMPa *
     1e6 *
     (elongationPct / 100) *
     areaM2 *
     (setup.lengthMm / 1000);
-  const rubbery =
-    result.elongationPct >= 200 || percentWithTag(parts, "elastomer") >= 10;
   const curve: StressPoint[] = Array.from({ length: 21 }, (_, index) => {
     const x = index / 20;
-    const stressShape = rubbery
-      ? x ** 2
-      : flows
-        ? 4 * x * (1 - x)
+    const stressShape = flows
+      ? 4 * x * (1 - x)
+      : rubbery
+        ? x ** 2
         : 1 - (1 - x) ** 2;
     return {
       strainPct: elongationPct * x,
@@ -270,7 +276,7 @@ const THERMAL: Record<string, ThermalEntry[]> = {
   sulfur: [{ tempC: 115, kind: "melt", text: "bench.model.material.thermal.sulfur" }],
   "sodium-bicarbonate": [{ tempC: 80, kind: "gas", text: "bench.model.material.thermal.bakingSoda" }],
   "citric-acid": [{ tempC: 175, kind: "decompose", text: "bench.model.material.thermal.citricAcid" }],
-  "acetic-acid": [{ tempC: 118, kind: "evaporate", text: "bench.model.material.thermal.aceticAcid" }],
+  "acetic-acid": [{ tempC: 100, kind: "evaporate", text: "bench.model.material.thermal.aceticAcid" }],
   "formic-acid": [{ tempC: 101, kind: "evaporate", text: "bench.model.material.thermal.formicAcid" }],
   "hydrogen-peroxide": [{ tempC: 50, kind: "gas", text: "bench.model.material.thermal.peroxide" }],
   fecl3: [{ tempC: 306, kind: "melt", text: "bench.model.material.thermal.ironChloride" }],
@@ -280,6 +286,44 @@ const THERMAL: Record<string, ThermalEntry[]> = {
   kcl: [{ tempC: 770, kind: "melt", text: "bench.model.material.thermal.potassiumChloride" }],
   graphene: [{ tempC: 550, kind: "decompose", text: "bench.model.material.thermal.graphene" }],
   cnt: [{ tempC: 550, kind: "decompose", text: "bench.model.material.thermal.nanotubes" }],
+};
+
+/** What only needs one plain sentence with its name in it. */
+const PLAIN_HEAT: Record<string, { tempC: number; kind: "melt" | "decompose" | "evaporate" | "burn"; airOnly?: boolean }[]> = {
+  sorbitol: [{ tempC: 95, kind: "melt" }, { tempC: 200, kind: "decompose" }],
+  "sodium-hydroxide": [{ tempC: 318, kind: "melt" }],
+  genipin: [{ tempC: 120, kind: "melt" }, { tempC: 220, kind: "decompose" }],
+  dopamine: [{ tempC: 240, kind: "decompose" }],
+  borax: [{ tempC: 75, kind: "melt" }],
+  glutaraldehyde: [{ tempC: 101, kind: "evaporate" }],
+  "sodium-citrate": [{ tempC: 300, kind: "decompose" }],
+  cuso4: [{ tempC: 560, kind: "decompose" }],
+  zncl2: [{ tempC: 290, kind: "melt" }],
+  silica: [{ tempC: 1710, kind: "melt" }],
+  zno: [{ tempC: 1975, kind: "melt" }],
+  "graphene-oxide": [{ tempC: 200, kind: "decompose" }],
+  "iron-powder": [{ tempC: 430, kind: "burn", airOnly: true }],
+  "element-p": [{ tempC: 34, kind: "burn", airOnly: true }],
+  "element-mg": [{ tempC: 600, kind: "burn", airOnly: true }],
+};
+const SYMBOL_OF_ALIAS = Object.fromEntries(Object.entries(ELEMENT_BENCH_ALIASES).map(([symbol, id]) => [id, symbol]));
+function plainHeat(id: string): (typeof PLAIN_HEAT)[string] {
+  const own = PLAIN_HEAT[id] ?? [];
+  // Carbon and sulfur have their own lines above.
+  const symbol = id === "graphene" || id === "sulfur" ? undefined : elementSymbolOf(id) ?? SYMBOL_OF_ALIAS[id];
+  if (!symbol) return own;
+  const { meltC, boilC } = elementFacts(atomicNumber(symbol) as number, "en");
+  return [
+    ...own,
+    ...(meltC !== undefined && meltC > 25 && (boilC === undefined || meltC < boilC) ? [{ tempC: Math.round(meltC), kind: "melt" as const }] : []),
+    ...(boilC !== undefined && boilC > 25 ? [{ tempC: Math.round(boilC), kind: "evaporate" as const }] : []),
+  ];
+}
+const PLAIN_TEXT: Record<"melt" | "decompose" | "evaporate" | "burn", MessageKey> = {
+  melt: "bench.model.material.thermal.anyMelts",
+  decompose: "bench.model.material.thermal.anyBreaks",
+  evaporate: "bench.model.material.thermal.anyBoils",
+  burn: "bench.model.material.thermal.anyBurns",
 };
 
 export type HeatVerdict =
@@ -421,6 +465,10 @@ function heatTestCore(
     const table = THERMAL[ingredient.id];
     // Sulfur that joined the rubber is not there as sulfur any more.
     if (!(ingredient.id === "sulfur" && vulcanized)) for (const event of table ?? []) add(event, ingredient.id);
+    for (const { tempC, kind, airOnly } of plainHeat(ingredient.id)) {
+      if (airOnly && setup.atmosphere !== "air") continue;
+      add({ tempC, kind, text: tr(locale, PLAIN_TEXT[kind], { ingredient: ingredientName(ingredient, locale) }) }, ingredient.id, true);
+    }
     if (ingredient.category === "protein") {
       add(
         {
@@ -449,6 +497,7 @@ function heatTestCore(
         { tempC: 60, kind: "denature", text: "bench.model.material.enzymesStop" },
         ingredient.id,
       );
+      add({ tempC: 250, kind: "decompose", text: tr(locale, "bench.model.material.chars", { ingredient: ingredientName(ingredient, locale) }) }, ingredient.id, true);
     }
     if (
       ingredient.id.startsWith(CUSTOM_PREFIX) &&
@@ -531,7 +580,7 @@ function heatTestCore(
   const decomposedIds = new Set<string>();
   for (const { event, ingredientId } of firedCandidates) {
     if (!ingredientId) continue;
-    if (event.kind === "evaporate") evaporatedIds.set(ingredientId, 1);
+    if (event.kind === "evaporate") evaporatedIds.set(ingredientId, setup.minutes < 2 ? 0.5 : 1);
     if (event.kind === "decompose") decomposedIds.add(ingredientId);
   }
   const pctById = new Map(parts.map(({ ingredient, pct }) => [ingredient.id, pct]));
@@ -582,7 +631,9 @@ function heatTestCore(
     events.length > 0 && events.every((event) => event.reversible);
   const customUnknown = parts.filter(
     ({ ingredient }) => {
-      if (!ingredient.id.startsWith(CUSTOM_PREFIX)) return false;
+      if (!ingredient.id.startsWith(CUSTOM_PREFIX)) {
+        return ingredient.boilC === undefined && !THERMAL[ingredient.id] && !plainHeat(ingredient.id).length && !["protein", "enzyme"].includes(ingredient.category) && !(elementSymbolOf(ingredient.id) && looseState({ ...experiment, parts: [{ id: ingredient.id, pct: 100 }] }) === "gas");
+      }
       if (ingredient.category === "polymer" || ingredient.category === "protein") {
         return !THERMAL[ingredient.id];
       }
@@ -629,6 +680,9 @@ function heatTestCore(
     reversible: events.length ? reversible : null,
   };
 }
+
+/** Chalk gives off CO₂ in acid, and these metals give off hydrogen. */
+const FIZZES_IN_ACID = new Set(["caco3", "zno", "iron-powder", "element-mg", "element-al", "element-zn", "element-mn", "element-cr", "element-sn", "element-ni", "element-co", "sodium-bicarbonate"]);
 
 export type DissolveLiquid = "water" | "salt-water" | "acidic" | "alkaline";
 export type DissolveVerdict =
@@ -722,11 +776,20 @@ function dissolveTestCore(
   // Loose grains have water all around them.
   let tRef = loose === "powder" ? 1 : 60;
   const notes: string[] = [];
-  const gelatinPresent = parts.some(({ ingredient }) => ingredient.id === "gelatin");
+  const formers = parts.reduce((sum, { ingredient, pct }) => sum + (["protein", "polymer"].includes(ingredient.category) ? pct : 0), 0);
+  // A trace of gelatin does not decide for the whole piece.
+  const gelatinPresent = parts.some(({ ingredient, pct }) => ingredient.id === "gelatin" && pct > formers * 0.3);
+  const solidPct = parts.reduce((sum, { ingredient, pct }) => sum + (ingredient.category === "solvent" || ingredient.volatile ? 0 : pct), 0);
+  const eaten = setup.liquid === "acidic" ? parts.filter(({ ingredient }) => FIZZES_IN_ACID.has(ingredient.id)) : [];
+  const fizzes = eaten.length > 0 && eaten.reduce((sum, { pct }) => sum + pct, 0) >= solidPct / 2;
   const permanentlyCrosslinked = [...active].some((id) =>
     PERMANENT_CROSSLINKS.has(id),
   );
-  if (gelatinPresent && !permanentlyCrosslinked) {
+  if (eaten.length) notes.push(tr(locale, "bench.model.material.fizzes", { ingredients: eaten.map(({ ingredient }) => ingredientName(ingredient, locale)).join(", ") }));
+  if (fizzes && !formers) {
+    verdict = "dissolves";
+    tRef = loose === "powder" ? 5 : 300;
+  } else if (gelatinPresent && !permanentlyCrosslinked) {
     if (setup.tempC >= 35) {
       verdict = "dissolves";
       tRef = 30;
@@ -749,10 +812,13 @@ function dissolveTestCore(
   } else {
     const belowPH = parts.find(
       ({ ingredient, pct }) =>
-        pct >= 5 && ingredient.dissolvesOnlyBelowPH !== undefined,
+        pct > formers * 0.3 && ingredient.dissolvesOnlyBelowPH !== undefined,
     );
     if (belowPH) {
-      if (setup.liquid === "acidic") {
+      if (permanentlyCrosslinked) {
+        verdict = "swells";
+        notes.push(tr(locale, "bench.model.material.linkedChitosan"));
+      } else if (setup.liquid === "acidic") {
         verdict = "dissolves";
         notes.push(tr(locale, "bench.model.material.chitosanDissolves"));
       } else {
@@ -791,9 +857,10 @@ function dissolveTestCore(
     ? parts
         .filter(
           ({ ingredient }) =>
+            !eaten.some((part) => part.ingredient.id === ingredient.id) && (
             ingredient.category === "element" ||
             ingredient.category === "filler" ||
-            ingredient.id === "caco3",
+            ingredient.id === "caco3"),
         )
         .map(({ ingredient }) => ingredientName(ingredient, locale))
     : [];
@@ -818,8 +885,10 @@ function dissolveTestCore(
       : verdict === "swells"
         ? tr(locale, "bench.model.material.swellsOver", { time: displayTime(timeSeconds, locale) })
         : displayTime(timeSeconds, locale);
+  const slow = (timeSeconds ?? 0) > 7 * 24 * 60 * 60;
   const headline =
-    verdict === "dissolves"
+    slow ? tr(locale, verdict === "swells" ? "bench.model.material.swellsWeeks" : "bench.model.material.dissolvesWeeks")
+    : verdict === "dissolves"
       ? tr(locale, "bench.model.material.dissolvesIn", { time: displayTime(timeSeconds ?? 0, locale) })
       : verdict === "swells"
         ? tr(locale, "bench.model.material.swellsAbout", { time: displayTime(timeSeconds ?? 0, locale) })

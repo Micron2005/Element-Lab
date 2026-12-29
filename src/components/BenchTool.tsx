@@ -177,7 +177,7 @@ function showTime(seconds: number, locale: "en" | "es" = "en"): string {
 }
 
 function formatMPa(value: number): string {
-  return value >= 100 ? Math.round(value).toString() : value.toFixed(1);
+  return value >= 100 ? Math.round(value).toString() : value >= 1 || value === 0 ? value.toFixed(1) : Number(value.toPrecision(2)).toString();
 }
 
 function formatPercent(value: number): string {

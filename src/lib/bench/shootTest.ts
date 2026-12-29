@@ -1,4 +1,6 @@
 import { isGasElement } from "./elementIngredients";
+import { simulate } from "./simulate";
+import { looseState } from "./state";
 import { benchById } from "./library";
 import { jet } from "../physics";
 import type { Experiment, RunResult } from "./types";
@@ -54,6 +56,19 @@ export function formatBar(pressureBar: number, locale: Locale = DEFAULT_LOCALE):
     return `${(pressureBar / 1e6).toPrecision(3)} ${tr(locale, "bench.model.shoot.million")}`;
   }
   return Math.round(pressureBar).toLocaleString(locale === "es" ? "es" : "en-US");
+}
+
+/** Grams that go into one gram of cold water. The rest stays behind as grains. */
+const DISSOLVES: Record<string, number> = {
+  nacl: 0.36, kcl: 0.34, cacl2: 0.75, fecl3: 0.9, zncl2: 4, cuso4: 0.32, "sodium-citrate": 0.7, borax: 0.05, "sodium-bicarbonate": 0.1,
+  "sodium-hydroxide": 1.1, "citric-acid": 1.5, sorbitol: 2.3, dopamine: 0.6, genipin: 0.01, glutaraldehyde: 1, "hydrogen-peroxide": 1,
+};
+/** Splits what is neither liquid nor polymer into what dissolves and what stays as grains. */
+function grains(part: KnownPart, water: number): number {
+  const { category, viscosityPas, id } = part.ingredient;
+  if (viscosityPas !== undefined || category === "polymer" || category === "protein" || category === "enzyme" || category === "solvent") return 0;
+  if (category === "element" || category === "filler" || id === "caco3" || id === "zno" || id === "sulfur") return part.weight;
+  return Math.max(0, part.weight - water * (DISSOLVES[id] ?? 1));
 }
 
 interface KnownPart {
@@ -123,22 +138,23 @@ export function fluidFromMix(
     );
     viscosityPas *= 10 ** (thickenerPct / 4);
 
+    const water = parts.reduce((sum, part) => sum + (part.ingredient.category === "solvent" || part.ingredient.id === "acetic-acid" ? part.weight : 0), 0);
+    const dissolved = parts.reduce((sum, part) => sum + (part.ingredient.viscosityPas === undefined && part.ingredient.category !== "polymer" && part.ingredient.category !== "protein" ? part.weight - grains(part, water) : 0), 0);
+    // Syrup and brine are thicker than water: a 70% sorbitol syrup about a hundred times.
+    if (dissolved > 0 && water > 0) viscosityPas *= 10 ** (4 * (dissolved / (dissolved + water)) ** 2);
+
     const { fraction: fillerFraction, massFraction: fillerMassFraction } =
       parts.reduce(
         (sum, part) => {
-          if (
-            part.ingredient.category !== "element" &&
-            part.ingredient.category !== "filler"
-          ) {
-            return sum;
-          }
+          const loose = grains(part, water);
+          if (loose <= 0) return sum;
           const density =
             part.ingredient.density > 0 ? part.ingredient.density : 1;
           return {
             fraction:
               sum.fraction +
-              part.weight * (densityKgM3 / (density * 1000)),
-            massFraction: sum.massFraction + part.weight,
+              loose * (densityKgM3 / (density * 1000)),
+            massFraction: sum.massFraction + loose,
           };
         },
         { fraction: 0, massFraction: 0 },
@@ -213,6 +229,7 @@ function shootTestCore(
   result: RunResult,
   setup: ShotSetup,
   locale: Locale,
+  atTip: boolean,
 ): ShotReport {
   const fluid = fluidFromMix(experiment, result, locale);
   const parts = knownParts(experiment);
@@ -240,16 +257,21 @@ function shootTestCore(
       fluid.notes,
     );
   }
+  if (looseState(experiment) === "frozen") {
+    return report(fluid, "too-thick", tr(locale, "bench.model.shoot.frozen"), fluid.notes);
+  }
+  // It waits in a closed cartridge before anyone shoots it: no bath and no air in there.
+  const waiting = atTip ? null : simulate({ ...experiment, conditions: { ...experiment.conditions, forming: "beaker", bathId: undefined, atmosphere: "nitrogen" } }, locale);
   if (
-    experiment.conditions.forming === "beaker" &&
-    ["gel", "solid", "clumps"].includes(result.product) &&
-    result.setSeconds > 0 &&
-    result.setSeconds <= 30
+    waiting &&
+    ["gel", "solid", "clumps"].includes(waiting.product) &&
+    waiting.setSeconds > 0 &&
+    waiting.setSeconds <= 30
   ) {
     return report(
       fluid,
       "sets-in-cartridge",
-      tr(locale, "bench.model.shoot.setsCartridge", { seconds: result.setSeconds.toFixed(1) }),
+      tr(locale, "bench.model.shoot.setsCartridge", { seconds: waiting.setSeconds.toFixed(1) }),
       [
         ...fluid.notes,
         tr(locale, "bench.model.shoot.formingHint"),
@@ -266,6 +288,11 @@ function shootTestCore(
     cureSeconds: fluid.setSeconds > 0 ? fluid.setSeconds : Infinity,
   });
   const notes = [...fluid.notes];
+  // A gel keeps its water, so it stays as thick as the nozzle. A liquid holds nothing.
+  const acrossMm = ["gel", "slime", "adhesive"].includes(result.product) ? setup.nozzleMm : j.dryDiameterMm;
+  const holdsKg = result.tensileMPa > 0 && !["solution", "nothing", "clumps"].includes(result.product)
+    ? (result.tensileMPa * 1e6 * Math.PI * (acrossMm / 2000) ** 2) / 9.81
+    : null;
   if (j.pressureBar > 1000) {
     let low = 0;
     let high = setup.speedMs;
@@ -300,25 +327,10 @@ function shootTestCore(
         speedNote,
         tr(locale, "bench.model.shoot.nozzleHint"),
       ],
-      holdsKg:
-        result.tensileMPa > 0
-          ? (result.tensileMPa *
-              1e6 *
-              Math.PI *
-              (j.dryDiameterMm / 2000) ** 2) /
-            9.81
-          : null,
+      holdsKg,
     };
   }
 
-  const holdsKg =
-    result.tensileMPa > 0
-      ? (result.tensileMPa *
-          1e6 *
-          Math.PI *
-          (j.dryDiameterMm / 2000) ** 2) /
-        9.81
-      : null;
   const fallsShort = j.dropM > LAUNCH_HEIGHT_M;
   const landingS = fallsShort
     ? Math.min(
@@ -385,6 +397,8 @@ export function shootTest(
   result: RunResult,
   setup: ShotSetup,
   locale: Locale = DEFAULT_LOCALE,
+  /** Two cartridges that only meet at the nozzle: nothing can set earlier. */
+  atTip = false,
 ): ShotReport {
-  return shootTestCore(experiment, result, setup, locale);
+  return shootTestCore(experiment, result, setup, locale, atTip);
 }

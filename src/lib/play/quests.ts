@@ -257,7 +257,7 @@ export const MIX_THRESHOLDS = {
   slimeElongationPct: 40,
   filmCostPerKg: 1,
   adhesiveTack: 4.8,
-  fiberTensileMPa: 800,
+  fiberTensileMPa: 300,
   fiberElongationPct: 15,
   skinSafeHazard: 1,
 };
@@ -594,7 +594,7 @@ const atomQuests: AtomQuest[] = [
     grade: (z, n, locale = DEFAULT_LOCALE) => {
       if (!validNucleus(z, n)) return invalidNucleusGrade(locale);
       try {
-        const split = neutronHit(z, n);
+        const split = neutronHit(z, n, locale);
         if (split.kind !== "fission") {
           return { stars: 0, feedback: [tr(locale, "play.grade.noFission")] };
         }
@@ -679,22 +679,24 @@ const atomQuests: AtomQuest[] = [
     grade: (z, n, locale = DEFAULT_LOCALE) => {
       if (!validNucleus(z, n)) return invalidNucleusGrade(locale);
       try {
-        const chain = decayChain(z, n, 32);
+        const chain = decayChain(z, n, 32, locale);
         if (chain[0]?.kind !== "alpha") {
           return { stars: 0, feedback: [tr(locale, "play.grade.notAlpha")] };
         }
-        if (chain.length < 3) {
+        // The last entry is the nucleus that stays; it is not a step.
+        const steps = chain.filter((step) => step.kind !== "stable").length;
+        if (steps < 3) {
           return { stars: 1, feedback: [tr(locale, "play.grade.firstAlpha"), tr(locale, "play.grade.followThree")] };
         }
         if (chain[chain.length - 1].kind !== "stable") {
           return { stars: 2, feedback: [
-            tr(locale, "play.grade.followedSteps", { count: chain.length }),
+            tr(locale, "play.grade.followedSteps", { count: steps }),
             tr(locale, "play.grade.stableChain"),
           ] };
         }
         return { stars: 3, feedback: [
           tr(locale, "play.grade.firstAlpha"),
-          tr(locale, "play.grade.chainIncludes", { count: chain.length }),
+          tr(locale, "play.grade.chainIncludes", { count: steps }),
           tr(locale, "play.grade.endsStable"),
         ] };
       } catch {
@@ -721,7 +723,7 @@ const atomQuests: AtomQuest[] = [
       if (z < 119) return { stars: 0, feedback: [tr(locale, "play.grade.chooseZ119")] };
       try {
         const report = analyzeNucleus(z, n);
-        const first = decayChain(z, n, 1)[0];
+        const first = decayChain(z, n, 1, locale)[0];
         if (!report.bound || first?.kind === "neutron-drip" || first?.kind === "proton-drip") {
           return { stars: 0, feedback: [tr(locale, "play.grade.nucleonDrip")] };
         }

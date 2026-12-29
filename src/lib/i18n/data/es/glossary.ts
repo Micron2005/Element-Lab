@@ -33,7 +33,7 @@ export const GLOSSARY_ES: Record<TermId, GlossaryEntry> = {
   "binding-energy": { term: "Energía de enlace", plain: "Energía necesaria para separar por completo las partículas de un núcleo." },
   mev: { term: "MeV", plain: "Un megaelectronvoltio, unidad para medir la energía de partículas muy pequeñas." },
   fissility: { term: "Fisilidad", plain: "Medida del modelo que indica qué tan fácil podría dividirse un núcleo." },
-  "half-life": { term: "Vida media", plain: "Tiempo en que se desintegra la mitad de los átomos de una muestra radiactiva." },
+  "half-life": { term: "Semivida", plain: "Tiempo en que se desintegra la mitad de los átomos de una muestra radiactiva. A veces se le dice «vida media», aunque eso es otra medida, un 44 % más larga." },
   "alpha-decay": { term: "Decaimiento alfa", plain: "Tipo de decaimiento en que un núcleo emite dos protones y dos neutrones." },
   "beta-decay": { term: "Decaimiento beta", plain: "Tipo de decaimiento que convierte un neutrón en protón, o un protón en neutrón, y emite otras partículas." },
   fission: { term: "Fisión", plain: "Proceso en que un núcleo atómico pesado se divide en núcleos más pequeños." },

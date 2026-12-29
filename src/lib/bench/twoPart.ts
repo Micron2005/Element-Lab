@@ -90,6 +90,8 @@ export function combineAtTip(
   };
   for (const part of normalizedParts(a.parts)) addPart(part, shareA);
   for (const part of normalizedParts(bParts)) addPart(part, shareB);
+  // Both sides meet at the same moment, so nothing went in first. Calcium listed first would read as "added first".
+  combined.sort((left, right) => Number(["cacl2", "caco3"].includes(left.id)) - Number(["cacl2", "caco3"].includes(right.id)));
 
   const rounded = combined.map((part) => ({
     ...part,
@@ -252,7 +254,7 @@ function twoPartShootCore(
   const result = simulate(experiment, locale);
   const combined = { experiment, result };
   const clogsNozzle = clogsAtTip(result.setSeconds, setup);
-  const predictedShot = shootTest(experiment, result, setup, locale);
+  const predictedShot = shootTest(experiment, result, setup, locale, true);
   const shot = clogsNozzle ? null : predictedShot;
   const volumeMl = predictedShot.jet?.volumeMl;
   const [shareA, shareB] = ratioShares(ratio);

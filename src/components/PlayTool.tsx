@@ -722,7 +722,7 @@ export default function PlayTool() {
           </ul>
           <div className="daily-card-footer">
             <p><strong>{t("ui.starsEarnedToday")}</strong> {currentDailyStars} / 3</p>
-            <p><strong>{t("ui.streak")}</strong> {currentStreak} {t("ui.days")}</p>
+            <p><strong>{t("ui.streak")}</strong> {currentStreak} {t(currentStreak === 1 ? "ui.day" : "ui.days")}</p>
             {dailyQuest.chapter === "molecules" ? (
               <button
                 type="button"

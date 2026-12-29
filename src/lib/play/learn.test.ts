@@ -129,10 +129,12 @@ describe("learning cards", () => {
 
     const atom = atomCard(splitQuest, 92, 143, "es");
     const atomDetails = atom.sections.find((section) => section.heading === "Qué pasó en tu prueba")?.body ?? "";
-    expect(atomDetails).toContain("Vida media estimada:");
+    expect(atomDetails).toContain("Semivida medida:");
     expect(atomDetails).toContain("Impacto de neutrón:");
     expect(atomDetails).not.toContain("Estimated half-life:");
     expect(atomDetails).not.toContain("Neutron hit:");
+    expect(atomDetails).toContain("Uranio-235");
+    expect(atomDetails).not.toMatch(/Uranium|Iodine/);
   });
 
   it("uses the fizz event and product label from the simulated mix run", () => {

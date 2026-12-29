@@ -198,6 +198,7 @@ function mutateExperiment(
           break;
         case "forming":
           conditions.forming = pick(FORMING_METHODS, random);
+          if (conditions.forming === "extrude-bath" && !conditions.bathId && baths.length) conditions.bathId = pick(baths, random);
           break;
         case "cureMinutes":
           conditions.cureMinutes = pick(CURE_MINUTES, random);
@@ -210,6 +211,7 @@ function mutateExperiment(
   }
   if (!parts.length && pool.length) parts.push({ id: pick(pool, random), pct: 100 });
   conditions = applyLockedConditions(conditions, locked);
+  if (conditions.forming !== "extrude-bath") conditions = { ...conditions, bathId: undefined };
   return { parts: normalizeParts(parts), conditions };
 }
 
@@ -276,6 +278,8 @@ function scoreCandidate(
     }
   }
   score += Math.max(0, experiment.parts.length - 3) * 0.05;
+  // Nobody adds what eats the protein that has to hold it together.
+  if (candidate.events.some((event) => event.id === "protease-digestion")) score += 0.5;
   const mainFormer = experiment.parts
     .filter((part) => isNetworkFormer(part.id))
     .sort((left, right) => right.pct - left.pct)[0];
@@ -298,6 +302,15 @@ function scoreCandidate(
   score -= excessBonus(goal.minTack, candidate.tack);
   score += Math.min(0.1, candidate.costPerKg / 100000);
   return Math.round(score * 1_000_000) / 1_000_000;
+}
+
+/** Whether every number that was asked for is there. */
+function reaches(goal: Goal, { tensileMPa, elongationPct, tack, setSeconds, costPerKg, skin, curedToxicity, edible, water, product }: Candidate["result"]): boolean {
+  return tensileMPa >= (goal.minTensileMPa || 0) && elongationPct >= (goal.minElongationPct || 0) && tack >= (goal.minTack || 0) &&
+    (!goal.maxSetSeconds || setSeconds <= goal.maxSetSeconds) && (!goal.maxCostPerKg || costPerKg <= goal.maxCostPerKg) &&
+    (!goal.skinSafe || (skin <= 1 && curedToxicity <= 1)) && (!goal.edible || edible) &&
+    (!goal.water || goal.water === "any" || water === goal.water) &&
+    (goal.product && goal.product !== "any" ? product === goal.product : !["dangerous", "clumps", "nothing", "solution"].includes(product));
 }
 
 function ingredientSet(experiment: Experiment): string {
@@ -392,18 +405,21 @@ function explainCandidate(
 interface SearchState {
   step: (limit: number) => void;
   done: () => number;
-  total: number;
+  total: () => number;
   candidates: () => Candidate[];
 }
 
 function createSearch(goal: Goal, options: FindOptions, locale: Locale): SearchState {
   const pool = [...new Set(options.pool)].filter((id) => Boolean(benchById[id]));
-  const budget = Math.max(1, Math.floor(options.budget ?? 2500));
+  const round = Math.max(1, Math.floor(options.budget ?? 2500));
+  // When nothing does the job, look again from other starting points before giving up.
+  const most = round * 4;
+  let budget = round;
   const maxIngredients = Math.max(
     2,
     Math.min(6, Math.floor(options.maxIngredients || 4)),
   );
-  const random = mulberry32(options.seed ?? 1);
+  let random = mulberry32(options.seed ?? 1);
   const locked = options.lockConditions;
   const archive = new Map<string, Candidate>();
   const wholeLibrary =
@@ -430,7 +446,7 @@ function createSearch(goal: Goal, options: FindOptions, locale: Locale): SearchS
   let evaluations = 0;
   let current: Experiment | undefined;
   let currentScore = Number.POSITIVE_INFINITY;
-  const restartEvery = Math.max(16, Math.floor(Math.sqrt(budget) * 2));
+  const restartEvery = Math.max(16, Math.floor(Math.sqrt(round) * 2));
 
   const step = (limit: number) => {
     const stopAt = Math.min(budget, evaluations + Math.max(1, limit));
@@ -479,11 +495,17 @@ function createSearch(goal: Goal, options: FindOptions, locale: Locale): SearchS
       }
       evaluations += 1;
     }
+    if (evaluations >= budget && budget < most && ![...archive.values()].some((item) => reaches(goal, item.result))) {
+      budget += round;
+      random = mulberry32((options.seed ?? 1) + budget);
+      current = undefined;
+      currentScore = Number.POSITIVE_INFINITY;
+    }
   };
   return {
     step,
     done: () => evaluations,
-    total: pool.length ? budget : 0,
+    total: () => (pool.length ? budget : 0),
     candidates: () =>
       [...archive.values()]
         .sort((left, right) => left.score - right.score || ingredientSet(left.experiment).localeCompare(ingredientSet(right.experiment)))
@@ -497,7 +519,7 @@ export function findBestMixes(
   locale: Locale = DEFAULT_LOCALE,
 ): Candidate[] {
   const search = createSearch(goal, options, locale);
-  while (search.done() < search.total) search.step(search.total - search.done());
+  while (search.done() < search.total()) search.step(search.total() - search.done());
   return search.candidates();
 }
 
@@ -509,10 +531,10 @@ export async function findBestMixesAsync(
 ): Promise<Candidate[]> {
   const search = createSearch(goal, options, locale);
   const chunkSize = 40;
-  while (search.done() < search.total) {
+  while (search.done() < search.total()) {
     search.step(chunkSize);
-    onProgress?.(search.done(), search.total);
-    if (search.done() < search.total) {
+    onProgress?.(search.done(), search.total());
+    if (search.done() < search.total()) {
       await new Promise<void>((resolve) => setTimeout(resolve, 0));
     }
   }

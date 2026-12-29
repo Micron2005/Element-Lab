@@ -535,7 +535,7 @@ function nucleusRunDetails(
       tr(locale, "play.learn.nucleus.result", {
         name: report.name, symbol: report.symbol, z, n, a: report.a, verdict: report.verdict,
       }),
-      tr(locale, "play.learn.nucleus.halfLife", { value: report.halfLife }),
+      tr(locale, report.timed ? "play.learn.nucleus.halfLifeMeasured" : "play.learn.nucleus.halfLife", { value: report.halfLife }),
       tr(locale, "play.learn.nucleus.bindingEnergy", {
         value: formatNumber(report.perNucleonMeV, locale, 2),
       }),
@@ -544,7 +544,7 @@ function nucleusRunDetails(
       }),
     ];
     if (quest.id === "atom-split") {
-      const hit = neutronHit(z, n);
+      const hit = neutronHit(z, n, locale);
       lines.push(tr(locale, "play.learn.nucleus.neutronHit", {
         kind: stepLabel(hit.kind, locale),
         from: hit.from.name,
@@ -554,7 +554,7 @@ function nucleusRunDetails(
         value: formatNumber(hit.energyMeV, locale, 2),
       }));
     } else {
-      const firstStep = decayChain(z, n, 1)[0];
+      const firstStep = decayChain(z, n, 1, locale)[0];
       if (firstStep) {
         lines.push(tr(locale, "play.learn.nucleus.firstStep", {
           kind: stepLabel(firstStep.kind, locale),

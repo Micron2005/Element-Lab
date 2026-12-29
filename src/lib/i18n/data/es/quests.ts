@@ -277,8 +277,8 @@ export const QUEST_TEXT_ES: Record<BuiltinQuestId, QuestTextOverlay> = {
     hint: "La seda puede formar regiones de láminas beta más resistentes; un poco de plastificante puede aumentar la elasticidad.",
     // EN learn: "Fiber strength and stretch are separate properties, and changing one can trade off against the other."
     learn: "La resistencia y la elasticidad de una fibra son propiedades distintas; mejorar una puede reducir la otra.",
-    // EN starGoals: ["The product is a fiber.","Tensile strength is at least 800 MPa.","Elongation is at least 15%."]
-    starGoals: ["El producto es una fibra.", "La resistencia a la tracción es de al menos 800 MPa.", "La elongación es de al menos 15%."],
+    // EN starGoals: ["The product is a fiber.","Tensile strength is at least 300 MPa.","Elongation is at least 15%."]
+    starGoals: ["El producto es una fibra.", "La resistencia a la tracción es de al menos 300 MPa.", "La elongación es de al menos 15%."],
   },
   "mix-enzyme-helper": {
     // EN title: "Enzyme helper"
@@ -300,13 +300,13 @@ export const QUEST_TEXT_ES: Record<BuiltinQuestId, QuestTextOverlay> = {
     // EN story: "The nucleus simulator is ready for a neutron-capture challenge."
     story: "El simulador de núcleos está listo para un reto de captura de neutrones.",
     // EN goal: "Find a long-lived target that splits after capturing a neutron."
-    goal: "Encuentra un núcleo de vida media larga que se fisione al capturar un neutrón.",
+    goal: "Encuentra un núcleo de semivida larga que se fisione al capturar un neutrón.",
     // EN hint: "Uranium-235 is the reference target in this model."
     hint: "En este modelo, el uranio-235 es el núcleo de referencia.",
     // EN learn: "Fission splits a heavy nucleus into lighter fragments and releases energy; the model's fragments are estimates."
     learn: "La fisión divide un núcleo pesado en fragmentos más ligeros y libera energía; los fragmentos del modelo son estimaciones.",
     // EN starGoals: ["Neutron capture triggers fission.","The modeled energy is at least 150 MeV.","The starting nucleus has a modeled half-life of at least 1 year."]
-    starGoals: ["La captura de un neutrón provoca fisión.", "La energía modelada es de al menos 150 MeV.", "La vida media modelada del núcleo inicial es de al menos 1 año."],
+    starGoals: ["La captura de un neutrón provoca fisión.", "La energía modelada es de al menos 150 MeV.", "La semivida modelada del núcleo inicial es de al menos 1 año."],
   },
   "atom-tightest": {
     // EN title: "Tightest nucleus"
@@ -348,6 +348,6 @@ export const QUEST_TEXT_ES: Record<BuiltinQuestId, QuestTextOverlay> = {
     // EN learn: "Real new elements are made a few atoms at a time in particle accelerators; a model nucleus is a prediction, not a real element."
     learn: "Los elementos nuevos reales se producen átomo por átomo en aceleradores de partículas; un núcleo modelado es una predicción, no un elemento real.",
     // EN starGoals: ["Choose a bound target with Z ≥ 119 that does not drip a nucleon.","Reach a modeled half-life of at least 1 microseconds.","Reach a modeled half-life of at least 1 milliseconds."]
-    starGoals: ["Elige un núcleo ligado con Z ≥ 119 que no expulse un nucleón.", "Alcanza una vida media modelada de al menos 1 microsegundo.", "Alcanza una vida media modelada de al menos 1 milisegundo."],
+    starGoals: ["Elige un núcleo ligado con Z ≥ 119 que no expulse un nucleón.", "Alcanza una semivida modelada de al menos 1 microsegundo.", "Alcanza una semivida modelada de al menos 1 milisegundo."],
   },
 };
