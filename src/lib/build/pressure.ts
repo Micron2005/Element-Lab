@@ -1,6 +1,7 @@
 import { attackOn, GLUE_TESTED, GLUES, type Attack } from "./materials";
 import { fluidById, stockOf, type Fluid, type Stock } from "./mixes";
 import { SAME_MM, type Resolved, type ResolvedPart } from "./resolve";
+import { between, givesWay } from "./tried";
 import { axisOf, holdAcrossPlane, holdAlong } from "./strength";
 import { msg, type Design, type Finding, type Msg, type TestReport, type Vec } from "./types";
 import { findVessel, type Vessel } from "./vessel";
@@ -157,7 +158,7 @@ export function testPressure(design: Design, resolved: Resolved): PressureReport
   const involved = [vessel.body, ...vessel.ends.filter((end) => end.kind === "closure").map((end) => end.part)];
   const stocks = new Map<string, Stock>();
   for (const target of involved) {
-    const stock = stockOf(design, target.part);
+    const stock = stockOf(design, target.part, true);
     const why = cannotJudge(stock, target, staysOn);
     if (why) return { ...unknown(why.key, why.vars, target.id), safeBar: null, vessel };
     if (stock!.family === "wood") return { ...unknown("build.cannot.wood", { part: msg("build.plainText", { text: target.part.name }) }, target.id), safeBar: null, vessel };
@@ -213,7 +214,7 @@ export function testPressure(design: Design, resolved: Resolved): PressureReport
     notes,
     numbers: [
       { label: msg("build.number.safe"), value: msg("build.unit.bar", { n: safeBar }) },
-      { label: msg("build.number.gives"), value: msg("build.unit.bar", { n: safeBar * margin }) },
+      { label: msg("build.number.gives"), value: between(safeBar * margin, givesWay(stocks.get(worst.part.id)!, worst.part.part, false, staysOn), "bar") },
       { label: msg("build.number.holds"), value: msg("build.unit.ml", { n: vessel.volumeMl }) },
     ],
     safeBar, worst, vessel,

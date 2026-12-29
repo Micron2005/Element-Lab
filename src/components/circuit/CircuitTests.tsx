@@ -86,7 +86,7 @@ export default function CircuitTests({ circuit, programs, test, onTest, say, edi
     tabs.current?.querySelectorAll<HTMLButtonElement>("[role=tab]")[next]?.focus();
   }
   const set = (change: (tests: Circuit["tests"]) => Circuit["tests"], tag: string) => edit((now) => ({ ...now, tests: change(now.tests) }), tag);
-  const wrong = report?.findings.some((item) => item.level === "fail" || item.level === "warn");
+  const wrong = report?.findings.some((item) => !item.id.startsWith("vary:") && (item.level === "fail" || item.level === "warn"));
   const fixes = current ? found?.fixes ?? null : null;
   return (
     <section className="panel build-tests" id="circuit-tests" aria-labelledby="circuit-tests-title">

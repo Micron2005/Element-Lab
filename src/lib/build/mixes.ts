@@ -3,6 +3,7 @@ import { DEFAULT_SHOT, fluidFromMix, shootTest } from "../bench/shootTest";
 import { simulate } from "../bench/simulate";
 import type { RunResult } from "../bench/types";
 import { CASTING_ALLOWANCE, isMaterial, MATERIALS, type Family, type Grade, type MaterialId } from "./materials";
+import { withTried } from "./tried";
 import { msg, type Design, type Making, type Msg, type Part, type SavedMix } from "./types";
 
 export const MIX = "mix:";
@@ -103,6 +104,8 @@ export interface Stock {
   longTerm: number | null;
   longTermGuess: boolean;
   grade: Grade;
+  /** What was measured on a real strip instead of looked up. */
+  tried?: { strength: boolean; layers: boolean; bends: boolean };
   colour: string;
 }
 
@@ -113,8 +116,13 @@ export const canMake = (material: string, making: Making): boolean =>
   isMaterial(material) ? Boolean(MATERIALS[material].makings[making]) : making === "moulded";
 export const makingsOf = (material: string): Making[] => (["printed", "cut", "moulded"] as const).filter((making) => canMake(material, making));
 
-/** The numbers for a part's material, made the way the part says. Null when it no longer exists. */
-export function stockOf(design: Design, part: Pick<Part, "material" | "making">): Stock | null {
+/** The numbers for a part's material, made the way the part says, and from a real strip of it if one was tried. Null when it no longer exists. */
+export function stockOf(design: Design, part: Pick<Part, "material" | "making">, careful = false): Stock | null {
+  const book = bookStock(design, part);
+  return book && withTried(design, part, book, careful);
+}
+/** The same from data sheets alone. */
+export function bookStock(design: Design, part: Pick<Part, "material" | "making">): Stock | null {
   const allowance = part.making === "moulded" ? CASTING_ALLOWANCE : 1;
   if (isMaterial(part.material)) {
     const material = MATERIALS[part.material];

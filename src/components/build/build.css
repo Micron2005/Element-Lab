@@ -125,3 +125,7 @@
 @media (max-width: 560px) {
   .build .panel { padding: 16px; }
 }
+.build-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: .9rem; font-variant-numeric: tabular-nums; }
+.build-table th, .build-table td { padding: 7px 10px 7px 0; border-bottom: 1px solid #22343a; color: inherit; font-size: .9rem; font-weight: 400; letter-spacing: normal; text-align: left; text-transform: none; white-space: normal; hyphens: auto; overflow-wrap: anywhere; }
+.build-table thead th { color: #9eb1b5; font-size: .84rem; }
+.build-place > * + * { margin-top: 12px; }

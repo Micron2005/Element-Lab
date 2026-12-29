@@ -463,6 +463,8 @@ const fails = (report: TestReport) => report.findings.filter((item) => item.leve
 export function findFixes(circuit: Circuit, test: TestId, before: TestReport, milliseconds = circuit.parts.some(runsCode) ? 25000 : 12000, tell?: (fixes: Fix[]) => void): { fixes: Fix[]; /** Time was up before everything was tried. */ ranOut: boolean } {
   // A battery test that failed did so because the circuit does not work.
   if (test === "battery" && before.verdict === "fail") return findFixes(circuit, "work", runTest(circuit, "work"), milliseconds, tell);
+  // Building it over and over for each idea would take too long. What the parts must be is told in words. One that does not work as drawn is another matter.
+  if (test === "vary") return before.verdict === "fail" && !before.findings.some((item) => item.id.startsWith("vary:")) ? findFixes(circuit, "work", runTest(circuit, "work"), milliseconds, tell) : { fixes: [], ranOut: false };
   const end = Date.now() + milliseconds;
   // One wire in the wrong place can be very slow to follow. Nothing that helps takes much longer than the circuit did.
   runTest(circuit, test, end, false);

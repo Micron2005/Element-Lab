@@ -48,6 +48,15 @@ What it does not do yet:
 - Messages sent from one board to another over a wire are not followed.
 - It has not been compared with real boards yet.
 
+## Match it to the real thing
+
+No two real motors, prints or resistors are quite alike, so no app can say exactly what yours will do. Science Lab closes that gap in two ways:
+
+- **Ranges.** Motors, load and pressure tests say between which numbers a real one will most likely land. In Circuits, **Will it work with real parts?** builds your circuit up to 24 times with parts that are a little off, as real ones are, and names the part that decides it.
+- **Match my real one.** Type in what you measured on a motor you built, or the weight that broke a test strip you printed. The results then follow yours, and measurements that can't be right are pointed out.
+
+Test the real thing before you trust it with anything that could hurt someone.
+
 ## Design the circuit board
 
 Any circuit can become a board of your own. In **Circuits**, choose **Board**: set the shape and the number of layers, place the parts, and draw the tracks or let the app help. It checks tracks that are too thin for their current, gaps, holes, edges, and whether the board still matches your circuit, and it says what to change and why. Coils made on the Motors page become copper on the board. The files it gives you (Gerber, drill, parts list) are read back in and compared before you can download them.

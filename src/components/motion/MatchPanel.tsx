@@ -1,37 +1,12 @@
 "use client";
 
-import { useDeferredValue, useId, useMemo, useState } from "react";
-import { readNumber } from "@/lib/build/expr";
-import { nice } from "@/lib/build/format";
+import { useDeferredValue, useMemo, useState } from "react";
 import { showAmount } from "@/lib/motion/format";
 import { changedSince, groupsOf, matchTo, MEASURE_LIMITS, type Measure, type Real, withReal } from "@/lib/motion/match";
 import type { Design, Msg } from "@/lib/motion/types";
+import { ReadField } from "../build/fields";
 import { useT } from "../LocaleProvider";
 import type { Edit } from "./Panels";
-
-/** What was read on the real one. Empty is allowed: only what was measured counts. */
-function Read({ label, hint, value, limits, onChange }: { label: string; hint?: string; value: number | undefined; limits: [number, number]; onChange: (value: number | undefined) => void }) {
-  const { locale, t } = useT();
-  const id = useId();
-  const [draft, setDraft] = useState<{ text: string; used: number | undefined } | null>(null);
-  const text = draft && draft.used === value ? draft.text : null;
-  const typed = text?.trim() ? readNumber(text).value : undefined;
-  const bad = !!text?.trim() && (typed === undefined || typed < limits[0] || typed > limits[1]);
-  return (
-    <div className="build-field">
-      <label htmlFor={id}>{label}</label>
-      <input id={id} className="input" type="text" inputMode="decimal" autoComplete="off" value={text ?? (value === undefined ? "" : String(Number(value.toPrecision(6))))} aria-invalid={bad || undefined} aria-describedby={[bad && `${id}-problem`, hint && `${id}-hint`].filter(Boolean).join(" ") || undefined}
-        onChange={(event) => {
-          const next = event.target.value.trim() ? readNumber(event.target.value).value : undefined;
-          const good = next === undefined ? !event.target.value.trim() : next >= limits[0] && next <= limits[1];
-          setDraft({ text: event.target.value, used: good ? next : value });
-          if (good) onChange(next);
-        }} onBlur={() => { if (!bad) setDraft(null); }} />
-      {bad && <span className="build-problem" id={`${id}-problem`} role="alert">{t("build.number.range", { min: nice(limits[0], locale), max: nice(limits[1], locale) })}</span>}
-      {hint && <span className="build-hint" id={`${id}-hint`}>{hint}</span>}
-    </div>
-  );
-}
 
 /** Sets all sums by one that was really built and measured. */
 export default function MatchPanel({ design, edit, say }: { design: Design; edit: Edit; say: (message: Msg) => string }) {
@@ -67,7 +42,7 @@ export default function MatchPanel({ design, edit, say }: { design: Design; edit
                 <fieldset key={group.id} className="motion-measure">
                   <legend>{t(`motion.match.${group.id}`)}</legend>
                   <p className="build-hint">{t(word(`motion.match.${group.id}.how`))}</p>
-                  <div className="build-fields">{[...group.needs, ...group.also].map((key) => <Read key={key} label={t(word(`motion.measure.${key}`))} hint={key === "air" ? t("motion.measure.air.hint") : undefined} value={real[key]} limits={MEASURE_LIMITS[key]} onChange={(value) => set(key, value)} />)}</div>
+                  <div className="build-fields">{[...group.needs, ...group.also].map((key) => <ReadField key={key} label={t(word(`motion.measure.${key}`))} hint={key === "air" ? t("motion.measure.air.hint") : undefined} value={real[key]} limits={MEASURE_LIMITS[key]} onChange={(value) => set(key, value)} />)}</div>
                 </fieldset>
               ))}
               {design.real && <div className="build-row"><button type="button" className="button button-secondary" onClick={() => edit((now) => withReal(now, {}))}>{t("motion.match.forget")}</button></div>}

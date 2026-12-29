@@ -88,6 +88,8 @@ const pin = (id: string, role: Role, mark?: string, spare?: boolean): PinDef => 
 const held = (id: string, mark: string, spare?: boolean): PinDef => ({ ...pin(id, "in", mark, spare), held: true });
 const two = () => [pin("1", "end"), pin("2", "end")];
 const fixed = (...pins: PinDef[]) => () => pins;
+/** How far this very part is off, while a test tries what real ones do. */
+const off = (part: CircuitPart, key: string) => part.differs?.[key] ?? 1;
 const heat = (perWatt: number, seconds: number, max: number) => (): Thermal => ({ perWatt, seconds, max });
 const value = (key: string, unit: Unit, start: number, min: number, max: number, more: Partial<ValueDef> = {}): ValueDef => ({ key, unit, start, min, max, ...more });
 const amps = (now: number, max: number, id = "amps", pinAt?: number): Limit => ({ id, now: Math.abs(now), max, ...(pinAt === undefined ? {} : { pin: pinAt }) });
@@ -103,9 +105,9 @@ type Curve = { volts: readonly (readonly [number, number])[]; ohms: readonly (re
 
 function battery(curve: Curve, cells: (part: CircuitPart) => number, most: (part: CircuitPart) => number, cellOhms = 1): PartDef["run"] {
   return (part) => {
-    const ohms = () => between(curve.ohms, part.values.charge) * cells(part) * cellOhms;
+    const ohms = () => between(curve.ohms, part.values.charge) * cells(part) * cellOhms * off(part, "ohms");
     return {
-      stamp: (s, view) => source(s, view, 1, 0, between(curve.volts, part.values.charge) * cells(part), ohms()),
+      stamp: (s, view) => source(s, view, 1, 0, between(curve.volts, part.values.charge) * cells(part) * off(part, "volts"), ohms()),
       heat: (_, i) => i[0] ** 2 * ohms(),
       limits: (_, i) => [amps(i[0], most(part), "supply"), /* What a braking motor sends back for an instant is soon used again. */ { id: "charging", now: i[0], max: 0.02 }],
       read: (view, i) => ({ volts: view.v(0) - view.v(1), amps: -i[0] }),
@@ -144,7 +146,7 @@ const POWER: PartDef[] = [
       let cut = false;
       let over = 0;
       return {
-        stamp: (s, view) => (cut ? s.g(0, 1, 1e-6) : source(s, view, 1, 0, 5.05, 0.08, most() * 4)),
+        stamp: (s, view) => (cut ? s.g(0, 1, 1e-6) : source(s, view, 1, 0, 5.05 * off(part, "volts"), 0.08, most() * 4)),
         settle: (view, i) => {
           // A motor starting up may take more for a moment.
           over = -i[0] > most() * 1.2 ? over + view.dt * (-i[0] > most() * 3 ? 50 : 1) : 0;
@@ -259,9 +261,9 @@ const DIODES: Record<string, DiodeSpec> = {
 };
 const LED_VOLTS: Record<string, number> = { red: 2, yellow: 2.1, green: 3.2, blue: 3.2, white: 3.2 };
 /** An LED's curve, from its voltage at 20 mA. */
-export const ledCurve = (colour: string): Junction => {
+export const ledCurve = (colour: string, more = 0): Junction => {
   const [n, rs] = [2, 8];
-  return { is: 0.02 / Math.exp((LED_VOLTS[colour] - 0.02 * rs) / (n * 0.02585)), n, rs };
+  return { is: 0.02 / Math.exp((LED_VOLTS[colour] + more - 0.02 * rs) / (n * 0.02585)), n, rs };
 };
 export const LED_MOST = 0.02;
 const diodeRun = (spec: (part: CircuitPart) => DiodeSpec): PartDef["run"] => (part) => ({
@@ -272,15 +274,15 @@ const zener = (part: CircuitPart): DiodeSpec => ({ is: 1e-14, n: 1, rs: 1, back:
 const LIGHT: PartDef[] = [
   { kind: "led", group: "light", pins: LEGS, look: "led", inside: ["Ga", "As"], output: true, values: [], options: [{ key: "colour", values: ["red", "yellow", "green", "blue", "white"] }], thermal: heat(300, 1, 110),
     run: (part) => ({
-      stamp: (s, view) => stampDiode(s, view, 0, 1, ledCurve(part.options.colour)),
+      stamp: (s, view) => stampDiode(s, view, 0, 1, ledCurve(part.options.colour, part.differs?.volts)),
       limits: (view, i) => [amps(i[0], LED_MOST), { id: "backVolts", now: Math.max(0, view.v(1) - view.v(0)), max: 5 }],
       read: (_, i) => ({ light: Math.max(0, i[0]) / LED_MOST }),
     }) },
   { kind: "rgb", group: "light", pins: fixed(pin("r", "end", "R"), pin("k", "end", "−"), pin("g", "end", "G"), pin("b", "end", "B")), look: "led", inside: ["Ga", "N"], output: true, values: [], options: [], thermal: heat(250, 1, 110),
-    run: () => {
+    run: (part) => {
       const colours = [[0, "red"], [2, "green"], [3, "blue"]] as const;
       return {
-        stamp: (s, view) => { for (const [k, colour] of colours) stampDiode(s, view, k, 1, ledCurve(colour)); },
+        stamp: (s, view) => { for (const [k, colour] of colours) stampDiode(s, view, k, 1, ledCurve(colour, part.differs?.volts)); },
         limits: (view, i) => colours.flatMap(([k]) => [amps(i[k], LED_MOST, "amps", k), { id: "backVolts", now: Math.max(0, view.v(1) - view.v(k)), max: 5, pin: k }]),
         read: (_, i) => ({ red: Math.max(0, i[0]) / LED_MOST, green: Math.max(0, i[2]) / LED_MOST, blue: Math.max(0, i[3]) / LED_MOST, light: Math.max(0, i[0], i[2], i[3]) / LED_MOST }),
       };
@@ -317,7 +319,7 @@ function bipolar(sign: 1 | -1): PartDef["run"] {
     const spec = () => BIPOLARS[part.options.model];
     // No two transistors are quite alike. Two that take turns only get going because of that.
     const odd = 1 + 0.02 * ([...part.id].reduce((sum, letter) => (sum * 31 + letter.charCodeAt(0)) % 101, 7) / 50 - 1);
-    const model = new BipolarModel(() => ({ ...spec(), is: spec().is * odd }), sign);
+    const model = new BipolarModel(() => ({ ...spec(), is: spec().is * odd, beta: spec().beta * off(part, "gain") }), sign);
     return {
       inner: 2,
       stamp: (s, view) => {
@@ -335,7 +337,9 @@ function bipolar(sign: 1 | -1): PartDef["run"] {
 }
 function fet(sign: 1 | -1): PartDef["run"] {
   return (part) => {
-    const spec = () => FETS[part.options.model];
+    const book = FETS[part.options.model];
+    const made = part.differs?.gate ? { ...book, threshold: book.threshold * part.differs.gate } : null;
+    const spec = () => made ?? FETS[part.options.model];
     return {
       stamp: (s, view) => stampFet(s, view, 1, 0, 2, spec(), sign),
       limits: (view, i) => [amps(i[1], spec().most), volts(view, 1, 2, spec().back), volts(view, 0, 2, spec().gate, "gate")],
@@ -361,8 +365,8 @@ const SWITCHES: PartDef[] = [
   { kind: "button", group: "switch", pins: two, look: "button", inside: ["Ag"], values: [], options: [closed, { key: "most", values: ["0.05", "3"], plain: true }], run: (part) => switchRun(Number(part.options.most))(part), sheet: { label: "Omron B3F", url: "https://omronfs.omron.com/en_US/ecb/products/pdf/en-b3f.pdf" } },
   { kind: "switch", group: "switch", pins: two, look: "slide", inside: ["Ag"], values: [], options: [closed, { key: "most", values: ["0.3", "3", "10"], plain: true }], run: (part) => switchRun(Number(part.options.most))(part) },
   { kind: "relay", group: "switch", pins: fixed(pin("c1", "end"), pin("c2", "end"), pin("com", "end", "COM"), pin("no", "end", "NO", true), pin("nc", "end", "NC", true)), look: "relay", inside: ["Cu", "Ag"], coil: [["c1", "c2"]], values: [], options: [], thermal: heat(60, 200, 105),
-    run: () => {
-      const coil = new Coil(() => 70, () => 0.1);
+    run: (part) => {
+      const coil = new Coil(() => 70 * off(part, "ohms"), () => 0.1);
       let pulled = false;
       const should = (now = Math.abs(coil.amps)) => (pulled ? now > 0.008 : now > 0.054);
       return {
@@ -389,7 +393,7 @@ const RAD = Math.PI / 180;
 const loads = [value("load", "%", 15, 0, 100, { live: true })];
 const jam: OptionDef = { key: "jam", values: ["no", "yes"], live: true };
 const motorRun = (spec: MotorSpec, most: number): PartDef["run"] => (part) => {
-  const run = motor(spec, () => part.values.load / 100, () => part.options.jam === "yes");
+  const run = motor(part.differs ? { ...spec, rpm: spec.rpm * off(part, "rpm"), stall: spec.stall * off(part, "stall"), idle: spec.idle * off(part, "idle") } : spec, () => part.values.load / 100, () => part.options.jam === "yes");
   return { ...run, limits: (view) => [volts(view, 0, 1, most, "volts", false)] };
 };
 /** The usual hobby motor with a 130-size can: Pololu item 1117. */
@@ -498,8 +502,8 @@ const ON = 0.7;
 const OFF = 0.3;
 const share = (plus: number, minus: number, part: number) => (view: View) => part * Math.max(0.5, view.v(plus) - view.v(minus));
 const DRIVE: PartDef[] = [
-  { kind: "reg5", group: "drive", pins: regulatorPins, look: "to220", inside: ["Si", "P", "B"], values: [], options: [], thermal: heat(65, 60, 125), run: () => linear(5, 2, 1, 35, 0.005), sheet: { label: "LM7805 (TI µA7805)", url: "https://www.ti.com/product/UA7805" } },
-  { kind: "reg33", group: "drive", pins: regulatorPins, look: "to220", inside: ["Si", "P", "B"], values: [], options: [], thermal: heat(90, 20, 125), run: () => linear(3.3, 1.2, 0.8, 15, 0.005), sheet: { label: "TLV1117-33", url: "https://www.ti.com/product/TLV1117" } },
+  { kind: "reg5", group: "drive", pins: regulatorPins, look: "to220", inside: ["Si", "P", "B"], values: [], options: [], thermal: heat(65, 60, 125), run: (part) => linear(5 * off(part, "volts"), 2, 1, 35, 0.005), sheet: { label: "LM7805 (TI µA7805)", url: "https://www.ti.com/product/UA7805" } },
+  { kind: "reg33", group: "drive", pins: regulatorPins, look: "to220", inside: ["Si", "P", "B"], values: [], options: [], thermal: heat(90, 20, 125), run: (part) => linear(3.3 * off(part, "volts"), 1.2, 0.8, 15, 0.005), sheet: { label: "TLV1117-33", url: "https://www.ti.com/product/TLV1117" } },
   { kind: "boost", group: "drive", pins: regulatorPins, look: "module", inside: ["Si", "Cu"], values: [value("volts", "V", 5, 5, 28)], options: [], thermal: heat(40, 30, 125), run: (part) => converter(() => part.values.volts, (vin) => vin > 2, () => Infinity, 1, 24, (vin) => Math.max(0, vin - 0.4)) },
   { kind: "buck", group: "drive", pins: regulatorPins, look: "module", inside: ["Si", "Cu"], values: [value("volts", "V", 5, 1.3, 35)], options: [], thermal: heat(35, 40, 125), run: (part) => converter(() => part.values.volts, (vin) => vin > 4.5, (vin) => vin - 1.2, 2, 40), sheet: { label: "LM2596", url: "https://www.ti.com/product/LM2596" } },
   { kind: "driver1", group: "drive", pins: fixed(pin("oa", "out", "OA"), pin("vcc", "plus", "VCC"), pin("ob", "out", "OB"), pin("gnd", "minus", "GND"), pin("ia", "in", "IA"), pin("ib", "in", "IB")), look: "chip", inside: ["Si", "Cu"], values: [], options: [], thermal: heat(110, 10, 150),
@@ -729,9 +733,9 @@ const CHIPS: PartDef[] = [
 const DISTANCE = [[0, 0.6], [2, 1.6], [4, 2.6], [6.5, 3.1], [10, 2.3], [15, 1.65], [20, 1.3], [30, 0.92], [40, 0.74], [50, 0.61], [60, 0.52], [70, 0.45], [80, 0.4]] as const;
 const SENSE: PartDef[] = [
   { kind: "ldr", group: "sense", pins: two, look: "ldr", inside: ["Cd", "S"], values: [value("light", "lx", 300, 0.1, 50000, { live: true })], options: [], thermal: heat(400, 10, 75),
-    run: (part) => { const ohms = () => Math.min(2e6, 14000 * (part.values.light / 10) ** -0.7); return { stamp: (s) => s.g(0, 1, 1 / ohms()), limits: (view, i) => [{ id: "watts", now: (view.v(0) - view.v(1)) * i[0], max: 0.1 }], read: () => ({ ohms: ohms() }) }; }, sheet: { label: "GL5528", url: "https://cdn.sparkfun.com/datasheets/Sensors/LightImaging/SEN-09088.pdf" } },
+    run: (part) => { const ohms = () => Math.min(2e6, off(part, "ohms") * 14000 * (part.values.light / 10) ** -0.7); return { stamp: (s) => s.g(0, 1, 1 / ohms()), limits: (view, i) => [{ id: "watts", now: (view.v(0) - view.v(1)) * i[0], max: 0.1 }], read: () => ({ ohms: ohms() }) }; }, sheet: { label: "GL5528", url: "https://cdn.sparkfun.com/datasheets/Sensors/LightImaging/SEN-09088.pdf" } },
   { kind: "ntc", group: "sense", pins: two, look: "bead", inside: ["Mn", "Ni"], values: [value("celsius", "°C", 25, -40, 125, { live: true })], options: [], thermal: heat(400, 10, 150),
-    run: (part) => { const ohms = () => 10000 * Math.exp(3950 * (1 / (part.values.celsius + 273.15) - 1 / 298.15)); return { stamp: (s) => s.g(0, 1, 1 / ohms()), read: () => ({ ohms: ohms() }) }; } },
+    run: (part) => { const ohms = () => off(part, "ohms") * 10000 * Math.exp(3950 * (1 / (part.values.celsius + 273.15) - 1 / 298.15)); return { stamp: (s) => s.g(0, 1, 1 / ohms()), read: () => ({ ohms: ohms() }) }; } },
   { kind: "distance", group: "sense", pins: fixed(pin("out", "out", "OUT"), pin("gnd", "minus", "GND"), pin("vcc", "plus", "VCC")), look: "module", inside: ["Ga", "As"], values: [value("cm", "cm", 30, 10, 80, { live: true })], options: [],
     run: (part) => ({
       stamp: (s, view) => { const on = view.v(2) - view.v(1) > 4.4; s.g(2, 1, on ? 0.006 : 1e-6); source(s, view, 1, 0, on ? between(DISTANCE, part.values.cm) : 0, 500); },

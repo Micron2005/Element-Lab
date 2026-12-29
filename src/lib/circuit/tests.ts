@@ -9,6 +9,7 @@ import { moduleTrouble } from "./modules/trouble";
 import { graphOf, inputsOf, reach, runsCode, supplies, type Graph } from "./graph";
 import { brokeText, limitAmount } from "./limits";
 import { between, combinations, everyWay, followRest, mattersAfter, runTrial, type Seen, type Trial } from "./trial";
+import { testVary } from "./vary";
 import { wayToWork } from "./whatIf";
 import { amount, msg, type Blame, type Circuit, type CircuitPart, type Finding, type Msg, type TestId, type TestReport } from "./types";
 
@@ -524,9 +525,19 @@ function testBattery(circuit: Circuit, end: number): TestReport {
   return report("pass", c(always ? "battery.passAlways" : "battery.pass", { hours: amount(hours, "h"), days: Number(days.toPrecision(2)) }), findings, { notes, numbers });
 }
 
+const varied = (circuit: Circuit, end: number) => {
+  const list = outputs(graphOf(circuit)).map(({ part }) => part.id);
+  return testVary(circuit, end, {
+    work: (real, until) => testWork(real, until, false),
+    look: (real, until) => trials(real, until),
+    fine: (real, runs) => list.every((id) => { const part = real.parts.find((item) => item.id === id)!; return runs.some((run) => acts(part, run.parts.get(id)!)); }) && !gaveOut(real, runs).length && !pastLimits(real, runs).some((item) => item.level === "fail"),
+  });
+};
+
 /** Answers within about ten seconds, or says that it could not. A test that is not patient gives up on slow or troublesome circuits sooner. */
 export function runTest(circuit: Circuit, id: TestId, end = Date.now() + (hasCode(circuit) ? 30000 : 10000), patient = true): TestReport {
   try {
+    if (id === "vary") return varied(circuit, end);
     return id === "work" ? testWork(circuit, end, patient) : id === "burn" ? testBurn(circuit, end) : testBattery(circuit, end);
   } catch (error) {
     console.error("Circuit test failed", error);

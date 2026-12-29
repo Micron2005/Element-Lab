@@ -32,6 +32,10 @@ export interface CircuitPart {
   code?: string;
   /** What a part is told in writing, such as the name of a network. */
   texts?: Record<string, string>;
+  /** How a real one differs inside from what its sheet says. Only set while a test tries that, and never kept. */
+  differs?: Record<string, number>;
+  /** What a robot that carries it does to it, for a sensor of tilt and turning. Only set while the robot runs, and never kept. */
+  moves?: readonly number[];
 }
 
 /** Joins two pins, each written "part.pin". */
@@ -90,8 +94,8 @@ export interface Finding {
   /** Pins that the code uses and nothing is joined to. A loose signal wire most likely belongs at one of them. */
   goes?: string[];
 }
-export type TestId = "work" | "burn" | "battery";
-export const TEST_IDS: TestId[] = ["work", "burn", "battery"];
+export type TestId = "work" | "vary" | "burn" | "battery";
+export const TEST_IDS: TestId[] = ["work", "vary", "burn", "battery"];
 export interface TestReport {
   verdict: "pass" | "fail" | "unknown";
   blame?: Blame;

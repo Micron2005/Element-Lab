@@ -69,6 +69,9 @@ export interface SavedMix {
   dropped?: string[];
 }
 
+/** One test strip: its sizes in mm, the weight in kg that broke it, that broke one printed standing up, and how far a smaller weight bent it. */
+export interface Tried { span?: number; wide?: number; thick?: number; broke?: number; up?: number; sagKg?: number; sag?: number }
+
 export interface TestSettings {
   pressure: { part: string; bar: number; margin: number; staysOn: boolean };
   /** whole: the jet has to arrive in one piece, not as drops. */
@@ -88,6 +91,8 @@ export interface Design {
   joins: Join[];
   mixes: SavedMix[];
   tests: TestSettings;
+  /** Strips that were really broken, by material and how it was made. */
+  tried?: Record<string, Tried>;
 }
 
 /** Text to show later in the reader's language. A value can itself be a message. */
