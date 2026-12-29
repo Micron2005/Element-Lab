@@ -39,6 +39,8 @@ export type Maker = "jlcpcb" | "pcbway" | "oshpark";
 export const LAYERS = [1, 2, 4, 6] as const;
 
 export interface Board {
+  /** A board that is nothing but the coils of one part. */
+  only?: string;
   shape: "rect" | "round";
   /** Across and down. A round one uses only the first. */
   size: XY;

@@ -83,6 +83,10 @@ export function prove(laid: Laid, files: MadeFile[]): Proof {
   }
   const place = (p: XY): XY => [p[0], -p[1]];
   const of = pads.map((pad) => { const layer = pad.hole ? (board.layers === 1 ? 0 : 0) : pad.side === "top" ? 0 : board.layers - 1; const name = lump(layer, place(pad.at), pad.hole ? pad.hole / 2 + step : 0); return name < 0 ? -1 : root(name); });
+  // Copper of a coil joins its two ends, as it should: to the files it is only a long track. So those nets count as one here.
+  const one = nets.map((_, n) => n);
+  const same = (n: number): number => (one[n] === n ? n : same(one[n]));
+  for (const { item } of laid.coils) { const mine = pads.filter((pad) => pad.item === item); for (const pad of mine) one[same(pad.net)] = same(mine[0].net); }
   const shorts: Proof["shorts"] = [];
   const opens: Proof["opens"] = [];
   const first = new Map<number, number>();
@@ -90,18 +94,18 @@ export function prove(laid: Laid, files: MadeFile[]): Proof {
   const said = new Set<string>();
   const inPart = new Map<string, number>();
   // Legs that are one inside the part count as joined.
-  pads.forEach((pad, k) => { const other = inPart.get(pad.ref); if (other === undefined) inPart.set(pad.ref, k); else if (pad.pin !== "gnd" && of[k] >= 0 && of[other] >= 0) parent[root(of[k])] = root(of[other]); });
+  pads.forEach((pad, k) => { const other = inPart.get(pad.ref); if (other === undefined) inPart.set(pad.ref, k); else if (pad.pin !== "gnd" && !laid.coils.some((coil) => coil.item === pad.item) && of[k] >= 0 && of[other] >= 0) parent[root(of[k])] = root(of[other]); });
   pads.forEach((pad, k) => {
     const name = of[k] < 0 ? -1 : root(of[k]);
     const other = first.get(name);
-    if (name >= 0 && other !== undefined && pads[other].net !== pad.net) { const key = [pads[other].net, pad.net].sort().join(); if (!said.has(key)) { said.add(key); shorts.push([pads[other].ref, pad.ref]); } }
+    if (name >= 0 && other !== undefined && same(pads[other].net) !== same(pad.net)) { const key = [pads[other].net, pad.net].sort().join(); if (!said.has(key)) { said.add(key); shorts.push([pads[other].ref, pad.ref]); } }
     if (name >= 0 && other === undefined) first.set(name, k);
     if (!nets[pad.net].used && name >= 0) return;
-    const mate = byNet.get(pad.net);
-    if (mate === undefined) byNet.set(pad.net, k);
+    const mate = byNet.get(same(pad.net));
+    if (mate === undefined) byNet.set(same(pad.net), k);
     if (name < 0 || (mate !== undefined && (of[mate] < 0 || root(of[mate]) !== name))) opens.push([pads[mate ?? k].ref, pad.ref]);
   });
-  const wanted = [...pads.filter((pad) => pad.hole).map((pad) => ({ at: place(pad.at), across: pad.hole })), ...board.vias.map((via) => ({ at: place(via.at), across: via.hole })), ...board.holes.map((hole) => ({ at: place(hole.at), across: hole.across }))];
+  const wanted = [...pads.filter((pad) => pad.hole).map((pad) => ({ at: place(pad.at), across: pad.hole })), ...board.vias.map((via) => ({ at: place(via.at), across: via.hole })), ...board.holes.map((hole) => ({ at: place(hole.at), across: hole.across })), ...laid.coils.flatMap((coil) => coil.dots.map((dot) => ({ at: place(dot.at), across: dot.hole })))];
   const missing = wanted.filter((want) => !holes.some((hole) => Math.hypot(hole.at[0] - want.at[0], hole.at[1] - want.at[1]) < 0.01 && Math.abs(hole.across - want.across) < 0.01)).length;
   return { ok: !shorts.length && !opens.length && !missing && copper.length === board.layers && holes.length === wanted.length, shorts, opens, holes: missing, marks: read.reduce((sum, item) => sum + item.marks.length + item.holes.length, 0) };
 }

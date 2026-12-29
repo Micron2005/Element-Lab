@@ -1,6 +1,7 @@
 import { outside } from "../motion/turner";
 import { gearKeeps, needOf, armOf } from "../motion/job";
-import { factsOf, coilStands, phaseVolts } from "../motion/motor";
+import type { CoilSpec } from "../board/coil";
+import { factsOf, coilStands, phaseVolts, turnsOnLayer } from "../motion/motor";
 import { roundFacts } from "../motion/round";
 import { stepSheet, type StepSheet } from "../motion/step";
 import { pullFacts, swingFacts } from "../motion/pull";
@@ -177,6 +178,12 @@ function bought(design: Design): ReturnType<typeof convert> {
   }
 }
 
+/** Coils that lie on a circuit board can be drawn there again. */
+function coilOf({ kind, motor }: Design): { coil?: CoilSpec } {
+  if (kind !== "motor" || motor.coils !== "board" || ![2, 4, 6].includes(motor.layers)) return {};
+  const { out, hole, count, poles, track, space, copper, board } = motor;
+  return { coil: { out, hole, count, poles, layers: motor.layers as CoilSpec["layers"], track, space, copper, thick: board, turns: turnsOnLayer(motor) } };
+}
 /** The part this design is in a circuit, or why it cannot be one. */
 export function fromMotion(design: Design): Joined {
   const made = convert(design);
@@ -185,7 +192,7 @@ export function fromMotion(design: Design): Joined {
   const item = design.kind === "bought" ? itemOf(design.bought) : undefined;
   const numbers = Object.fromEntries(OWN_SHAPE[made.behaviour].numbers.map(({ key, start, min, max }) => { const n = made.n[key]; return [key, Number.isFinite(n) ? Number(Math.min(max, Math.max(min, n)).toPrecision(4)) : start]; }));
   const twoWay = ["voice", "swings", "travels"].includes(made.behaviour) || numbers.locks > 0 || (made.behaviour === "turns" && (design.job.kind === "turn" || design.job.kind === "push"));
-  return { own: { id: newId(), name: (design.name || item?.name || "").slice(0, 60), sheet: item?.url ?? "", behaviour: made.behaviour, pins: [...MOVE_MARKS[made.behaviour]], numbers }, twoWay, weighs: design.job.kind === "lift" && ["turns", "three", "steps"].includes(made.behaviour) };
+  return { own: { id: newId(), name: (design.name || item?.name || "").slice(0, 60), sheet: item?.url ?? "", behaviour: made.behaviour, pins: [...MOVE_MARKS[made.behaviour]], numbers, ...coilOf(design) }, twoWay, weighs: design.job.kind === "lift" && ["turns", "three", "steps"].includes(made.behaviour) };
 }
 /** Every part of the library that a circuit can drive. */
 export const ELECTRIC_ITEMS = LIBRARY.filter((item) => !["engine", "car", "air", "oil", "muscle", "piezo"].includes(item.family) && (item.n.volts ?? item.supply ?? 0) <= 60);

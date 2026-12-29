@@ -1,4 +1,5 @@
 import type { Circuit } from "../circuit/types";
+import { drawCoils } from "./coil";
 import { lay } from "./netlist";
 import { propose } from "./place";
 import type { Board, Maker } from "./types";
@@ -17,4 +18,17 @@ export function rulesFor(circuit: Circuit, board: Board): Board {
 export function proposed(circuit: Circuit, board: Board, options: Parameters<typeof propose>[2] = {}): Board {
   const next = rulesFor(circuit, board);
   return { ...next, ...propose(circuit, next, options), tracks: [], vias: [] };
+}
+/** A round board that is nothing but the coils of one part, with pads for its wires. Null when they cannot be drawn. */
+export function coilBoard(circuit: Circuit, id: string, more: Partial<Board> = {}): Board | null {
+  const part = circuit.parts.find((item) => item.id === id);
+  const spec = part && circuit.own.find((item) => part.kind.endsWith(item.id))?.coil;
+  const made = spec && drawCoils(spec);
+  if (!spec || !made) return null;
+  const across = Math.ceil(made.across * 10) / 10;
+  const room = Math.min(spec.track, spec.space);
+  return startBoard({
+    only: id, shape: "round", size: [across, across], corner: 0, middle: spec.hole >= 5 ? Math.floor(spec.hole - 1.5) : 0, grows: false, layers: spec.layers, thick: spec.thick, copper: spec.copper, inner: spec.layers > 2 ? spec.copper : 17.5,
+    style: "small", width: Math.min(0.25, Math.max(0.1, spec.track)), gap: Math.min(0.2, room), places: { [id]: { at: [0, 0], turn: 0, side: "top", foot: "coils" } }, ...more,
+  });
 }

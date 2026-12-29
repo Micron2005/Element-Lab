@@ -1,5 +1,6 @@
 import { partDef, type PartDef } from "../circuit/catalog";
 import type { CircuitPart, OwnPart } from "../circuit/types";
+import { coilFoot, type Coils } from "./coil";
 import type { XY } from "./types";
 
 /** One piece of copper that a leg is soldered to. With a hole it goes through every layer. */
@@ -42,6 +43,8 @@ export interface Foot {
   /** 1 easy, 2 needs a fine tip and flux, 3 needs hot air or paste. */
   hard: 1 | 2 | 3;
   needs?: Need[];
+  /** Copper that is the part itself. */
+  coils?: Coils;
 }
 
 type Spec = [pin: string, x: number, y: number];
@@ -169,12 +172,12 @@ export function feetOf(part: Pick<CircuitPart, "kind" | "values" | "options">, o
   const def = partDef(part.kind, own);
   if (!def) return [];
   const pins = def.pins(part as CircuitPart).map((pin) => pin.id);
-  const list = shapes(part, def, pins);
+  const list = shapes(part, def, pins, own);
   if (style === "easy") return list;
   // Small ones first, but only where there is a choice.
   return [...list].sort((a, b) => Number(Boolean(a.off)) - Number(Boolean(b.off)) || Number(Boolean(a.pads[0].hole)) - Number(Boolean(b.pads[0].hole)));
 }
-function shapes(part: Pick<CircuitPart, "kind" | "values" | "options">, def: PartDef, pins: string[]): Foot[] {
+function shapes(part: Pick<CircuitPart, "kind" | "values" | "options">, def: PartDef, pins: string[], own: readonly OwnPart[]): Foot[] {
   const { values, options } = part;
   if (CHIPS[def.kind]) return CHIPS[def.kind](options);
   switch (def.kind) {
@@ -206,6 +209,9 @@ function shapes(part: Pick<CircuitPart, "kind" | "values" | "options">, def: Par
     case "pico": return [twoRows("pico", "Raspberry Pi Pico", pins.slice(0, 20), pins.slice(20), 17.78, [21, 51])];
     case "esp32": return [twoRows("esp32", "ESP32 DevKit, 30", pins.slice(0, 15), pins.slice(15), 25.4, [28.5, 51.5], { measure: true })];
     default: {
+      const coils = def.group === "own" && own.find((item) => part.kind.endsWith(item.id))?.coil;
+      const drawn = coils && coilFoot(coils);
+      if (drawn) return [...elsewhere(pins), drawn];
       if (def.group === "own" && !def.moves && pins.length > 2) {
         const even = pins.length % 2 ? [...pins, "~nc"] : pins;
         return [...(pins.length <= 4 ? [] : [dip(even)]), ...(pins.length >= 6 && pins.length <= 28 ? [so(even)] : []), ...elsewhere(pins)].map((made) => (made.off ? made : { ...made, measure: true }));

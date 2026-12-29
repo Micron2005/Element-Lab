@@ -61,7 +61,7 @@ export function wantedWidth(laid: Laid, amps: (net: number) => number): (net: nu
 export function route(laid: Laid, amps: (net: number) => number = () => 0, { kept = { tracks: [], vias: [] }, end = Infinity }: { kept?: Kept; end?: number } = {}): Routed {
   const { board, pads, nets } = laid;
   const [W, H] = board.shape === "round" ? [board.size[0], board.size[0]] : board.size;
-  const fine = pads.some((pad) => !pad.hole && Math.min(...pad.size) < 0.3) ? 0.1 : pads.some((pad) => !pad.hole && Math.min(...pad.size) < 0.55) ? 0.125 : 0.25;
+  const fine = pads.some((pad) => !pad.hole && Math.min(...pad.size) < 0.3) ? 0.1 : pads.some((pad) => !pad.hole && Math.min(...pad.size) < 0.55) ? 0.125 : laid.coils.length ? Math.min(0.2, Math.max(0.1, board.gap / 1.5)) : 0.25;
   const step = Math.max(fine, Math.sqrt((W * H * board.layers) / 1.2e6));
   const [nx, ny] = [Math.floor(W / step) + 1, Math.floor(H / step) + 1];
   const cells = nx * ny;
@@ -107,6 +107,11 @@ export function route(laid: Laid, amps: (net: number) => number = () => 0, { kep
     });
   }
   for (const hole of board.holes) block({ a: hole.at, b: hole.at, r: hole.across / 2 }, () => true, -1, Math.max(gap, EDGE));
+  // Coils are in the way, but for the ends that belong to a net.
+  for (const { lines, dots } of laid.coils) {
+    for (const line of lines) for (let k = 1; k < line.points.length; k += 1) block({ a: line.points[k - 1], b: line.points[k], r: line.width / 2 }, (layer) => layer === line.layer, line.net < 0 ? -1 : line.net + 1, gap);
+    for (const dot of dots) block({ a: dot.at, b: dot.at, r: dot.across / 2 }, () => true, -1, gap);
+  }
   // What is already drawn stays.
   const segments = (track: Track): Shape[] => track.points.slice(1).map((b, k) => ({ a: track.points[k], b, r: track.width / 2 }));
   for (const { track, net } of kept.tracks) for (const shape of segments(track)) block(shape, (layer) => layer === track.layer, net + 1, gap);
@@ -140,6 +145,8 @@ export function route(laid: Laid, amps: (net: number) => number = () => 0, { kep
       if (!found.size) { const b = boundsOf(thing.shape); const cell = cellOf([(b[0] + b[2]) / 2, (b[1] + b[3]) / 2]); for (let l = 0; l < L; l += 1) if (thing.on(layers[l])) found.add(l * cells + cell); }
       return { cells: found, through: thing.hole, name: thing.name };
     });
+    // A track that starts at the rim of a pad would stick out of it, so where there is a choice only clear places count.
+    for (const thing of list) { const clear = [...thing.cells].filter((place) => fixed[0][place] === 0 || fixed[0][place] === net + 1); if (clear.length) thing.cells = new Set(clear); }
     // Things that share a spot are one already.
     const out: { cells: Set<number>; through: boolean; name: string }[] = [];
     for (const thing of list) {

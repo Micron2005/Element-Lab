@@ -1,6 +1,7 @@
 import { partDef } from "../circuit/catalog";
 import { findNets } from "../circuit/nets";
 import type { Circuit, CircuitPart } from "../circuit/types";
+import type { CoilSpec } from "./coil";
 import { feetOf, footOf, type Foot, type Need, type Rect } from "./footprints";
 import type { Board, Place, Side, XY } from "./types";
 
@@ -33,7 +34,9 @@ export interface Net {
   /** Joined to something. Pins that are left open have a net of their own. */
   used: boolean;
 }
-export interface Laid { board: Board; items: Item[]; pads: PadOn[]; nets: Net[]; /** Net of a pin, by "part.pin". */ netOf: Map<string, number> }
+/** Copper of coils, as it lies on the board. The ends still belong to a net, the rest is the part itself. */
+export interface CoilOn { item: string; lines: { layer: number; width: number; points: XY[]; net: number }[]; dots: { at: XY; hole: number; across: number }[] }
+export interface Laid { board: Board; items: Item[]; pads: PadOn[]; nets: Net[]; /** Net of a pin, by "part.pin". */ netOf: Map<string, number>; coils: CoilOn[]; /** What the coils on it were drawn from. */ specs: Map<string, CoilSpec> }
 
 const LETTER: Record<string, string> = {
   resistor: "R", knob: "RV", cap: "C", coil: "L", fuse: "F", polyfuse: "F", led: "D", rgb: "D", diode: "D", schottky: "D", zener: "D", button: "SW", switch: "SW", relay: "K",
@@ -68,7 +71,7 @@ export function lay(circuit: Circuit, board: Board): Laid {
     items.push(item);
     return item;
   };
-  for (const part of circuit.parts) if (partDef(part.kind, circuit.own)) add(part.id, (foot) => letterOf(part, foot), feetOf(part, circuit.own, board.style), { part });
+  for (const part of circuit.parts) if (partDef(part.kind, circuit.own) && (!board.only || board.only === part.id)) add(part.id, (foot) => letterOf(part, foot), feetOf(part, circuit.own, board.style), { part });
   for (const chip of [...items]) for (const need of chip.foot.needs ?? []) {
     const id = helperId(chip.id, need.id);
     add(id, () => (need.kind === "cap" ? "C" : "R"), NEED_FEET(need, board.style, most * 1.5), { need: { ...need, chip: chip.id } });
@@ -80,6 +83,8 @@ export function lay(circuit: Circuit, board: Board): Laid {
   const pads = items.flatMap((item) => item.foot.pads.map((pad): PadOn => {
     const ref = `${item.id}.${pad.pin}`;
     let net = netOf.get(ref);
+    // Links between coils are made on the board, so several pads share one that the circuit does not know.
+    if (net === undefined && item.foot.coils) { net = nets.length; nets.push({ key: ref, used: true }); netOf.set(ref, net); }
     if (net === undefined || pad.pin === "~nc" || pad.pin === "~open") {
       net = nets.length;
       nets.push({ key: ref, used: false });
@@ -88,7 +93,13 @@ export function lay(circuit: Circuit, board: Board): Laid {
     const flip = item.place.turn % 180 !== 0;
     return { item: item.id, pin: pad.pin, ref, net, at: onBoard(item.place, pad.at), size: flip ? [pad.size[1], pad.size[0]] : pad.size, round: Boolean(pad.round), hole: pad.hole ?? 0, side: item.place.side };
   }));
-  return { board, items, pads, nets, netOf };
+  const coils = items.flatMap((item): CoilOn[] => item.foot.coils ? [{
+    item: item.id,
+    lines: item.foot.coils.lines.map((line) => ({ layer: item.place.side === "bottom" ? board.layers - 1 - line.layer : line.layer, width: line.width, points: line.points.map((p) => onBoard(item.place, p)), net: line.pin ? netOf.get(`${item.id}.${line.pin}`) ?? -1 : -1 })),
+    dots: item.foot.coils.dots.map((dot) => ({ ...dot, at: onBoard(item.place, dot.at) })),
+  }] : []);
+  const specs = new Map(items.flatMap((item): [string, CoilSpec][] => { const spec = item.foot.coils && circuit.own.find((one) => item.part?.kind.endsWith(one.id))?.coil; return spec ? [[item.id, spec]] : []; }));
+  return { board, items, pads, nets, netOf, coils, specs };
 }
 export const solidsOf = (item: Item): Rect[] => item.foot.solid.map((rect) => rectOn(item.place, rect));
 /** Layers a pad has copper on. */

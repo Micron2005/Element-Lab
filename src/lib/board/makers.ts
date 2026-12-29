@@ -20,12 +20,14 @@ export interface Limits {
   holesApart: number;
   viasApart: number;
   smallest: number;
+  /** Thinnest track and gap in a coil, where the maker asks for more than elsewhere. */
+  coil?: number;
   largest: [number, number];
 }
 export const MAKERS: Record<Maker, Limits> = {
   jlcpcb: {
     name: "JLCPCB", url: "https://jlcpcb.com/capabilities/pcb-capabilities", read: "2026-12-29", layers: [1, 2, 4, 6], thick: [0.4, 0.6, 0.8, 1, 1.2, 1.6, 2], thinnest: { 1: 0.4, 2: 0.4, 4: 0.6, 6: 0.8 },
-    copper: [35, 70], lines: [[35, 0.1], [70, 0.16]], hole: 0.15, ring: 0.05, ringPad: 0.18, edge: 0.2, holesApart: 0.45, viasApart: 0.2, smallest: 3, largest: [1020, 600],
+    copper: [35, 70], lines: [[35, 0.1], [70, 0.16]], hole: 0.15, ring: 0.05, ringPad: 0.18, edge: 0.2, holesApart: 0.45, viasApart: 0.2, smallest: 3, coil: 0.15, largest: [1020, 600],
   },
   pcbway: {
     name: "PCBWay", url: "https://www.pcbway.com/capabilities.html", read: "2026-12-29", layers: [1, 2, 4, 6], thick: [0.4, 0.6, 0.8, 1, 1.2, 1.6, 2, 2.4, 3.2], thinnest: { 1: 0.3, 2: 0.3, 4: 0.6, 6: 0.9 },

@@ -1,3 +1,4 @@
+import { lapsThatFit } from "../board/coil";
 import type { Block, Ring } from "./field";
 import { drawn, factorOf, lineAt, lengthOf, ohmsPerMetre, type Outline, solveFlat, type Turn, wound } from "./flat";
 import type { Grade, MotorDesign } from "./types";
@@ -70,11 +71,8 @@ export function problemOf(motor: MotorDesign): string | null {
   if (motor.coils === "board" && !turnsOnLayer(motor)) return "motion.cannot.track";
   return null;
 }
-/** Laps of track on one layer, leaving room in the middle for the hole that joins the layers. */
-export function turnsOnLayer({ track, space, ...motor }: MotorDesign): number {
-  const outline = coilOutline({ track, space, ...motor });
-  for (let n = 0; ; n += 1) if (n > 400 || !lineAt(outline, ((n + 1) * (track + space) + 0.25) / 1000)) return n;
-}
+/** Laps of track on one layer, leaving room in the middle for the holes that join the layers. */
+export const turnsOnLayer = (motor: MotorDesign): number => lapsThatFit(motor);
 export function coilTurns(motor: MotorDesign): { turns: Turn[]; each: number } {
   const low = motor.gap / 1000;
   if (motor.coils === "wire") return wound(coilOutline(motor), { turns: motor.turns, width: bundleWide(motor), thick: motor.tall / 1000, middle: low + motor.tall / 2000 });

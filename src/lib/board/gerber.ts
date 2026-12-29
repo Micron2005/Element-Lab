@@ -68,6 +68,7 @@ export function copperLayer(laid: Laid, layer: number): string {
     for (const track of tracks) if (owner.get(track.id) !== net) out.line(track.points, track.width + 2 * board.gap);
     for (const via of board.vias) if (owner.get(via.id) !== net) out.disc(via.at, via.across + 2 * board.gap);
     for (const hole of board.holes) out.disc(hole.at, hole.across + 2 * FILL_EDGE);
+    for (const coil of laid.coils) { for (const line of coil.lines) if (line.layer === layer) out.line(line.points, line.width + 2 * board.gap); for (const dot of coil.dots) out.disc(dot.at, dot.across + 2 * board.gap); }
     out.polarity(true);
     const others: Shape[] = [
       ...mine.filter((pad) => pad.net !== net).map(padShape), ...tracks.filter((track) => owner.get(track.id) !== net).flatMap((track) => track.points.slice(1).map((b, k): Shape => ({ a: track.points[k], b, r: track.width / 2 }))),
@@ -76,6 +77,7 @@ export function copperLayer(laid: Laid, layer: number): string {
     for (const pad of mine) if (pad.net === net && pad.hole) for (const { from, to, width } of bridges(board, pad, others)) out.line([from, to], width);
   }
   for (const track of tracks) out.line(track.points, track.width);
+  for (const coil of laid.coils) { for (const line of coil.lines) if (line.layer === layer) out.line(line.points, line.width); for (const dot of coil.dots) out.disc(dot.at, dot.across); }
   for (const via of board.vias) out.disc(via.at, via.across);
   for (const pad of mine) if (pad.round) out.long(pad.at, pad.size); else out.box(pad.at, pad.size);
   return out.text();
@@ -138,7 +140,7 @@ export function makerFiles(laid: Laid, circuit: Circuit): MadeFile[] {
   if (pads.some((pad) => !pad.hole && pad.side === "bottom")) add("GBP", mask(laid, "bottom", true));
   add("GKO", edge.text());
   // On a board with one layer nothing is plated.
-  const legs = [...pads.filter((pad) => pad.hole).map((pad) => ({ at: pad.at, across: pad.hole })), ...board.vias.map((via) => ({ at: via.at, across: via.hole }))];
+  const legs = [...pads.filter((pad) => pad.hole).map((pad) => ({ at: pad.at, across: pad.hole })), ...board.vias.map((via) => ({ at: via.at, across: via.hole })), ...laid.coils.flatMap((coil) => coil.dots.map((dot) => ({ at: dot.at, across: dot.hole })))];
   const screws = board.holes.map((hole) => ({ at: hole.at, across: hole.across }));
   const [plated, bare] = board.layers > 1 ? [legs, screws] : [[], [...legs, ...screws]];
   if (plated.length) files.push({ name: `${name}-PTH.DRL`, text: drill(plated, true, board.layers) });

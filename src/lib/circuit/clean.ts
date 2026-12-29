@@ -1,9 +1,10 @@
+import { cleanBoard, cleanCoil } from "../board/clean";
 import { partDef, PIN_MODES } from "./catalog";
 import { newId, startTests } from "./doc";
 import { BEHAVIOURS, OWN, OWN_PINS, OWN_SHAPE } from "./own";
 import { pinOf, type Circuit, type CircuitPart, type OwnPart, type Wire } from "./types";
 
-export const LIMITS = { code: 50000, parts: 60, wires: 300, own: 20, name: 60, mark: 12, sheet: 300 };
+export const LIMITS = { code: 50000, parts: 60, wires: 300, own: 20, boards: 4, name: 60, mark: 12, sheet: 300 };
 /** More than this would be left out when it is opened again. */
 export const fits = (circuit: Circuit) => circuit.parts.length <= LIMITS.parts && circuit.wires.length <= LIMITS.wires;
 export const FILE_KIND = "element-lab-circuit";
@@ -37,7 +38,8 @@ export function cleanOwn(raw: Raw): OwnPart | null {
   const given = isRaw(raw.numbers) ? raw.numbers : {};
   const marks = (Array.isArray(raw.pins) ? raw.pins : []).slice(0, OWN_PINS).map((mark, k) => text(mark, LIMITS.mark) || String(k + 1));
   while (marks.length < roles.length) marks.push(String(marks.length + 1));
-  return { id: raw.id, name: text(raw.name, LIMITS.name) || "?", sheet: safeLink(raw.sheet), behaviour, pins: marks, numbers: Object.fromEntries(numbers.map((item) => [item.key, number(given[item.key], item.min, item.max, item.start)])) };
+  const coil = isRaw(raw.coil) && behaviour === "three" ? cleanCoil(raw.coil) : null;
+  return { id: raw.id, name: text(raw.name, LIMITS.name) || "?", sheet: safeLink(raw.sheet), behaviour, pins: marks, numbers: Object.fromEntries(numbers.map((item) => [item.key, number(given[item.key], item.min, item.max, item.start)])), ...(coil ? { coil } : {}) };
 }
 
 function cleanPart(raw: Raw, own: OwnPart[], seen: Set<string>): CircuitPart | null {
@@ -83,6 +85,7 @@ export function cleanCircuit(raw: unknown): Circuit | null {
     pairs.add(pair);
     wires.push({ id: isId(item.id) && !wires.some((wire) => wire.id === item.id) ? item.id : `w${wires.length}-${newId()}`, a, b });
   }
+  const boards = list(raw.boards, LIMITS.boards).map((item) => cleanBoard(item, new Set(parts.map((part) => part.id)), pins)).filter((item) => item !== null);
   const base = startTests();
   const tests = isRaw(raw.tests) ? raw.tests : {};
   const burn = isRaw(tests.burn) ? tests.burn : {};
@@ -90,6 +93,7 @@ export function cleanCircuit(raw: unknown): Circuit | null {
   return {
     v: 1, id: isId(raw.id) ? raw.id : newId(), name: text(raw.name, LIMITS.name) || "?", parts, wires, own,
     tests: { burn: { jam: typeof burn.jam === "boolean" ? burn.jam : base.burn.jam }, battery: { hoursPerDay: number(battery.hoursPerDay, 0.01, 24, base.battery.hoursPerDay) } },
+    ...(boards.length ? { boards } : {}),
   };
 }
 

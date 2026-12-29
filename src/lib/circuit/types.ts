@@ -1,3 +1,6 @@
+import type { CoilSpec } from "../board/coil";
+import type { Board } from "../board/types";
+
 /** Text to show later in the reader's language. A value can itself be a message, an amount with a unit, or a part or pin of the design. */
 export interface Msg {
   key: string;
@@ -47,6 +50,8 @@ export interface OwnPart {
   /** Name printed beside each pin. The behaviour decides what the first ones are for. */
   pins: string[];
   numbers: Record<string, number>;
+  /** Coils that are drawn on a circuit board: enough to draw them again. */
+  coil?: CoilSpec;
 }
 
 export interface TestSettings {
@@ -62,6 +67,8 @@ export interface Circuit {
   wires: Wire[];
   own: OwnPart[];
   tests: TestSettings;
+  /** The boards it is built on. */
+  boards?: Board[];
 }
 
 export type Blame = "design" | "limit" | "fault";
