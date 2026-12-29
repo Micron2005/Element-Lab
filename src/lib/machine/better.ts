@@ -1,5 +1,6 @@
+import { cleanMachine } from "./doc";
 import { flowTrouble, flowIdeas } from "./flow";
-import { ENDS } from "./links";
+import { ENDS, holdsStill } from "./links";
 import { BEARING, BEARING_IDS, BELT, CHAIN, STOCK } from "./stock";
 import { giveOf, nameOf, through, trouble, turnsOf, wattsOf } from "./train";
 import type { BeltId, Better, ChainId, Link, Machine, MachineTest, Msg, StockId } from "./types";
@@ -165,13 +166,26 @@ function wholeIdeas(machine: Machine, test: MachineTest): Idea[] {
   return list;
 }
 
+/** The same in every size and choice. A mix is only ever passed along. */
+function same(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
+  const [one, two] = [a as Record<string, unknown>, b as Record<string, unknown>];
+  return [...new Set([...Object.keys(one), ...Object.keys(two)])].every((key) => key === "mix" || same(one[key], two[key]));
+}
+const stays = (machine: Machine) => machine.links.some(holdsStill);
+/** Only what the page itself allows, what changes something, and what does not quietly let a load sink that stayed up before. */
+const fair = (from: Machine) => (idea: Idea): boolean =>
+  same(cleanMachine(idea.machine), idea.machine) && !same(idea.machine, from) &&
+  (from.kind === "flows" || from.work.kind !== "lift" || !stays(from) || stays(idea.machine) || idea.text.key === "machine.change.balls");
+
 type Judge = (machine: Machine) => { score: number; worst: number; passes: boolean };
 /** Changes that were tried and helped, best first. Several small ones are put together when one is not enough. */
 export function better(machine: Machine, test: MachineTest): Better[] {
   const flows = machine.kind === "flows";
   if (test === "most") return [];
-  const judge: Judge = flows ? flowTrouble : (item) => trouble(item, test);
-  const ideas = (item: Machine): Idea[] => (flows ? flowIdeas(item) : [...item.links.flatMap((_, k) => linkIdeas(item, k)), ...wholeIdeas(item, test)]);
+  const judge: Judge = flows ? (item) => flowTrouble(item, test) : (item) => trouble(item, test);
+  const ideas = (item: Machine): Idea[] => (flows ? flowIdeas(item) : [...item.links.flatMap((_, k) => linkIdeas(item, k)), ...wholeIdeas(item, test)]).filter(fair(item));
   const start = judge(machine);
   if (start.score <= 0 || start.score >= 1e9) return [];
   const tried = ideas(machine).map((idea) => ({ idea, now: judge(idea.machine) })).filter(({ now }) => now.score < start.score * 0.97);
@@ -187,16 +201,17 @@ export function better(machine: Machine, test: MachineTest): Better[] {
     if (out.length >= 4) break;
   }
   if (!out.some((item) => item.passes) && !start.passes) {
-    const steps: Msg[] = [];
+    // The same size changed twice is one change: the last value counts.
+    const steps = new Map<string, Msg>();
     let now = machine;
     let score = start;
     for (let k = 0; k < 10 && !score.passes; k += 1) {
-      const next = ideas(now).map((idea) => ({ idea, at: judge(idea.machine) })).reduce<{ idea: Idea; at: ReturnType<Judge> } | null>((best, item) => (!best || item.at.score < best.at.score ? item : best), null);
+      const next = ideas(now).filter((idea) => idea.text.key !== "machine.change.balls" || machine.work.kind !== "lift").map((idea) => ({ idea, at: judge(idea.machine) })).reduce<{ idea: Idea; at: ReturnType<Judge> } | null>((best, item) => (!best || item.at.score < best.at.score ? item : best), null);
       if (!next || next.at.score >= score.score * 0.995) break;
-      steps.push(next.idea.text);
+      steps.set(`${next.idea.text.key}${JSON.stringify(next.idea.text.vars?.name ?? "")}`, next.idea.text);
       [now, score] = [next.idea.machine, next.at];
     }
-    if (steps.length > 1) out.unshift({ id: "all", text: { key: score.passes ? "machine.change.all" : "machine.change.some", vars: { n: steps.length } }, steps, machine: now, before: start.worst, after: score.worst, passes: score.passes });
+    if (steps.size > 1) out.unshift({ id: "all", text: { key: score.passes ? "machine.change.all" : "machine.change.some", vars: { n: steps.size } }, steps: [...steps.values()], machine: now, before: start.worst, after: score.worst, passes: score.passes });
   }
   return out;
 }

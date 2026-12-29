@@ -36,8 +36,10 @@ export function lossesAt(flow: Flow, fluid: Fluid, q: number): Losses {
   let valve = 0;
   if (flow.valve > 0 && flow.valve < flow.hole) {
     const through = q / area(flow.valve);
-    // A thin hole squeezes the stream to 0.62 of itself. A thick liquid also has to be sheared through it.
-    valve = 0.5 * rho * (through / 0.62) ** 2 + (32 * mu * through * 2) / (flow.valve ** 2 / 1000);
+    // A thin hole squeezes the stream to 0.62 of itself, and behind it the stream spreads again. As wide as the hose it takes nothing.
+    // A thick liquid also has to be sheared through it.
+    const wide = flow.valve / flow.hole;
+    valve = 0.5 * rho * through ** 2 * (1 / (0.62 + 0.38 * wide ** 6) - wide ** 2) ** 2 + ((32 * mu * through * 2) / (flow.valve ** 2 / 1000)) * (1 - wide ** 4);
   }
   const end = flow.end === "nozzle" ? pressureFor(fluid, q / area(flow.nozzle), flow.nozzle, flow.straight, Math.max(flow.nozzle, flow.hole)) : flow.end === "open" ? moving : 0;
   return { hose, valve, end };
@@ -171,9 +173,9 @@ export function runFlow(machine: Machine, test: MachineTest): Answer {
     return answer("pass", { key: "machine.flow.pushes", vars: { force: n(flow.load, "N"), time: n(last.t, "s") } });
   }
   if (flow.end === "nozzle" && flow.reach > 0 && first.reach < flow.reach) return answer("fail", { key: "machine.flow.short", vars: { reach: n(first.reach, "m"), want: n(flow.reach, "m") } });
-  if (flow.seconds > 0 && lasts < flow.seconds) return answer("fail", { key: flow.reach > 0 && flow.end === "nozzle" ? "machine.flow.fades" : "machine.flow.empty", vars: { time: n(lasts, "s"), want: n(flow.seconds, "s") } });
+  if (flow.seconds > 0 && lasts < flow.seconds) return answer("fail", { key: flow.reach > 0 && flow.end === "nozzle" ? "machine.flow.fades" : run.stopped ? "machine.flow.ends" : "machine.flow.empty", vars: { time: n(lasts, "s"), want: n(flow.seconds, "s") } });
   if (flow.end === "nozzle") return answer("pass", { key: run.stopped ? "machine.flow.sprays.left" : "machine.flow.sprays", vars: { reach: n(first.reach, "m"), last: n(last.reach, "m"), time: n(last.t, "s") } });
-  return answer("pass", { key: "machine.flow.runs", vars: { flow: n(first.ml, "mL/s"), time: n(last.t, "s") } });
+  return answer("pass", { key: run.stopped ? "machine.flow.runs.left" : "machine.flow.runs", vars: { flow: n(first.ml, "mL/s"), time: n(last.t, "s") } });
 }
 /** The same line with its source at another pressure. */
 function withBar(flow: Flow, fluid: Fluid, bar: number): Flow {
@@ -185,7 +187,7 @@ function withBar(flow: Flow, fluid: Fluid, bar: number): Flow {
   }
 }
 
-export function flowTrouble(machine: Machine): { score: number; worst: number; passes: boolean } {
+export function flowTrouble(machine: Machine, test: MachineTest = "job"): { score: number; worst: number; passes: boolean } {
   const { flow } = machine;
   const fluid = fluidOf(flow);
   if (!fluid || fluid.blocked) return { score: 1e9, worst: 99, passes: false };
@@ -193,6 +195,7 @@ export function flowTrouble(machine: Machine): { score: number; worst: number; p
   const run = timeline(flow, fluid);
   const [first, last] = [run.moments[0], run.moments[run.moments.length - 1]];
   const shares = [top / hoseBar(flow), ...(hasTank(flow) ? [top / tankBar(flow)] : [])];
+  const safe = shares.length;
   if (first.ml < 1e-6) shares.push(flow.end === "cylinder" ? Math.max(1.01, against(flow) / (top * 1e5)) : 9);
   else if (flow.end === "cylinder") {
     if (run.stopped) shares.push(1.01 + (1 - last.out / run.goal) * 5);
@@ -202,7 +205,12 @@ export function flowTrouble(machine: Machine): { score: number; worst: number; p
     const good = flow.end === "nozzle" && flow.reach > 0 ? run.moments.filter((item) => item.reach >= flow.reach) : run.moments;
     if (flow.seconds > 0) shares.push(flow.seconds / Math.max(flow.seconds / 50, good.length ? good[good.length - 1].t : 0));
   }
-  const over = shares.filter((share) => share > 1 + 1e-9);
+  if (test === "jam") {
+    // Blocked, only its strength counts. The job still has to go well.
+    if (shares.slice(safe).some((share) => share > LIMIT)) return { score: 1e6, worst: 99, passes: false };
+    shares.length = safe;
+  }
+  const over = shares.filter((share) => share > LIMIT);
   return { score: over.reduce((sum, share) => sum + Math.log(1 + share) * 3, 0), worst: Math.max(...shares), passes: !over.length };
 }
 const round = (value: number) => Number(value.toPrecision(2));

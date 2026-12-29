@@ -62,7 +62,7 @@ export default function MachineTests({ machine, test, onTest, answer, changes, s
           {test !== "most" && verdict !== "unknown" && (
             <div className="build-fixes" aria-live="polite">
               <h3>{t("machine.better")}</h3>
-              {!changes ? <p className="build-hint">{t("motion.test.better.busy")}</p> : !changes.length ? <p className="build-hint">{t(verdict === "fail" ? "machine.better.none" : "machine.better.fine")}</p> : (
+              {!changes ? <p className="build-hint">{t("motion.test.better.busy")}</p> : !changes.length ? <p className="build-hint">{t(verdict === "fail" ? "machine.better.none" : verdict === "warn" ? "machine.better.warn" : "machine.better.fine")}</p> : (
                 <>
                   <p className="build-hint">{t("machine.better.checked")}</p>
                   <ul>{changes.map((change) => (

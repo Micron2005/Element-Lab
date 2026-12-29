@@ -102,7 +102,7 @@ describe("machines that move", () => {
     const bare = made({ stall: 20, free: 300, hold: 5 }, [gears], work);
     const safe = made({ stall: 20, free: 300, hold: 5 }, [["limiter", { slips: 0.8 }], gears], work);
     expect(runMachine(bare, "jam").verdict).toBe("fail");
-    expect(runMachine(safe, "jam").headline.key).toBe("machine.jam.slips");
+    expect(runMachine(safe, "jam").headline.key).toBe("machine.jam.slips.limiter");
     expect(runMachine(safe, "job").verdict).not.toBe("fail");
   });
   it("takes a real motor along", () => {
@@ -283,6 +283,77 @@ describe("what a machine is told about itself is so", () => {
     for (const id of ["sprayer", "arm"]) for (let wall = 1; wall <= 4; wall += 0.1) {
       const answer = runMachine({ ...of(id), flow: { ...of(id).flow, hoseWall: Number(wall.toFixed(1)) } }, "most");
       expect(answer.findings.filter((item) => ["hose", "tank"].includes(item.id) && item.level === "fail"), `${id} ${wall}`).toEqual([]);
+    }
+  });
+});
+
+describe("what a second look found", () => {
+  const cart = (extra: Parameters<typeof made>[1] = []) => made({ kind: "sheet", stall: 3, free: 300, hold: 1 },
+    [["gears", { z1: 15, z2: 60, module: 1, width: 8, of: "pom" }], ...extra, ["wheel", { dia: 100, kg: 2, grip: "good" }]], { kind: "push", force: 8, speed: 0.3 });
+  const used = (answer: Answer, id: string) => answer.findings.find((item) => item.id.endsWith(id))!.used!;
+  it("wheels that spin on the spot save the gears", () => {
+    const answer = runMachine(cart(), "jam");
+    expect([answer.verdict, answer.headline.key]).toEqual(["pass", "machine.jam.slips.wheel"]);
+    const end = answer.between[answer.between.length - 1];
+    expect(end.turns ? 0 : end.force).toBeCloseTo(13.73, 1);
+    checkAnswer(answer);
+  });
+  it("a clutch keeps the push down before it too", () => {
+    const heavy = { dia: 100, kg: 2000 };
+    const with1 = made({ kind: "sheet", stall: 3, free: 300, hold: 1 }, [["gears", { z1: 15, z2: 60, module: 1, width: 8, of: "pom" }], ["limiter", { slips: 1 }], ["wheel", heavy]], { kind: "push", force: 8, speed: 0.3 });
+    const without = { ...with1, links: with1.links.filter((link) => link.kind !== "limiter") };
+    const [saved, bare] = [runMachine(with1, "jam"), runMachine(without, "jam")];
+    expect(saved.headline.key).toBe("machine.jam.slips.limiter");
+    expect(used(bare, "teeth") / used(saved, "teeth")).toBeGreaterThan(10);
+    const after = saved.between[1];
+    expect(after.turns && after.torque).toBeCloseTo(1, 6);
+  });
+  it("never offers a change that quietly lets a load sink, or a size the page does not allow", () => {
+    const winch = exampleOf(EXAMPLES[0], "w");
+    for (const kg of [40, 60, 90, 150]) for (const change of better({ ...winch, work: { ...winch.work, kg } }, "job")) expect(change.machine.links.some(holdsStill), change.id).toBe(true);
+    for (const item of EXAMPLES) for (const test of TESTS) for (const by of [2, 6, 40]) {
+      const machine = exampleOf(item, "x");
+      const work = { ...machine.work, torque: machine.work.torque * by, force: machine.work.force * by, kg: machine.work.kg * by };
+      for (const change of better({ ...machine, work, flow: { ...machine.flow, load: machine.flow.load * by, reach: machine.flow.reach * by } }, test)) {
+        expect(cleanMachine(change.machine), `${item.id} ${test} ${change.id}`).toEqual(change.machine);
+        const steps = (change.steps ?? []).map((step) => step.key + JSON.stringify(step.vars?.name ?? ""));
+        expect(new Set(steps).size).toBe(steps.length);
+        [change.text, ...(change.steps ?? [])].forEach(check);
+      }
+    }
+  });
+  it("tells the most even when nothing is asked yet, and it is the same most", () => {
+    for (const id of ["winch", "slide"]) {
+      const machine = exampleOf(EXAMPLES.find((item) => item.id === id)!, "x");
+      const [asked, blank] = [runMachine(machine, "most"), runMachine({ ...machine, work: { ...machine.work, kg: 0, force: 0, torque: 0 } }, "most")];
+      const most = (answer: Answer) => ((answer.numbers[0].value.vars!.n) as { n: number }).n;
+      expect(most(blank) / most(asked)).toBeCloseTo(1, 3);
+    }
+  });
+  it("one way of a crank is half a turn", () => {
+    const saw = exampleOf(EXAMPLES.find((item) => item.id === "saw")!, "x");
+    const answer = runMachine(saw, "job");
+    const crank = answer.between[1];
+    const time = answer.numbers.find((item) => item.label.key === "machine.num.time")!.value.vars!.n as { n: number };
+    expect(crank.turns && 30 / crank.rpm).toBeCloseTo(time.n, 9);
+    expect(runMachine(saw, "jam").notes.some((note) => note.key === "machine.note.jamCrank")).toBe(true);
+  });
+  it("a hose that stops half full is not called empty", () => {
+    const machine = flows({ source: "tank", liquid: 900, gas: 100, bar: 0.5, end: "open", hole: 6, long: 300 });
+    expect(runMachine(machine, "job").headline.key).toBe("machine.flow.runs.left");
+    expect(runMachine({ ...machine, flow: { ...machine.flow, seconds: 3600 } }, "job").headline.key).toBe("machine.flow.ends");
+  });
+  it("a valve as wide as its hose takes nothing, and a little narrower takes a little", () => {
+    const at = (valve: number) => { const machine = flows({ hole: 6, valve, end: "open" }); return flowAt(machine.flow, fluidOf(machine.flow)!, 0); };
+    expect(at(5.95) / at(6)).toBeGreaterThan(0.97);
+    expect(at(6)).toBeCloseTo(at(0), 12);
+    expect(at(2)).toBeLessThan(at(4));
+    expect(at(4)).toBeLessThan(at(5.5));
+  });
+  it("only says that a part fails when it does", () => {
+    for (const item of EXAMPLES.filter((one) => one.kind === "moves")) for (const finding of runMachine(exampleOf(item, "x"), "job").findings) {
+      const inner = (finding.text.vars?.text as Msg | undefined)?.key ?? "";
+      if (["machine.check.sag", "machine.check.nutHot", "machine.check.rub"].includes(inner)) expect(finding.used, inner).toBeGreaterThan(1);
     }
   });
 });

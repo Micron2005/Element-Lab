@@ -88,8 +88,8 @@ export function reachInAir(fluid: Fluid, jet: Jet, holeMm: number): number {
   return whole + Math.log(1 + slows * jet.speed * left) / slows;
 }
 
-/** How far it really gets: in one piece if that matters, otherwise until it lands. */
-export const reachOf = (jet: Jet, whole: boolean): number => (whole ? (jet.wholeM === null ? 0 : Math.min(jet.wholeM, jet.fallsM)) : jet.fallsM);
+/** How far it really gets: in one piece if that matters, otherwise until its drops land, slowed by the air. */
+export const reachOf = (fluid: Fluid, jet: Jet, holeMm: number, whole: boolean): number => (whole ? (jet.wholeM === null ? 0 : Math.min(jet.wholeM, jet.fallsM)) : reachInAir(fluid, jet, holeMm));
 
 export interface SprayReport extends TestReport {
   jet?: Jet;
@@ -116,7 +116,7 @@ export function bestShot(vessel: Vessel, fluid: Fluid, safeBar: number, whole: b
     for (let share = 1; share > 0.04; share -= 0.06) {
       const jet = jetAt(fluid, speedAt(fluid, safeBar * share * 1e5, rounded, straight, entryFor(vessel, rounded)), rounded, straight, entryFor(vessel, rounded));
       // A hair further for much more liquid is not better.
-      if (reachOf(jet, whole) > (best ? reachOf(best.jet, whole) * 1.01 : 0)) best = { hole: rounded, jet };
+      if (reachOf(fluid, jet, rounded, whole) > (best ? reachOf(fluid, best.jet, best.hole, whole) * 1.01 : 0)) best = { hole: rounded, jet };
     }
   }
   return best;
@@ -179,7 +179,7 @@ export function testSpray(design: Design, resolved: Resolved): SprayReport {
     const { bar } = design.tests.pressure;
     const jet = jetAt(fluid, speedAt(fluid, bar * 1e5, v.hole, v.straight, nozzleEntry(v)), v.hole, v.straight, nozzleEntry(v));
     const walls = wallFinding(bar);
-    const reach = reachOf(jet, settings.whole);
+    const reach = reachOf(fluid, jet, v.hole, settings.whole);
     const torn = settings.whole && jet.wholeM === null;
     const dribbles = jet.speed < 0.3;
     return finish(jet, v.hole, bar, {
@@ -192,9 +192,9 @@ export function testSpray(design: Design, resolved: Resolved): SprayReport {
   const least = nozzle.part.part.making === "printed" ? 0.4 : 0.2;
   if (settings.mode === "best") {
     const best = bestShot(vessel, fluid, safeBar, settings.whole, least);
-    if (!best || reachOf(best.jet, settings.whole) < 0.05) return { ...unknown("build.spray.none"), verdict: "fail", blame: "design", safeBar };
+    if (!best || reachOf(fluid, best.jet, best.hole, settings.whole) < 0.05) return { ...unknown("build.spray.none"), verdict: "fail", blame: "design", safeBar };
     return finish(best.jet, best.hole, best.jet.bar, {
-      verdict: "pass", headline: msg("build.spray.best", { reach: reachOf(best.jet, settings.whole), hole: { mm: best.hole }, bar: best.jet.bar }), findings: [wallFinding(best.jet.bar)],
+      verdict: "pass", headline: msg("build.spray.best", { reach: reachOf(fluid, best.jet, best.hole, settings.whole), hole: { mm: best.hole }, bar: best.jet.bar }), findings: [wallFinding(best.jet.bar)],
     }, { suggest: { hole: best.hole, bar: Math.floor(best.jet.bar * 100) / 100 } });
   }
 
@@ -206,20 +206,23 @@ export function testSpray(design: Design, resolved: Resolved): SprayReport {
   let speed = settings.distanceM / Math.sqrt((2 * LAUNCH_HEIGHT_M) / G);
   const at = (s: number) => jetAt(fluid, s, hole, v.straight, entryFor(vessel, hole));
   let jet = at(speed);
-  if (settings.whole) {
-    for (let i = 0; i < 80 && jet.wholeM !== null && jet.wholeM < settings.distanceM; i += 1) jet = at((speed *= 1.05));
+  const gets = (one: Jet) => (settings.whole ? one.wholeM ?? 0 : reachInAir(fluid, one, hole));
+  let most = gets(jet);
+  for (let i = 0; i < 80 && (!settings.whole || jet.wholeM !== null) && gets(jet) < settings.distanceM; i += 1) {
+    jet = at((speed *= 1.05));
+    most = Math.max(most, gets(jet));
   }
-  const holds = !settings.whole || (jet.wholeM !== null && jet.wholeM >= settings.distanceM);
+  const holds = gets(jet) >= settings.distanceM;
   if (!holds) jet = at(settings.distanceM / Math.sqrt((2 * LAUNCH_HEIGHT_M) / G));
   const walls = wallFinding(jet.bar);
   const strong = walls.level !== "fail";
   return finish(jet, hole, jet.bar, {
     verdict: holds && strong ? "pass" : "fail",
-    headline: !holds ? msg("build.spray.fail.breaks", { distance: settings.distanceM, whole: jet.wholeM ?? 0 })
+    headline: !holds ? (settings.whole ? msg("build.spray.fail.breaks", { distance: settings.distanceM, whole: most }) : msg("build.spray.fail.air", { distance: settings.distanceM, reach: most, hole: { mm: hole } }))
       : !strong ? msg("build.spray.fail.needs", { bar: jet.bar, safe: safeBar, times: jet.bar / safeBar })
       : msg("build.spray.wanted", { distance: settings.distanceM, bar: jet.bar, hole: { mm: hole } }),
     findings: [
-      { id: "whole", level: holds ? "ok" : "fail", text: msg(settings.whole ? (holds ? "build.spray.check.whole" : "build.spray.check.breaks") : "build.spray.check.drops", { whole: jet.wholeM ?? 0, distance: settings.distanceM }) },
+      { id: "whole", level: holds || !settings.whole ? "ok" : "fail", text: msg(settings.whole ? (holds ? "build.spray.check.whole" : "build.spray.check.breaks") : "build.spray.check.drops", { whole: holds ? jet.wholeM ?? 0 : most, distance: settings.distanceM }) },
       walls,
     ],
   }, { suggest: { hole: Math.round(hole * 100) / 100, bar: Math.ceil(jet.bar * 100) / 100 }, ...(!holds ? { stopper: "breaks" as const } : !strong ? { stopper: "pressure" as const } : {}) });

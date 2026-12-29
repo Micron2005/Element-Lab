@@ -1,5 +1,5 @@
 import { back, checksOf, ENDS, forth, holdsStill, sideOf, yieldOf, type Check, type Setting } from "./links";
-import { HITS } from "./stock";
+import { GRIP, HITS } from "./stock";
 import type { Answer, Link, Machine, MachineTest, Msg, Shaft, Source, SourcePoint, Work } from "./types";
 import type { Finding } from "../motion/types";
 
@@ -137,6 +137,20 @@ function ratioAll(between: Shaft[]): Msg | null {
   return { key: ratio >= 1 ? "machine.ratio" : "machine.ratio.up", vars: { n: Number((ratio >= 1 ? ratio : 1 / ratio).toPrecision(3)) } };
 }
 
+/** What gets through when the end is held still. A clutch or a wheel that slips keeps the push down in everything, before it and after it. */
+function jammed(machine: Machine, most: number): { flow: Shaft[]; slips: "limiter" | "wheel" | null } {
+  const free: Shaft[] = [turnsOf(machine.source) ? { turns: true, torque: most, rpm: 0 } : { turns: false, force: most, speed: 0 }];
+  let share = 1;
+  let slips: "limiter" | "wheel" | null = null;
+  machine.links.forEach((link, k) => {
+    const out = forth(link.kind === "limiter" ? { ...link, slips: Infinity } : link, free[k]);
+    free.push(out);
+    const [most, now] = link.kind === "limiter" ? [link.slips, amount(free[k])] : link.kind === "wheel" ? [GRIP[link.grip] * link.kg * G, amount(out)] : [1, 0];
+    if (now * share > most) { share = most / now; slips = link.kind as "limiter" | "wheel"; }
+  });
+  return { flow: free.map((shaft) => (shaft.turns ? { ...shaft, torque: shaft.torque * share } : { ...shaft, force: shaft.force * share })), slips };
+}
+
 const nothing = (key: string, vars?: Msg["vars"]): Answer => ({ verdict: "unknown", headline: { key, vars }, numbers: [], findings: [], notes: [], curve: [], need: null, off: 0, between: [] });
 function outCurve(machine: Machine): Pick<Answer, "curve" | "need" | "unit" | "x"> {
   const { source, links, work } = machine;
@@ -193,37 +207,37 @@ export function runTrain(machine: Machine, test: MachineTest): Answer {
     const points = giveOf(source);
     // A stuck handle is pulled harder than one that goes round, and a spring may stick while it is still tight.
     const most = Math.max(...points.slice(0, Math.max(1, Math.ceil(points.length / 4))).map((point) => point[1])) * (source.kind === "crank" ? 2 : source.kind === "spring" ? Math.max(source.from, source.to) / Math.max(1e-9, Math.min(source.from, source.to)) : 1);
-    const flow: Shaft[] = [turnsOf(source) ? { turns: true, torque: most, rpm: 0 } : { turns: false, force: most, speed: 0 }];
-    for (const link of links) flow.push(forth(link, flow[flow.length - 1]));
+    const { flow, slips } = jammed(machine, most);
     const found = allChecks(machine, flow, true).filter((check) => !check.fixed);
     const worst = worstOf(found);
     const bad = worst !== null && worst.used > LIMIT;
-    const slips = links.some((link, k) => link.kind === "limiter" && amount(flow[k]) > link.slips);
     return {
-      verdict: bad ? "fail" : "pass", between: flow, findings: found.map((check) => ({ ...told(machine, check), level: check.used > LIMIT ? "fail" : check.used > NEAR ? "warn" : "ok" })), notes: [{ key: "machine.note.jam" }, notes[1]], curve: [], need: null, off: 0.3,
-      headline: bad ? { key: "machine.jam.breaks", vars: { name: partOf(machine, worst) } } : { key: slips ? "machine.jam.slips" : "machine.jam.holds" },
+      verdict: bad ? "fail" : "pass", between: flow, findings: found.map((check) => ({ ...told(machine, check), level: check.used > LIMIT ? "fail" : check.used > NEAR ? "warn" : "ok" })), notes: [{ key: "machine.note.jam" }, ...(links.some((link) => link.kind === "crank") ? [{ key: "machine.note.jamCrank" }] : []), notes[1]], curve: [], need: null, off: 0.3,
+      headline: bad ? { key: "machine.jam.breaks", vars: { name: partOf(machine, worst) } } : { key: slips ? `machine.jam.slips.${slips}` : "machine.jam.holds" },
       numbers: [{ label: { key: "machine.num.jamIn" }, value: { key: "machine.value", vars: { n: n(most, flow[0].turns ? "N·m" : "N") } } }, { label: { key: "machine.num.jamOut" }, value: { key: "machine.value", vars: { n: n(amount(flow[flow.length - 1]), work.kind === "turn" ? "N·m" : "N") } } }],
     };
   }
   if (test === "most") {
     const chart = outCurve(machine);
+    // With nothing asked yet, one of whatever it is stands in for it.
     const asked = amount(workEnd(work));
+    const base: Machine = asked ? machine : { ...machine, work: { ...work, torque: 1, force: 1, kg: 1 } };
     // What is wrong whatever it carries has to be put right first.
     const broken = worstOf(checks.filter((check) => check.fixed && levelOf(check) === "fail"));
     if (broken) return { ...nothing(broken.at < 0 ? "machine.job.short" : "machine.job.breaks", { name: partOf(machine, broken) }), verdict: "fail", between, notes, ...chart, off: 0.25, numbers, findings: [told(machine, broken)] };
     // The same signs that make the job fail set the limit, and so does the warmth.
-    const worst = (by: number) => worstOf(jobChecks({ ...machine, work: scaled(work, by) }).filter((check) => !check.fixed && (!SOFT.has(check.id) || check.id === "hold" || check.id === "wear")).map((check) => (check.id === "wear" ? { ...check, used: check.used / WORN } : check)));
+    const worst = (by: number) => worstOf(jobChecks({ ...machine, work: scaled(base.work, by) }).filter((check) => !check.fixed && (!SOFT.has(check.id) || check.id === "hold" || check.id === "wear")).map((check) => (check.id === "wear" ? { ...check, used: check.used / WORN } : check)));
     const soft = (check: Found | null) => check !== null && check.used <= LIMIT;
-    if (!asked || !soft(worst(1e-6))) return { ...nothing("machine.most.none"), verdict: "fail", between, notes, ...chart, off: 0.25, numbers };
+    if (!soft(worst(1e-6))) return { ...nothing("machine.most.none"), verdict: "fail", between, notes, ...chart, off: 0.25, numbers };
     let [low, high] = [1e-6, 1e6];
     for (let k = 0; k < 80; k += 1) { const middle = Math.sqrt(low * high); if (soft(worst(middle))) low = middle; else high = middle; }
-    const most = asked * low;
+    const most = amount(workEnd(base.work)) * low;
     const first = worst(low * 1.001);
-    const says = work.kind === "turn" ? n(most, "N·m") : work.kind === "lift" ? n(work.kg * low * 1000, "g") : n(most, "N");
+    const says = work.kind === "turn" ? n(most, "N·m") : work.kind === "lift" ? n(base.work.kg * low * 1000, "g") : n(most, "N");
     return {
       verdict: "pass", between, findings: [], notes, ...chart, off: 0.25,
       headline: first ? { key: first.id === "hold" ? "machine.most.warm" : "machine.most.is", vars: { most: says, name: partOf(machine, first), speed: work.kind === "turn" ? n(work.rpm, "rpm") : n(work.speed * 1000, "mm/s") } } : { key: "machine.most.none" },
-      numbers: [{ label: { key: "machine.num.most" }, value: { key: "machine.value", vars: { n: says } } }, { label: { key: "machine.num.times" }, value: { key: "machine.times", vars: { n: Number(low.toPrecision(3)) } } }, ...numbers.slice(1)],
+      numbers: [{ label: { key: "machine.num.most" }, value: { key: "machine.value", vars: { n: says } } }, ...(asked ? [{ label: { key: "machine.num.times" }, value: { key: "machine.times", vars: { n: Number(low.toPrecision(3)) } } }] : []), ...numbers.slice(1)],
     };
   }
 
@@ -234,7 +248,12 @@ export function runTrain(machine: Machine, test: MachineTest): Answer {
   if (work.kind === "lift") findings.push({ id: "off", level: still ? "ok" : "warn", text: { key: still ? "machine.off.stays" : "machine.off.sinks" } });
   const real = settles(machine, between);
   if (real) numbers.push({ label: { key: "machine.num.settles" }, value: show(real) });
-  if (work.kind !== "turn") numbers.push({ label: { key: "machine.num.time" }, value: { key: "machine.value", vars: { n: n(work.travel / 1000 / work.speed, "s") } } });
+  if (work.kind !== "turn") {
+    // A crank goes fastest in the middle of its way. One way is always half a turn.
+    const crank = links.findIndex((link) => link.kind === "crank");
+    const seconds = crank < 0 ? work.travel / 1000 / work.speed : 30 / Math.max(1e-9, speedOf(between[crank]));
+    numbers.push({ label: { key: "machine.num.time" }, value: { key: "machine.value", vars: { n: n(seconds, "s") } } });
+  }
   if (source.kind === "spring") numbers.push({ label: { key: "machine.num.stored" }, value: { key: "machine.value", vars: { n: n((source.rate * Math.abs(source.from ** 2 - source.to ** 2)) / 2000, "J") } } });
   return {
     verdict: failing.length ? "fail" : warned.length || (work.kind === "lift" && !still) ? "warn" : "pass", numbers, findings, notes, ...outCurve(machine), curve: [], off: 0.25, between,

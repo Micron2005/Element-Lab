@@ -155,8 +155,18 @@ export default function BuildDesk() {
       if (event.key === BUILD_MIX_KEY && event.newValue) take();
       if (event.key === BUILD_KEY) setTheirs(designIn(event.newValue, design.id));
     };
+    // A link opened while this page is already here only changes the address.
+    const address = () => {
+      const link = readShareHash(window.location.hash);
+      if (link === null) return;
+      window.history.replaceState(null, "", window.location.pathname + window.location.search);
+      const payload = decodeShare(link)?.payload;
+      setNotice(payload?.kind === "build" ? { key: "build.opened.link" } : { key: "build.opened.badLink", bad: true });
+      if (payload?.kind === "build") latest.current.openDesign({ ...payload.design, id: newId() });
+    };
     window.addEventListener("storage", other);
-    return () => window.removeEventListener("storage", other);
+    window.addEventListener("hashchange", address);
+    return () => { window.removeEventListener("storage", other); window.removeEventListener("hashchange", address); };
   }, [t, design.id]);
 
   useEffect(() => {

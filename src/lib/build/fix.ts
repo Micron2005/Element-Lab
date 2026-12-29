@@ -232,6 +232,11 @@ export function suggestFixes(design: Design, test: TestId, report: TestReport): 
       };
       if ((finding.id === "tooWide" || finding.id === "tooNarrow") && gap) settle("fits", gap.best);
       if (finding.id === "flangeShort") settle("flange", on.steps[0].v.outside);
+      if (finding.id === "plugsMeet" && gap) {
+        const half = Math.floor(gap.depth * 4.5) / 10;
+        const both = resolveDesign(design).parts.filter((item) => item.part.seat?.on === on.part.id && !item.part.hidden && (item.steps[0]?.v.plug ?? 0) > half);
+        offer(finding.id, msg("build.fix.label.size"), finished(both.reduce((next, item) => setSize(next, item.steps[0].id, "plug", half), design)));
+      }
       if (finding.id === "plugLong" && gap) settle("plug", Math.floor(gap.depth * 5) / 10);
     }
     if (out.length) return out;
@@ -243,11 +248,14 @@ export function suggestFixes(design: Design, test: TestId, report: TestReport): 
   const culprit = report.findings.find((finding) => finding.level === "fail")?.part;
   const part = design.parts.find((item) => item.id === culprit);
   if (part) {
+    const wrong = failures(runTest(design, "make"));
+    // A stronger way of making it that cannot be done is no help.
+    const makes = (next: Design) => (failures(runTest(next, "make")) <= wrong ? passes(next) : null);
     if (part.making === "printed") {
-      for (const up of AXES) if (up !== part.up) offer(`up-${up}`, msg("build.fix.label.up"), passes(withPart(design, part.id, { up })), [msg("build.fix.up", { part: msg("build.plainText", { text: part.name }), axis: msg(`build.axis.${up}`) })]);
+      for (const up of AXES) if (up !== part.up) offer(`up-${up}`, msg("build.fix.label.up"), makes(withPart(design, part.id, { up })), [msg("build.fix.up", { part: msg("build.plainText", { text: part.name }), axis: msg(`build.axis.${up}`) })]);
     }
     for (const making of makingsOf(part.material)) {
-      if (making !== part.making) offer(`make-${making}`, msg(`build.fix.label.${making}`), passes(withPart(design, part.id, { making })), [msg("build.fix.making", { part: msg("build.plainText", { text: part.name }), making: msg(`build.making.${making}`) })]);
+      if (making !== part.making) offer(`make-${making}`, msg(`build.fix.label.${making}`), makes(withPart(design, part.id, { making })), [msg("build.fix.making", { part: msg("build.plainText", { text: part.name }), making: msg(`build.making.${making}`) })]);
     }
   }
   if (test === "pressure") {

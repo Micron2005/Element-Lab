@@ -227,7 +227,8 @@ export function checksOf(link: Link, into: Shaft, out: Shaft, set: Setting): Che
         const twist = ((torqueIn * (link.long + link.out)) / 1000 / ((stiff / 2.6) * (ring / 32))) / RAD;
         list.push({ id: "twist", used: twist / 3, text: { key: "machine.check.twist", vars: { angle: n(twist, "°") } } });
         const sag = far ? (side * (link.out / 1000) ** 2 * ((link.out + link.long) / 1000)) / (3 * stiff * (ring / 64)) : (side * (link.long / 1000) ** 3) / (48 * stiff * (ring / 64));
-        list.push({ id: "sag", used: (sag * 1000) / Math.max(0.1, (link.long + link.out) / 300), text: { key: "machine.check.sag", vars: { sag: n(sag * 1000, "mm") } } });
+        const least = Math.max(0.1, (link.long + link.out) / 300);
+        list.push({ id: "sag", used: (sag * 1000) / least, text: { key: sag * 1000 > least ? "machine.check.sag" : "machine.check.sag.ok", vars: { sag: n(sag * 1000, "mm"), most: n(least, "mm") } } });
       }
       const carries = (far ? (side * (link.long + link.out)) / link.long : side / 2) * hit;
       if (link.bearing === "plain") {
@@ -246,7 +247,7 @@ export function checksOf(link: Link, into: Shaft, out: Shaft, set: Setting): Che
       } else if (!set.once && rpmIn > 0) {
         const press = carries / link.dia ** 2;
         const pv = press * ((per(rpmIn) * link.dia) / 2000);
-        list.push({ id: "rub", used: pv / 0.1, text: { key: "machine.check.rub" } });
+        list.push({ id: "rub", used: pv / 0.1, text: { key: pv > 0.1 ? "machine.check.rub" : "machine.check.rub.ok" } });
       }
       break;
     }
@@ -274,7 +275,7 @@ export function checksOf(link: Link, into: Shaft, out: Shaft, set: Setting): Che
         const slide = (per(rpmIn) * middle) / 2000;
         const most = set.once ? (link.nut === "pom" ? 25 : 60) : link.nut === "pom" ? 5 : 10;
         const pv = link.nut === "pom" ? 0.1 : 0.4;
-        list.push({ id: "nut", used: set.once ? press / most : Math.max(press / most, (press * slide) / pv), text: { key: press / most > (press * slide) / pv || set.once ? "machine.check.nut" : "machine.check.nutHot", vars: { press: n(press, "MPa"), most: n(most, "MPa") } } });
+        list.push({ id: "nut", used: set.once ? press / most : Math.max(press / most, (press * slide) / pv), text: { key: press / most > (press * slide) / pv || set.once ? "machine.check.nut" : press * slide > pv ? "machine.check.nutHot" : "machine.check.nutHot.ok", vars: { press: n(press, "MPa"), most: n(most, "MPa") } } });
       } else {
         const most = 60 * link.dia ** 1.6;
         list.push({ id: "balls", used: load / most, text: { key: "machine.check.balls", vars: { force: n(load, "N"), most: n(most, "N") } } });

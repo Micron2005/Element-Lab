@@ -266,3 +266,39 @@ describe("fit and making", () => {
     for (const id of STARTERS) for (const test of TEST_IDS) expect(runTest(starter(id, same), test).blame).not.toBe("fault");
   });
 });
+
+describe("what a second look found", () => {
+  it("two plugs that meet inside the tube are refused, and a shorter one settles it", () => {
+    const design = starter("bottle", same);
+    const tube = design.parts[0].steps[0];
+    const inside = resolveDesign(design).byId.get(design.parts[0].id)!.steps[0].v;
+    const open = { ...design, parts: [...design.parts] };
+    if (inside.floor > 0) {
+      const long = setSize(open, tube.id, "floor", 0);
+      const nozzle = long.parts.find((part) => part.seat)!;
+      const cap = { ...newPart("cap", "moulded" as never), ...nozzle, id: "other", name: "other", seat: { ...nozzle.seat!, end: "bottom" as const }, steps: nozzle.steps.map((step) => ({ ...step, id: `${step.id}b` })) };
+      const both = { ...long, parts: [...long.parts, cap], joins: [...long.joins, ...long.joins.filter((join) => join.a === nozzle.id || join.b === nozzle.id).map((join) => ({ ...join, id: "j2", a: join.a === nozzle.id ? "other" : join.a, b: join.b === nozzle.id ? "other" : join.b }))] };
+      const plug = (mm: number) => nozzle.steps.concat(cap.steps).reduce((all, step) => setSize(all, step.id, "plug", mm), { ...both, tests: { ...both.tests, pressure: { ...both.tests.pressure, bar: 0.3 } } } as Design);
+      const deep = inside.length;
+      const bad = pressure(plug(deep * 0.7));
+      expect(bad.headline.key).toBe("build.vessel.plugsMeet");
+      expect(pressure(plug(deep * 0.2)).headline.key).not.toBe("build.vessel.plugsMeet");
+      expect(suggestFixes(plug(deep * 0.7), "pressure", bad).length).toBeGreaterThan(0);
+    } else throw new Error("the bottle has no floor any more");
+  });
+  it("counts the air when drops are fine", () => {
+    const at = (mode: string, distanceM = 8) => spray(bottle((design) => Object.assign(design.tests.spray, { mode, whole: false, distanceM, strandMm: 0.5 })));
+    const wanted = at("wanted", 3);
+    const reached = (report: ReturnType<typeof spray>) => (report.numbers.find((item) => item.label.key === "build.number.air")!.value.vars!.n) as number;
+    expect(reached(wanted)).toBeGreaterThanOrEqual(3);
+    const far = at("wanted", 60);
+    expect([far.verdict, far.headline.key]).toEqual(["fail", "build.spray.fail.air"]);
+    const best = at("best");
+    expect(best.headline.vars!.reach).toBeCloseTo(reached(best), 6);
+  });
+  it("names the thin side of a bar", () => {
+    const step = newStep("bar");
+    const report = runTest(single(newPart("x", { ...step, sizes: { ...step.sizes, width: "0.3", height: "20" } })), "make");
+    expect(JSON.stringify(report.findings.find((item) => item.id === "thin"))).toContain("build.size.width");
+  });
+});
