@@ -111,7 +111,7 @@ A22 [x] geometry3d 133,232 H2O2 flat (twist 115, OOH 100; COC 111)
 A23 [x] rewards.ts:80 streak badge disappears -> longest ever
 A24 [x] quests.ts:686 counts stable as a step
 A25 [x] labReport:167 liquid strength/set time; templates.ts:101,147 Spanish has English "or", names; daily.ts dailyFor repeats 2026-11-30/12-01
-A26 [ ] layout.tsx:64 Play link reloads page
+A26 [x] layout.tsx:64 Play link reloads page
 M1 [x] /machines 390px sideways 143 after Pressure sprayer, "Show the numbers"
 
 # ROUND 2 — B (build/machines) scripts in r2/B
@@ -264,14 +264,14 @@ K13 [x] simulate:639 "Dry powder" for latex+pva, PU+gelatin, CA+nylon
 K14 [x] casein pH 4.6 curdles; alginate+Cu gels; whey 12% 80C sets
 K15 [x] materialTests:587 baking soda 37% loss, H2O2; dry PVA film loses 90%; nylon+formic after cast
 K16 [x] materialTests:895 dissolve: Al/Zn alkaline; dopamine
-K17 [ ] formula.ts lab: nylon+water strengths, plain water, alginate w/o Ca 1 s
-K18 [ ] compare.ts:68 0.0 MPa
-K19 [ ] molecule formula order NH3 HCl HF HCN PH3
-K20 [ ] es decimals compare:196 twoPart:118 materialTests:674 ghsSpanish notes
-K21 [ ] es wording lab.ts:281 Fragua; articles; "pasó de"; route 130 "Not listed"
-K22 [ ] Po-214 text elements.ts:17,137
-K23 [ ] makeElement gas target foil :56,:133; Sc best route sort
-K24 [ ] formula.ts:158 tiny genipin
+K17 [x] formula.ts lab: nylon+water strengths, plain water, alginate w/o Ca 1 s
+K18 [x] compare.ts:68 0.0 MPa
+K19 [x] molecule formula order NH3 HCl HF HCN PH3
+K20 [x] es decimals compare:196 twoPart:118 materialTests:674 ghsSpanish notes
+K21 [x] es wording lab.ts:281 Fragua; articles; "pasó de"; route 130 "Not listed"
+K22 [x] Po-214 text elements.ts:17,137
+K23 [x] makeElement gas target foil :56,:133; Sc best route sort
+K24 [x] formula.ts:158 tiny genipin
 K25 [x] sodium 0.0001%; sodium + dry citric acid
 K26 [x] keratin+NaOH dissolves; vulcanized tack; pib+CA 0.46 wet tox 0 cured 2
 ## J = circuits/boards round 4 (scripts r4/A)

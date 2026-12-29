@@ -19,7 +19,13 @@ const HEAVY: Target[] = [
   { z: 97, n: 152, supply: "reactor" }, { z: 98, n: 151, supply: "reactor" }, { z: 99, n: 155, supply: "reactor", scarce: true },
 ];
 /** The commonest kind of every element that lasts, and the heavy ones that last long enough to be made into a target. */
-export const TARGETS: Target[] = [...raw.flatMap((item, k): Target[] => (item.ra ? [] : [{ z: k + 1, n: item.n, supply: "plain" }])), ...HEAVY];
+/** Sold enriched for hospitals: it is what scandium for scans is made from. */
+const CALCIUM_44: Target = { z: 20, n: 24, supply: "plain" };
+export const TARGETS: Target[] = [...raw.flatMap((item, k): Target[] => (item.ra ? [] : [{ z: k + 1, n: item.n, supply: "plain" }])), CALCIUM_44, ...HEAVY];
+
+/** These have to be held in a cell, or in a compound: there is no foil of them. */
+const GASES = new Set([1, 2, 7, 8, 9, 10, 17, 18, 36, 54]);
+export const isGasTarget = (target: Target): boolean => target.supply === "plain" && GASES.has(target.z);
 
 export type Machine = "cyclotron" | "light" | "heavy";
 export interface Route {
@@ -101,7 +107,9 @@ export function routesTo(z: number, share = 1): Route[] {
   // What has really been done comes first, then what lasts long enough to hold, then what gives the most.
   const lasting = originOf(z) === "nature" ? 1e9 : z <= 100 ? 86400 : EXISTS;
   const most = Math.max(...routes.map((route) => route.perDay));
-  const worth = (route: Route) => (route.measured && route.perDay > most / 1000 ? 4 : 0) + (route.lasts >= lasting ? 2 : 0) + (route.lasts >= 3600 ? 0.5 : 0) + (route.lasts >= EXISTS ? 1 : 0);
+  // Up to bismuth a small cyclotron does it, and nobody would book one of the few great machines for that.
+  const easy = (route: Route) => (z <= 83 && route.machine === "cyclotron" && route.lasts >= 60 ? 2.5 : 0);
+  const worth = (route: Route) => easy(route) + (route.measured && route.perDay > most / 1000 ? 4 : 0) + (route.lasts >= lasting ? 2 : 0) + (route.lasts >= 3600 ? 0.5 : 0) + (route.lasts >= EXISTS ? 1 : 0);
   return routes.sort((a, b) => worth(b) - worth(a) || b.perDay - a.perDay);
 }
 

@@ -146,6 +146,9 @@ export function localizeGhsHazardStatement(value: string, locale: Locale): strin
   return `${parts.join("+")}${qualifier}: ${text}`;
 }
 
+/** PubChem writes numbers the English way. */
+const decimal = (text: string, locale: Locale) => (locale === "es" ? text.replace(".", ",") : text);
+const whole = (text: string, locale: Locale) => (locale === "es" ? Number(text.replaceAll(",", "")).toLocaleString("es") : text);
 export function localizeGhsClassificationNote(value: string, locale: Locale): string {
   if (locale !== "es") return value;
   if (value === tr("en", "chem.ghsNotClassified")) return tr(locale, "chem.ghsNotClassified");
@@ -168,7 +171,7 @@ export function localizeGhsClassificationNote(value: string, locale: Locale): st
       /\(only\s+([\d.]+)%\s+companies provided GHS information\)/i,
     )?.[1];
     const companyInfo = informationPercent
-      ? ` (${tr(locale, "chem.ghsCompanyInfo", { percent: informationPercent })})`
+      ? ` (${tr(locale, "chem.ghsCompanyInfo", { percent: decimal(informationPercent, locale) })})`
       : "";
     const echaInfo = /for more detailed information,\s*please visit\s+ECHA C&L website/i.test(value)
       ? ` ${tr(locale, "chem.ghsEchaInfo")}`
@@ -182,8 +185,8 @@ export function localizeGhsClassificationNote(value: string, locale: Locale): st
   if (!reportNote) return value;
   const [, lessThan = "", percent, reported, total] = reportNote;
   return tr(locale, "chem.ghsReportPercentNote", {
-    percent: `${lessThan.trim()}${lessThan ? " " : ""}${percent}`,
-    reported,
-    total,
+    percent: `${lessThan.trim()}${lessThan ? " " : ""}${decimal(percent, locale)}`,
+    reported: whole(reported, locale),
+    total: whole(total, locale),
   });
 }

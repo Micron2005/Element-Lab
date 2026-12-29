@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MEASURED_YIELD, NOT_SEEN } from "./heavyData";
-import { answerFor, EXISTS, routesTo } from "./makeElement";
+import { answerFor, EXISTS, isGasTarget, routesTo } from "./makeElement";
 import { analyzeNucleus } from "./nuclear";
 import { beamForBarrier, fuse, measuredHalfLife, realBeam } from "./nuclearFusion";
 
@@ -54,5 +54,19 @@ describe("could I make this element?", () => {
     expect(analyzeNucleus(6, 1).bound).toBe(false);
     expect(measuredHalfLife(118, 176)).toBe("700 µs");
     expect(measuredHalfLife(92, 146)).toBe("4.46×10^9 years");
+  });
+});
+
+describe("the route a laboratory would really take", () => {
+  it("makes light elements with a small machine, and what is made lasts", () => {
+    for (const z of [20, 21, 25, 29, 31, 38, 47, 55, 79]) {
+      const [route] = routesTo(z);
+      expect([z, route.machine]).toEqual([z, "cyclotron"]);
+      expect(route.lasts).toBeGreaterThan(600);
+    }
+  });
+  it("knows which targets are gases", () => {
+    expect(isGasTarget({ z: 18, n: 22, supply: "plain" })).toBe(true);
+    expect(isGasTarget({ z: 20, n: 24, supply: "plain" })).toBe(false);
   });
 });

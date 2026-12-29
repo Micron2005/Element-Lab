@@ -83,7 +83,10 @@ export function analyze(parts: Part[], locale: Locale = DEFAULT_LOCALE): Formula
   const solidW = solids.reduce((s, i) => s + i.w, 0);
   const share = (i: { w: number }) => (solidW ? i.w / solidW : 0);
 
-  const polymers = solids.filter((i) => i.ing.tensileMPa !== undefined && i.ing.role !== "filler");
+  const everyPolymer = solids.filter((i) => i.ing.tensileMPa !== undefined && i.ing.role !== "filler");
+  // What stays as dry grains holds nothing together. Nylon can also be melted, but not in a liquid that does not dissolve it.
+  const loose = (i: { ing: Ingredient }) => Boolean(i.ing.dissolvesIn && (solvents.length ? !solvents.some((s) => i.ing.dissolvesIn!.includes(s.ing.id)) : !i.ing.cure.includes("cooling")));
+  const polymers = everyPolymer.filter((i) => !loose(i));
   const polyW = polymers.reduce((s, i) => s + share(i), 0);
   let tensile = polyW
     ? polymers.reduce((s, i) => s + share(i) * (i.ing.tensileMPa ?? 0), 0) / polyW
@@ -92,7 +95,7 @@ export function analyze(parts: Part[], locale: Locale = DEFAULT_LOCALE): Formula
     ? polymers.reduce((s, i) => s + share(i) * (i.ing.elongationPct ?? 0), 0) / polyW
     : 0;
 
-  if (!polymers.length) {
+  if (!everyPolymer.length) {
     checks.push({ level: "bad", text: tr(locale, "formula.check.noPolymer") });
   }
 
@@ -153,9 +156,10 @@ export function analyze(parts: Part[], locale: Locale = DEFAULT_LOCALE): Formula
     }
     const s = share(c);
     if (c.ing.role === "crosslinker") {
-      const ideal = s >= 0.005 && s <= 0.08;
-      tensile *= ideal ? 1.35 : s > 0.08 ? 1.1 : 1.1;
-      elong *= ideal ? 0.75 : 0.5;
+      // Below half a percent there are not enough links to go around, so the effect fades out with the amount.
+      const enough = Math.min(1, s / 0.005);
+      tensile *= s > 0.08 ? 1.1 : 1 + 0.35 * enough;
+      elong *= s > 0.08 ? 0.5 : 1 - 0.25 * enough;
       if (s > 0.08) checks.push({
         level: "warn",
         text: tr(locale, "formula.check.crosslinkTooMuch", { name: ingredientName(c.ing, locale) }),
@@ -166,7 +170,7 @@ export function analyze(parts: Part[], locale: Locale = DEFAULT_LOCALE): Formula
   }
 
   // Polymer without a matching solvent won't flow out of a nozzle.
-  for (const p of polymers) {
+  for (const p of everyPolymer) {
     if (p.ing.dissolvesIn && solvents.length && !solvents.some((s) => p.ing.dissolvesIn!.includes(s.ing.id))) {
       checks.push({
         level: "bad",
@@ -211,8 +215,11 @@ export function analyze(parts: Part[], locale: Locale = DEFAULT_LOCALE): Formula
   const tack = Math.min(10, items.reduce((m, i) => Math.max(m, i.ing.tack * Math.min(1, share(i) * 6 + (i.ing.role === "adhesive" ? 0.4 : 0))), 0));
   if (tack < 4) checks.push({ level: "warn", text: tr(locale, "formula.check.lowTack") });
 
-  const cure = Array.from(new Set(items.flatMap((i) => i.ing.cure).filter((c) => c !== "none")));
-  let cureSeconds = 3600;
+  // Alginate only sets at once when it meets its salt. Without any it just dries. And water alone does not set at all.
+  const ions = items.some((i) => i.ing.role === "crosslinker" && i.ing.cure.includes("ionic-bath") && i.ing.crosslinks?.some((id) => presentIds.has(id)));
+  const setting = solidW > 0 ? items : [];
+  const cure = Array.from(new Set(setting.flatMap((i) => i.ing.cure).filter((c) => c !== "none" && (c !== "ionic-bath" || ions))));
+  let cureSeconds = solidW > 0 ? 3600 : 0;
   if (cure.includes("anionic")) cureSeconds = 10;
   else if (cure.includes("ionic-bath")) cureSeconds = 1;
   else if (cure.includes("shear") && solidW > 0.15) cureSeconds = 2;

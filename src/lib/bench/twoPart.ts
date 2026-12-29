@@ -9,7 +9,7 @@ import {
 } from "./shootTest";
 import { simulate } from "./simulate";
 import type { Conditions, Experiment, Part, RunResult } from "./types";
-import { DEFAULT_LOCALE, tr, type Locale } from "../i18n";
+import { DEFAULT_LOCALE, plain, tr, type Locale } from "../i18n";
 
 export interface TwoPartSetup {
   ratioA: number;
@@ -115,8 +115,8 @@ export function combineAtTip(
   };
 }
 
-function viscosityText(viscosityPas: number): string {
-  return String(Number(viscosityPas.toPrecision(3)));
+function viscosityText(viscosityPas: number, locale: Locale): string {
+  return plain(Number(viscosityPas.toPrecision(3)), locale);
 }
 
 function hasFastNetworkFormation(result: RunResult): boolean {
@@ -205,7 +205,7 @@ function checkCartridgeCore(
   return check(
     null,
     tr(locale, "bench.model.twoPart.staysLiquid", {
-      viscosity: viscosityText(viscosityPas),
+      viscosity: viscosityText(viscosityPas, locale),
     }),
   );
 }

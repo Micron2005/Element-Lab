@@ -66,7 +66,8 @@ function formatPct(value: number, locale: Locale): string {
 }
 
 function formatMPa(value: number, locale: Locale): string {
-  return value >= 100 ? Math.round(value).toString() : fixed(value, 1, locale);
+  // A gel holds a few thousandths of a MPa, and that is not nothing.
+  return value >= 100 ? Math.round(value).toString() : value > 0 && value < 1 ? plain(Number(value.toPrecision(2)), locale) : fixed(value, 1, locale);
 }
 
 function formatToughness(value: number, locale: Locale): string {
@@ -162,7 +163,7 @@ function makeMeasures(runs: CompareInput[], locale: Locale): Comparison["measure
       results.map((result) => isNotSolid(result.product) ? tr(locale, "bench.model.compare.notSolid") : `${formatMPa(result.tensileMPa, locale)} MPa`),
       bestAmongSolids(results.map(({ tensileMPa }) => tensileMPa), "higher"),
       results.map(({ tensileMPa }) => tensileMPa),
-      (value) => `${signed(value, 1, locale)} MPa`,
+      (value) => (value !== 0 && Math.abs(value) < 1 ? `${value < 0 ? "−" : "+"}${formatMPa(Math.abs(value), locale)} MPa` : `${signed(value, 1, locale)} MPa`),
       true,
     ),
     metric(
@@ -193,7 +194,7 @@ function makeMeasures(runs: CompareInput[], locale: Locale): Comparison["measure
       results.map(({ setSeconds }) => formatTime(setSeconds, locale)),
       null,
       results.map(({ setSeconds }) => setSeconds),
-      (value) => `${value < 0 ? "−" : "+"}${fmtTime(Math.abs(value))}`,
+      (value) => `${value < 0 ? "−" : "+"}${fmtTime(Math.abs(value), locale)}`,
     ),
     metric(
       tr(locale, "bench.model.compare.measure.cost"),

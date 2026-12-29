@@ -8,6 +8,7 @@ import {
   localizeGhsPictogram,
   localizeGhsSignalWord,
 } from "@/lib/ghsSpanish";
+import { plain } from "@/lib/i18n";
 import { PageIntro, Panel } from "./shared";
 import { useT } from "./LocaleProvider";
 
@@ -35,6 +36,7 @@ export default function ChemicalsTool() {
   const { locale, t } = useT();
   const [query, setQuery] = useState("");
   const [chemical, setChemical] = useState<Chemical | null>(null);
+  const listed = (value: string) => (value === "" ? t("ui.notListed") : value);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   /** Answers can come in another order than they were asked for: only the newest question counts. */
@@ -86,11 +88,11 @@ export default function ChemicalsTool() {
                 <p className="small muted">{t("chem.pubchemNamesNote")}</p>
                 <a className="text-link" href={`https://pubchem.ncbi.nlm.nih.gov/compound/${chemical.cid}`} target="_blank" rel="noreferrer">{t("chem.openRecord")}</a>
                 <dl className="property-list">
-                  <dt>{t("ui.iupacName")}</dt><dd>{chemical.iupacName}</dd>
-                  <dt>{t("chem.formula")}</dt><dd>{chemical.formula}</dd>
-                  <dt>{t("ui.molecularWeight")}</dt><dd>{chemical.molecularWeight} g/mol</dd>
-                  <dt>{t("chem.smiles")}</dt><dd>{chemical.smiles}</dd>
-                  <dt>XLogP</dt><dd>{chemical.xlogp ?? t("ui.notListed")}</dd>
+                  <dt>{t("ui.iupacName")}</dt><dd>{listed(chemical.iupacName)}</dd>
+                  <dt>{t("chem.formula")}</dt><dd>{listed(chemical.formula)}</dd>
+                  <dt>{t("ui.molecularWeight")}</dt><dd>{chemical.molecularWeight === "" ? t("ui.notListed") : `${plain(Number(chemical.molecularWeight), locale)} g/mol`}</dd>
+                  <dt>{t("chem.smiles")}</dt><dd>{listed(chemical.smiles)}</dd>
+                  <dt>XLogP</dt><dd>{chemical.xlogp === null ? t("ui.notListed") : plain(chemical.xlogp, locale)}</dd>
                 </dl>
                 <div className="divider" />
                 <p className="section-label">{t("ui.ghsHazard")}</p>

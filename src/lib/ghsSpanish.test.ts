@@ -49,7 +49,7 @@ describe("PubChem GHS Spanish display mappings", () => {
     expect(localizeGhsClassificationNote(
       "This chemical does not meet GHS hazard criteria for < 0.1% (5 of 13886) of reports.",
       "es",
-    )).toContain("5 de 13886");
+    )).toContain("5 de 13.886");
     expect(localizeGhsClassificationNote(
       "Reported as not meeting GHS hazard criteria by 5 of 10 companies.",
       "es",
@@ -57,7 +57,7 @@ describe("PubChem GHS Spanish display mappings", () => {
     expect(localizeGhsClassificationNote(
       "Reported as not meeting GHS hazard criteria by 1866 of 1876 companies (only 0.5% companies provided GHS information). For more detailed information, please visit ECHA C&L website.",
       "es",
-    )).toBe("No cumple los criterios de peligro del SGA según 1866 de 1876 empresas (solo el 0.5% de las empresas proporcionó información del SGA). Para más información, visita el sitio web de clasificación y etiquetado de la ECHA.");
+    )).toBe("No cumple los criterios de peligro del SGA según 1866 de 1876 empresas (solo el 0,5% de las empresas proporcionó información del SGA). Para más información, visita el sitio web de clasificación y etiquetado de la ECHA.");
     expect(localizeGhsHazardStatement(
       "Reported as not meeting GHS hazard criteria by 1 of 1 companies. For more detailed information, please visit ECHA C&L website.",
       "es",
@@ -69,6 +69,6 @@ describe("PubChem GHS Spanish display mappings", () => {
     expect(localizeGhsClassificationNote(
       "This chemical does not meet GHS hazard criteria for 99.5% (1866 of 1876) of all reports.",
       "es",
-    )).toBe("Esta sustancia no cumple los criterios de peligro del SGA en el 99.5% de todos los informes (1866 de 1876).");
+    )).toBe("Esta sustancia no cumple los criterios de peligro del SGA en el 99,5% de todos los informes (1866 de 1876).");
   });
 });

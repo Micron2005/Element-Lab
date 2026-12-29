@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { TYPICAL_MISS, WORST_MISS } from "@/lib/heavyData";
-import { answerFor, BEAMS, CAUGHT, EXISTS, FULL_SHELL, missOf, originOf, routesTo, type Answer, type Route } from "@/lib/makeElement";
+import { answerFor, BEAMS, CAUGHT, EXISTS, FULL_SHELL, isGasTarget, missOf, originOf, routesTo, type Answer, type Route } from "@/lib/makeElement";
 import { elementName, localizeElementName } from "@/lib/nuclear";
 import { fmtCrossSection, fmtOneIn } from "@/lib/nuclearFusion";
 import { useT } from "./LocaleProvider";
@@ -89,7 +89,7 @@ export default function MakeElement({ onShow }: { onShow: (route: Route) => void
             <h3 className="section-label">{t("make.need")}</h3>
             <ul className="fusion-notes">
               <li>{t(`make.need.${route.machine}`)}</li>
-              <li>{t(`make.need.target.${route.target.supply}`, { target: label(route.target) })}</li>
+              <li>{t(`make.need.target.${isGasTarget(route.target) ? "gas" : route.target.supply}`, { target: label(route.target) })}</li>
               {RARE.has(route.projectile.id) && <li>{t("make.need.rare", { beam: label(route.projectile) })}</li>}
               {route.machine === "heavy" && <><li>{t("make.need.wheel")}</li><li>{t("make.need.magnet")}</li><li>{t("make.need.detector")}</li></>}
               {z > 100 && route.lasts < CAUGHT && <li>{t("make.need.tooFast")}</li>}

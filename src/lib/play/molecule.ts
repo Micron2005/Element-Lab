@@ -88,9 +88,14 @@ export function cycleBond(g: MolGraph, a: string, b: string): MolGraph {
   };
 }
 
+/** Without carbon the one that pulls least at electrons comes first: HCl, H₂O, SO₂. Ammonia is the old exception, NH₃. */
+const PULL: Partial<Record<AtomSymbol, number>> = { H: 2.2, P: 2.19, S: 2.58, N: 3.04, Cl: 3.16, O: 3.44, F: 3.98 };
+const rank = (el: AtomSymbol, all: AtomSymbol[]) => (el === "N" && all.includes("H") && !all.includes("O") ? 2 : PULL[el] ?? 1);
 export function formula(g: MolGraph): string {
   const counts = new Map<AtomSymbol, number>();
   for (const atom of g.atoms) counts.set(atom.el, (counts.get(atom.el) ?? 0) + 1);
+  // Written the way chemists write them: hydrogen cyanide is HCN, though the rule for carbon gives CHN.
+  if (g.atoms.length === 3 && counts.get("C") === 1 && counts.get("H") === 1 && counts.get("N") === 1) return "HCN";
   const symbols = [...counts.keys()];
   const order = symbols.includes("C")
     ? [
@@ -98,7 +103,7 @@ export function formula(g: MolGraph): string {
         ...(symbols.includes("H") ? ["H"] : []),
         ...symbols.filter((symbol) => symbol !== "C" && symbol !== "H").sort(),
       ]
-    : symbols.sort();
+    : symbols.sort((a, b) => rank(a, symbols) - rank(b, symbols) || a.localeCompare(b));
   return order
     .map((symbol) => `${symbol}${(counts.get(symbol as AtomSymbol) ?? 0) > 1 ? counts.get(symbol as AtomSymbol) : ""}`)
     .join("");

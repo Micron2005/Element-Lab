@@ -699,7 +699,7 @@ function heatTestCore(
     metrics: [
       { label: tr(locale, "bench.model.material.maxTemperature"), value: `${setup.maxTempC} °C` },
       { label: tr(locale, "bench.model.material.massLost"), value: tr(locale, "bench.model.material.percentAbout", { percent: Math.round(massLostPct) }) },
-      { label: tr(locale, "bench.model.material.firstChange"), value: events[0] ? `${events[0].tempC} °C` : tr(locale, "bench.model.material.none") },
+      { label: tr(locale, "bench.model.material.firstChange"), value: events[0] ? `${displayNumber(events[0].tempC, 4, locale)} °C` : tr(locale, "bench.model.material.none") },
       { label: tr(locale, "bench.model.material.reversible"), value: reversible ? tr(locale, "bench.model.material.yes") : events.length ? tr(locale, "bench.model.material.no") : "—" },
     ],
     confidence: confidenceResult,
