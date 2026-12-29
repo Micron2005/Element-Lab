@@ -42,7 +42,7 @@ function readings(from: Sim, pace: number): Ran {
   for (const [id, brain] of brains) {
     const { use, lost, baud } = brain;
     brain.lost = false;
-    boards[id] = { said: brain.hear(), lost, baud, line: use.line, stuckFor: Math.max(0, from.t - use.since), dips: use.dips, full: use.full, crashed: use.crashes > 0, fault: use.fault, absent: use.absent, strapped: use.strapped >= 0, pulses: use.pins.some((pin) => pin.pwmLine || pin.servo || pin.tone) };
+    boards[id] = { said: brain.hear(), lost, baud, line: use.line, stuckFor: Math.max(0, from.t - use.since), dips: use.dips, full: use.full, crashed: use.crashes > 0, fault: use.fault, absent: use.absent, ended: use.ended, strapped: use.strapped >= 0, pulses: use.pins.some((pin) => pin.pwmLine || pin.servo || pin.tone) };
     // The board has a light of its own.
     if (parts[id]) parts[id] = { ...parts[id], read: { ...parts[id].read, glow: brain.glow() } };
   }

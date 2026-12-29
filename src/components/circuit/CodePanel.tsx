@@ -146,15 +146,17 @@ function Doing({ part, readings, going }: { part: CircuitPart; readings: Reading
   const { locale, t } = useT();
   const line = useReading(readings, (now) => now.boards[part.id]?.line ?? 0);
   // Only told once it stays somewhere, or the number would change too fast to read.
-  const long = useReading(readings, (now) => { const s = now.boards[part.id]?.stuckFor ?? 0; return s < 2 ? 0 : Math.floor(s); });
+  const long = useReading(readings, (now) => { const board = now.boards[part.id]; const s = !board || board.fault?.stopped || board.absent || board.ended ? 0 : board.stuckFor; return s < 2 ? 0 : Math.floor(s); });
   const wrong = useReading(readings, (now) => { const board = now.boards[part.id]; return !board ? "" : [board.dips ? "dips" : "", board.full ? "full" : board.crashed ? "crashed" : "", board.lost ? "lost" : ""].filter(Boolean).join(" "); });
   const fault = useReading(readings, (now) => { const found = now.boards[part.id]?.fault; return found ? JSON.stringify(found) : ""; });
   const absent = useReading(readings, (now) => { const found = now.boards[part.id]?.absent; return found ? JSON.stringify(found) : ""; });
+  const ended = useReading(readings, (now) => now.boards[part.id]?.ended ?? false);
   const strapped = useReading(readings, (now) => now.boards[part.id]?.strapped ?? false);
   const [bad, lacks] = [fault && (JSON.parse(fault) as NonNullable<BoardNow["fault"]>), absent && (JSON.parse(absent) as NonNullable<BoardNow["absent"]>)];
   return (
     <>
       {going ? long > 0 && line > 0 && <p className="build-hint">{t("code.waiting", { line, time: showAmount(long, "s", locale) })}</p> : line > 0 && <p className="circuit-state">{t("code.here", { line })}</p>}
+      {ended && <p className="build-hint">{t("code.ended")}</p>}
       <div role="alert">
         {bad && <p className="circuit-state is-bad">{t(bad.stopped ? "code.live.fault" : "code.live.faultBetween", { line: bad.line, words: bad.words })}</p>}
         {lacks && <p className="circuit-state is-bad">{t(lacks.needs ? "code.live.absentNeeds" : "code.live.absent", { what: lacks.what, line: lacks.line })}</p>}

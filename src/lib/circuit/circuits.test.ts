@@ -1,5 +1,8 @@
 import { beforeAll, describe, expect, it } from "vitest";
+import { langOf } from "../code/boards";
+import { programs } from "../code/brains";
 import { build } from "../code/testing";
+import { check } from "../python/check";
 import { CATALOG, partDef } from "./catalog";
 import { checkWiring } from "./check";
 import { cleanCircuit, cleanOwn, connect, fromFile, keepOwn, patch, removePart, toFile } from "./clean";
@@ -24,7 +27,10 @@ const repairs = (circuit: Circuit, test: TestId = "work") => {
 };
 
 describe("ready-made circuits", () => {
-  beforeAll(async () => { for (const id of STARTERS) for (const part of starter(id, id).parts) if (part.code) await build(part.code); }, 30_000);
+  beforeAll(async () => { for (const id of STARTERS) for (const part of starter(id, id).parts) if (part.code) {
+    if (langOf(part.kind) === "python") programs.set(part.code, check(part.code).program!);
+    else await build(part.code);
+  } }, 30_000);
   it.each(STARTERS.filter((id) => id !== "broken"))("%s works, does not burn, and has no mistakes", { timeout: 20_000 }, (id) => {
     const circuit = starter(id, id);
     expect(checkWiring(circuit)).toEqual([]);

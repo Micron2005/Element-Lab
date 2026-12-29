@@ -31,6 +31,8 @@ export interface BoardNow {
   crashed: boolean;
   fault: Use["fault"];
   absent: Use["absent"];
+  /** Python: the program got to its end. */
+  ended: boolean;
   /** The board never started, because of what is joined to one of its pins. */
   strapped: boolean;
   /** Some pins switch too fast to follow by eye. */

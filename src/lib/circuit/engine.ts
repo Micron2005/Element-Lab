@@ -203,6 +203,8 @@ export interface PartState {
 
 export class Unsettled extends Error {}
 /** More work than was allowed. */
+/** Steps a program may go over before even that is too much. */
+const FAR_OVER = 20000;
 class Exhausted extends Error {}
 
 export class Sim {
@@ -527,7 +529,10 @@ export class Sim {
       while (this.t < until - 1e-12) {
         let goal = until;
         for (const brain of this.brains) goal = Math.min(goal, this.t + (this.brains.length > 1 ? Math.min(1e-4, brain.look) : brain.look));
+        // A program is never cut off in the middle of what it does with a pin: it would do half of it twice.
+        this.inside = true;
         for (const brain of this.brains) brain.run(goal);
+        this.inside = false;
         const stopped = this.brains.find((brain) => brain.stopped);
         if (stopped) {
           if (stopped.time > this.t) this.advance(stopped.time);
@@ -538,13 +543,15 @@ export class Sim {
       }
       return true;
     } catch (error) {
+      this.inside = false;
       if (error instanceof Exhausted) return false;
       throw error;
     }
   }
+  private inside = false;
   private advance(until: number) {
     while (this.t < until - 1e-12) {
-      if (this.left <= 0 || (this.steps % 64 === 0 && Date.now() > this.end)) throw new Exhausted();
+      if (this.left <= (this.inside ? -FAR_OVER : 0) || (this.steps % 64 === 0 && Date.now() > this.end + (this.inside ? 1500 : 0))) throw new Exhausted();
       this.step(until);
       this.each?.(this.fresh);
       this.left -= 1;

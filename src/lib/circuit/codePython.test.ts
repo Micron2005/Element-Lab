@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { programs } from "../code/brains";
+import { brainsFor, programs } from "../code/brains";
 import { example } from "../code/examples";
 import { check } from "../python/check";
 import { look, onBoard, repaired, type Parts } from "./codeTesting";
+import { Sim } from "./engine";
 import { starter } from "./starters";
 import { runTrial } from "./trial";
 import type { Circuit } from "./types";
@@ -92,6 +93,18 @@ describe("what goes wrong in Python is told", { timeout: 60_000 }, () => {
     expect(pwm("s.freq(50)\ns.duty_u16(30000)\n").first).toMatchObject({ id: "code.servoPulse:u.gp16", level: "fail" });
     expect(look(onBoard(`${PIN}from machine import PWM\np = PWM(Pin(15))\np.freq(1000)\np.duty_u16(512)\n`)).ids).toContain("code.dimSmall:u.gp15");
     expect(look(onBoard(`${PIN}from machine import PWM\na = PWM(Pin(14))\na.freq(50)\na.duty_u16(30000)\nb = PWM(Pin(15))\nb.freq(1000)\nb.duty_u16(30000)\n`)).ids).toContain("code.shares:u.gp15");
+  });
+});
+
+describe("a circuit that runs live", { timeout: 30_000 }, () => {
+  it("is worked out a little at a time without doing half a step twice", () => {
+    const circuit = ready(starter("picoLed", "x"));
+    const brains = brainsFor(circuit);
+    const sim = new Sim(circuit, undefined, brains);
+    for (let k = 0; k < 5000 && sim.t < 1; k += 1) sim.run(1, 7);
+    expect(sim.t).toBeCloseTo(1, 6);
+    expect(brains.get("p")!.use).toMatchObject({ fault: null, ended: false });
+    expect(brains.get("p")!.use.loops).toBeGreaterThan(1000);
   });
 });
 
