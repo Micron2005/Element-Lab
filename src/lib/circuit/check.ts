@@ -1,3 +1,4 @@
+import { hasRadio, usesAir } from "../air/room";
 import { chipOf } from "../code/boards";
 import type { PartDef } from "./catalog";
 import type { Node } from "./graph";
@@ -99,6 +100,8 @@ export function checkWiring(circuit: Circuit, graph: Graph = graphOf(circuit)): 
   const fixed = polesOf(graph, undefined, true);
   for (const { part, def, pins } of graph.parts) {
     const joined = pins.filter((pin) => graph.netOf(part.id, pin.id) !== undefined);
+    // Some have no wires at all, and a board with a radio does its work without any.
+    if (!pins.length || (!joined.length && part.code && hasRadio(part) && usesAir(part.code))) continue;
     if (!joined.length) {
       add(`unused:${part.id}`, "warn", "unused", { part: { part: part.id } }, { part: part.id });
       continue;

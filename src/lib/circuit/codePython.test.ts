@@ -66,7 +66,7 @@ describe("what goes wrong in Python is told", { timeout: 60_000 }, () => {
     expect(look(onBoard(`${LED}while True:\n    led.on()\n    led.off()\n    time.sleep(1)\n`)).first).toMatchObject({ id: "code.brief:l", level: "fail" });
   });
   it("what the app cannot follow is the app's limit, not a mistake", () => {
-    for (const [body, id] of [["import rp2\n", "code.absent:u"], ["import picozero\n", "code.absentNeeds:u"]]) {
+    for (const [body, id] of [["import _thread\n", "code.absent:u"], ["import picozero\n", "code.absentNeeds:u"]]) {
       const report = look(onBoard(`${LED}${body}led.on()\n`));
       expect(report.verdict).toBe("unknown");
       expect(report.ids).toContain(id);

@@ -13,7 +13,7 @@ import { FLASH_BYTES, isPython, RAM_BYTES } from "@/lib/code/program";
 import type { Mistake } from "@/lib/code/sketch";
 import { TOOLS_AT, TOOLS_BYTES } from "@/lib/code/tools";
 import { download, fileName } from "@/lib/download";
-import { driverFile, filesFor } from "@/lib/python/copies";
+import { driverFile, filesFor, packagesFor } from "@/lib/python/copies";
 import { Choice } from "../build/fields";
 import { useT } from "../LocaleProvider";
 import CodeEditor, { type EditorHandle, type LineMark } from "./CodeEditor";
@@ -90,6 +90,7 @@ function OneBoard({ circuit, names, readings, code, going, edit, onGoing, onStep
     else setBad("bad");
   }
   const files = useMemo(() => (python ? filesFor(text) : []), [python, text]);
+  const packages = python ? packagesFor(text, part.kind) : [];
   const hard = answer?.mistakes.filter((item) => !item.mild).length ?? 0;
   return (
     <>
@@ -139,6 +140,7 @@ function OneBoard({ circuit, names, readings, code, going, edit, onGoing, onStep
           <div className="code-row">{files.map((name) => <button key={name} type="button" className="button button-secondary" onClick={() => { void driverFile(name).then((text) => download(`${name}.py`, text, "text/plain")); }}>{t("code.files.save", { name: `${name}.py` })}</button>)}</div>
         </div>
       )}
+      {packages.length > 0 && <p className="build-hint">{t("code.packages", { name: packages.join(", ") })}</p>}
       <p className="build-hint">{python ? <>{t("code.real.py")} <a href={`${TOOLS_AT}LIBRARIES.txt`} className="code-licences" target="_blank" rel="noreferrer">{t("code.source")}</a></> : <>{t("code.real")} <a href={`${TOOLS_AT}LICENSES.txt`} className="code-licences" target="_blank" rel="noreferrer">{t("code.source")}</a></>}</p>
     </>
   );

@@ -1,3 +1,4 @@
+import { TEXTS } from "../air/room";
 import { partDef } from "./catalog";
 import type { Circuit, CircuitPart, OwnPart, TestSettings } from "./types";
 
@@ -23,7 +24,9 @@ export function wire(name: string, parts: Record<string, Spec>, nets: string[], 
     parts: Object.entries(parts).map(([id, [kind, set = {}, at = [0, 0], turn = 0]]) => {
       const numbers = Object.entries(set).filter((item): item is [string, number] => typeof item[1] === "number");
       const words = Object.entries(set).filter((item): item is [string, string] => typeof item[1] === "string");
-      return makePart(kind, own, { id, at: [at[0], at[1]], turn, values: Object.fromEntries(numbers), options: Object.fromEntries(words) });
+      const written = (key: string) => TEXTS[kind]?.some((item) => item.key === key) ?? false;
+      const texts = words.filter(([key]) => written(key));
+      return makePart(kind, own, { id, at: [at[0], at[1]], turn, values: Object.fromEntries(numbers), options: Object.fromEntries(words.filter(([key]) => !written(key))), ...(texts.length ? { texts: Object.fromEntries(texts) } : {}) });
     }),
     wires: nets.flatMap((net, n) => net.split(" ").slice(1).map((b, k, all) => ({ id: `w${n}-${k}`, a: k ? all[k - 1] : net.split(" ")[0], b }))),
   };

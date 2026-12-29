@@ -1,6 +1,7 @@
 import type { Limit, Running, Stamps, Thermal, View } from "./engine";
 import { Awake, between, BipolarModel, Coil, halfBridge, hum, Inputs, motor, rate, Reserve, ServoDrive, signals, sink, source, stampDiode, stampFet, stampGivesWay, supply, volts, type Bipolar, type Fet, type Junction, type MotorSpec, type Side } from "./models";
 import { chipOf } from "../code/boards";
+import { AIR, METRES, WALLS } from "./airParts";
 import { LEVELS } from "./modules/levels";
 import { MODULES } from "./modules/parts";
 import { PLAIN_MODULES } from "./modules/plain";
@@ -10,8 +11,8 @@ import { speedControl } from "./esc";
 import { type Moves, stepping } from "./moves";
 import type { CircuitPart, OwnPart, Unit } from "./types";
 
-export type Group = "power" | "basic" | "light" | "switch" | "move" | "drive" | "chip" | "sense" | "module" | "board" | "own";
-export const GROUPS: Group[] = ["power", "basic", "light", "switch", "move", "drive", "chip", "sense", "module", "board", "own"];
+export type Group = "power" | "basic" | "light" | "switch" | "move" | "drive" | "chip" | "sense" | "module" | "board" | "air" | "own";
+export const GROUPS: Group[] = ["power", "basic", "light", "switch", "move", "drive", "chip", "sense", "module", "board", "air", "own"];
 
 /**
  * What a pin is for. The wiring checks use it.
@@ -49,7 +50,7 @@ export interface OptionDef {
 }
 export type Look =
   | "cells" | "coin" | "block" | "pouch" | "usb" | "bench" | "resistor" | "knob" | "cap" | "coil" | "fuse" | "disc" | "diode" | "led" | "to92" | "to220"
-  | "button" | "slide" | "relay" | "module" | "buzzer" | "motor" | "gearmotor" | "servo" | "solenoid" | "stepper" | "chip" | "ldr" | "bead" | "board" | "threeleads" | "swinger" | "rod" | "wire";
+  | "button" | "slide" | "relay" | "module" | "buzzer" | "motor" | "gearmotor" | "servo" | "solenoid" | "stepper" | "chip" | "ldr" | "bead" | "board" | "threeleads" | "swinger" | "rod" | "wire" | "router" | "phone";
 export interface PartDef {
   kind: string;
   group: Group;
@@ -789,8 +790,8 @@ function board(kind: string): PartDef {
   const listens = spec.pins.flatMap((item, k) => (item.role === "in" ? [k] : []));
   return {
     kind, group: "board", look: "board", ports: chip.ports, rail: chip.rail, inside: ["Si", "Cu", "Au"], level: "limits", pins: () => spec.pins, minus: spec.gnd,
-    values: [value("hz", "Hz", 500, 1, 20000, { live: true }), value("duty", "%", 50, 0, 100, { live: true }), value("angle", "°", 90, 0, 180, { live: true })],
-    options: [{ key: "usb", values: ["yes", "no"], live: true }, { key: "by", values: ["hand", "code"] }],
+    values: [value("hz", "Hz", 500, 1, 20000, { live: true }), value("duty", "%", 50, 0, 100, { live: true }), value("angle", "°", 90, 0, 180, { live: true }), ...(uno ? [] : [METRES, WALLS])],
+    options: [{ key: "usb", values: ["yes", "no"], live: true }, { key: "by", values: ["hand", "code"] }, ...(kind === "pico" ? [{ key: "radio", values: ["no", "yes"] }] : [])],
     run: (part) => {
       const coded = part.options.by === "code";
       const numbered = chip.ports.map(at);
@@ -811,6 +812,8 @@ function board(kind: string): PartDef {
       // Without these a supply that is too weak would drop to nothing at once, and it does not.
       const held = Object.entries(spec.holds).map(([id, farads]) => ({ k: at(id), farads, volts: 0 }));
       let now = 0;
+      /** What its radio takes on top of the rest. */
+      let radio = 0;
       const fiveOut = () => five >= 0 && (usb() || (kind === "uno" && by === "feed"));
       const used = (view: View, i: ArrayLike<number>) => {
         const list: Limit[] = [];
@@ -833,7 +836,7 @@ function board(kind: string): PartDef {
           }
           // Everything the board gives out comes in from here.
           const into = by === "five" ? five : by === "three" ? three : feed;
-          if (!usb()) s.g(into, gnd, by ? spec.own / Math.max(1, view.v(into) - view.v(gnd)) : 1e-6);
+          if (!usb()) s.g(into, gnd, by ? (spec.own + radio) / Math.max(1, view.v(into) - view.v(gnd)) : 1e-6);
           if (coded) {
             // The chip and its outputs run on this pin.
             for (let n = 0; n < numbered.length; n += 1) {
@@ -849,7 +852,7 @@ function board(kind: string): PartDef {
               }
             }
             // With nothing coming in, it lives on what is left in the capacitors.
-            if (!usb() && !by) s.g(rail, gnd, spec.own / spec.logic);
+            if (!usb() && !by) s.g(rail, gnd, (spec.own + radio) / spec.logic);
           }
           if (!usb() && !by) return;
           const from = usb() ? gnd : into;
@@ -892,7 +895,7 @@ function board(kind: string): PartDef {
           }
           return soon;
         },
-        ...(coded ? { tell: (states: Uint8Array) => told.set(states) } : {}),
+        ...(coded ? { tell: (states: Uint8Array) => told.set(states), draw: (more: number) => { radio = more; } } : {}),
         heat: () => 0,
         limits: (view, i) => [
           ...supply(view, feed, gnd, spec.feedMax),
@@ -910,7 +913,7 @@ const BOARD: PartDef[] = [
   { ...board("uno"), sheet: { label: "Arduino Uno R3", url: "https://docs.arduino.cc/hardware/uno-rev3/" } },
 ];
 
-export const CATALOG: PartDef[] = [...POWER, ...BASIC, ...LIGHT, ...SWITCHES, ...MOVE, ...DRIVE, ...CHIPS, ...SENSE, ...PLAIN_MODULES, ...MODULES, ...LEVELS, ...BOARD];
+export const CATALOG: PartDef[] = [...POWER, ...BASIC, ...LIGHT, ...SWITCHES, ...MOVE, ...DRIVE, ...CHIPS, ...SENSE, ...PLAIN_MODULES, ...MODULES, ...LEVELS, ...BOARD, ...AIR];
 const byKind = new Map(CATALOG.map((def) => [def.kind, def]));
 
 export function partDef(kind: string, own: readonly OwnPart[] = []): PartDef | undefined {

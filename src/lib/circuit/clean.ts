@@ -1,4 +1,5 @@
 import { cleanBoard, cleanCoil } from "../board/clean";
+import { TEXTS } from "../air/room";
 import { partDef, PIN_MODES } from "./catalog";
 import { newId, startTests } from "./doc";
 import { BEHAVIOURS, OWN, OWN_PINS, OWN_SHAPE } from "./own";
@@ -60,6 +61,9 @@ function cleanPart(raw: Raw, own: OwnPart[], seen: Set<string>): CircuitPart | n
   if (def.group === "board") for (const pin of def.pins(part)) if (pin.role === "both" && options[pin.id] !== undefined) part.options[pin.id] = pick(options[pin.id], PIN_MODES, "read");
   const code = def.ports ? cleanCode(raw.code) : undefined;
   if (code !== undefined) part.code = code;
+  const said = isRaw(raw.texts) ? raw.texts : {};
+  const texts = (TEXTS[raw.kind] ?? []).flatMap(({ key, start, most, lines }) => { const found = lines ? cleanCode(said[key])?.slice(0, most) : typeof said[key] === "string" ? text(said[key], most) : undefined; return found === undefined || found === start ? [] : [[key, found]]; });
+  if (texts.length) part.texts = Object.fromEntries(texts);
   return part;
 }
 

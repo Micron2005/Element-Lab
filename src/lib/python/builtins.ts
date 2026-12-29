@@ -130,9 +130,11 @@ export function install(vm: Vm) {
   /** The only way of writing texts as bytes that the boards know. */
   const utf8 = (v: Value) => { if (v !== undefined && !/^(utf-?8|ascii)$/i.test(text(vm, v))) throw vm.error("LookupError", "unknown encoding"); };
   const negative = (): never => { throw vm.error("ValueError"); };
-  const bytes = kind("bytes", (_, args, kw) => { const [v] = args; return (v === undefined ? new Bytes([]) : typeof v === "string" && !kw.size && args.length < 2 ? encoding() : typeof v === "number" ? (args.length > 1 ? wrongCount() : v < 0 ? negative() : vm.room(v), new Bytes(new Array(v).fill(0))) : v instanceof Arr ? new Bytes(packed(v)) : new Bytes(v instanceof Bytes ? v.d.slice() : typeof v === "string" ? toBytes(vm, v) : vm.list(v).map((n) => byte(n)))); });
+  /** Such as a UUID, which is one of a kind and a row of bytes too. */
+  const insides = (v: Value) => (v instanceof Thing && v.data instanceof Bytes ? v.data : v);
+  const bytes = kind("bytes", (_, args, kw) => { const v = insides(args[0]); return (v === undefined ? new Bytes([]) : typeof v === "string" && !kw.size && args.length < 2 ? encoding() : typeof v === "number" ? (args.length > 1 ? wrongCount() : v < 0 ? negative() : vm.room(v), new Bytes(new Array(v).fill(0))) : v instanceof Arr ? new Bytes(packed(v)) : new Bytes(v instanceof Bytes ? v.d.slice() : typeof v === "string" ? toBytes(vm, v) : vm.list(v).map((n) => byte(n)))); });
   const byte = (v: Value) => { const n = vm.int(v); if (n < 0 || n > 255) throw vm.error("ValueError", "bytes value out of range"); return n; };
-  const bytearray = kind("bytearray", (_, args, kw) => { const [v] = args; const plain = v !== undefined && v !== null && typeof v === "object" && !(v instanceof Bytes) && !(v instanceof Arr); return new Bytes(plain ? vm.list(v).map((n) => vm.int(n) & 255) : (bytes.make!(vm, args, kw) as Bytes).d.slice(), true); });
+  const bytearray = kind("bytearray", (_, args, kw) => { const v = insides(args[0]); const plain = v !== undefined && v !== null && typeof v === "object" && !(v instanceof Bytes) && !(v instanceof Arr); return new Bytes(plain ? vm.list(v).map((n) => vm.int(n) & 255) : (bytes.make!(vm, args, kw) as Bytes).d.slice(), true); });
   /** Texts and bytes know the same tricks. Bytes are worked on as text, one letter for each. */
   const both = (name: string, least: number, most: number, f: S) => {
     method(str, name, least, most, (self: string, args, kw) => f(self, args, kw));

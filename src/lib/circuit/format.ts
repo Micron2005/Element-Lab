@@ -24,7 +24,7 @@ export function showAmount(n: number, unit: Unit, locale: string): string {
 
 /** What each part is called: its own name or its kind, numbered when there is more than one. */
 export function partNames(circuit: Circuit, t: Translate): Map<string, string> {
-  const plain = (part: CircuitPart) => part.name.trim() || (part.kind.startsWith("own:") ? circuit.own.find((own) => `own:${own.id}` === part.kind)?.name ?? t("circuit.part.own") : t(`circuit.part.${part.kind}`));
+  const plain = (part: CircuitPart) => part.name.trim() || (part.kind.startsWith("own:") ? circuit.own.find((own) => `own:${own.id}` === part.kind)?.name ?? t("circuit.part.own") : t(`circuit.part.${part.kind === "pico" && part.options.radio === "yes" ? "picoW" : part.kind}`));
   const names = circuit.parts.map(plain);
   return new Map(circuit.parts.map((part, k) => {
     const same = names.filter((name) => name === names[k]).length;

@@ -1,5 +1,6 @@
 import { chipOf, langOf, pinId } from "../code/boards";
 import { pinsOf, programOf } from "../code/brains";
+import { hasRadio } from "../air/room";
 import { isPython } from "../code/program";
 import { ranAll } from "../code/uno";
 import { everyLine } from "../python/check";
@@ -111,7 +112,10 @@ export function codeTrouble(graph: Graph, all: Board[], idle: boolean): Finding[
     const absent = uses.find((use) => use.absent)?.absent;
     if (absent) add(absent.needs ? "absentNeeds" : "absent", "unknown", { what: absent.what, line: line(absent.line) });
     const fault = (uses.find((use) => use.fault?.stopped) ?? uses.find((use) => use.fault))?.fault;
-    if (fault) add(!fault.stopped ? "faultBetween" : FAULTS.has(fault.kind) ? `fault.${fault.kind}` : "fault", "fail", { line: line(fault.line), words: fault.words });
+    // A plain Pico has no radio, and so nothing to import for it.
+    const radio = fault && part.kind === "pico" && !hasRadio(part) && /no module named '(?:u?(?:network|socket|bluetooth|requests|ssl)|aioble|ntptime|umqtt[\w.]*)'/.test(fault.words);
+    if (radio) add("noRadio", "fail", {}, { text: msg("circuit.air.noRadio", { board: { part: part.id }, line: line(fault.line) }) });
+    else if (fault) add(!fault.stopped ? "faultBetween" : FAULTS.has(fault.kind) ? `fault.${fault.kind}` : "fault", "fail", { line: line(fault.line), words: fault.words });
     const shared = uses.find((use) => use.shares)?.shares;
     if (shared) add("shares", "warn", { pin: ref(part, shared.a), to: ref(part, shared.b), now: amount(shared.hz, "Hz"), line: line(shared.line) }, { pin: pinName(shared.b) });
     const twins = uses.find((use) => use.twins)?.twins;

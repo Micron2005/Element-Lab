@@ -137,6 +137,8 @@ export interface Running {
   change?: () => void;
   /** What a program makes each of a board's pins do. */
   tell?: (states: Uint8Array) => void;
+  /** What it takes on top of the rest, in amps. */
+  draw?: (amps: number) => void;
 }
 
 /** A program that runs on one of the parts, and works with the circuit through the pins of that part. */
@@ -161,6 +163,8 @@ export interface BrainHost {
   tell: (states: Uint8Array) => void;
   /** What shares the wire of this pin, also what listens beyond a resistor on it. */
   near: (pin: number) => Near[];
+  /** What the chip takes on top of the rest, in amps, as a radio does. */
+  draw?: (amps: number) => void;
 }
 
 /** How a part warms up. Above `max` it stops working. */
@@ -292,6 +296,7 @@ export class Sim {
         this.dt = 1e-6;
       },
       near: (n) => this.near(item, at[n], ground),
+      draw: (amps) => { this.each?.(true); item.run.draw?.(amps); this.fresh = true; this.dt = 1e-6; },
     });
   }
   private near(from: Held, pin: number, ground: number): Near[] {

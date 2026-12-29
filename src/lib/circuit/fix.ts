@@ -1,3 +1,4 @@
+import { textOf } from "../air/room";
 import { chipOf } from "../code/boards";
 import { partDef } from "./catalog";
 import { bothWays as turnsRound, partnerOf, polesOf } from "./check";
@@ -120,6 +121,22 @@ function crossed(circuit: Circuit, before: TestReport, end: number, each: number
 }
 
 /** Things that might help with one finding. None is offered before it has been tried. */
+/** The name and password that a program gives for a network it joins, or for the one it makes. Null when they are not written there in plain letters. */
+export function networkIn(code: string, own = false): { ssid: string; password: string } | null {
+  const plain = code.replace(/^[ \t]*#[^\n]*/gm, "");
+  const words = new Map([...plain.matchAll(/^[ \t]*(\w+)[ \t]*=[ \t]*b?(["'])([^"'\n]*)\2/gm)].map((m) => [m[1], m[3]]));
+  const said = (v: string | undefined) => { const text = v?.trim() ?? ""; return /^b?(["']).*\1$/.test(text) ? text.replace(/^b/, "").slice(1, -1) : words.get(text); };
+  if (own) {
+    const pick = (names: string) => said(new RegExp(`\\b(?:${names})\\s*=\\s*(b?"[^"\\n]*"|b?'[^'\\n]*'|\\w+)\\s*[,)]`).exec(plain)?.[1]);
+    const ssid = pick("essid|ssid");
+    return ssid ? { ssid, password: pick("password|key") ?? "" } : null;
+  }
+  const call = /\.connect\(\s*(b?"[^"\n]*"|b?'[^'\n]*'|\w+)\s*(?:,\s*(?:key\s*=\s*|password\s*=\s*)?(b?"[^"\n]*"|b?'[^'\n]*'|\w+))?\s*\)/.exec(plain);
+  const ssid = said(call?.[1]);
+  return ssid ? { ssid, password: said(call?.[2]) ?? "" } : null;
+}
+const setTexts = (circuit: Circuit, id: string, texts: Record<string, string>): Circuit => ({ ...circuit, parts: circuit.parts.map((part) => (part.id === id ? { ...part, texts: { ...part.texts, ...texts } } : part)) });
+
 function drafts(circuit: Circuit, finding: Finding): Draft[] {
   const graph = graphOf(circuit);
   const part = circuit.parts.find((item) => item.id === finding.part);
@@ -132,6 +149,24 @@ function drafts(circuit: Circuit, finding: Finding): Draft[] {
   const sources = supplies(graph);
   const plusRef = (() => { const from = sources.find((item) => item.plus !== undefined); return from ? `${from.part.id}.plus` : null; })();
   const minusRef = sources.length ? `${sources[0].part.id}.${partDef(sources[0].part.kind)!.minus}` : null;
+  if (part && what === "code.noRadio") say("radio", me, setPart(circuit, part.id, {}, { radio: "yes" }));
+  if (part && what.startsWith("air.")) {
+    const wants = networkIn(part.code ?? "");
+    const routers = circuit.parts.filter((item) => item.kind === "router");
+    const named = routers.find((item) => textOf(item, "ssid") === wants?.ssid) ?? routers[0];
+    const at: Record<string, Ref> = named ? { part: { part: named.id } } : {};
+    if (what === "air.noNet" && wants && !routers.length) say("router", { name: wants.ssid }, add(circuit, "router", part.id, { texts: { ssid: wants.ssid, password: wants.password } })[0]);
+    if ((what === "air.noNet" || what === "air.key") && wants && named) say("sameNet", at, setTexts(circuit, named.id, { ssid: wants.ssid, password: wants.password }));
+    if (what === "air.band" && named) say("bands", at, setPart(circuit, named.id, {}, { band: "both" }));
+    if (what === "air.noInternet" && named) say("internet", at, setPart(circuit, named.id, {}, { internet: "yes" }));
+    if (what === "air.far") for (const item of [named, part]) if (item && ((item.values.metres ?? 0) > 5 || (item.values.walls ?? 0) > 0)) say("closer", { part: { part: item.id } }, setPart(circuit, item.id, { metres: 3, walls: 0 }));
+    if (what === "air.noPhone") say("phone", {}, add(circuit, "phone", part.id)[0]);
+    const phone = circuit.parts.find((item) => item.kind === "phone");
+    if (what === "air.phoneAway" && phone) {
+      const own = networkIn(part.code ?? "", true);
+      say("phoneNet", { part: { part: phone.id } }, setTexts(circuit, phone.id, !wants && own ? own : { ssid: "", password: "" }));
+    }
+  }
   const overloaded = what === "limit" || what === "broke" || what === "burnt";
 
   const stronger = () => {
@@ -415,7 +450,7 @@ function drafts(circuit: Circuit, finding: Finding): Draft[] {
 }
 
 /** The same for two circuits that are joined up alike, whichever end each wire starts from. */
-const alike = (circuit: Circuit) => JSON.stringify([circuit.parts.map((part) => [part.id, part.kind, part.values, part.options]), circuit.wires.map((wire) => [wire.a, wire.b].sort().join()).sort()]);
+const alike = (circuit: Circuit) => JSON.stringify([circuit.parts.map((part) => [part.id, part.kind, part.values, part.options, part.texts]), circuit.wires.map((wire) => [wire.a, wire.b].sort().join()).sort()]);
 
 function once(fixes: Fix[]): Fix[] {
   const seen = new Set<string>();
@@ -441,7 +476,9 @@ export function findFixes(circuit: Circuit, test: TestId, before: TestReport, mi
   // Taking the power away helps against heat as well, but then nothing works any more.
   const worked = test === "work" || runTest(circuit, "work", Math.min(end, Date.now() + 3000), false).findings.filter((item) => item.id.startsWith("works:")).map((item) => item.id);
   for (const finding of before.findings) {
-    if (finding.level !== "fail" && finding.level !== "warn") continue;
+    // What nobody can tell for want of a phone is a thing to put right as well.
+    const staged = /^(code\.noRadio|air\.)/.test(finding.id);
+    if (finding.level !== "fail" && finding.level !== "warn" && !staged) continue;
     let kept = 0;
     let bestLeft = Infinity;
     let bestWarns = Infinity;
@@ -449,7 +486,7 @@ export function findFixes(circuit: Circuit, test: TestId, before: TestReport, mi
       if (Date.now() > end) return { fixes: best(), ranOut: true };
       if (!fits(next) || (key === "swapSupply" && solved)) continue;
       const after = runTest(next, test, Math.min(end, Date.now() + Math.max(2000, 10 * usual)));
-      if (after.blame === "fault" || after.blame === "limit") continue;
+      if (after.blame === "fault" || (after.blame === "limit" && !staged)) continue;
       const left = fails(after);
       // A fuse that lets more through than the rest can take protects nothing.
       if (key === "biggerFuse" && left.some((item) => /^(limit|broke):/.test(item.id))) continue;
@@ -459,9 +496,9 @@ export function findFixes(circuit: Circuit, test: TestId, before: TestReport, mi
       // Unless something runs for the first time because of it: only then can be seen that it gets too much, which is the next thing to put right.
       const wakes = after.findings.some((item) => item.id.startsWith("works:") && !ran.has(item.id));
       const fresh = left.filter((item) => !old.has(item.id));
-      if (after.findings.some((item) => item.id === finding.id && (item.level === "fail" || finding.level === "warn")) || (fresh.length > 0 && !((wakes || /Turned:/.test(finding.id)) && fresh.every((item) => item.id.startsWith("limit:"))))) continue;
+      if (after.findings.some((item) => item.id === finding.id && (item.level === "fail" || finding.level !== "fail")) || (fresh.length > 0 && !((wakes || /Turned:/.test(finding.id)) && fresh.every((item) => item.id.startsWith("limit:"))) && !(staged && fresh.every((item) => item.id.startsWith("air."))))) continue;
       if (key === "swapSupply" && (left.length || after.findings.some((item) => item.level === "warn" && !before.findings.some((other) => other.id === item.id)))) continue;
-      if (finding.level === "fail" && left.length >= old.size && !wakes && !/Turned:/.test(finding.id)) continue;
+      if (finding.level === "fail" && left.length >= old.size && !wakes && !staged && !/Turned:/.test(finding.id)) continue;
       if (worked !== true && (worked.length || key === "cut")) {
         const works = runTest(next, "work", Math.min(end, Date.now() + Math.max(2000, 10 * usual)), false).findings;
         if (!worked.every((id) => works.some((item) => item.id === id)) || !works.some((item) => item.id.startsWith("works:"))) continue;

@@ -5,6 +5,7 @@ import { build } from "../code/testing";
 import { en } from "../i18n/en";
 import { es } from "../i18n/es";
 import { check } from "../python/check";
+import { makePart } from "../circuit/doc";
 import type { Shaft } from "../circuit/engine";
 import { Arm } from "./arm";
 import { ideas } from "./better";
@@ -42,6 +43,16 @@ describe("robots that work", () => {
     expect(fromFile(toFile(robot))).toEqual(robot);
   }, 90_000);
 });
+
+it("a robot joins the Wi-Fi of a router and then drives", async () => {
+  const plain = exampleOf("ramp", "x");
+  const circuit = plain.circuit!;
+  const joins = `import network\nwlan = network.WLAN(network.STA_IF)\nwlan.active(True)\nwlan.connect("Home", "sunflower7")\nwhile not wlan.isconnected():\n    sleep_ms(100)\nprint(wlan.ifconfig()[0])\n`;
+  const robot = await load({ ...plain, circuit: { ...circuit, parts: [...circuit.parts.map((part) => (part.code ? { ...part, options: { ...part.options, radio: "yes" }, code: part.code.replace("\ndrive(100, 100)", `\n${joins}drive(100, 100)`) } : part)), makePart("router")] } });
+  const { out, report } = run(robot);
+  expect(out.said.map((item) => item.text).join("")).toContain("192.168.1.20");
+  expect(report.verdict).toBe("pass");
+}, 90_000);
 
 describe("robots that fail say why, and a change that is offered helps", () => {
   const ramp = async (change: (robot: Robot) => Robot) => change(await load(exampleOf("ramp", "ramp")));

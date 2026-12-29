@@ -337,7 +337,19 @@ class Reader {
     this.want("in", "needIn");
     const of = this.many();
     const body = this.block("for");
-    return { t: "for", line, col, to, of, body, other: this.other(), async: later };
+    if (later) return this.asking({ line, col }, to, of, body);
+    return { t: "for", line, col, to, of, body, other: this.other(), async: false };
+  }
+  /** "async for" is short for asking the next one each time and waiting for it, until there is none. */
+  private asking(at: { line: number; col: number }, to: Expr, of: Expr, body: Stmt[]): Stmt {
+    const name = (id: string): Expr => ({ t: "name", ...at, id });
+    const [source, more] = [`.of${at.line}.${at.col}`, `.more${at.line}.${at.col}`];
+    const ask = (from: Expr, f: string): Expr => ({ t: "call", ...at, f: { t: "attr", ...at, of: from, name: f }, args: [] });
+    const set = (id: string, e: Expr): Stmt => ({ t: "assign", ...at, to: [name(id)], e });
+    const yes = (v: boolean): Expr => ({ t: "const", ...at, v });
+    const next: Stmt = { t: "assign", ...at, to: [to], e: { t: "await", ...at, e: ask(name(source), "__anext__") } };
+    return { t: "ifs", ...at, test: yes(true), other: [], body: [set(source, ask(of, "__aiter__")), set(more, yes(true)),
+      { t: "while", ...at, test: name(more), other: this.other(), body: [{ t: "try", ...at, body: [next], excepts: [{ type: name("StopAsyncIteration"), as: "", body: [set(more, yes(false))], line: at.line }], other: body, last: [] }] }] };
   }
   private targets(): Expr {
     const { line, col } = this.now;

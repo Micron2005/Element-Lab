@@ -13,6 +13,8 @@ export function runPlain(code: string, { single = false, seconds = 20 } = {}): s
   let vm: Vm;
   try {
     vm = new Vm(compile(parse(code)), { slow: 1, single, heap: 180_000, deepest: 100, say: (text) => { out += text; }, module: (at, name) => {
+      // Streams of asyncio look at sockets, and there are none here.
+      if (name === "_net") { const net = new Mod("_net"); net.d.set("readable", fn("readable", 1, 1, () => false)); return net; }
       if (name !== "time") return plainModule(at, name, "test");
       const mod = new Mod("time");
       const wait = (by: number) => fn("sleep", 1, 1, (_, [v]) => { at.time += Math.max(0, at.float(v)) * by; return null; });

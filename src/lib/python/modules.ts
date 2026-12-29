@@ -1,5 +1,6 @@
 import { fn, lazy, missing, packed, read, toInt } from "./builtins";
 import { compile, type Made } from "./compile";
+import { STREAMS } from "./netSources";
 import { parse } from "./parse";
 import { Arr, Bound, Bytes, Builtin, Cls, Dict, Flt, Func, List, Mod, Obj, STOP, Thing, Tuple, type Value } from "./values";
 import { DRIVERS } from "./drivers";
@@ -527,7 +528,7 @@ const drivers = new Map<string, Made>();
 
 /** Real boards have these. Here there is nothing for them to talk to, or no way yet to run them. */
 const FROM_LIB = ["logging", "threading", "functools", "itertools", "datetime", "copy", "base64", "string", "operator", "types", "abc", "bisect", "contextlib", "textwrap", "traceback", "inspect", "pprint", "pathlib", "unittest", "keyword", "hmac", "html", "stat", "shutil", "tempfile", "fnmatch", "locale", "pickle", "warnings", "zlib", "gzip", "ulab", "lcd", "servo", "hcsr04", "dht11"];
-const ABSENT = new Set(["network", "socket", "usocket", "urequests", "requests", "bluetooth", "ubluetooth", "aioble", "espnow", "rp2", "_thread", "esp", "esp32", "ssl", "ussl", "umqtt", "umqtt.simple", "webrepl", "ntptime", "apa106", "uctypes", "cryptolib", "hashlib", "uhashlib", "deflate", "picozero", "mip", "btree", "io", "uio", "cmath", "ucmath", "platform", "marshal", "tls", "lwip", ...FROM_LIB]);
+const ABSENT = new Set(["network", "socket", "usocket", "urequests", "requests", "bluetooth", "ubluetooth", "aioble", "espnow", "_thread", "esp32", "ssl", "ussl", "umqtt", "umqtt.simple", "webrepl", "ntptime", "apa106", "uctypes", "cryptolib", "hashlib", "uhashlib", "deflate", "picozero", "mip", "btree", "io", "uio", "cmath", "ucmath", "platform", "marshal", "tls", "lwip", ...FROM_LIB]);
 /** Of those, what is no part of MicroPython itself: on a real board it has to be put there first. */
 const EXTRA = new Set(["urequests", "requests", "aioble", "umqtt", "umqtt.simple", "picozero", ...FROM_LIB]);
 export const absent = (name: string) => ABSENT.has(name);
@@ -541,7 +542,7 @@ export function plainModule(vm: Vm, path: string, machine: string): Mod | null {
     if (!drivers.has(path)) drivers.set(path, compile(parse(DRIVERS[path].code), path));
     return vm.written(path, drivers.get(path)!);
   }
-  if (name === "asyncio") return vm.written(name, (asyncio ??= compile(parse(ASYNCIO), "asyncio")));
+  if (name === "asyncio") return vm.written(name, (asyncio ??= compile(parse(ASYNCIO + STREAMS), "asyncio")));
   if (name === "sys") sys(vm, mod, machine);
   else if (name === "os") {
     mod.d.set("uname", fn("uname", 0, 0, () => { const t = new Tuple([machine.includes("ESP32") ? "esp32" : "rp2", machine.includes("ESP32") ? "esp32" : "rp2", "1.29.0", "v1.29.0", machine]); t.names = ["sysname", "nodename", "release", "version", "machine"]; t.cls = new Cls("uname", [vm.kinds.tuple]); return t; }));

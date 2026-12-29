@@ -60,6 +60,10 @@ Circuit test failed
 
 const STATIC_ALLOWLIST = new Set(`
 123A456B789C*0#D
+UART RX
+UART TX
+essid|ssid
+password|key
 SCIENCE LAB
 SD card (SPI)
 GPRMC,,A,,,,,,,A
@@ -340,6 +344,9 @@ function scanI18n({ root = DEFAULT_ROOT } = {}) {
     // The Arduino code written for a motor. Its comments come in both languages from the same place.
     relativePath !== "src/lib/circuit/fromMotion.ts" &&
     relativePath !== "src/lib/circuit/modules/demos.ts" &&
+    relativePath !== "src/lib/circuit/airDemos.ts" &&
+    // What boards, browsers and sites say to each other, word for word.
+    !relativePath.startsWith("src/lib/air/") &&
     // Names from shops and the language of machines.
     !/^src\/lib\/board\/(footprints|gerber|makers|read|zip)\.ts$/.test(relativePath),
   );

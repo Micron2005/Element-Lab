@@ -10,6 +10,7 @@ import { brokeText } from "@/lib/circuit/limits";
 import { arrange, freeSpot, roomOf } from "@/lib/circuit/layout";
 import { makeCircuit, type Plan } from "@/lib/circuit/make";
 import { demo, DEMOS, type DemoBoard } from "@/lib/circuit/modules/demos";
+import { AIR_DEMOS, airDemo } from "@/lib/circuit/airDemos";
 import { starter, STARTERS } from "@/lib/circuit/starters";
 import { CIRCUIT_KEY, CIRCUIT_OPEN_KEY, circuits } from "@/lib/circuit/store";
 import type { Circuit, CircuitPart, Msg, OwnPart, TestId } from "@/lib/circuit/types";
@@ -28,6 +29,7 @@ import ShareButton from "../ShareButton";
 import ToRobot from "./ToRobot";
 import BoardDesk from "./board/BoardDesk";
 import CircuitTests from "./CircuitTests";
+import AirPanel from "./AirPanel";
 import CodePanel from "./CodePanel";
 import CircuitView, { type Chosen } from "./CircuitView";
 import { OptionField, Slider } from "./fields";
@@ -102,7 +104,7 @@ export default function CircuitDesk() {
   const code = useCode(useCallback(() => live.current(), []));
   const loaded = useMemo(() => asLoaded(circuit, code.loaded), [circuit, code.loaded]);
   const running = useMemo(() => (pressed.size ? { ...loaded, parts: loaded.parts.map((part) => (pressed.has(part.id) ? { ...part, options: { ...part.options, closed: "yes" } } : part)) } : loaded), [loaded, pressed]);
-  const { readings, restart, step, type, clear } = useLive(running, going, slower, code.programs);
+  const { readings, restart, step, type, clear, air } = useLive(running, going, slower, code.programs);
   useEffect(() => { live.current = () => { restart(); setGoing(true); }; }, [restart]);
   const { empty } = code;
 
@@ -258,6 +260,11 @@ export default function CircuitDesk() {
           <ul className="build-picker">
             {STARTERS.map((id) => <li key={id}><button type="button" onClick={() => openCircuit(starter(id, t(`circuit.starter.${id}`), locale))}><strong>{t(`circuit.starter.${id}`)}</strong><span>{t(`circuit.starter.${id}.copy`)}</span></button></li>)}
           </ul>
+          <h3>{t("circuit.start.air")}</h3>
+          <p className="build-hint">{t("circuit.start.air.copy")}</p>
+          <ul className="build-picker">
+            {AIR_DEMOS.map((id) => <li key={id}><button type="button" onClick={() => openCircuit(airDemo(id, t(`circuit.starter.${id}`), locale))}><strong>{t(`circuit.starter.${id}`)}</strong><span>{t(`circuit.starter.${id}.copy`)}</span></button></li>)}
+          </ul>
           <h3>{t("circuit.start.modules")}</h3>
           <p className="build-hint">{t("circuit.start.modules.copy")}</p>
           <DemoPick onOpen={openDemo} />
@@ -309,6 +316,7 @@ export default function CircuitDesk() {
                 <PartPanel circuit={circuit} names={names} readings={readings} chosen={chosen} edit={edit} onChoose={setChosen} onJoin={join} onDelete={remove} onCopy={copy} onOwn={setOwning} onDemo={openDemo} />
               </div>
               <CodePanel circuit={circuit} names={names} readings={readings} code={code} going={going} chosen={chosen && "part" in chosen ? chosen.part : null} edit={edit} onGoing={setGoing} onStep={step} onType={type} onClear={clear} />
+              <AirPanel circuit={circuit} names={names} readings={readings} edit={edit} onAir={air} onChoose={(id) => setChosen({ part: id })} />
               {circuit.parts.length > 0 && <CircuitTests circuit={loaded} programs={code.programs} test={test} onTest={setTest} say={say} edit={edit} onFault={setFault} onShow={(what) => { setChosen(what); document.querySelector(".circuit-view")?.scrollIntoView({ block: "center" }); }} onFix={(fix) => edit((now) => takeFix(now, fix.circuit))} />}
             </>
           )}

@@ -87,7 +87,8 @@ export function lay(circuit: Circuit, board: Board): Laid {
     items.push(item);
     return item;
   };
-  for (const part of circuit.parts) if (partDef(part.kind, circuit.own) && (!board.only || board.only === part.id)) add(part.id, (foot) => letterOf(part, foot), feetOf(part, circuit.own, board.style), { part });
+  // A router or a phone has no pins, so it is never on a board.
+  for (const part of circuit.parts) if (partDef(part.kind, circuit.own)?.pins(part).length && (!board.only || board.only === part.id)) add(part.id, (foot) => letterOf(part, foot), feetOf(part, circuit.own, board.style), { part });
   for (const chip of [...items]) for (const plain of chip.foot.needs ?? []) {
     const id = helperId(chip.id, plain.id);
     // A capacitor that is rated too low bursts, so the list says how many volts it has to stand.

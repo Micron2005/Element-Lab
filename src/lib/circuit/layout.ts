@@ -30,6 +30,8 @@ const SIZES: Record<string, (part: CircuitPart) => [number, number]> = {
 /** Body and pins of a part before it is turned. */
 export function shapeOf(def: PartDef, part: CircuitPart): Shape {
   const ids = def.pins(part).map((pin) => pin.id);
+  if (def.kind === "router") return { w: 8, h: 6, pins: {} };
+  if (def.kind === "phone") return { w: 6, h: 9, pins: {} };
   if (def.group === "power") return { w: 8, h: 4, pins: column(ids, 5, "right", -1) };
   if (SIZES[def.kind]) { const [w, h] = SIZES[def.kind](part); return { w, h, pins: row(ids, h / 2 + 1, "bottom") }; }
   if (def.kind === "relayBoard") return { w: 8, h: 6, pins: { ...column(["vcc", "gnd", "in"], -5, "left", -2), ...column(["no", "com", "nc"], 5, "right", -2) } };

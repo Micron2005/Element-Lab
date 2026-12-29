@@ -1,5 +1,8 @@
 import { hum } from "../circuit/models";
 import type { Brain, BrainHost } from "../circuit/engine";
+import { Ble } from "./ble";
+import { EspNow } from "./espnow";
+import { netModule, socketReady, Wifi, type OnAir, type Wireless } from "./net";
 import { Links } from "../circuit/modules/links";
 import { chipOf, type Chip } from "../code/boards";
 import { HIGH, LOW, newUse, type PinUse, PULLS, PULLS_DOWN, READS, type Use } from "../code/use";
@@ -9,7 +12,7 @@ import { compile, type Made } from "./compile";
 import { Files, Flash } from "./files";
 import { plainModule } from "./modules";
 import { parse } from "./parse";
-import { Bytes, Cls, Flt, List, Mod, type Obj, Thing, Tuple, type Value } from "./values";
+import { Bytes, Cls, List, Mod, type Obj, Thing, Tuple, type Value } from "./values";
 import { Halt, Vm } from "./vm";
 
 /**
@@ -43,6 +46,10 @@ const KINDS: Record<string, Kind> = {
   pico: { name: "Raspberry Pi Pico with RP2040", boot: 0.15, least: 2.6, hz: 125e6, slow: 1, heap: 190_000, deepest: 40, sure: [0.24, 0.61], turns: [0.4, 0.52], asleep: () => PULLS_DOWN, epoch: Date.UTC(1970, 0, 1), began: Date.UTC(2021, 0, 1) },
   esp32: { name: "Generic ESP32 module with ESP32", boot: 0.35, least: 2.43, hz: 160e6, slow: 0.8, heap: 160_000, deepest: 70, sure: [0.25, 0.75], turns: [0.43, 0.54], asleep: (n) => PULLED[n] ?? READS, epoch: Date.UTC(2000, 0, 1), began: Date.UTC(2000, 0, 1) },
 };
+/** What only a board with a radio knows. */
+const AIR_ONLY = new Set(["network", "socket", "usocket", "requests", "urequests", "bluetooth", "ubluetooth", "aioble", "ntptime", "ssl", "ussl", "tls", "lwip", "umqtt", "umqtt.simple", "umqtt.robust", "webrepl"]);
+/** Pins of the ESP32 that are read with its second converter. */
+const SECOND = new Set([0, 2, 4, 12, 13, 14, 15, 25, 26, 27]);
 const [FINE, COARSE] = [2e-6, 1e-4];
 /** What time.ticks_ms counts up to before it starts over. */
 const TICKS = 2 ** 30;
@@ -86,7 +93,7 @@ export class Micro implements Brain {
   private slices = new Map<number, Slice>();
   private events = new Map<unknown, { at: number; go: (at: number) => void }>();
   /** Functions of the program that wait for their turn. */
-  private due: { f: Value; v: Value }[] = [];
+  private due: { f: Value; v: Value; /** What it is called with after that. */ more?: Value[] }[] = [];
   private masked = false;
   private links!: Links;
   /** Pins on wires that are followed edge by edge, and how each was when last looked at for a function of the program. */
@@ -114,7 +121,8 @@ export class Micro implements Brain {
   readonly use: Use;
   readonly start: number;
 
-  constructor(kind: string, code: string) {
+  /** `wireless` is there on a board with a radio. */
+  constructor(kind: string, code: string, private readonly wireless?: Wireless & { tick: (now: number) => void }) {
     this.chip = chipOf(kind);
     this.kind = KINDS[kind];
     this.start = this.kind.boot;
@@ -146,6 +154,7 @@ export class Micro implements Brain {
     const flash = (this.flash ??= new Flash(kind === KINDS.pico ? 868_352 : 2_097_152, (seconds) => { this.vm.time += seconds; }));
     const vm: Vm = new Vm(this.made, { slow: kind.slow, single: true, heap: kind.heap, deepest: kind.deepest, say: (text) => this.tell(text), module: (_, name) => this.module(name), copied: (name) => use.copies.add(name), files: () => files }, install);
     this.vm = vm;
+    this.goOnAir(vm);
     const files = new Files(vm, flash);
     vm.builtins.set("open", files.open());
     vm.time = was;
@@ -169,6 +178,45 @@ export class Micro implements Brain {
     const type = (name: string, f: Parameters<typeof fn>[3], cost?: number) => vm.builtins.set(name, fn(name, 0, 1, f, cost));
     type("input", (_, [prompt]) => { if (prompt !== undefined) this.tell(vm.str(prompt)); return this.waitLine((line) => line.replace(/\n$/, ""), true); });
   }
+
+  private wifi: Wifi | null = null;
+  private blue: Ble | null = null;
+  private espNow: EspNow | null = null;
+  private onAir: OnAir | null = null;
+  /** What its radio takes: all the time, and while it sends. */
+  private takes = 0;
+  private burst = 0;
+  private goOnAir(vm: Vm) {
+    const { wireless } = this;
+    if (!wireless) return;
+    this.wifi?.end();
+    this.blue?.end();
+    this.espNow?.end();
+    [this.takes, this.burst] = [0, 0];
+    const mine = () => this.vm === vm;
+    this.onAir = {
+      ...wireless, vm, esp: this.kind === KINDS.esp32, line: () => this.use.line,
+      draw: (amps, seconds) => {
+        if (!mine()) return;
+        if (seconds === undefined) { if (amps === this.takes) return; this.takes = amps; } else if (this.burst) return; else this.burst = amps;
+        this.host.catchUp(vm.time);
+        this.host.draw?.(this.takes + this.burst);
+        if (seconds !== undefined) this.set("burst", vm.time + seconds, (at) => {
+          this.host.catchUp(at);
+          // This is when a weak supply gives in: for a moment only, and long enough for the board to start over.
+          if (this.host.supply() < this.kind.least) this.sagged = true;
+          this.burst = 0;
+          this.host.draw?.(this.takes);
+        });
+      },
+      at: (key, when, go) => { if (mine()) this.set(key, when, go); },
+      soon: (f, v, ...more) => { if (mine()) { this.due.push({ f, v, more }); this.plan(); } },
+    };
+    this.wifi = new Wifi(this.onAir);
+    this.blue = new Ble(this.onAir);
+    this.espNow = null;
+  }
+  private sagged = false;
 
   join(host: BrainHost) {
     this.host = host;
@@ -277,6 +325,8 @@ export class Micro implements Brain {
       if (n < 0 || (n >= ports.length && gpio[n] !== 25)) throw vm.error("ValueError", `unknown named pin "${v}"`);
       return n;
     }
+    // On a Pico W this one leads to the radio chip, and the light hangs on that chip instead.
+    if (pico && this.wireless && Number(v) === 25) { this.wireless.air.blame(this.wireless.radio.id, "light25", "25", this.use.line); return gpio.indexOf(24); }
     const n = typeof v === "number" || typeof v === "boolean" ? gpio.indexOf(Number(v)) : -1;
     if (n < 0) throw vm.error("ValueError", "invalid pin");
     return n;
@@ -311,8 +361,8 @@ export class Micro implements Brain {
     }
     // One at a time, as on the board: the next waits until the one before is through.
     if (this.due.length && !this.masked && !vm.frames.some((frame) => frame.how === "drop")) {
-      const { f, v } = this.due.shift()!;
-      vm.interrupt(f, [v]);
+      const { f, v, more = [] } = this.due.shift()!;
+      vm.interrupt(f, [v, ...more]);
     }
     this.plan();
   }
@@ -336,7 +386,9 @@ export class Micro implements Brain {
   // ---- Running ----
   run(until: number) {
     const { use, kind } = this;
-    this.supply = this.host.supply();
+    this.supply = this.sagged ? 0 : this.host.supply();
+    this.sagged = false;
+    this.wireless?.tick(this.host.now());
     if (this.supply < kind.least) {
       if (this.powered) { use.dips += 1; this.cause = 1; this.kept = []; this.reset(until); }
       this.powered = false;
@@ -435,8 +487,18 @@ export class Micro implements Brain {
     if (name === "machine" || name === "umachine") return this.machine();
     if (name === "time" || name === "utime") return this.timing();
     if (name === "select" || name === "uselect") return this.select();
+    if (name === "rp2" || name === "_rp2") return this.kind === KINDS.pico ? this.rp2() : null;
+    if (name === "esp" || name === "esp32") { if (this.kind !== KINDS.esp32) return null; if (name === "esp") return this.esp(); }
+    // A Pico without a radio does not have these at all, and nor does a Pico W have the one for boards that talk without a network.
+    if (this.kind === KINDS.pico && (AIR_ONLY.has(name) ? !this.onAir : /^(aio)?espnow$/.test(name))) return null;
+    if (this.onAir) { const own = netModule(name, this.onAir, this.wifi!, this.blue!, () => (this.espNow ??= new EspNow(this.onAir!, this.wifi!))); if (own) return own; }
+    if (name === "_net") {
+      const mod = new Mod("_net");
+      mod.d.set("readable", fn("readable", 1, 1, (vm, [what]) => this.readable(what, vm)));
+      return mod;
+    }
     if (name === "_onewire") { this.vm.import("machine"); return this.onewire!(); }
-    const mod = plainModule(this.vm, name, this.kind.name);
+    const mod = plainModule(this.vm, name, this.wireless && this.kind === KINDS.pico ? this.kind.name.replace("Pico", "Pico W") : this.kind.name);
     if (mod && (name === "sys" || name === "usys")) {
       const input = new Cls("TextIOWrapper", [this.vm.kinds.object]);
       const part = (want: number) => { this.use.hears = true; this.vm.wait = { until: Infinity, ready: () => this.inbox.length >= want, result: () => { const text = this.inbox.slice(0, want); this.inbox = this.inbox.slice(want); return text; } }; return null; };
@@ -446,23 +508,58 @@ export class Micro implements Brain {
     }
     return mod;
   }
+  private rp2(): Mod {
+    const mod = new Mod("rp2");
+    const { vm } = this;
+    let land = "XX";
+    mod.d.set("country", fn("country", 0, 1, (_, [v]) => { if (v === undefined) return land; const text = vm.str(v); if (text.length !== 2) throw vm.error("ValueError"); land = text; return null; }));
+    mod.d.set("bootsel_button", fn("bootsel_button", 0, 0, () => 0));
+    mod.lacks = new Set(["PIO", "StateMachine", "asm_pio", "asm_pio_encode", "PIOASMError", "DMA", "Flash", "const"]);
+    return mod;
+  }
+  private esp(): Mod {
+    const mod = new Mod("esp");
+    mod.d.set("osdebug", fn("osdebug", 0, 2, () => null));
+    mod.d.set("flash_size", fn("flash_size", 0, 0, () => 4 * 1024 * 1024));
+    for (const [k, name] of ["LOG_NONE", "LOG_ERROR", "LOG_WARNING", "LOG_INFO", "LOG_DEBUG", "LOG_VERBOSE"].entries()) mod.d.set(name, k);
+    mod.lacks = new Set(["flash_read", "flash_write", "flash_erase", "flash_user_start"]);
+    return mod;
+  }
+  /** What can be done with something a program waits for: 1 there is something to read, 4 it can be written to, 16 the other end is gone. */
+  private state(what: Value, vm: Vm): number {
+    const v = vm.raw(what);
+    const socket = v instanceof Thing ? socketReady(v.data, vm.time) : null;
+    if (socket !== null) return socket;
+    const any = v instanceof Thing ? v.cls.find("any") : undefined;
+    if (any !== undefined) return (vm.truth(vm.call(any, [v])) ? 1 : 0) | 4;
+    this.use.hears = true;
+    return this.inbox ? 1 : 0;
+  }
+  private readable(what: Value, vm: Vm) { return (this.state(what, vm) & 17) !== 0; }
   private select(): Mod {
     const { vm } = this;
     const mod = new Mod("select");
     const poll = new Cls("poll", [vm.kinds.object]);
-    const wait = (ms: Value, answer: (ready: boolean) => Value) => {
-      this.use.hears = true;
-      const least = ms === undefined || ms === null ? -1 : vm.num(ms);
-      if (least === 0 || this.inbox) return answer(Boolean(this.inbox));
-      vm.wait = { until: least < 0 ? Infinity : vm.time + least, ready: () => this.inbox.length > 0, result: () => answer(Boolean(this.inbox)) };
+    type List1 = { list: { what: Value; mask: number }[] };
+    const listOf = (self: Value) => (self as Thing<List1>).data;
+    /** Those of them that have something, now or as soon as one has. */
+    const wait = (seconds: number, list: List1["list"], answer: (ready: { what: Value; is: number }[]) => Value) => {
+      const now = () => list.map(({ what, mask }) => ({ what, is: this.state(what, vm) & (mask | 24) })).filter((item) => item.is);
+      const ready = now();
+      if (ready.length || seconds === 0) return answer(ready);
+      vm.wait = { until: vm.time + seconds, ready: () => now().length > 0, step: () => 0.001, result: () => answer(now()) };
       return null;
     };
-    poll.make = () => new Thing(poll, { list: [] as Value[] });
-    poll.d.set("register", fn("register", 2, 3, (_, [self, what]) => { (self as Thing<{ list: Value[] }>).data.list.push(what); return null; }));
-    poll.d.set("unregister", fn("unregister", 2, 2, (_, [self]) => { (self as Thing<{ list: Value[] }>).data.list = []; return null; }));
-    for (const name of ["poll", "ipoll"]) poll.d.set(name, fn(name, 1, 3, (_, [self, ms]) => { const { list } = (self as Thing<{ list: Value[] }>).data; return wait(ms === undefined || ms === null ? ms : new Flt(vm.num(ms) / 1000), (ready) => new List(ready && list.length ? [new Tuple([list[0], 1])] : [])); }));
+    poll.make = () => new Thing(poll, { list: [] } satisfies List1);
+    poll.d.set("register", fn("register", 2, 3, (_, [self, what, mask]) => { const own = listOf(self); own.list = [...own.list.filter((item) => item.what !== what), { what, mask: mask === undefined ? 5 : vm.int(mask) }]; return null; }));
+    poll.d.set("modify", fn("modify", 3, 3, (_, [self, what, mask]) => { const found = listOf(self).list.find((item) => item.what === what); if (!found) throw vm.error("OSError", 2); found.mask = vm.int(mask); return null; }));
+    poll.d.set("unregister", fn("unregister", 2, 2, (_, [self, what]) => { const own = listOf(self); own.list = own.list.filter((item) => item.what !== what); return null; }));
+    for (const name of ["poll", "ipoll"]) poll.d.set(name, fn(name, 1, 3, (_, [self, ms]) => wait(ms === undefined || ms === null || vm.num(ms) < 0 ? Infinity : vm.num(ms) / 1000, listOf(self).list, (ready) => new List(ready.map(({ what, is }) => new Tuple([what, is]))))));
     mod.d.set("poll", poll);
-    mod.d.set("select", fn("select", 3, 4, (_, [reads, , , s]) => wait(s, (ready) => new Tuple([new List(ready ? vm.list(reads) : []), new List([]), new List([])]))));
+    mod.d.set("select", fn("select", 3, 4, (_, [reads, writes, , s]) => {
+      const [a, b] = [vm.list(reads), vm.list(writes)];
+      return wait(s === undefined || s === null || vm.num(s) < 0 ? Infinity : vm.num(s), [...a.map((what) => ({ what, mask: 1 })), ...b.map((what) => ({ what, mask: 4 }))], (ready) => new Tuple([new List(ready.filter(({ what, is }) => a.includes(what) && is & 17).map(({ what }) => what)), new List(ready.filter(({ what, is }) => b.includes(what) && is & 4).map(({ what }) => what)), new List([])]));
+    }));
     for (const [name, v] of [["POLLIN", 1], ["POLLOUT", 4], ["POLLERR", 8], ["POLLHUP", 16]] as const) mod.d.set(name, v);
     return mod;
   }
@@ -546,7 +643,7 @@ export class Micro implements Brain {
     on("off", 0, 0, (p) => { write(p, false); return null; });
     on("toggle", 0, 0, (p) => { write(p, !p.level); return null; });
     if (pico) { on("high", 0, 0, (p) => { write(p, true); return null; }); on("low", 0, 0, (p) => { write(p, false); return null; }); }
-    on("__repr__", 0, 0, (p) => (pico ? `Pin(${chip.gpio[p.n] === 25 ? "LED" : `GPIO${p.gpio}`}, mode=${p.out ? "OUT" : p.drain ? "OPEN_DRAIN" : "IN"}${p.pull > 0 ? `, pull=PULL_${p.pull & 1 ? "UP" : "DOWN"}` : ""})` : `Pin(${p.gpio})`));
+    on("__repr__", 0, 0, (p) => (pico ? `Pin(${chip.gpio[p.n] === 25 ? (this.wireless ? "WL_GPIO0" : "LED") : `GPIO${p.gpio}`}, mode=${p.out ? "OUT" : p.drain ? "OPEN_DRAIN" : "IN"}${p.pull > 0 ? `, pull=PULL_${p.pull & 1 ? "UP" : "DOWN"}` : ""})` : `Pin(${p.gpio})`));
     const Irq = new Cls("irq", [vm.kinds.object]);
     Irq.d.set("flags", fn("flags", 1, 1, (_, [self]) => (this.level[data<PinData>(self).n] ? this.rising : this.falling)));
     Irq.d.set("trigger", fn("trigger", 1, 2, (_, [self]) => data<PinData>(self).irq?.when ?? 0));
@@ -829,6 +926,7 @@ export class Micro implements Brain {
       if (which === undefined) throw vm.error("TypeError", "function missing 1 required positional arguments");
       const n = this.place(which);
       if (chip.listens.has(n)) throw vm.error("ValueError", "invalid pin");
+      if (pico && this.wireless && n === chip.led) throw vm.error("ValueError", "expecting a regular GPIO Pin");
       const gpio = chip.gpio[n];
       const slice = pico ? (gpio >> 1) & 7 : n;
       const output = pico ? gpio & 15 : n;
@@ -914,6 +1012,8 @@ export class Micro implements Brain {
     const reading = (s: Sensor) => {
       // The Pico has a thermometer inside, here in a room of 25 degrees.
       if (s.n < 0) return Math.round(((0.706 - (25 - 27) * 0.001721) / 3.3) * 4095);
+      // Wi-Fi uses the second converter for itself.
+      if (!pico && this.wifi?.active && SECOND.has(chip.gpio[s.n])) { this.wireless!.air.blame(this.wireless!.radio.id, "adc2", String(chip.gpio[s.n]), use.line); throw vm.error("OSError", 116); }
       const volts = this.exact(s.n);
       this.note(use.pins[s.n], s.n, true);
       if (pico) return Math.min(4095, Math.max(0, Math.floor((volts / Math.max(this.supply, 1)) * 4096)));

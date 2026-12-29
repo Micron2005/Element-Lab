@@ -43,7 +43,8 @@ What it does not do yet:
 - Arduino code runs on the Uno only, and Python on the Pico and the ESP32 only.
 - Arduino code can use the standard functions and the usual libraries for the screens, light strips, sensors and cards in the app, about 30 of them, unchanged. If a sketch needs another one, it says so.
 - Add-on modules answer the way their data sheets say. They have not been compared with real ones yet.
-- Python has no Wi-Fi or Bluetooth yet, and how long each step takes is only roughly right.
+- Wi-Fi and Bluetooth work for Python on a Pico W and an ESP32, with a pretend router, phone and sites. Nothing goes to the real internet. Range, joining times and radio currents are typical values, never compared with real boards.
+- How long each step of Python takes is only roughly right.
 - Messages sent from one board to another over a wire are not followed.
 - It has not been compared with real boards yet.
 

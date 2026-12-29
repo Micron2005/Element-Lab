@@ -7,5 +7,7 @@ export function filesFor(code: string): string[] {
   const found = COPIED.filter((name) => asked.includes(name));
   return [...new Set(found.flatMap((name) => [name, ...(NEEDS[name] ?? [])]))];
 }
+/** Packages of MicroPython that this board does not come with. They are fetched with its package manager. */
+export const packagesFor = (code: string, kind: string): string[] => [...new Set([...code.matchAll(/^[ \t]*(?:from|import)[ \t]+(aioble|umqtt(?:\.\w+)?)\b/gm)].map((m) => m[1]).filter((name) => (name === "aioble" ? kind === "esp32" : kind === "pico")))];
 /** What is in one of those files. */
 export const driverFile = async (name: string): Promise<string> => (await import("./drivers")).DRIVERS[name].code;

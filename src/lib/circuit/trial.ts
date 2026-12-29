@@ -1,5 +1,6 @@
 import { ROOM_C, Sim, Unsettled, type Brain, type Break, type Peak } from "./engine";
-import { brainsFor, type Coded } from "../code/brains";
+import { Visitor, type Heard } from "../air/visitor";
+import { brainsFor, roomOf, type Coded } from "../code/brains";
 import type { Use } from "../code/use";
 import type { Shown } from "./modules/device";
 import { graphOf, inputsOf, withInputs, type Input } from "./graph";
@@ -44,6 +45,8 @@ export interface Trial {
   boards: Map<string, { use: Use; seconds: number; said: string }>;
   /** Something heavy was still getting faster when it ended. How hot it all gets once that is over cannot be told from this. */
   speeding: string[];
+  /** What went through the air, when a board has a radio. */
+  air?: Heard;
 }
 
 const SAMPLES = 60;
@@ -64,6 +67,9 @@ export function runTrial(circuit: Circuit, set: [Input, boolean][], seconds = 1.
   const later = brains.size > 0 && set.some(([input, on]) => on && !there(input));
   const sim = new Sim(withInputs(circuit, later ? set.map(([input, on]) => [input, on && there(input)]) : set), Math.max(0.02, seconds / 100), given ?? brains);
   let pressed = !later;
+  const room = roomOf(brains);
+  const visitor = room && new Visitor(room, circuit.parts.map((part) => part.code ?? ""));
+  let busy = false;
   const parts = new Map<string, Seen>(sim.ids.map((id) => [id, { most: {}, least: {}, volts: [0, 0], amps: 0, felt: 0, twitch: 0, peaks: [], hot: ROOM_C, hotMax: Infinity, flow: [], shown: "" }]));
   const last = new Map<string, number[][]>(sim.ids.map((id) => [id, []]));
   const drawn = new Map<string, number>();
@@ -98,7 +104,7 @@ export function runTrial(circuit: Circuit, set: [Input, boolean][], seconds = 1.
     }
   };
   try {
-    for (let k = 1; k <= SAMPLES && finished; k += 1) {
+    for (let k = 1; (k <= SAMPLES || (busy && k <= 2 * SAMPLES)) && finished; k += 1) {
       // Starting up is not how it will run for hours, so heat is judged from the second half.
       if (k === SAMPLES / 2) sim.measure();
       const before = sim.steps;
@@ -114,6 +120,7 @@ export function runTrial(circuit: Circuit, set: [Input, boolean][], seconds = 1.
       finished = sim.run((seconds * k) / SAMPLES, budget, look, end);
       budget -= sim.steps - before;
       look(false, true);
+      if (visitor) busy = visitor.step(sim.t);
       if (k % (SAMPLES / 4) === 0) for (const id of caps) filled.set(id, [...(filled.get(id) ?? []), sim.state(id)?.read.volts ?? 0]);
       if (k > SAMPLES / 2 && pressed && enough?.(parts)) break;
     }
@@ -137,7 +144,7 @@ export function runTrial(circuit: Circuit, set: [Input, boolean][], seconds = 1.
   const changing = [...filled.values()].some(([, half, late, last]) => Math.abs(last - late) > 0.01 && Math.sign(last - late) === Math.sign(late - half) && Math.abs(last - late) > 0.01 * Math.abs(last));
   const boards = new Map([...brains].map(([id, brain]) => [id, { use: brain.finish(), seconds: sim.t, said: brain.hear() }]));
   const speeding = sim.ids.filter((id) => sim.state(id)?.read.speeding === 1);
-  return { speeding, set, parts, breaks: [...sim.breaks], drawn, finished, reached: sim.t, stuck, changing, boards };
+  return { speeding, ...(visitor ? { air: visitor.heard(sim.t) } : {}), set, parts, breaks: [...sim.breaks], drawn, finished, reached: sim.t, stuck, changing, boards };
 }
 
 /**

@@ -30,6 +30,8 @@ export interface CircuitPart {
   turn: 0 | 90 | 180 | 270;
   /** What a board that runs code is told to do. */
   code?: string;
+  /** What a part is told in writing, such as the name of a network. */
+  texts?: Record<string, string>;
 }
 
 /** Joins two pins, each written "part.pin". */

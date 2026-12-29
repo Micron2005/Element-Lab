@@ -667,7 +667,8 @@ export class Vm {
     const wait = this.wait!;
     this.wait = null;
     if (wait.until === Infinity && !wait.ready?.()) throw this.error("NotImplementedError", "waiting for input here");
-    if (wait.until !== Infinity) this.time = Math.max(this.time, wait.until);
+    if (wait.step) while (this.time < wait.until && !wait.ready?.()) this.time = Math.min(wait.until, this.time + wait.step());
+    else if (wait.until !== Infinity) this.time = Math.max(this.time, wait.until);
     return wait.result?.() ?? null;
   }
   /** Runs a function of the program as soon as it can, in between two steps of what is running, and lets go of its answer. */
@@ -675,7 +676,15 @@ export class Vm {
     const depth = this.frames.length;
     const held = this.wait;
     this.wait = null;
-    const out = this.begin(f, args, new Map());
+    let out: Value;
+    // One that cannot even be called, as it takes another number of things, is told like any other mistake in it.
+    try { out = this.begin(f, args, new Map()); } catch (error) {
+      if (!(error instanceof PyError)) throw error;
+      this.board.say(this.report(error.value));
+      this.onCallback(error.value);
+      this.wait = held;
+      return;
+    }
     if (out === LATER && this.frames.length > depth) { const frame = this.frames[depth]; frame.how = "drop"; frame.held = held; } else this.wait = held;
   }
 
@@ -924,6 +933,14 @@ export class Vm {
       case O.FOR: {
         const it = s[s.length - 1];
         if (it instanceof Gen && it.state !== "done") { this.resume(it, null, "for"); return false; }
+        const own = it instanceof Thing ? it.cls.find("__next__") : undefined;
+        if (own instanceof Builtin) {
+          // One that waits, as for a message, hands over what came once it is there.
+          const out = own.fn(this, [it], new Map());
+          if (this.wait) { f.pc += 1; return false; }
+          s.push(out);
+          break;
+        }
         const v = it instanceof Gen ? STOP : this.next(it);
         if (v === STOP) { s.pop(); f.pc = arg as number; return false; }
         s.push(v);
@@ -1096,5 +1113,5 @@ export class Vm {
 }
 export const DUNDER: Record<string, string> = { "+": "__add__", "-": "__sub__", "*": "__mul__", "/": "__truediv__", "//": "__floordiv__", "%": "__mod__", "**": "__pow__", "@": "__matmul__", "&": "__and__", "|": "__or__", "^": "__xor__", "<<": "__lshift__", ">>": "__rshift__", "<": "__lt__", ">": "__gt__", "<=": "__le__", ">=": "__ge__", "==": "__eq__" };
 const CONST = new Builtin("const", (_, [v]) => v, 0);
-export const ERRNO: Record<number, string> = { 1: "EPERM", 2: "ENOENT", 5: "EIO", 9: "EBADF", 11: "EAGAIN", 12: "ENOMEM", 13: "EACCES", 17: "EEXIST", 19: "ENODEV", 20: "ENOTDIR", 21: "EISDIR", 22: "EINVAL", 28: "ENOSPC", 110: "ETIMEDOUT", 116: "ETIMEDOUT" };
+export const ERRNO: Record<number, string> = { 1: "EPERM", 2: "ENOENT", 5: "EIO", 9: "EBADF", 11: "EAGAIN", 12: "ENOMEM", 13: "EACCES", 17: "EEXIST", 19: "ENODEV", 20: "ENOTDIR", 21: "EISDIR", 22: "EINVAL", 28: "ENOSPC", 98: "EADDRINUSE", 103: "ECONNABORTED", 104: "ECONNRESET", 105: "ENOBUFS", 106: "EISCONN", 107: "ENOTCONN", 110: "ETIMEDOUT", 111: "ECONNREFUSED", 112: "EADDRINUSE", 113: "EHOSTUNREACH", 114: "EALREADY", 115: "EINPROGRESS", 116: "ETIMEDOUT", 118: "EHOSTUNREACH", 119: "EINPROGRESS", 128: "ENOTCONN" };
 export type { Code, Fn };
