@@ -103,7 +103,9 @@ export function arrange(circuit: Circuit): Circuit {
   for (let depth = 0; depth <= Math.max(0, ...level.values()); depth += 1) {
     let list: CircuitPart[] = [];
     let high = 0;
-    for (const { part } of graph.parts.filter((item) => level.get(item.part.id) === depth)) {
+    // Boards last: their wires reach far, and nothing small ends up behind them.
+    const here = graph.parts.filter((item) => level.get(item.part.id) === depth).sort((a, b) => Number(a.def.group === "board") - Number(b.def.group === "board"));
+    for (const { part } of here) {
       const need = roomOf(circuit, part)[1] * 2 + GAP;
       if (list.length && high + need > 44) {
         columns.push(list);

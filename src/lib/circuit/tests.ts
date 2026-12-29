@@ -188,7 +188,7 @@ const byHand = (graph: Graph, all: Board[] = []): Msg[] => [...(graph.parts.some
 /** A board that should run code but has none that works: nothing about it can be tested yet. */
 function noProgram(circuit: Circuit): TestReport | null {
   const part = circuit.parts.find((item) => runsCode(item) && !programs.has(item.code ?? ""));
-  return part ? report("unknown", c("code.none", { board: { part: part.id } }), [{ id: `code.none:${part.id}`, level: "unknown", part: part.id, where: "code", text: c("code.empty", { board: { part: part.id } }) }], { blame: "design" }) : null;
+  return part ? report("unknown", c("code.none", { board: { part: part.id } }), [{ id: `code.none:${part.id}`, level: "unknown", part: part.id, where: "code", text: c((part.code ?? "").trim() ? "code.press" : "code.empty", { board: { part: part.id } }) }], { blame: "design" }) : null;
 }
 const unknownParts = (graph: Graph): Finding[] => graph.parts.filter(({ def }) => def.group === "own" && def.level === "limits").map(({ part }) => ({ id: `ownLimits:${part.id}`, level: "unknown", part: part.id, text: c("why.ownLimits", { part: { part: part.id } }) }));
 

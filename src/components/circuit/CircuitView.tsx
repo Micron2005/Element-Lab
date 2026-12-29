@@ -306,7 +306,7 @@ function Moving({ circuit, names, readings, going, symbols, volts, chosen, onKey
         const state = now.parts[part.id];
         const show = showOf(part, partDef(part.kind, circuit.own), state, going, locale);
         return <PartOnDesk key={part.id} circuit={circuit} part={part} name={names.get(part.id) ?? ""} show={show} shown={JSON.stringify(show)} broken={state?.broken ?? false} hot={state && state.temp > 60 ? showAmount(round(state.temp, 1), "°C", locale) : ""} symbols={symbols} chosen={part.id === partId}
-          words={t("circuit.view.part", { part: names.get(part.id) ?? "", state: t(state?.broken ? "circuit.view.broken" : "circuit.view.ok") })} onKey={onKey} onFocusPart={onFocusPart} />;
+          words={t("circuit.view.part", { part: names.get(part.id) ?? "", state: t(state?.broken ? "circuit.view.broken" : "circuit.view.ok") }) + (show.text ? ` ${show.text}` : "")} onKey={onKey} onFocusPart={onFocusPart} />;
       })}
     </>
   );

@@ -42,12 +42,15 @@ export function Slider({ def, label, value, onChange }: { def: ValueDef; label: 
   const { locale } = useT();
   const id = useId();
   const wide = isWide(def);
-  const [low, high] = wide ? [Math.log10(def.min), Math.log10(def.max)] : [def.min, def.max];
+  // From nothing up to all a motor can give, small or huge: finer at the low end.
+  const fine = def.key === "against" && def.min === 0;
+  const [low, high] = fine ? [0, 100] : wide ? [Math.log10(def.min), Math.log10(def.max)] : [def.min, def.max];
+  const from = (next: number) => (fine ? Number((def.max * (next / 100) ** 2).toPrecision(2)) : wide ? Number((10 ** next).toPrecision(2)) : next);
   return (
     <div className="build-field circuit-slider">
       <label htmlFor={id}>{label}<output htmlFor={id}>{showAmount(value, def.unit, locale)}</output></label>
-      <input id={id} type="range" min={low} max={high} step={wide ? 0.05 : def.max - def.min > 20 ? 1 : 0.1} value={wide ? Math.log10(value) : value} aria-valuetext={showAmount(value, def.unit, locale)}
-        onChange={(event) => { const next = Number(event.target.value); onChange(Math.min(def.max, Math.max(def.min, wide ? Number((10 ** next).toPrecision(2)) : next))); }} />
+      <input id={id} type="range" min={low} max={high} step={fine ? 1 : wide ? 0.05 : def.max - def.min > 20 ? 1 : 0.1} value={fine ? 100 * Math.sqrt(Math.max(0, value) / def.max) : wide ? Math.log10(value) : value} aria-valuetext={showAmount(value, def.unit, locale)}
+        onChange={(event) => { const next = Number(event.target.value); onChange(Math.min(def.max, Math.max(def.min, from(next)))); }} />
     </div>
   );
 }

@@ -43,6 +43,7 @@ three time two type value vacuum water warning weak weight what happened partial
 
 /** Part names as printed on their data sheets, and words only a developer sees. Matched whole, never word by word. */
 const PHRASES = `
+A4988 (Pololu 1182)
 Energizer E91
 Energizer CR2032
 Omron B3F
