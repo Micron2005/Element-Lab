@@ -4,6 +4,7 @@ import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { PageIntro, Panel } from "./shared";
 import NucleusViewer from "./NucleusViewer";
 import FusionPanel from "./FusionPanel";
+import MakeElement from "./MakeElement";
 import QuestBanner from "./QuestBanner";
 import { elementFacts } from "@/lib/inside/elements";
 import { analyzeNucleus, bindingEnergy, stableZ } from "@/lib/nuclear";
@@ -11,7 +12,7 @@ import ShareButton from "./ShareButton";
 import ShareNotice from "./ShareNotice";
 import LabReportButton from "./LabReportButton";
 import { nucleusReport } from "@/lib/labReport";
-import { PROJECTILES, fuse } from "@/lib/nuclearFusion";
+import { measuredHalfLife, PROJECTILES, fuse } from "@/lib/nuclearFusion";
 import { decodeShare, readShareHash, shareUrl } from "@/lib/share";
 import { Term } from "./Term";
 import PeriodicTable from "./PeriodicTable";
@@ -35,6 +36,7 @@ export default function ElementsTool() {
   const [chartWidth, setChartWidth] = useState(760);
   const chartRef = useRef<HTMLDivElement>(null);
   const report = useMemo(() => analyzeNucleus(z, n, locale), [z, n, locale]);
+  const known = measuredHalfLife(z, n, locale);
 
   useEffect(() => {
     const openShare = () => {
@@ -136,6 +138,15 @@ export default function ElementsTool() {
           document.getElementById("nucleus-lab")?.scrollIntoView({ block: "start" });
         }}
       />
+      <MakeElement
+        onShow={(route) => {
+          setProjectileId(route.projectile.id);
+          setBeamLabMeV(Number(route.beamLabMeV.toPrecision(4)));
+          setZ(route.target.z);
+          setN(route.target.n);
+          document.getElementById("collision")?.scrollIntoView({ block: "start" });
+        }}
+      />
       <div className="element-layout" id="nucleus-lab">
         <div className="stack">
           <Panel title={t("ui.nucleusControls")} subtitle={t("ui.nucleusRange")}>
@@ -184,7 +195,7 @@ export default function ElementsTool() {
               <div className="fact"><span className="metric-label"><Term id="mass-number">{t("elements.label.massNumber")}</Term> A</span><strong>{report.a}</strong></div>
               <div className="fact"><span className="metric-label"><Term id="binding-energy">{t("elements.label.binding")}</Term> / <Term id="nucleon">{t("elements.label.nucleon")}</Term></span><strong>{report.perNucleonMeV.toFixed(2)} <Term id="mev">MeV</Term></strong></div>
               <div className="fact"><span className="metric-label"><Term id="fissility">{t("elements.label.fissility")}</Term></span><strong>{report.fissility.toFixed(2)}</strong></div>
-              <div className="fact"><span className="metric-label"><Term id="half-life">{t("elements.label.estimatedHalfLife")}</Term></span><strong>{report.halfLife}</strong></div>
+              <div className="fact"><span className="metric-label"><Term id="half-life">{t(known ? "elements.label.measuredHalfLife" : "elements.label.estimatedHalfLife")}</Term></span><strong>{known === "stable" ? t("elements.time.stable") : known ?? report.halfLife}</strong></div>
             </div>
             <p className={`small ${report.bound ? "good" : "bad"}`} style={{ lineHeight: 1.65 }}>{report.verdict}</p>
             <p className="section-label">{t("ui.decayModes")}</p>
@@ -198,6 +209,7 @@ export default function ElementsTool() {
           <Panel title={t("ui.watchHappen")} subtitle={t("ui.nucleusSteps")}>
             <NucleusViewer key={`${z}-${n}`} z={z} n={n} />
           </Panel>
+          <div id="collision">
           <FusionPanel
             z={z}
             n={n}
@@ -214,6 +226,7 @@ export default function ElementsTool() {
               setN(nextN);
             }}
           />
+          </div>
           <Panel title={t("ui.bindingCurve")} subtitle={t("ui.bindingCurveDescription", { z })}>
             <div className="chart-wrap" ref={chartRef}>
               <svg viewBox={`0 0 ${points.width} 260`} role="img" aria-label={t("ui.bindingCurveAria", { z, n })}>

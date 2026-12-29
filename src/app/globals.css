@@ -105,3 +105,17 @@
   .share-banner-close{width:44px;height:44px;flex-basis:44px}
   .share-link-input{min-width:100%}
 }
+.make-element{margin:16px 0;display:grid;gap:14px}
+.make-element .fusion-headline{color:var(--text,#e8f0ee);font-size:16px;line-height:1.5;margin:10px 0}
+.make-element h3{margin:14px 0 6px}
+.make-element .small{margin:8px 0 0;line-height:1.6}
+.make-numbers{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin:0}
+.make-numbers>div{padding:10px;border:1px solid #263638;border-radius:9px;background:#0b1214;min-width:0}
+.make-numbers dt{color:#9aacab;font-size:12px}
+.make-numbers dd{margin:5px 0 0;font-weight:650;overflow-wrap:anywhere}
+.make-element .fusion-notes{font-size:13px;margin-bottom:12px}
+.make-others summary{display:flex;align-items:center;min-height:44px;cursor:pointer}
+.make-table{overflow-x:auto}
+.make-table table{width:100%;border-collapse:collapse;font-size:13px}
+.make-table th,.make-table td{padding:6px 8px;text-align:left;border-top:1px solid #263638;font-weight:400}
+.make-table .button{min-height:44px;white-space:nowrap}

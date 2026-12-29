@@ -6,6 +6,7 @@ import {
   type NuclearStep,
   type NucleusRef,
 } from "./nuclearScene";
+import { HEAVY_HALF_LIFE, heavyShift, MEASURED_YIELD } from "./heavyData";
 import { DEFAULT_LOCALE, tr, type Locale, type MessageKey } from "./i18n";
 
 const AMU_MEV = 931.494;
@@ -70,7 +71,16 @@ const MEASURED_HALF_LIFE = new Map<string, string>([
   ["8,10", "stable"],
   ["9,10", "stable"],
   ["10,10", "stable"],
+  ...HEAVY_HALF_LIFE.map(([z, n, value]) => [`${z},${n}`, value] as const),
 ]);
+/** Seconds, where it was measured. Infinity when it lasts. */
+export function measuredSeconds(z: number, n: number): number | undefined {
+  const value = MEASURED_HALF_LIFE.get(massKey(z, n));
+  if (!value) return undefined;
+  const [kind, amount, exponent] = value.split(":");
+  const unit: Record<string, number> = { stable: Infinity, years: 3.156e7, days: 86400, hours: 3600, minutes: 60, seconds: 1, ms: 1e-3 };
+  return kind === "stable" ? Infinity : kind in unit ? Number(amount) * unit[kind] : Number(amount) * 10 ** Number(exponent);
+}
 
 export interface Projectile {
   id: string;
@@ -87,8 +97,12 @@ export const PROJECTILES: Projectile[] = [
   { id: "he4", label: "He-4", z: 2, n: 2 },
   { id: "c12", label: "C-12", z: 6, n: 6 },
   { id: "o16", label: "O-16", z: 8, n: 8 },
+  { id: "o18", label: "O-18", z: 8, n: 10 },
+  { id: "ne22", label: "Ne-22", z: 10, n: 12 },
+  { id: "mg26", label: "Mg-26", z: 12, n: 14 },
   { id: "ca48", label: "Ca-48", z: 20, n: 28 },
   { id: "ti50", label: "Ti-50", z: 22, n: 28 },
+  { id: "v51", label: "V-51", z: 23, n: 28 },
   { id: "cr54", label: "Cr-54", z: 24, n: 30 },
   { id: "fe58", label: "Fe-58", z: 26, n: 32 },
   { id: "ni64", label: "Ni-64", z: 28, n: 36 },
@@ -219,12 +233,15 @@ export function measuredHalfLife(
   if (!value || value === "stable") return value;
   const [kind, amount, exponent] = value.split(":");
   const decimalPlaces = amount?.split(".")[1]?.length ?? 0;
+  if (kind === "years" && Number(amount) >= 1e6) return tr(locale, "elements.measured.years", { value: Number(amount).toExponential(1).replace(/\.0(?=e)/, "").replace("e+", "×10^").replace(".", locale === "es" ? "," : ".") });
   const formatted = new Intl.NumberFormat(locale === "es" ? "es" : "en-US", {
     minimumFractionDigits: decimalPlaces,
     maximumFractionDigits: decimalPlaces,
   }).format(Number(amount));
   if (kind === "years") return tr(locale, "elements.measured.years", { value: formatted });
   if (kind === "days") return tr(locale, "elements.measured.days", { value: formatted });
+  if (kind === "hours") return tr(locale, "elements.measured.hours", { value: formatted });
+  if (kind === "ms") return tr(locale, "elements.measured.ms", { value: formatted });
   if (kind === "minutes") return tr(locale, "elements.measured.minutes", { value: formatted });
   if (kind === "seconds") return tr(locale, "elements.measured.seconds", { value: formatted });
   if (kind === "neutron-drop" || kind === "alpha-split") {
@@ -424,11 +441,34 @@ function survivalFactor(fissility: number): number {
   return r / (1 + r);
 }
 
+const corrections = new Map<string, number>();
+export const measuredYield = (projectile: { z: number; n: number }, target: { z: number; n: number }): number | undefined =>
+  MEASURED_YIELD.find(([z1, a1, z2, a2]) => z1 === projectile.z && a1 === projectile.z + projectile.n && z2 === target.z && a2 === target.z + target.n)?.[4];
+/** What the bare model is multiplied by. Where this pair was really tried, its best energy gives what was measured. */
+function correction(projectile: { z: number; n: number }, target: { z: number; n: number }): number {
+  if (projectile.z + target.z <= 84) return 1;
+  const key = `${massKey(projectile.z, projectile.n)}+${massKey(target.z, target.n)}`;
+  let share = corrections.get(key);
+  if (share === undefined) {
+    let [most, heat] = [0, 34];
+    for (let k = 0.9; k < 1.3; k += 0.01) {
+      const report = finishReport(projectile, target, beamForBarrier(projectile, target, k), DEFAULT_LOCALE, true);
+      if ((report.crossSectionBarn ?? 0) > most) [most, heat] = [report.crossSectionBarn!, report.excitationMeV];
+    }
+    const real = measuredYield(projectile, target);
+    share = real === undefined ? 10 ** heavyShift(projectile, target, heat) : most > 0 ? real / most : 1;
+    corrections.set(key, share);
+  }
+  return share;
+}
+
 function finishReport(
   projectile: { z: number; n: number },
   target: { z: number; n: number },
   beamLabMeV: number,
   locale: Locale,
+  /** The bare barrier model, not yet brought to real experiments. */
+  raw = false,
 ): FusionReport {
   const a1 = projectile.z + projectile.n;
   const a2 = target.z + target.n;
@@ -532,6 +572,7 @@ function finishReport(
     const zProduct = projectile.z * target.z;
     const pCompound =
       zProduct <= 1600 ? 1 : Math.exp(-(zProduct - 1600) / 80);
+    const known = raw ? 1 : correction(projectile, target);
     const compoundFissility = (compoundZ ** 2) / compoundA / 50.9;
 
     if (excitationMeV < 0) {
@@ -573,9 +614,9 @@ function finishReport(
         bestBinding(currentZ, currentN) -
         bestBinding(projectile.z, projectile.n) -
         bestBinding(target.z, target.n);
-      chancePerTouch = pCompound * survival;
+      chancePerTouch = Math.min(1, pCompound * survival * known);
       chancePerCollision = touchFrac * chancePerTouch;
-      crossSectionBarn = sigmaCaptureFm2 * 0.01 * pCompound * survival;
+      crossSectionBarn = sigmaCaptureFm2 * 0.01 * chancePerTouch;
       atomsPerDay = crossSectionBarn * 5.184e11;
 
       if (ecmMeV < 0.999 * barrier) dominant = "bounce";

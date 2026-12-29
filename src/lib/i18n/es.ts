@@ -12,6 +12,7 @@ import { motionEs } from "./messages/motion";
 import { motionPartsEs } from "./messages/motionParts";
 import { codeEs } from "./messages/code";
 import { insideEs } from "./messages/inside";
+import { makeElementEs } from "./messages/makeElement";
 
 export const es: Record<MessageKey, string> = {
   "meta.description": "Un laboratorio científico virtual para mentes curiosas: química, materiales, física y más.",
@@ -802,6 +803,7 @@ export const es: Record<MessageKey, string> = {
   ...labEs,
   ...betaEs,
   ...insideEs,
+  ...makeElementEs,
   ...buildEs,
   ...circuitEs,
   ...boardEs,

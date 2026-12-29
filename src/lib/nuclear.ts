@@ -101,6 +101,20 @@ function fmtSeconds(s: number, locale: Locale = DEFAULT_LOCALE) {
     : `~${y.toPrecision(2)} ${tr(locale, "elements.time.years")}`;
 }
 
+/**
+ * A proton with nothing to hold it still has to get through the wall of electric push around a heavy nucleus, and that can take long. Seconds,
+ * from the chance of getting through at each try (WKB, no spin). Set against real ones: bismuth-185 lasts 58 millionths of a second.
+ */
+function protonLeak(z: number, a: number, energy: number): number {
+  const radius = 1.2 * (1 + Math.cbrt(a - 1));
+  const wall = (1.44 * (z - 1)) / radius;
+  if (energy >= wall) return 1e-22;
+  const x = energy / wall;
+  const wave = Math.sqrt(((2 * 938.3 * (a - 1)) / a) * energy) / 197.327;
+  const through = 2 * wave * ((1.44 * (z - 1)) / energy) * (Math.acos(Math.sqrt(x)) - Math.sqrt(x * (1 - x)));
+  return 1e-21 * Math.exp(Math.min(120, through));
+}
+
 export function analyzeNucleus(z: number, n: number, locale: Locale = DEFAULT_LOCALE): NucleusReport {
   const a = z + n;
   const B = bindingEnergy(z, n);
@@ -112,7 +126,8 @@ export function analyzeNucleus(z: number, n: number, locale: Locale = DEFAULT_LO
   const sn = n > 0 ? B - bindingEnergy(z, n - 1) : 0;
   const sp = z > 1 ? B - bindingEnergy(z - 1, n) : 0;
   const fissility = (z * z) / a / 50.9;
-  const bound = sn > 0 && sp > 0 && B > 0;
+  const leak = sp <= 0 && z >= 30 ? protonLeak(z, a, Math.max(0.01, -sp)) : sp <= 0 ? 0 : Infinity;
+  const bound = sn > 0 && B > 0 && leak > 1e-6;
 
   const modeIds: NuclearModeId[] = [];
   if (!bound) modeIds.push(sn <= 0 ? "neutron-drip" : "proton-drip");
@@ -130,13 +145,14 @@ export function analyzeNucleus(z: number, n: number, locale: Locale = DEFAULT_LO
     "beta-minus": "elements.mode.betaMinus",
     "beta-plus": "elements.mode.betaPlus",
   } as const;
+  if (bound && leak < 1e6) modeIds.push("proton-drip");
   const modes = modeIds.map((id) => tr(
     locale,
     modeMessageKeys[id],
     id === "alpha" ? { q: qAlpha.toFixed(1) } : undefined,
   ));
 
-  let halfS = Infinity;
+  let halfS = leak;
   if (!bound || fissility >= 1) halfS = 1e-22;
   else {
     if (qAlpha > 0 && a > 100) {

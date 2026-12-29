@@ -11,6 +11,7 @@ import { motionEn } from "./messages/motion";
 import { motionPartsEn } from "./messages/motionParts";
 import { codeEn } from "./messages/code";
 import { insideEn } from "./messages/inside";
+import { makeElementEn } from "./messages/makeElement";
 
 export const en = {
   "meta.description": "A virtual science lab for curious minds: chemistry, materials, physics and more.",
@@ -801,6 +802,7 @@ export const en = {
   ...labEn,
   ...betaEn,
   ...insideEn,
+  ...makeElementEn,
   ...buildEn,
   ...circuitEn,
   ...boardEn,
