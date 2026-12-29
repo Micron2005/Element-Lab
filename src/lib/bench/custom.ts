@@ -170,7 +170,7 @@ export function validateCustomDraft(
       if (required) errors[field] = message;
       return undefined;
     }
-    const parsed = Number(trimmed);
+    const parsed = Number(trimmed.replace(",", "."));
     if (!Number.isFinite(parsed) || parsed < min || parsed > max) {
       errors[field] = message;
       return undefined;

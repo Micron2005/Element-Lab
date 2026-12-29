@@ -235,6 +235,10 @@ describe("share payloads", () => {
     expect(shareUrl("https://example.test", "/elements", payload)).toBe(
       `https://example.test/elements#share=${encodeShare(payload)}`,
     );
+    const long = { v: 1 as const, kind: "bench" as const, experiment: { parts: [{ id: "water", pct: 100 }], conditions: DEFAULT_CONDITIONS }, custom: Array.from({ length: 60 }, (_, k) => ingredient(`Long name number ${k}`)) };
+    // A link nobody could open again is not given out.
+    expect(shareUrl("https://example.test", "/bench", long)).toBeNull();
+    expect(decodeShare(encodeShare(long))).toBeNull();
     expect(readShareHash("#share=abc")).toBe("abc");
     expect(readShareHash("")).toBeNull();
     expect(readShareHash("#other")).toBeNull();

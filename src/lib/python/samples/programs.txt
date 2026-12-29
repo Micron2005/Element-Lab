@@ -1,0 +1,1862 @@
+print(1/3, 7//-2, -7%3, 2**-1, 2**70, 1e3, 1e16, 1e-5, 123456789.123, 5.0, -0.0, 1.5e300*1e10)
+print(7.5//2, -7.5%2, 3*1.5, 10-0.5, 1<<40, -5>>1, ~7, 6&3, 6|3, 6^3, True+1, -True, not 0)
+#####
+print({1:2}, (1,), [1,'a',2.0,None,True], b'a\x00b\'', "it's", 'q"\'', '\n\t\\\x01é')
+print(type(3), type('a'), type(None), type([]), type(type(3)), type(print), type(lambda:0))
+#####
+print('%5.2f|%d|%s|%r|%x|%05d|%-5d|%+d|%%|%c|%e|%g' % (3.14159, 4, [1,'x'], 'y', 255, 42, 7, 3, 65, 12345.678, 0.0001))
+print('%(a)s-%(b)03d' % {'a': 1, 'b': 2})
+#####
+print(f'{3.5:08.3f}|{5:>4}|{"a":<4}|{"b":^5}|{1234567:,}|{255:#x}|{255:08b}|{0.5:.0%}|{3.14159:.3}|{-3:=5}|{"x":*>4}|{1e10:g}|{5!r}|{"s"!r:>5}')
+x = 5; w = 8
+print(f'{x=} {x:{w}} {x+1:<{w}}| {{}} {x!s}')
+print('{} {} {0!r}'.format(1,2) if 0 else '{0} {1} {0!r} {a} {b[0]} {b[k]}'.format('p', 2, a=3, b={'k': 1, 0: 9}))
+#####
+for v in (0.1, 0.1+0.2, 1/7, 100.0, 1e15, 1e17, 1.23456789012345678, 2.5e-8, float('inf'), float('nan'), -1e-300):
+    print(v, str(v), repr(v), '%.3f' % v, f'{v:.2e}')
+#####
+def f(a, b=2, *c, d=4, **e):
+    print(a, b, c, d, e)
+f(1); f(1, 3, 5, 6, d=7, z=8); f(*[1,2,3], **{'d': 9, 'q': 1}); f(b=1, a=2)
+g = lambda x, y=3: x*y
+print(g(2), g(2, 5), (lambda: 7)())
+#####
+def f(a): pass
+f()
+#####
+def f(a, b=1): pass
+f(1,2,3)
+#####
+def f(a, b=1): pass
+f(b=3)
+#####
+def f(a): pass
+f(1, a=2)
+#####
+def f(a): pass
+f(1, z=2)
+#####
+class A:
+    n = 0
+    def __init__(self, x):
+        self.x = x
+        A.n += 1
+    def __repr__(self): return 'A(%d)' % self.x
+    def __add__(self, o): return A(self.x + o.x)
+    def __eq__(self, o): return self.x == o.x
+    def __lt__(self, o): return self.x < o.x
+    def __len__(self): return self.x
+    def __getitem__(self, k): return k * self.x
+    def __call__(self, *a): return (self.x, a)
+    @property
+    def double(self): return self.x * 2
+    @double.setter
+    def double(self, v): self.x = v // 2
+    @staticmethod
+    def st(a): return a + 1
+    @classmethod
+    def cl(cls, a): return cls(a)
+class B(A):
+    def __init__(self, x, y):
+        super().__init__(x)
+        self.y = y
+    def __repr__(self): return 'B' + super().__repr__()
+a = A(2); b = B(3, 4)
+print(a, b, a + b, a == A(2), a < b, len(a), a[5], a(1, 2), a.double, A.st(3), B.cl if 0 else 0, A.cl(9), A.n)
+a.double = 20
+print(a.x, isinstance(b, A), issubclass(B, A), isinstance(3, (str, int)), hasattr(a, 'q'), getattr(a, 'q', 5), sorted([A(3), A(1), A(2)]))
+print(B.__name__, b.__class__, type(b) is B, bool(A(0)), b.y)
+#####
+def gen(n):
+    for i in range(n):
+        got = yield i
+        if got: print('got', got)
+    return 'end'
+g = gen(3)
+print(next(g), g.send('hi'), next(g))
+try: next(g)
+except StopIteration as e: print('stop', e.value, e.args)
+def outer():
+    r = yield from gen(2)
+    print('r', r)
+    yield 'last'
+print(list(outer()), sum(x*x for x in range(5)), [x for x in range(9) if x % 2], {k: v for k, v in [(1, 2)]}, {x for x in (1, 1)})
+print([(a, b) for a in range(2) for b in range(3) if a != b])
+#####
+def g():
+    try:
+        yield 1
+        yield 2
+    except ValueError as e:
+        print('caught', e)
+        yield 3
+    finally:
+        print('fin')
+a = g(); next(a); print(a.throw(ValueError('x'))); 
+b = g(); next(b); b.close(); print('closed')
+for x in g():
+    break
+#####
+def f():
+    try:
+        return 1
+    finally:
+        print('f')
+def h():
+    for i in range(3):
+        try:
+            if i == 1: continue
+            if i == 2: break
+            print(i)
+        finally:
+            print('fin', i)
+    else:
+        print('else')
+    try:
+        1/0
+    except ZeroDivisionError as e:
+        print('zd', e, repr(e))
+    else: print('no')
+    finally: print('ok')
+    try:
+        try: int('x')
+        except ValueError: raise KeyError('k')
+    except (KeyError, IndexError) as e: print(type(e), e, e.args)
+print(f()); h()
+#####
+class M:
+    def __enter__(self): print('in'); return 5
+    def __exit__(self, t, v, tb): print('out', t, v); return t is ValueError
+with M() as m: print(m)
+with M(): raise ValueError('q')
+def f():
+    with M() as a, M() as b:
+        return 'r'
+print(f())
+for i in range(2):
+    with M(): continue
+with M(): raise KeyError('z')
+#####
+def counter():
+    n = 0
+    def up(by=1):
+        nonlocal n
+        n += by
+        return n
+    return up
+c = counter(); c(); print(c(5))
+fs = [lambda i=i: i for i in range(3)]
+print([f() for f in fs], [f() for f in [lambda: i for i in range(3)]])
+x = 1
+def s():
+    global x
+    x = 9
+s(); print(x)
+#####
+a = [3, 1, 2]
+a.sort(); print(a); a.sort(reverse=True); print(a); a.append(7); a.insert(0, 9); a.insert(-1, 8); a.extend((4, 5)); print(a, a.pop(), a.pop(0), a.index(7), a.count(3))
+a.remove(3); a.reverse(); print(a, a[1:3], a[::-1], a[-2:], a[::2], len(a)); a[1:2] = [10, 11]; print(a); del a[0]; del a[1:3]; print(a, a + [1], a * 2, 1 in a)
+b = a.copy(); b.clear(); print(a, b, [1,2] < [1,3], [1] == [1], [[0]*2 for _ in range(2)])
+print(sorted(['b', 'A', 'c'], key=lambda s: s.lower(), reverse=True), min(3, 1), max([4, 9]), min('bca'), max([1,-5], key=abs), sum([1.5, 2]), any([0, 1]), all([]))
+#####
+d = {'a': 1}
+d['b'] = 2; d.update({'c': 3}); d.update(e=5) if 0 else None
+print(sorted(d.items()), d.get('z'), d.get('z', 0), 'a' in d, d.pop('a'), d.pop('q', None), len(d), sorted(d), sorted(d.keys()), sorted(d.values()), d.setdefault('n', 4), d['n'])
+for k, v in sorted(d.items()): print(k, v)
+print({'x': 1}.items(), {'x': 1}.keys(), {'x': 1}.values(), dict(a=1), dict([(1, 2)]), {1: 'a'} == {1.0: 'a'}, {True: 1}[1])
+del d['b']
+d['nope']
+#####
+s = {1, 2, 3}; t = {2, 3, 4}
+print(sorted(s | t), sorted(s & t), sorted(s - t), sorted(s ^ t), s == {3, 2, 1}, {1} < s, s.issubset(t), 2 in s, len(set('aab')), set(), frozenset([1]))
+s.add(5); s.discard(9); s.remove(1); print(sorted(s)); s.remove(100)
+#####
+s = 'Hello, World'
+print(s.upper(), s.lower(), s.find('o'), s.rfind('o'), s.find('z'), s.replace('l', 'L', 2), s.split(', '), s.startswith('He'), s.endswith(('x', 'ld')), s.count('l'), s[1:4], s[-3:], s[::-1], len(s))
+print('  a b  c '.split(), ' x '.strip(), 'xxaxx'.strip('x'), 'a,b,,c'.split(','), 'a b c d'.split(None, 2), 'a-b-c'.rsplit('-', 1), '-'.join(['a', 'b']), 'abc'.center(9) + '|', 'a=b=c'.partition('='), 'a=b=c'.rpartition('='))
+print('12'.isdigit(), 'ab'.isalpha(), ' '.isspace(), 'AB'.isupper(), 'ab'.islower(), 'é'.encode(), b'\xc3\xa9'.decode(), 'a' * 3, 'b' in 'abc', 'a' < 'b', 'ab\ncd\n'.splitlines(), ord('a'), chr(98), '%s' % (1,), 'tab\t|')
+print(hex(255), bin(5), oct(8), hex(-1), int('0x1f', 16), int('101', 2), int('-12'), int(3.99), int(-3.99), float('1.5'), float('2'), bool(''), str(12), abs(-3), abs(-2.5), divmod(-7, 2), pow(2, 5, 7), round(2.5), round(3.5), round(-2.5), round(3.14159, 2), round(1234.5))
+#####
+b = bytearray(b'abc'); b[0] = 65; b.append(66); b += b'z'; print(b, len(b), b[1], bytes([1, 2, 255]), bytes(3), list(b'ab'), b'a' + b'b', b'ab'.find(b'b'), (1000).to_bytes(2, 'big'), int.from_bytes(b'\x01\x02', 'little'), b'ab' == bytearray(b'ab'), b'\x01\x7f\x80', b[1:3])
+#####
+a, (b, c), *d = 1, (2, 3), 4, 5
+print(a, b, c, d); a, b = b, a; print(a, b); *x, y = [1, 2, 3]; print(x, y); x = y = 4; print(x, y); i = 0; i += 1; l = [1]; l += [2]; m = l; m.append(3); print(l, l is m)
+print(1 < 2 < 3, 1 < 2 > 5, 1 == 1.0, 'a' != 'b', None is None, 3 if 0 else 4, 0 or 'x', 1 and 2, not None, [] or 0, 1 if [] else 2)
+if (n := 5) > 3: print(n)
+print([y := 1, y + 1], list(map(lambda a, b: a + b, [1, 2], [3, 4])), list(filter(None, [0, 1, 2])), list(zip('ab', [1, 2, 3])), list(enumerate('ab', 1)), list(reversed([1, 2])), list(range(5, 0, -2)), range(3), 3 in range(5), range(10)[2:5], len(range(0, 10, 3)))
+#####
+while True:
+    break
+else: print('no')
+n = 0
+while n < 3: n += 1
+else: print('done', n)
+for i in []: pass
+else: print('empty')
+assert 1 == 1
+assert False, 'msg'
+#####
+raise RuntimeError
+#####
+raise ValueError('a', 2)
+#####
+raise 5
+#####
+class E(Exception): pass
+class F(E):
+    def __init__(self, a):
+        super().__init__('F:' + str(a)); self.a = a
+try: raise F(3)
+except E as e: print(e, repr(e), e.a, isinstance(e, Exception))
+raise E('boo')
+#####
+def a(): b()
+def b():
+    x = [1]
+    return x[4]
+a()
+#####
+def f():
+    print(q)
+    q = 1
+f()
+#####
+x = {}
+x[[1]] = 2
+#####
+import math
+print(math.pi, math.sqrt(2), math.floor(-1.5), math.ceil(1.2), math.sin(1), math.degrees(math.pi), math.log(10), math.log(8, 2), math.pow(2, 3), math.atan2(1, 1), math.isnan(float('nan')), math.trunc(2.7), math.fabs(-1), math.exp(1), math.e, math.modf(1.25))
+math.sqrt(-1)
+#####
+import json
+print(json.dumps([1, 2.5, 'a"b', None, True, {'k': [1]}]), json.loads('{"a": [1, 2.0, "x\\n", null, true, -3e2]}'))
+json.loads('{bad')
+#####
+import struct
+print(struct.pack('<HhBf', 1, -2, 255, 1.5), struct.unpack('>I', b'\x00\x00\x01\x00'), struct.calcsize('<bhi'), struct.calcsize('bhi'), struct.unpack('<bq', b'\xff' + b'\x01' * 8), struct.pack('4s', b'ab'))
+#####
+from collections import namedtuple, deque, OrderedDict
+P = namedtuple('P', ['x', 'y']); p = P(1, y=2); print(p, p.x, p[1], p == (1, 2)); q = deque((), 3)
+for i in range(5): q.append(i)
+print(len(q), q.popleft(), list(q)); print(OrderedDict([(1, 2), (0, 1)]))
+#####
+import re
+m = re.match(r'(\w+)-(\d+)', 'abc-123 x'); print(m.group(0), m.group(1), m.group(2), re.search('z', 'abc'), re.compile('[,;]').split('a,b;c'), re.sub('a', 'b', 'aXa'))
+#####
+'a' + 1
+#####
+1 + 'a'
+#####
+None + 1
+#####
+[1] + (2,)
+#####
+'abc'[10]
+#####
+[1]['a']
+#####
+(1).x
+#####
+[].foo
+#####
+foo
+#####
+x = 5
+x()
+#####
+for i in 5: pass
+#####
+a, b = 1, 2, 3
+#####
+a, b = [1]
+#####
+int('q')
+#####
+int([])
+#####
+float('q')
+#####
+len(5)
+#####
+'a' < 1
+#####
+-'a'
+#####
+[1] * 'a'
+#####
+import nope
+#####
+from math import nope
+#####
+class A: pass
+A().z
+#####
+class A: pass
+A(1)
+#####
+class A:
+    def __init__(self, a): pass
+A()
+#####
+class A: pass
+A.z
+#####
+1/0
+#####
+1%0
+#####
+next(iter([]))
+#####
+x = 5
+x[0]
+#####
+x = (1, 2)
+x[0] = 3
+#####
+print(max([]))
+#####
+'%d' % 'a'
+#####
+'%d %d' % 1
+#####
+'%d' % (1, 2)
+#####
+[].pop()
+#####
+[1].remove(2)
+#####
+'a'.index('b')
+#####
+chr(-1)
+#####
+ord('ab')
+#####
+range(1, 2, 0)
+#####
+'a'.join([1])
+#####
+sorted([1, 'a'])
+#####
+print(len)
+del zz
+#####
+print((1,2,3,4)[::-1], [1,2,3][::-1])
+#####
+print(b'abc'[::-1])
+#####
+def f():
+    try:
+        raise ValueError('a')
+    except ValueError:
+        raise
+f()
+#####
+def f():
+    try:
+        g()
+    finally:
+        print('x')
+def g(): raise OSError(5)
+f()
+#####
+raise OSError(19)
+#####
+try: open('zz')
+except OSError as e: print('os')
+except NotImplementedError: print('os')
+#####
+class A:
+    def __init__(self): self.a = 1
+    def __getattr__(self, n): return n + '!'
+    def __iter__(self): self.k = 0; return self
+    def __next__(self):
+        self.k += 1
+        if self.k > 3: raise StopIteration
+        return self.k
+    def __contains__(self, v): return v == 7
+    def __bool__(self): return False
+    def __str__(self): return 'str'
+    def __setitem__(self, k, v): print(k, v)
+    def __delitem__(self, k): print('del', k)
+    def __iadd__(self, o): print('iadd'); return self
+    def __radd__(self, o): return 'r'
+    def __hash__(self): return 3
+a = A(); print(a.a, a.zz, list(a), 7 in a, 8 in a, not a, a, [a] if 0 else '', '%s' % a, f'{a}', str(a)); a[1] = 2; del a[3]; a += 1; print(1 + a, hash(a), {a: 1}[a])
+#####
+class A:
+    x = [i for i in range(3)]
+    y = len(x)
+    def m(self): return self.y
+class B(A):
+    y = 9
+class C(A): pass
+class D(B, C): pass
+print(A.x, A.y, D().m(), D.y, C().y); C.y = 4; print(C().y, A().y)
+print([c.__name__ for c in (A, B)])
+#####
+class L(list):
+    def total(self): return sum(self)
+l = L([1, 2]); l.append(3); print(l.total(), len(l), l[0], l, [x for x in l], isinstance(l, list))
+#####
+class S(Exception): pass
+try:
+    raise S
+except S as e: print(repr(e), str(e) == '')
+try: raise ValueError('x') from KeyError('y')
+except Exception as e: print(e)
+#####
+x = 10
+def a():
+    x = 20
+    class K:
+        y = x
+        def g(self): return x
+    return K.y, K().g()
+print(a())
+#####
+print(0x_ff if 0 else 0xff, 1_000, 0b11, 0o17, .5, 5., 1e-3, "a" "b", r'\n', '\x41\u0042\101', """multi
+line""", b'\xff', 'a\
+b')
+#####
+if True: print('one'); print('two')
+for i in range(2): print(i); print('-')
+x = (1 +
+     2)
+print(x)
+#####
+print(sum([0.1]*10), 1e100, 2.0**0.5, 10**20, 10**-2, -7 // 2.0, 5 % -3, -5 % 3, 5.5 % -2, 0.1 + 0.7, 100000000.0, 1e22, 12345678901234567890 * 2, (2**65) // 3, (2**65) % 1000, -(2**65) // 7, (2**65) >> 3, 2**64 & (2**40 - 1), ~(2**64), hash(5))
+#####
+print(str(1.0), 3.0 == 3, int(1e10), 1e10, 7 / 2, 6 / 2, 1.1 * 3, 1 / 3 * 3, 0.1 + 0.2 == 0.3, round(0.5), round(1.5), 1.0 // 0.3)
+#####
+print(not 1 == 2, 1 if 2 > 1 else 0, 2 ** 3 ** 2, -2 ** 2, (1, 2) + (3,), 1 | 2 ^ 3 & 4, 1 + 2 << 3, 5 - 3 - 1, 'x' * 2 + 'y', [1, 2] == [1, 2] and 'eq')
+#####
+import random
+random.seed(1); a = random.randint(1, 5); print(1 <= a <= 5, 0 <= random.random() < 1, random.choice([3]) , random.randrange(5) < 5)
+#####
+def dec(f):
+    def w(*a): print('call', a); return f(*a)
+    return w
+@dec
+def add(a, b): return a + b
+print(add(1, 2))
+def arg(n):
+    def d(f): return lambda: f() * n
+    return d
+@arg(3)
+@arg(2)
+def v(): return 5
+print(v())
+#####
+async def a(n):
+    return n + 1
+async def b():
+    return await a(1) + await a(2)
+c = b()
+try: c.send(None)
+except StopIteration as e: print(e.value)
+#####
+import asyncio
+print(asyncio.Event)
+#####
+print("abc".encode().hex(), bytes.fromhex('0aff'), 'a,b'.split(',', 1), 'x'.join('abc'), 'aXbX'.replace('X', ''), 'abc'.find('', 1), ''.join(reversed('abc')), 'ß'.upper(), 'a\tb', 'abc'[-2], 'abc'[5:], 'A' in 'abc')
+#####
+a = [1, 2, 3]
+for x in a:
+    if x == 2: a.remove(x)
+print(a); a[5:] = [9]; print(a); a[0:0] = [7, 7]; print(a); a[1:3] = []; print(a)
+print([1, 2, 3].index(3), [[1, 2], [3]][1][0], [1] * 3, [None] * 2, list('abc'), tuple([1, 2]), [3, 2, 1] > [3, 2])
+#####
+print(1, 2, sep='-', end='!\n'); print(); print('a', end=''); print('b'); print(*[1, 2, 3]); print([1.0, 'a', (2,)], {'k': 'v'}, sep='')
+#####
+print(isinstance(True, int), type(True), True == 1, True + True, str(True), int(True), bool([]), bool([0]), bool('0'), bool(0.0), 5 .__class__ if 0 else '')
+print(callable(print), callable(5), [].__class__, dir if 0 else '', id(5) == id(5))
+#####
+try:
+    x = [1, 2]
+    x['a']
+except TypeError as e: print(e)
+try: {}[1]
+except KeyError as e: print(e, e.args)
+try: (1).foo()
+except AttributeError as e: print(e)
+try: None.foo
+except AttributeError as e: print(e)
+try: print.foo
+except AttributeError as e: print(e)
+try: 'a'.foo
+except AttributeError as e: print(e)
+try: x.foo = 1
+except AttributeError as e: print(e)
+try: print() + 1
+except TypeError as e: print(e)
+#####
+try: next(5)
+except TypeError as e: print(e)
+#####
+try: iter(5)
+except TypeError as e: print(e)
+#####
+n = 0
+def r(k): return 0 if k == 0 else 1 + r(k - 1)
+print(r(20))
+def fib(n): return n if n < 2 else fib(n-1) + fib(n-2)
+print(fib(15))
+#####
+def bub(a):
+    for i in range(len(a)):
+        for j in range(len(a) - 1 - i):
+            if a[j] > a[j+1]: a[j], a[j+1] = a[j+1], a[j]
+    return a
+print(bub([5, 2, 9, 1])); primes = [n for n in range(2, 40) if all(n % k for k in range(2, n))]; print(primes)
+s = ''
+for c in 'hello': s = c + s
+print(s, ''.join(sorted('hello')))
+#####
+x: int = 5
+def f(a: int, b: str = 'x') -> None: return a
+print(f(x))
+#####
+print(max(3, 1, 2), min([4, 2], default=0), max([], default=7), sum((1, 2), 10), sum([[1], [2]], []))
+#####
+try:
+    try: 1/0
+    finally: print('f')
+except ZeroDivisionError: print('z')
+def q():
+    for i in range(5):
+        try:
+            if i == 3: return i
+        finally: print('t', i)
+print(q())
+def w():
+    while True:
+        try: break
+        finally: print('b')
+    return 1
+w()
+#####
+def f(*a, **k): return a, k
+print(f(1, *[2, 3], 4))
+#####
+print(f"{'a'}" "b" f"{1}")
+#####
+print(f"{1:{2}}|{3!r:>{4}}")
+#####
+x = [1, 2, 3, 4]
+del x[::2]
+print(x)
+#####
+x = [1, 2, 3, 4]
+x[::2] = [5, 6]
+print(x)
+#####
+match = 5
+print(match)
+#####
+class A:
+    __slots__ = ('a',)
+print(A().__dict__)
+#####
+class A: pass
+a = A(); a.b = 2
+print(a.__dict__)
+#####
+print("%s" % None, "%5s|%-5s|" % ('a', 'b'), "%.2s" % 'abc', "%03d" % -5, "%x" % -255, "%5.1f" % 2.25, "%s %s" % ('a', (1,)))
+#####
+print('{:>10}|{:<10}|{:^10}|{:+d}|{: d}|{:05.1f}|{:e}|{:,}'.format('a', 'b', 'c', 5, 5, 2.5, 12345.678, 9876543))
+#####
+print('{:5}|{:5}|{:<5}|{:.3s}|{:c}|{:#o}|{:#b}|{:X}'.format('a', 5, 5, 'abcdef', 65, 8, 5, 255))
+#####
+print(int('0b11', 0), int('ff', 16), int('  7 '), int('1_000'), int(True), int(b'12'))
+#####
+int('')
+#####
+print(1 if None else 2, [] == (), [1] == (1,), {} == [], 'a' == b'a', 1 == '1', None == 0)
+#####
+print(sorted([(1, 'b'), (1, 'a')]), sorted({'b': 1, 'a': 2}, key=lambda k: k), sorted([3, 1, 2], key=lambda x: -x))
+#####
+l = [3, 1, 2]; print(l.sort(), l)
+#####
+global_x = 5
+def f():
+    global_x = 6
+    def g():
+        nonlocal global_x
+        global_x += 1
+        return global_x
+    return g(), global_x
+print(f(), global_x)
+#####
+def f(x=[]): x.append(1); return x
+f(); print(f())
+#####
+import sys
+print(sys.byteorder, sys.maxsize > 1000)
+try: 1/0
+except Exception as e: sys.print_exception(e)
+#####
+a = [1, 2]
+a.append(a)
+print(len(a))
+#####
+for i in range(10**3):
+    pass
+print(i)
+#####
+print('a' 'b' if True else 'c', not True or True, not (True or True), 1 < 2 == True, 3 in [1, 2, 3] == True)
+#####
+def f():
+    yield
+print(list(f()))
+def g():
+    x = yield 1
+    print(x)
+    return 3
+h = g(); h.send(None)
+try: h.send(5)
+except StopIteration as e: print(e.value)
+#####
+def g(): yield 1
+h = g(); h.send(5)
+#####
+class A:
+    def f(self): return 'A'
+class B(A):
+    def f(self): return 'B' + super().f()
+class C(B):
+    def f(self): return 'C' + super().f()
+print(C().f(), C.f(C()), super(C, C()).f())
+#####
+class A:
+    @classmethod
+    def make(cls): return cls()
+class B(A): pass
+print(type(B.make()).__name__, isinstance(B.make(), A))
+#####
+class T:
+    def __init__(self): self.v = 0
+    def __enter__(self): self.v += 1; return self
+    def __exit__(self, *a): self.v -= 1
+t = T()
+with t as x: print(x.v)
+print(t.v)
+#####
+print(round(1.005, 2), round(-1.5), round(123.456, -1), round(5, 1), round(15, -1), 0.1 + 0.2)
+#####
+print(str(b'abc'), str(b'abc', 'utf-8'), repr('a\\b'), 'a\\b', repr("'"), repr('"'), repr('\'"'))
+#####
+try: x = undefined
+except NameError as e: print('NE', e)
+try: import nothere
+except ImportError as e: print('IE', e)
+try: assert 0, 'boom'
+except AssertionError as e: print('AE', e)
+#####
+print(abs(-5), pow(2, 10), pow(2, -1), divmod(7, 3), divmod(-7.5, 2), min(1, 2.5), max('a', 'b'))
+#####
+x = 3
+print(x if x > 2 else -x, x and 5, x or 5, (x > 2) * 10, -x, +x, ~x, x // 2, x % 2, x ** 2, x / 2)
+x <<= 2; x |= 1; x ^= 3; x &= 14; x //= 2; x **= 2; x -= 1; x %= 7; x /= 2; print(x)
+#####
+d={"a":1}; print(f"{d["a"]}")
+#####
+d={"a":1}; print(f'{d['a']}x{1+1}')
+#####
+print(f"{'a' "b"}")
+#####
+a = 5; print(f"{a=}")
+#####
+a = 5; print(f"{a=:>4}")
+#####
+print(f"{None:5}|")
+#####
+print("{:5}|".format([1]))
+#####
+print("{:s}".format(5))
+#####
+print("{}".format([1]))
+#####
+print("{:5}|".format(True))
+#####
+print("{:s}".format("x"))
+#####
+print("{:}".format(None))
+#####
+print("%x" % 1.5)
+#####
+print("%d" % 1.5)
+#####
+print("%c" % "ab")
+#####
+print("%c" % 65)
+#####
+print("%c" % 65.0)
+#####
+print("%c" % True)
+#####
+print("%i" % "a")
+#####
+print("{}{0}".format(1,2))
+#####
+print("{0}{}".format(1,2))
+#####
+print("{0}{a}".format(1,a=2))
+#####
+print("{}{a}".format(1,a=2))
+#####
+a, *b = [1,2,3]; print(a,b)
+#####
+print(float(None))
+#####
+print(float())
+#####
+print(float([1]))
+#####
+print(float("1e3"))
+#####
+print(int(None))
+#####
+print(int([]))
+#####
+import json; print(json.loads('[1,]'))
+#####
+import json; print(json.loads('{"a":1,}'))
+#####
+import json; print(json.loads('[1 2]'))
+#####
+import json; print(json.loads('[1,,2]'))
+#####
+import json; print(json.loads('[,1]'))
+#####
+import json; print(json.loads('"a,]"'))
+#####
+import json; print(json.loads('nope'))
+#####
+import json; print(json.loads(''))
+#####
+import json; print(json.loads('{"a": [1, 2.0, true, null, "x\\ny"]}'))
+#####
+import json; print(json.loads('[1] x'))
+#####
+import json; print(json.loads('{1: 2}'))
+#####
+import json; print(json.loads(5))
+#####
+import json; print(json.loads(b'[1, "\xc3\xa9"]'))
+#####
+import json; print(json.dumps({"a":1,"b":[1,2]}, separators=(",",":")))
+#####
+import json; print(json.dumps("a\x01\n\"\\é"))
+#####
+import json; print(json.dumps((1,2.5,None,True)))
+#####
+import json; print(json.dumps(b"abc"))
+#####
+import array; a=array.array("i",[1,2]); print(a)
+#####
+import array; a=array.array("f",[1,2]); print(a, len(a), a[1])
+#####
+import array; a=array.array("B",[1,2]); a.append(3); print(a, list(a), sum(a))
+#####
+import array; a=array.array("H"); print(a)
+#####
+import array; a=array.array("B",[1,300]); print(a)
+#####
+import array; a=array.array("b",[1,200]); print(a)
+#####
+import array; a=array.array("z",[1]); print(a)
+#####
+import array; a=array.array("i",[1,2]); a[0]=1.5; print(a)
+#####
+import array; a=array.array("i",[1,2]); a.extend([3]); print(a)
+#####
+import array; a=array.array("i",[1,2]); a.extend(array.array("i",[3])); print(a, a==a, a+a)
+#####
+import array; a=array.array("i",[1,2,3]); print(a == [1,2,3], type(a))
+#####
+import array; a=array.array("i",[1,2,3]); print(a.count(1))
+#####
+import array; a=array.array("i",(x for x in range(4))); print(a)
+#####
+print((-8)**2, (-8.0)**2.0)
+#####
+class A:
+    def __lt__(s,o): return True
+print(A()<A())
+#####
+print(A()>A())
+#####
+class A:
+    def __lt__(s,o): return True
+print(A()>=A())
+#####
+class A:
+    def __gt__(s,o): return True
+print(5<A())
+#####
+class A:
+    def __lt__(s,o): return True
+print(max([A(),A()]) is None)
+#####
+class A:
+    def __eq__(s,o): return True
+print(A()==5, 5==A(), A()!=5)
+#####
+type('ab',5)
+#####
+print(type('ab',(),{}))
+#####
+print(type('ab',(),{'x':3}).x)
+#####
+import sys; sys.print_exception(5)
+#####
+import sys; sys.print_exception(ValueError("a"))
+#####
+import struct; struct.unpack("B", 5)
+#####
+import struct; print(struct.unpack("B", "a"))
+#####
+import struct; struct.pack("B", "a")
+#####
+import struct; struct.pack("<H", 1.5)
+#####
+import struct; print(struct.pack("<H", 70000))
+#####
+import struct; print(struct.pack("<b", 200))
+#####
+import struct; print(struct.pack("4s", "ab"), struct.pack("2s", b"abc"))
+#####
+import struct; struct.pack("4s", 5)
+#####
+import struct; print(struct.pack("BB", 1))
+#####
+import struct; print(struct.pack("B", 1, 2))
+#####
+import struct; b=bytearray(3); struct.pack_into("<H", b, 1, 258); print(b)
+#####
+import struct; b=bytearray(3); struct.pack_into("<H", b, 2, 258); print(b)
+#####
+import struct; b=bytearray(3); struct.pack_into("<H", b, -2, 258); print(b)
+#####
+import struct; print(struct.calcsize("<bI"), struct.calcsize("bI"), struct.calcsize("z"))
+#####
+import struct; struct.pack(5, 5)
+#####
+import binascii; print(binascii.crc32(b"hello"), binascii.crc32(b"lo", binascii.crc32(b"hel")))
+#####
+import binascii; print(binascii.hexlify(5))
+#####
+import binascii; print(binascii.hexlify("ab"))
+#####
+import binascii; print(binascii.hexlify(b"ab", ":"), binascii.unhexlify("6162"))
+#####
+import math; print(math.gamma(-1))
+#####
+import math; print(math.frexp(8.0), math.frexp(0.3), math.frexp(0), math.ldexp(0.5, 4), math.frexp(-3))
+#####
+import math; print(math.ldexp(1, 2000))
+#####
+import math; print(math.sqrt("a"))
+#####
+import math; print(math.floor("a"))
+#####
+import math; print(math.factorial(-1))
+#####
+import math; print(math.factorial(2.5))
+#####
+import math; print(math.factorial(25))
+#####
+import math; print(math.isclose(1, 1.0000000001), math.isclose(1, 2, rel_tol=1), math.isclose(1, 2, abs_tol=-1))
+#####
+import math; print(math.log(0))
+#####
+import heapq; h=[5,3,8,1]; heapq.heapify(h); print(h); heapq.heappush(h, 0); print(h, heapq.heappop(h), h)
+#####
+import heapq; h=[]; heapq.heappop(h)
+#####
+import heapq; heapq.heappush((1,2), 3)
+#####
+import heapq; heapq.heapify([1,"a"])
+#####
+import heapq; h=[]; [heapq.heappush(h,(v%7,v)) for v in range(20)]; print([heapq.heappop(h) for _ in range(20)])
+#####
+import micropython; print(micropython.heap_lock(), micropython.heap_unlock())
+#####
+print(__import__("math").pi)
+#####
+import nothing_here
+#####
+from math import nothing
+#####
+list.append(5, 1)
+#####
+print(list.append([], 1))
+#####
+str.upper(5)
+#####
+print(str.upper("a"))
+#####
+dict.get(5, 1)
+#####
+print(int.to_bytes(5, 2, "big"))
+#####
+int.to_bytes("a", 2, "big")
+#####
+print((5).to_bytes(2, "big"), (5).to_bytes(2))
+#####
+print(int.from_bytes(b"\x01\x02", "big"), int.from_bytes(b"\x01\x02", "little"), int.from_bytes(b"\xff", "big", True))
+#####
+print(int.from_bytes([1,2], "big"))
+#####
+print(sum(5))
+#####
+print(sum(["a"]))
+#####
+print(len(5))
+#####
+print(round("a"))
+#####
+print(round(2.5), round(3.5), round(-2.5), round(2.675, 2), round(1234, -2), round(5), round(2.5, None))
+#####
+print(sorted(5))
+#####
+print(sorted([1,"a"]))
+#####
+print(min([]), 1)
+#####
+print(min(1,"a"))
+#####
+print(chr(-1))
+#####
+print(ord("ab"))
+#####
+print(ord(5))
+#####
+print(hex("a"))
+#####
+print(hex(1.5))
+#####
+print(bin(5), oct(8), hex(-255))
+#####
+print(pow(2,10,7), pow(2,-1))
+#####
+print(pow(2,-1,7))
+#####
+print(divmod(7,2), divmod(-7,2), divmod(7.5,2))
+#####
+print(isinstance(5, 5))
+#####
+print(isinstance(5, (int, str)), isinstance(True, int), isinstance(5, (int, 5)))
+#####
+print(issubclass(5, int))
+#####
+print(range(1.5))
+#####
+print(range("a"))
+#####
+print(range(1,2,0))
+#####
+print(enumerate(5))
+#####
+print(list(enumerate([1,2], 5)), list(enumerate([1], start=2)))
+#####
+print(list(zip([1,2],[3])), list(zip()))
+#####
+print(list(map(5, [1])))
+#####
+print(list(filter(None, [0,1,2])))
+#####
+print(bytes(5), bytes([1,2]), bytes("ab", "utf8"), bytearray(2))
+#####
+print(bytes("ab"))
+#####
+print(bytes([300]))
+#####
+print(bytes([-1]))
+#####
+print(bytes(-1))
+#####
+print(bytearray([256]))
+#####
+print(set([[1]]))
+#####
+print({[1]: 2})
+#####
+print("a" + 5)
+#####
+print(5 + "a")
+#####
+print("a" * 2.0)
+#####
+print([1] + (2,))
+#####
+print("a" - "b")
+#####
+print("a" < 5)
+#####
+print(None < None)
+#####
+print([1,2] < [1,3], (1,) < (1,2), "a" < "b", [1] < [1.0])
+#####
+print("abc"[5])
+#####
+print("abc"["a"])
+#####
+print([1,2][1.0])
+#####
+print([1,2]["a"])
+#####
+print((1,2)[5])
+#####
+print({}["x"])
+#####
+print(5[0])
+#####
+print(None.x)
+#####
+print((5).x)
+#####
+5()
+#####
+None()
+#####
+print("a".foo)
+#####
+print([].foo())
+#####
+"a".x = 5
+#####
+a = [1,2]; a[5] = 1
+#####
+a = (1,2); a[0] = 1
+#####
+a = "ab"; a[0] = "c"
+#####
+a = [1,2]; del a[7]
+#####
+a = {}; del a["x"]
+#####
+a, b = [1,2,3]
+#####
+a, b = 5
+#####
+a, *b = []
+#####
+for x in 5: pass
+for x in None: pass
+def f(a,b=2): return a+b
+f()
+#####
+def f(a,b=2): return a+b
+f(1,2,3)
+#####
+def f(a,b=2): return a+b
+f(1,c=2)
+#####
+def f(a,b=2): return a+b
+f(1,a=2)
+#####
+def f(a,b): return a+b
+f(b=2)
+#####
+def f(a,*,b): return a+b
+f(1)
+#####
+def f(a,*,b): return a+b
+f(1,2)
+#####
+raise ValueError
+#####
+raise "x"
+#####
+raise ValueError("a", 5)
+#####
+raise ValueError from KeyError("x")
+#####
+assert False
+#####
+assert False, "why"
+#####
+assert 0, 5
+#####
+del x
+#####
+global_x = 5; del global_x; print(global_x)
+#####
+def f():
+    print(y); y = 1
+f()
+#####
+import time; time.sleep("a")
+#####
+"a".join(5)
+#####
+"a".join([1])
+#####
+print("a,b,c".split(",", 1), "a b".split(None, 1), "abc".split(""))
+#####
+print("abc".find(5))
+#####
+print("abc".replace("b"))
+#####
+print("abc".startswith(5))
+#####
+print("abc".startswith(("a","b")))
+#####
+print("a-b".partition("-"), "ab".partition(""))
+#####
+print("a".center(5) + "|", "a".center("5"))
+#####
+print("abc".encode().decode(), b"\xff".decode())
+#####
+print("5".isdigit(), "".isdigit(), "a b".isalpha())
+#####
+print("abc".index("z"))
+#####
+print("{:d}".format("a"))
+#####
+print("{:d}".format(1.5))
+#####
+print("{:.2f}".format("a"))
+#####
+print("{:.2f}".format(3))
+#####
+print("{:>5}{:<5}{:^5}|".format(1,"a","b"))
+#####
+print("{:05d}|{:+d}|{:,}|{:x}|{:#x}|{:b}|{:o}|{:e}|{:g}|{:%}".format(42,42,1234567,255,255,5,8,1234.5,0.0001,0.25))
+#####
+print("{:05.1f}|{:8.3f}|{:<8.3f}|{:+.1f}".format(3.14159,3.14159,3.14159,3.14159))
+#####
+print("{!r} {!s}".format("a","a"))
+#####
+print("{!x}".format("a"))
+#####
+print("{".format())
+#####
+print("}".format())
+#####
+print("{a}".format())
+#####
+print("{0}".format())
+#####
+print("{0[0]}".format([1]))
+#####
+print("{:{}}".format(5,10))
+#####
+print("%s %s" % (1,))
+#####
+print("%s" % (1,2))
+#####
+print("%s" % [1,2])
+#####
+print("%5d|%-5d|%05d|%+d|%x|%X|%o" % (42,42,42,42,255,255,8))
+#####
+print("%.2f|%8.2f|%-8.2f|%e|%g" % (3.14159,3.14159,3.14159,1234.5,0.0001))
+#####
+print("%(a)s" % {"a":1})
+#####
+print("%q" % 5)
+#####
+print("%" % 5)
+#####
+print("%%" % ())
+#####
+print("100%" % ())
+#####
+l=[3,1,2]; l.sort(key=lambda x:-x); print(l); l.sort(reverse=True); print(l)
+#####
+l=[3,1,2]; print(l.pop(5))
+#####
+l=[3,1,2]; l.remove(9)
+#####
+l=[3,1,2]; print(l.index(9))
+#####
+l=[]; l.pop()
+#####
+l=[1,2,3,4,5]; l[1:3]=[9]; print(l); del l[0:2]; print(l, l[::2], l[::-1])
+#####
+l=[1,2,3]; l[0:2]=5
+#####
+s={1,2}; s.remove(5)
+#####
+s={1,2}; print(s.pop() in (1,2)); s.add([1])
+#####
+d={"a":1}; print(d.pop("a"), d.pop("a", 5)); d.pop("a")
+#####
+d={"a":1}; print(d.get("b"), d.get("b",3), d.setdefault("c",4), d); d.update(5)
+#####
+d=dict([(1,2)]); print(d, dict(a=1), dict({"x":2}, y=3)); dict([1])
+#####
+d={1:2,3:4}; print([k for k in d], list(d.items()), 1 in d); d.popitem(); print(d)
+#####
+print(1/0)
+#####
+print(1//0)
+#####
+print(1%0)
+#####
+print(1.0/0)
+#####
+print(5 % -3, -5 % 3, 5.5 % -2, -7//2, -7.0//2)
+#####
+print(1 << -1)
+#####
+print(2**100, -2**2, 2**-1, 0**0)
+#####
+print(0**-1)
+#####
+print(~5, ~True, -True, not 5)
+#####
+print(-"a")
+#####
+print(~1.5)
+#####
+print(1 if [] else 2, [] or 5, 0 and 1)
+#####
+print(1 < 2 < 3, 1 < 3 < 2, 1 == 1.0, 1 is 1)
+#####
+print(0.1+0.2, 1e100, 1e-7, 1.0, 100000.0, 1e16, 123456789.123)
+#####
+print(float("nan"), float("inf"), -float("inf"), float("nan") == float("nan"))
+#####
+print(int("0x10", 16), int("ff", 16), int("-5"), int("5.5"))
+#####
+print(int("a"))
+#####
+print(int("12", 2))
+#####
+print(int(5.9), int(-5.9), int("  7 "), int(True))
+#####
+print(int(float("inf")))
+#####
+print(int(1e20))
+#####
+print(bool([]), bool([0]), bool(""), bool(0.0))
+#####
+print(str(b"ab"), str(b"ab","utf8"), repr("a'b"), repr('a"b\''), str(5.0))
+#####
+import random; random.choice([])
+#####
+import random; random.randint(5,1)
+#####
+import random; random.randrange(0)
+#####
+import random; random.randint("a", 1)
+#####
+import random; random.choice(5)
+#####
+import random; random.getrandbits(40)
+#####
+import re; print(re.compile("[0-9]+").split("a1b22c"), re.sub("a", "x", "banana"), re.sub("a", "x", "banana", 2))
+#####
+import re; print(re.match("a", "abc").group(3))
+#####
+import re; print(re.match(5, "a"))
+#####
+import re; print(re.sub("(a)(b)", r"\2\1", "abab"), re.sub("a", lambda m: m.group(0).upper(), "aba"))
+#####
+import re; print(re.compile("a|b").match("bc").group(0), re.search("^b", "ab"), re.search("c$", "abc").group(0))
+#####
+import collections; P=collections.namedtuple("P","x y"); p=P(1,2); print(p, p.x, p[1], p==(1,2)); P(1)
+#####
+import collections; q=collections.deque((),2); q.append(1); q.append(2); q.append(3); print(list(q), len(q)); q.popleft(); q.popleft(); q.popleft()
+#####
+import collections; q=collections.deque((),2,1); q.append(1); q.append(2); q.append(3)
+#####
+import collections; q=collections.deque([1,2]); print(q)
+#####
+import collections; q=collections.deque([1,2],5); print(list(q), q[0], q)
+#####
+import collections; o=collections.OrderedDict([(1,2),(3,4)]); print(o)
+#####
+import errno; print(errno.ENOENT, errno.errorcode[2])
+#####
+import sys; print(sys.byteorder, sys.version_info[0], sys.maxsize > 1000)
+#####
+print(hash("a") == hash("a"), hash(5), hash(1.5) == hash(1.5))
+#####
+print(callable(5), callable(print), callable(lambda: 1))
+#####
+print(getattr(5, "x", 7)); getattr(5, "x")
+#####
+print(hasattr("a", "upper"), hasattr(5, "foo")); hasattr(5, 5)
+#####
+setattr(5, "x", 1)
+#####
+class A: x=1
+a=A(); a.y=2; print(a.x, a.y, A.x); del a.y; print(a.y)
+#####
+class A: pass
+print(A().z)
+#####
+class A: pass
+A(1,2)
+#####
+class A:
+    def __init__(self, x): self.x = x
+A()
+#####
+class A:
+    def f(self): return 1
+print(A.f()); 
+#####
+class A:
+    def f(self): return 1
+print(A().f(5))
+#####
+class A:
+    def f(): return 1
+print(A().f())
+#####
+class A:
+    def __init__(self): return 5
+A()
+#####
+class A:
+    def __repr__(self): return 5
+print(A())
+#####
+class A:
+    def __str__(self): return "s"
+print(A(), str(A()), [A()], "%s" % A(), "{}".format(A()), f"{A()}")
+#####
+class A:
+    def __len__(self): return 3
+    def __getitem__(self, k): return k*2
+a=A(); print(len(a), a[2], a[1:2], bool(a))
+#####
+class A:
+    def __iter__(self): return iter([1,2])
+    def __contains__(self, x): return x == 5
+print(list(A()), 5 in A(), 6 in A())
+#####
+class A:
+    def __add__(self, o): return "add"
+    def __radd__(self, o): return "radd"
+    def __iadd__(self, o): return "iadd"
+a=A(); print(a+1, 1+a); a+=1; print(a)
+#####
+class A:
+    def __call__(self, x): return x+1
+print(A()(5))
+#####
+class A:
+    def __enter__(self): print("in"); return self
+    def __exit__(self, *a): print("out", a[0]); return True
+with A() as a: raise ValueError("x")
+print("after")
+#####
+class A:
+    def __enter__(self): return self
+with A() as a: pass
+with 5 as a: pass
+class A:
+    @property
+    def x(self): return 5
+    @staticmethod
+    def s(a): return a
+    @classmethod
+    def c(cls): return cls.__name__
+a=A(); print(a.x, a.s(3), a.c(), A.c()); a.x = 3
+#####
+class A(Exception): pass
+try: raise A("m")
+except A as e: print(e, repr(e), e.args)
+class A(Exception):
+    def __init__(self, x): super().__init__("n" + str(x)); self.x = x
+try: raise A(5)
+except A as e: print(e, e.x, e.args)
+try: {}["k"]
+except KeyError as e: print(e, repr(e), e.args)
+try: [][1]
+except (KeyError, IndexError) as e: print(type(e), e)
+try: int("z")
+except ValueError as e: print(e); raise
+def g():
+    x = yield 1; print("got", x); yield 2; return 3
+i=g(); print(next(i), i.send("s")); next(i)
+#####
+def g():
+    try: yield 1
+    finally: print("fin")
+i=g(); next(i); i.close(); print("closed")
+#####
+def g(): yield from [1,2]; yield 3
+print(list(g()), sum(x for x in g()), [x for x in g() if x>1], {x:x*x for x in g()}, {x%2 for x in g()})
+#####
+print([1,2,3][-1], [1,2,3][-4])
+#####
+print("abc"[-1], "abc"[1:], "abc"[:-1], "abc"[::2])
+#####
+print(b"abc"[0], b"abc"[1:], bytearray(b"abc")[0])
+#####
+a=bytearray(b"abc"); a[0]=300; print(a)
+#####
+a=bytearray(b"abc"); a[0]="x"; print(a)
+#####
+a=bytearray(b"abc"); a.append("x"); print(a)
+#####
+a=bytearray(b"abc"); a.append(300); print(a)
+#####
+a=bytearray(b"abc"); a.extend(b"de"); a[1:2]=b"xyz"; print(a, a+b"q")
+#####
+a=memoryview(bytearray(b"abc")); print(a[0], len(a), bytes(a[1:])); a[0]=65; print(bytes(a))
+#####
+print(1_000, 0b101, 0o17, 0xff, 1e3, .5, 5.)
+#####
+print(1, 2, sep="-", end="!\n"); print(sep="x"); print(1, sep=5)
+#####
+print(1, foo=5)
+#####
+nonlocal_x = 1
+#####
+def f():
+    x = 1
+    def g():
+        nonlocal x; x += 1; return x
+    return g
+g=f(); print(g(), g())
+#####
+def f(*a, **k): print(a, k)
+f(1,2,x=3); f(*[1,2],**{"y":4}); f(*5)
+#####
+def f(a, b=[]): b.append(a); return b
+print(f(1), f(2))
+#####
+f = lambda x, y=2: x*y; print(f(3), f(3, y=4), f)
+#####
+while True: break
+else: print("no")
+for i in range(3):
+    if i == 5: break
+else: print("yes", i)
+i = 0
+#####
+print(max(1,2,3), max([1,5,2], key=lambda x: -x), min("b","a"), max([], default=7))
+#####
+print(any([0,1]), all([]), any([]), all([1,0]))
+#####
+print(list(reversed([1,2,3])), list(reversed("abc")), list(reversed(range(3)))); reversed({1:2})
+#####
+reversed(5)
+#####
+print(next(iter([]), "d")); next(iter([]))
+#####
+next(5)
+#####
+next([1])
+#####
+x = [1,2,3]; y = x; y.append(4); print(x is y, x, x[:] == x, x[:] is x)
+#####
+print(id(5) == id(5), type(5), type("a"), type(None), type(print), type(int), type(type(5)))
+#####
+print(locals() is not None, "x" in globals())
+#####
+print({1,2} | {3}, {1,2} & {2}, {1,2} - {2}, {1,2} ^ {2,3}, {1} < {1,2}, {1,2} == {2,1})
+#####
+print(frozenset([1,2]), {frozenset([1]): 2})
+#####
+print((1,)+(2,), (1,2)*2, [0]*3, (), (1,), len(()))
+#####
+print("é", len("é"), "é".encode(), "é"[0], ord("é"), "日本"[1])
+#####
+print("A".lower(), "a".upper(), "é".upper(), "  a ".strip(), "xax".strip("x"), "abc".rstrip("c"))
+#####
+print("a\nb\r\nc".splitlines(), "a\n".splitlines(True))
+#####
+print("abcabc".count("bc"), "aaa".count("aa"), "abc".count(""), "abc".rfind("c"), "a.b.c".rsplit(".", 1))
+#####
+import asyncio
+#####
+async def f(): await asyncio.sleep(0.01); return 5
+print(asyncio.run(f()))
+#####
+import asyncio
+#####
+async def f(n): await asyncio.sleep_ms(n); print(n); return n
+async def m(): print(await asyncio.gather(f(20), f(10)))
+asyncio.run(m())
+#####
+import asyncio
+#####
+async def f(): raise ValueError("x")
+asyncio.run(f())
+#####
+import asyncio
+#####
+async def f(): await asyncio.sleep(10)
+async def m():
+    try: await asyncio.wait_for(f(), 0.01)
+    except asyncio.TimeoutError: print("late")
+asyncio.run(m())
+#####
+def f(n): return f(n+1)
+try: f(0)
+except RuntimeError as e: print(e)
+x = 5
+#####
+x += "a"
+#####
+x = [1]; x += (2,3); x *= 2; print(x); x += 5
+#####
+x = 10; x //= 3; x **= 2; x -= 1; x |= 7; x ^= 1; x &= 14; x <<= 2; x >>= 1; x %= 5; print(x)
+#####
+if x := 5: print(x)
+print([y := 5, y**2])
+#####
+print(*[1,2], *"ab"); print(*5)
+#####
+a = b = 3; print(a, b); (a, b), c = (1, 2), 3; print(a, b, c); a, b = b, a; print(a, b)
+#####
+[a, b] = 1, 2; print(a, b)
+#####
+def f(x: int, y: str = "a") -> int: return x
+print(f(1))
+#####
+x: int = 5; print(x)
+#####
+print("%s" % None, "%d" % True, "%s" % 1.0, "%5s|%-5s|" % ("a","b"), "%r" % "a", "%.1s" % "abc")
+#####
+print(5 .__class__, (5).__class__.__name__)
+#####
+print(1 in [1], 1 not in [1], "a" in "abc", 5 in "abc")
+#####
+print(None == 0, None is None, [] == (), "" == b"")
+#####
+print(sum([0.1]*3), sum([1,2], 10), sum([[1],[2]], []))
+#####
+import time; print(time.ticks_diff(5, 3), time.ticks_add(5, 3))
+#####
+import micropython; print(micropython.const(5)); micropython.schedule(print, 5); print(6)
+#####
+from micropython import const; A = const(5); print(A)
+#####
+d={3.0: 0, 3.0: 1, True: 2, 15: 3, 30: 4, 140: 5, 15: 6, 34: 7, 243: 8, 'led': 9}
+print(list(d))
+d['new']=1
+print(d)
+d.pop(3.0)
+d[77]=0
+d['q']=2
+print(d, len(d))
+#####
+d={}
+for i,k in enumerate(['two', 1.5, 10, 21, b'x', 'name', -48, 'temp', 'value', -2.25, 'temp', 'off']): d[k]=i
+print(d)
+print(d.popitem())
+d['w']=5
+print(d, d.copy(), list(d.items()), dict(d))
+#####
+s={0.5, 100.75, 'speed', 0.5, -2.25, True, b'ab'}
+print(s)
+s.add(99)
+s.discard(0.5)
+s.add('k')
+print(s, s|{1,2,3}, s&{99,1,'k'}, s-{99}, s^{99,5,6})
+print(s.pop(), s)
+#####
+s=set([-2.25, 100.75])
+print(s)
+s|={1,2,50}
+print(s)
+s&={1,2,3,50,'a','b'}
+print(s)
+s-={2}
+s^={7,1}
+print(s, frozenset(s), sorted([str(x) for x in s]))
+#####
+def f(**k): print(k)
+f(x=0, on=1, z=2, motor=3, name=4, off=5)
+print(dict(x=0, on=1, z=2, motor=3, name=4, off=5), dict.fromkeys([1.5, 30, 'green', 0.5, 100.75, 231, 23, 37, 181, 42, False, 75], 0))
+#####
+d={109: 0, -2.25: 1, 'a': 2, 'left': 3, 10: 4, -9: 5, b'x': 6, 71: 7, b'ab': 8}
+print(list(d))
+d['new']=1
+print(d)
+d.pop(109)
+d[77]=0
+d['q']=2
+print(d, len(d))
+#####
+d={}
+for i,k in enumerate([100.75, 9, 276, 202, 1.5, 'name', 6, 'three', 1.5, 165, 1.5, 39, 'five', 20]): d[k]=i
+print(d)
+print(d.popitem())
+d['w']=5
+print(d, d.copy(), list(d.items()), dict(d))
+#####
+def f(**k): print(k)
+f(z=0, a=1, b=2, on=3, y=4, blue=5)
+print(dict(z=0, a=1, b=2, on=3, y=4, blue=5), dict.fromkeys([3.0, 22, 'four', -2.25, False], 0))
+#####
+d={1.5: 0, 12: 1}
+print(list(d))
+d['new']=1
+print(d)
+d.pop(1.5)
+d[77]=0
+d['q']=2
+print(d, len(d))
+#####
+d={}
+for i,k in enumerate([162, 22, 39, 252, 'y', 0.5, 100.75, 100.75, 230]): d[k]=i
+print(d)
+print(d.popitem())
+d['w']=5
+print(d, d.copy(), list(d.items()), dict(d))
+#####
+s={231, b'ab', 101, b'ab', b'ab', 1.5}
+print(s)
+s.add(99)
+s.discard(231)
+s.add('k')
+print(s, s|{1,2,3}, s&{99,1,'k'}, s-{99}, s^{99,5,6})
+print(s.pop(), s)
+#####
+s=set([36, b'ab', 9, '日本', b'x', 'name', True])
+print(s)
+s|={1,2,50}
+print(s)
+s&={1,2,3,50,'a','b'}
+print(s)
+s-={2}
+s^={7,1}
+print(s, frozenset(s), sorted([str(x) for x in s]))
+#####
+def f(**k): print(k)
+f(c=0, y=1, speed=2, motor=3, off=4, b=5)
+print(dict(c=0, y=1, speed=2, motor=3, off=4, b=5), dict.fromkeys([145, 116, False, 3.0, b'x', 27], 0))
+#####
+d={i: i for i in ['z', 100.75, 100.75, 113, 100.75, 1.5, 1, 287, b'x', 'motor', 19, 0, 34, b'ab']}
+print(d)
+for k in list(d)[:3]: del d[k]
+print(d)
+d.update({'a':1,'b':2})
+print(d, [k for k in d], hash('abc'), hash(5), hash(-7), hash(1.5), hash(b'q'))
+d.clear(); d['z']=1; d['y']=2; print(d)
+#####
+d={2: 0, 'seven': 1, 1.5: 2, -2.25: 3}
+print(list(d))
+d['new']=1
+print(d)
+d.pop(2)
+d[77]=0
+d['q']=2
+print(d, len(d))
+#####
+d={}
+for i,k in enumerate([b'x', True, 14, -2.25, b'ab', b'ab', True, 22]): d[k]=i
+print(d)
+print(d.popitem())
+d['w']=5
+print(d, d.copy(), list(d.items()), dict(d))
+#####
+s=set([38, b'x', 30, 12, 100.75, 105, 171, b'ab', 19, 'value', 35, 21, False])
+print(s)
+s|={1,2,50}
+print(s)
+s&={1,2,3,50,'a','b'}
+print(s)
+s-={2}
+s^={7,1}
+print(s, frozenset(s), sorted([str(x) for x in s]))
+#####
+def f(**k): print(k)
+f(pin=0, green=1, motor=2, c=3, servo=4, on=5)
+print(dict(pin=0, green=1, motor=2, c=3, servo=4, on=5), dict.fromkeys([True, 67, 0.5, 289, 120, 4, 31], 0))
+#####
+d={i: i for i in [3.0, 9, 'on']}
+print(d)
+for k in list(d)[:3]: del d[k]
+print(d)
+d.update({'a':1,'b':2})
+print(d, [k for k in d], hash('abc'), hash(5), hash(-7), hash(1.5), hash(b'q'))
+d.clear(); d['z']=1; d['y']=2; print(d)
+#####
+d={'blue': 0, False: 1, 234: 2, 288: 3, 4: 4, 0.5: 5, True: 6}
+print(list(d))
+d['new']=1
+print(d)
+d.pop('blue')
+d[77]=0
+d['q']=2
+print(d, len(d))
+#####
+d={}
+for i,k in enumerate([39, 'led', 5, 3.0, b'x', 22, 0.5, 'motor', 'motor', False, 0.5, False]): d[k]=i
+print(d)
+print(d.popitem())
+d['w']=5
+print(d, d.copy(), list(d.items()), dict(d))
+#####
+s=set([0.5, True, 13, b'x', '日本', 30, 0.5, True, b'x', 27, 14])
+print(s)
+s|={1,2,50}
+print(s)
+s&={1,2,3,50,'a','b'}
+print(s)
+s-={2}
+s^={7,1}
+print(s, frozenset(s), sorted([str(x) for x in s]))
+#####
+def f(**k): print(k)
+f(a=0, off=1, red=2, green=3, pin=4, led=5)
+print(dict(a=0, off=1, red=2, green=3, pin=4, led=5), dict.fromkeys([-8, 13, '日本', 1.5, -2.25, b'ab', 24, 'down', 3.0, 23, True, False], 0))
+#####
+d={i: i for i in ['off', 200, 22]}
+print(d)
+for k in list(d)[:3]: del d[k]
+print(d)
+d.update({'a':1,'b':2})
+print(d, [k for k in d], hash('abc'), hash(5), hash(-7), hash(1.5), hash(b'q'))
+d.clear(); d['z']=1; d['y']=2; print(d)
+#####
+d={30: 0}
+print(list(d))
+d['new']=1
+print(d)
+d.pop(30)
+d[77]=0
+d['q']=2
+print(d, len(d))
+#####
+d={}
+for i,k in enumerate([b'x', 100.75, 6, 'speed', 'blue']): d[k]=i
+print(d)
+print(d.popitem())
+d['w']=5
+print(d, d.copy(), list(d.items()), dict(d))
+#####
+s={30, 'z', 92, 'motor', 'red', 2}
+print(s)
+s.add(99)
+s.discard(30)
+s.add('k')
+print(s, s|{1,2,3}, s&{99,1,'k'}, s-{99}, s^{99,5,6})
+print(s.pop(), s)
+#####
+s=set([-2.25, -39, 30, 'c', -2.25, 15])
+print(s)
+s|={1,2,50}
+print(s)
+s&={1,2,3,50,'a','b'}
+print(s)
+s-={2}
+s^={7,1}
+print(s, frozenset(s), sorted([str(x) for x in s]))
+#####
+def f(**k): print(k)
+f(name=0, led=1, x=2, pin=3, servo=4, off=5)
+print(dict(name=0, led=1, x=2, pin=3, servo=4, off=5), dict.fromkeys(['red', 'pin', False, 266, 23, 1.5, 23, 0.5, 10, 'on', 'red', b'x'], 0))
+#####
+d={i: i for i in [10, -33, b'ab', -14, 'seven', 191, 299, 'green', 25, -26, 100.75]}
+print(d)
+for k in list(d)[:3]: del d[k]
+print(d)
+d.update({'a':1,'b':2})
+print(d, [k for k in d], hash('abc'), hash(5), hash(-7), hash(1.5), hash(b'q'))
+d.clear(); d['z']=1; d['y']=2; print(d)
+#####
+d={3.0: 0, -31: 1, 'on': 2, b'x': 3, 'x': 4, 110: 5, -6: 6, False: 7}
+print(list(d))
+d['new']=1
+print(d)
+d.pop(3.0)
+d[77]=0
+d['q']=2
+print(d, len(d))
+#####
+d={}
+for i,k in enumerate([59, True, 34, 100.75, 36, 33, 'led', 3.0, 14, True]): d[k]=i
+print(d)
+print(d.popitem())
+d['w']=5
+print(d, d.copy(), list(d.items()), dict(d))
+#####
+class C:
+    def __enter__(self): return self
+    def __exit__(self, *a): return False
+def f():
+    for i in range(2):
+        for j in range(2):
+            with C() as c:
+                d = 2
+            return 5
+print(f())
+#####
+class C:
+    def __enter__(self): return self
+    def __exit__(self, *a): return True
+def f():
+    for i in range(2):
+        with C() as c:
+            raise ValueError
+        return 5
+print(f())
+#####
+def f():
+    for i in range(2):
+        try:
+            pass
+        finally:
+            d = 1
+        return 5
+print(f())
+#####
+def f():
+    for i in range(2):
+        for j in range(3):
+            try:
+                break
+            finally:
+                d = 1
+        return 5
+print(f())
+#####
+def f():
+    for i in range(2):
+        for j in range(3):
+            return j + 6
+print(f())
+#####
+class C:
+    def __enter__(self): return self
+    def __exit__(self, *a): return False
+def f():
+    for i in range(3):
+        with C() as c:
+            if i == 1: break
+            continue
+    for i in range(3):
+        with C():
+            return i
+print(f())
+#####
+class C:
+    def __init__(self, n): self.n = n
+    def __enter__(self): print('in', self.n); return self
+    def __exit__(self, t, e, tb): print('out', t is None); return self.n == 1
+def f(k):
+    for i in range(3):
+        for j in (1, 2):
+            with C(k) as c, C(i):
+                if j == 1: raise ValueError(i)
+                print(i, j)
+    else: return 'all'
+print(f(1))
+try: f(2)
+except ValueError as e: print(e)
+L = []
+try: del L[0]
+except IndexError as e: print(e)
+#####
+def g():
+    yield from [1, 2]
+G = g(); print(next(G))
+try: G.send(4)
+except AttributeError as e: print(e)
+G = g(); print(list(G))
+for f in (lambda: G.throw(ValueError), lambda: next(G)):
+    try: f()
+    except BaseException as e: print(type(e).__name__, e)
+print(G.close(), next(G, 'end'))

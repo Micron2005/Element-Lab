@@ -134,7 +134,12 @@ function idealBondAngle(graph: MolGraph, atomId: string, neighbors: Neighbor[]):
   const pairs = lonePairs(graph, atomId);
   if (pairs >= 1 && atom.el === "N") return 107;
   if (pairs >= 1 && atom.el === "P") return 93.5;
-  if (pairs >= 2 && atom.el === "O") return 104.5;
+  if (pairs >= 2 && atom.el === "O") {
+    const beside = neighbors.map((neighbor) => graph.atoms.find((item) => item.id === neighbor.id)?.el);
+    // Peroxides close up a little; two bulky carbons push apart.
+    if (beside.includes("O")) return 100;
+    return beside.filter((el) => el === "C").length === 2 ? 111 : 104.5;
+  }
   if (pairs >= 2 && atom.el === "S") return 92;
   const stericNumber = neighbors.length + pairs;
   if (stericNumber <= 2) return 180;
@@ -247,6 +252,11 @@ function localDirections(
     }
   }
 
+  if (atomById.get(atomId)?.el === "O" && atomById.get(parent.id)?.el === "O") {
+    const other = neighborMap(graph).get(parent.id)?.find((item) => item.id !== atomId && positions.has(item.id));
+    if (other) reference = subtract(positions.get(other.id)!, parentPosition);
+  }
+
   const preferredChild = childrenOrdered.find((neighbor) => {
     const atom = atomById.get(neighbor.id);
     return atom?.el === "C";
@@ -270,7 +280,9 @@ function localDirections(
   const neighborCount = neighbors.length;
   let azimuths: number[];
   if (neighborCount === 2) {
-    azimuths = [0];
+    // Across O–O the two ends stand crosswise, not flat: about 115° in the gas.
+    const twisted = atomById.get(atomId)?.el === "O" && atomById.get(parent.id)?.el === "O" && !doubleBondToParent;
+    azimuths = [twisted && reference ? 115 * DEG : 0];
   } else if (neighborCount === 3 && Math.abs(angle - 120) < 1e-6) {
     azimuths = [0, Math.PI];
   } else if (neighborCount === 3) {

@@ -1,0 +1,227 @@
+import { brainsFor, type Coded } from "../code/brains";
+import { Sim, Unsettled, type Shaft } from "../circuit/engine";
+import type { Circuit, CircuitPart } from "../circuit/types";
+import { Arm } from "./arm";
+import { Drive } from "./drive";
+import { fitted, ohmsOf, setting } from "./parts";
+import type { Eye, Frame, Robot, Spot } from "./types";
+import { DEG, floorLight, isLoop, lampLight, lineLong, nearLine, onLine, rayTo, slopeAt, turnBy } from "./world";
+
+export const FPS = 30;
+/** Seconds between two looks of the usual distance sensor. */
+const LOOKS = 0.04;
+
+/** What one motor did. */
+export interface Did {
+  part: string;
+  /** The wheel or joint it turns. */
+  id: string;
+  /** Seconds it had current worth mentioning, and seconds it had a lot but did not turn. */
+  fed: number;
+  stuck: number;
+  /** Seconds it turned, but with nearly all of its voltage lost in its own wire: about as slow as when it is held. */
+  crawl: number;
+  /** Radians its wheel or joint went forward and back, and the fastest, in rounds a minute. */
+  ahead: number;
+  back: number;
+  most: number;
+  slid: number;
+  rolled: number;
+  temp: number;
+  hot: number;
+  hotMax: number;
+}
+/** All that happened, for the report. */
+export interface Trip {
+  frames: Frame[];
+  said: { t: number; text: string }[];
+  reached: number[];
+  t: number;
+  /** Stopped before its time, as it was too much to work out. */
+  cut: boolean;
+  fault: string;
+  unsettled: boolean;
+  went: number;
+  /** Metres it went in the last third of the time. */
+  late: number;
+  hits: { t: number; x: number; y: number }[];
+  /** Seconds it leaned against something, and how far its wheels had rolled and slid before it first did. */
+  against: number;
+  free: { slid: number; rolled: number } | null;
+  tipped: number | null;
+  /** Along the line: metres gained, and when it lost it. */
+  along: number;
+  whole: number;
+  lost: number | null;
+  /** The nearest it came to the next spot, in metres, and when. */
+  nearest: number;
+  nearestAt: number;
+  did: Did[];
+  joints: { id: string; needs: number; ended: boolean }[];
+  watts: number;
+  joules: number;
+  breaks: Sim["breaks"];
+  boards: Map<string, Coded>;
+  circuit: Circuit;
+}
+
+/** Runs the circuit, its programs and the body together, a thousandth of a second at a time. */
+export function trip(robot: Robot, { end = Infinity, onFrames }: { end?: number; onFrames?: (frames: Frame[]) => void } = {}): Trip {
+  const source = robot.circuit!;
+  const arm = robot.kind === "arm";
+  const moved = arm ? robot.joints.map((joint) => ({ id: joint.id, motor: joint.motor })) : robot.wheels.filter((wheel) => wheel.kind === "wheel").map((wheel) => ({ id: wheel.id, motor: wheel.motor }));
+  const used = new Set([...moved.map((item) => item.motor), ...(arm ? [] : robot.wheels.map((wheel) => wheel.steer))].filter(Boolean));
+  const circuit = fitted(source, used);
+  const eyes = arm ? [] : robot.eyes.filter((eye) => eye.sees !== "nothing" && circuit.parts.some((part) => part.id === eye.part));
+  const kinds = new Map(circuit.parts.map((part) => [part.id, part.kind]));
+  const boards = brainsFor(circuit);
+  const sim = new Sim(circuit, 0.005, boards, 5e-4);
+  const shaft = (id: string): Shaft | undefined => (id ? sim.shaft(id) : undefined);
+
+  const body = arm
+    ? new Arm(robot, robot.joints.map((joint) => { const end = shaft(joint.motor); return { joint, shaft: end, zero: end?.at ?? 0 }; }))
+    : new Drive(robot, robot.wheels.map((wheel) => { const [end, steer] = [shaft(wheel.motor), shaft(wheel.steer)]; return { wheel, shaft: end, steer, zero: end?.at ?? 0, middle: steer?.at ?? 0 }; }));
+  const drive = body instanceof Drive ? body : null;
+  const { world, job } = robot;
+  const did: Did[] = moved.filter((item) => item.motor).map((item) => ({ part: item.motor, id: item.id, fed: 0, stuck: 0, crawl: 0, ahead: 0, back: 0, most: 0, slid: 0, rolled: 0, temp: 25, hot: 25, hotMax: Infinity }));
+  // Volts and amps of each motor, smoothed, as a driver switches them on and off all the time.
+  const mean = did.map((item) => ({ volts: 0, amps: 0, ohms: ohmsOf(circuit.parts.find((part) => part.id === item.part)!, circuit) }));
+  const supplies = circuit.parts.filter((part: CircuitPart) => ["aa", "coin", "nine", "lithium", "usb", "bench"].includes(part.kind)).map((part) => part.id);
+  const whole = lineLong(world.line);
+  const loop = isLoop(world.line);
+  const out: Trip = { frames: [], said: [], reached: [], t: 0, cut: false, fault: "", unsettled: false, went: 0, late: 0, hits: [], against: 0, free: null, tipped: null, along: 0, whole, lost: null, nearest: Infinity, nearestAt: 0, did, joints: [], watts: 0, joules: 0, breaks: sim.breaks, boards, circuit };
+
+  const seen = new Map<Eye, number>();
+  const turnsOf = () => (drive ? drive.live : (body as Arm).live);
+  /** What an eye sees now, in its own unit. */
+  const look = (eye: Eye): number => {
+    if (!drive) return 0;
+    const [ox, oy] = turnBy(eye.x / 1000, eye.y / 1000, drive.turn);
+    const [x, y, a] = [drive.x + ox, drive.y + oy, drive.turn + eye.turn * DEG];
+    if (eye.sees === "ahead") return rayTo(drive.walls, x, y, a) * 100;
+    if (eye.sees === "floor") return floorLight(world, x, y) * (kinds.get(eye.part) === "ldr" ? world.light : 1);
+    if (eye.sees === "light") return lampLight(world, drive.walls, x, y, a);
+    if (eye.sees === "tilt") return Math.hypot(...slopeAt(world, drive.x, drive.y)) > Math.sin(10 * DEG) ? 1 : 0;
+    if (eye.sees === "wheel") { const wheel = drive.live.find((item) => item.wheel.id === eye.wheel); return wheel && (((wheel.turned / (2 * Math.PI)) * eye.marks) % 1 + 1) % 1 < 0.5 ? 1 : 0; }
+    return drive.hits.some((hit) => { const [hx, hy] = turnBy(hit.x - drive.x, hit.y - drive.y, -drive.turn); const way = Math.atan2(hy, hx) - eye.turn * DEG; return Math.cos(way) > 0.5; }) ? 1 : 0;
+  };
+  let looked = -Infinity;
+  const see = (t: number) => {
+    const far = t - looked >= LOOKS - 1e-9;
+    if (far) looked = t;
+    for (const eye of eyes) {
+      const kind = kinds.get(eye.part)!;
+      if (kind === "distance" && !far && seen.has(eye)) continue;
+      const now = look(eye);
+      if (seen.get(eye) === now) continue;
+      seen.set(eye, now);
+      sim.sense(eye.part, ...setting(kind, eye, now));
+    }
+  };
+  const place = (): Spot => (drive ? [drive.x, drive.y] : (body as Arm).places().at(-1)!);
+  // Fast coils that take turns are felt sooner.
+  const h = circuit.own.some((own) => (own.behaviour === "steps" || own.behaviour === "three") && [...used].some((id) => kinds.get(id) === `own:${own.id}`)) ? 5e-4 : 1e-3;
+  const steps = Math.round(job.seconds / h);
+  const every = Math.round(1 / FPS / h);
+  const from = world.line.length > 1 && drive ? onLine(world.line, drive.x, drive.y).along : 0;
+  // A robot is at the end when its nose is. It may go either way, but an end that it starts at is not one it went to.
+  const nose = Math.min(robot.body.long / 1000, whole / 4);
+  const rooms = loop ? [whole, whole] : [whole - from - nose, from - nose];
+  const [ahead, behind] = rooms.map((room) => (room < 0.5 * Math.max(...rooms) ? Infinity : room));
+  let [last, since, touched, sum, stayed] = [from, 0, -Infinity, 0, 0];
+  let [px, py] = place();
+  const film = () => {
+    // The last picture can come right after the one before it. So short a time says nothing about the watts.
+    const watts = since * h < 0.01 && out.frames.length ? out.frames.at(-1)!.watts : sum / Math.max(1, since);
+    const live = turnsOf();
+    out.frames.push({
+      t: sim.t, at: drive ? [drive.x, drive.y, drive.turn / DEG] : [0, 0, 0], turns: drive ? drive.live.map((item) => (item.spin * 30) / Math.PI) : (live as Arm["live"]).map((item) => item.at / DEG),
+      eyes: robot.eyes.map((eye) => seen.get(eye) ?? 0), watts, line: [...boards.values()][0]?.use.line ?? 0,
+    });
+    [sum, since] = [0, 0];
+    for (const brain of boards.values()) { const text = brain.hear(); if (text && out.said.length < 2000) out.said.push({ t: sim.t, text }); }
+  };
+  try {
+    see(0);
+    film();
+    for (let k = 1; k <= steps; k += 1) {
+      if (!sim.run(k * h, Infinity, undefined, end)) { out.cut = true; break; }
+      if (k === Math.floor(steps / 2)) sim.measure();
+      body.step(h);
+      see(sim.t);
+      const t = sim.t;
+      for (const [n, item] of did.entries()) {
+        const state = sim.state(item.part)!;
+        const live = turnsOf().find((entry) => ("wheel" in entry ? entry.wheel.id : entry.joint.id) === item.id)!;
+        const speed = "spin" in live ? live.spin : live.speed;
+        const amps = Math.max(...state.amps.map(Math.abs));
+        item.temp = Math.max(item.temp, state.temp);
+        // A servo that only holds its place takes a little too.
+        if (amps > 0.02) item.fed += h;
+        if (Math.abs(speed) < 0.02 && (state.read.jammed || (amps > 0.02 && Math.abs(state.volts[0] - state.volts[1]) > 0.5 && !("angle" in state.read && kinds.get(item.part) === "servo")))) item.stuck += h;
+        else {
+          const push = mean[n];
+          push.volts += ((state.volts[0] - state.volts[1] - push.volts) * h) / 0.02;
+          push.amps += ((state.amps[0] - push.amps) * h) / 0.02;
+          if (push.ohms && Math.abs(push.volts) > 0.5 && (push.amps * push.ohms) / push.volts > 0.9) item.crawl += h;
+        }
+        if (speed > 0) item.ahead += speed * h; else item.back -= speed * h;
+        item.most = Math.max(item.most, (Math.abs(speed) * 30) / Math.PI);
+      }
+      let watts = 0;
+      for (const id of supplies) { const { volts, amps } = sim.state(id)!; watts -= volts.reduce((all, v, pin) => all + v * amps[pin], 0); }
+      sum += watts;
+      since += 1;
+      out.joules += watts * h;
+
+      const [x, y] = place();
+      const way = Math.hypot(x - px, y - py);
+      [px, py] = [x, y];
+      out.went += way;
+      if (t > (job.seconds * 2) / 3) out.late += way;
+      if (drive?.tipped) { out.tipped = t; film(); break; }
+      if (drive?.hits.length) {
+        out.free ??= { slid: drive.live.reduce((all, item) => all + item.slid, 0), rolled: drive.live.reduce((all, item) => all + item.rolled, 0) };
+        out.against += h;
+        if (t - touched > 0.5) out.hits.push({ t, x: drive.hits[0].x, y: drive.hits[0].y });
+        touched = t;
+      }
+      if (job.kind === "spots") {
+        const goal = job.spots[out.reached.length];
+        const off = goal ? Math.hypot(goal[0] - x, goal[1] - y) : 0;
+        if (goal && off < out.nearest) [out.nearest, out.nearestAt] = [off, t];
+        // An arm has to stay there for a moment. A robot on wheels only has to get there.
+        stayed = goal && off <= job.near / 1000 ? stayed + h : 0;
+        if (stayed > (arm ? 0.1 : 0)) { out.reached.push(t); out.nearest = Infinity; stayed = 0; }
+        if (out.reached.length === job.spots.length && t > (out.reached.at(-1) ?? 0) + 0.5) { film(); break; }
+      }
+      if (job.kind === "line" && whole && out.lost === null) {
+        const { off, along } = onLine(world.line, x, y);
+        let gain = along - last;
+        if (loop && Math.abs(gain) > whole / 2) gain -= Math.sign(gain) * whole;
+        last = along;
+        // A jump to another piece of the line that crosses or comes near is not a way it went.
+        if (Math.abs(gain) < 0.05 + way * 3) out.along += gain;
+        if (off > nearLine(robot)) out.lost = t;
+        else if (out.along >= ahead || -out.along >= behind) { out.reached.push(t); film(); break; }
+      }
+      if (k % every === 0) {
+        film();
+        if (out.frames.length % 15 === 0) onFrames?.(out.frames.slice(-15));
+      }
+    }
+  } catch (error) {
+    if (error instanceof Unsettled) out.unsettled = true;
+    else out.fault = error instanceof Error ? error.message : String(error);
+  }
+  out.t = sim.t;
+  out.watts = out.t ? out.joules / out.t : 0;
+  for (const item of did) {
+    const hot = sim.finalTemp(item.part);
+    if (hot) [item.hot, item.hotMax] = [hot.temp, hot.max];
+    const live = drive?.live.find((entry) => entry.wheel.id === item.id);
+    if (live) [item.slid, item.rolled] = [live.slid, live.rolled];
+  }
+  if (!drive) out.joints = (body as Arm).live.map((item) => ({ id: item.joint.id, needs: item.needsMost, ended: item.endedFor > 0.2 }));
+  return out;
+}

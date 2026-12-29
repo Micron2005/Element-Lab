@@ -113,6 +113,12 @@ export function findVessel(design: Design, resolved: Resolved, chosen: string): 
     }
   }
 
+  const plugs = ends.filter((end) => end.kind === "closure");
+  if (plugs.length === 2 && plugs[0].step.v.plug + plugs[1].step.v.plug > depth + SAME_MM) {
+    const longer = plugs[0].step.v.plug > plugs[1].step.v.plug ? plugs[0] : plugs[1];
+    return no("design", "plugsMeet", longer.part.id, { size: { mm: depth } });
+  }
+
   const area = Math.PI * inner * inner;
   let volume = area * depth;
   if (step.kind === "tank" && step.options.ends === "domed") volume = area * (depth - 2 * inner) + (4 / 3) * Math.PI * inner ** 3;

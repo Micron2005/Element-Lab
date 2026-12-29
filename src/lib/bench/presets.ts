@@ -128,9 +128,9 @@ export const benchPresets: BenchPreset[] = [
     name: "Vulcanized latex",
     experiment: {
       parts: [
-        { id: "latex", pct: 68 },
-        { id: "sulfur", pct: 25 },
-        { id: "zno", pct: 7 },
+        { id: "latex", pct: 93 },
+        { id: "sulfur", pct: 2 },
+        { id: "zno", pct: 5 },
       ],
       conditions: {
         ...DEFAULT_CONDITIONS,

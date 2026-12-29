@@ -6,10 +6,11 @@ import { Sim } from "./engine";
 import { fixesFor } from "./fix";
 import { makeSay, partNames, showAmount } from "./format";
 import { makeCircuit, POWERS, startPlan } from "./make";
-import { BEHAVIOURS, OWN_SHAPE } from "./own";
+import { isMove } from "./moves";
+import { BEHAVIOURS, OWN_SHAPE, ownDef } from "./own";
 import { starter, STARTERS } from "./starters";
 import { runTest } from "./tests";
-import { TEST_IDS, type Circuit, type Msg } from "./types";
+import { TEST_IDS, type Circuit, type Msg, type OwnBehaviour } from "./types";
 
 const books = { en: circuitEn as Record<string, string>, es: circuitEs as Record<string, string> };
 const missing = new Set<string>();
@@ -21,6 +22,7 @@ const speak = (book: Record<string, string>) => (key: string, vars: Record<strin
   return text;
 };
 const read = (circuit: Circuit, message: Msg) => Object.values(books).map((book) => makeSay(speak(book), "en-US", circuit)(message));
+const own = (behaviour: OwnBehaviour) => ({ id: behaviour, name: "x", sheet: "", behaviour, pins: OWN_SHAPE[behaviour].roles.map((_, k) => `P${k + 1}`), numbers: {} });
 const has = (key: string) => { for (const book of Object.values(books)) if (!book[key]) missing.add(key); };
 
 describe("words", () => {
@@ -42,7 +44,8 @@ describe("words", () => {
     for (const behaviour of BEHAVIOURS) {
       has(`circuit.own.behaviour.${behaviour}`);
       for (const role of OWN_SHAPE[behaviour].roles) has(`circuit.own.role.${role}`);
-      for (const number of OWN_SHAPE[behaviour].numbers) has(`circuit.own.num.${number.key}`);
+      if (isMove(behaviour)) { const def = ownDef(own(behaviour)); for (const value of def.values) has(`circuit.value.${value.key}`); for (const option of def.options) { has(`circuit.option.${option.key}`); for (const choice of option.values) has(`circuit.choice.${choice}`); } }
+      for (const number of OWN_SHAPE[behaviour].numbers) has(`circuit.own.num.${number.word}`);
     }
     expect([...missing]).toEqual([]);
   });

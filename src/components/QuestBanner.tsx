@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { questById, type Grade } from "@/lib/play/quests";
 import type { Experiment, RunResult } from "@/lib/bench/types";
@@ -114,7 +115,7 @@ export default function QuestBanner(props: Props) {
     <section className="quest-banner" aria-label={t("play.banner.quest")}>
       <div className="quest-banner-top">
         <span className="eyebrow">{t("play.banner.quest")}</span>
-        <a href="/play">{t("play.banner.allQuests")}</a>
+        <Link href="/play">{t("play.banner.allQuests")}</Link>
       </div>
       <h2>{quest.title}</h2>
       <p className="play-story">{quest.story}</p>
@@ -146,7 +147,7 @@ export default function QuestBanner(props: Props) {
         <button type="button" className="button button-secondary" onClick={() => setShowHint((open) => !open)}>
           {showHint ? t("play.banner.hideHint") : t("play.banner.hint")}
         </button>
-        {best > 0 && <a className="button button-secondary" href="/play">{t("play.banner.backBest", { stars: best })} <StarRow stars={best} /></a>}
+        {best > 0 && <Link className="button button-secondary" href="/play">{t("play.banner.backBest", { stars: best })} <StarRow stars={best} /></Link>}
       </div>
       {showHint && <p className="play-hint">{quest.hint}</p>}
       {rewardToast && <p className="reward-toast" role="status">{rewardToast}</p>}

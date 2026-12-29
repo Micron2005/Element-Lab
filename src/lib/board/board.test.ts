@@ -1,0 +1,286 @@
+import { describe, expect, it } from "vitest";
+import { cleanCircuit } from "../circuit/clean";
+import { wire } from "../circuit/doc";
+import { fromMotion, wireUp } from "../circuit/fromMotion";
+import { partNames } from "../circuit/format";
+import { STARTERS, starter } from "../circuit/starters";
+import type { Circuit } from "../circuit/types";
+import { plateFrom } from "../build/fromBoard";
+import { boardEn, boardEs } from "../i18n/messages/board";
+import { startOf } from "../motion/doc";
+import { easyJob } from "../motion/size";
+import { pinAmps } from "./amps";
+import { checkBoard } from "./check";
+import { closest, drawCoils, lapsThatFit } from "./coil";
+import { coilBoard, startBoard } from "./doc";
+import { warmer, widthFor } from "./heat";
+import { finish, freeParts, look, makeBoard, repair, suggest, withLayers } from "./make";
+import { lay } from "./netlist";
+import { placement, shopping, table } from "./parts";
+import { readGerber } from "./read";
+import type { Board, XY } from "./types";
+import { shareAmps } from "./share";
+import { unzip, zip } from "./zip";
+
+const built = (id: (typeof STARTERS)[number], more: Partial<Board> = {}) => {
+  const circuit = starter(id, id);
+  const { amps } = pinAmps(circuit);
+  return { circuit, amps, ...makeBoard(circuit, suggest(circuit, startBoard(more), amps), amps) };
+};
+const coils = (more = {}) => {
+  const design = startOf("coils", "motor");
+  design.motor = { ...design.motor, coils: "board", magnet: "arc", layers: 2, ...more };
+  const ready = fromMotion(easyJob(design));
+  if ("why" in ready) throw new Error(ready.why);
+  const { circuit } = wireUp(ready, "coils")!;
+  return { circuit, id: circuit.parts.find((part) => part.kind.startsWith("own:"))!.id };
+};
+
+describe("boards from circuits", () => {
+  for (const id of STARTERS) for (const style of ["easy", "small"] as const) it(`${id} with ${style} parts is joined, breaks no rule and its files match`, () => {
+    const { circuit, board, checked } = built(id, { style });
+    expect(checked.open).toEqual([]);
+    expect(checked.problems.filter((item) => item.level === "fail")).toEqual([]);
+    const { proof } = finish(circuit, board);
+    expect(proof).toMatchObject({ ok: true, shorts: [], opens: [] });
+  });
+  it("sizes tracks for a motor that only runs with the power on and one button pressed", () => {
+    expect(pinAmps(starter("driver", "x")).amps["m.1"]).toBeGreaterThan(0.2);
+  });
+  it("agrees with the files when a track is cut or two nets touch", () => {
+    const { circuit, board, amps } = built("motor", {});
+    const bare = { ...board, fills: [] };
+    for (const track of bare.tracks.slice(0, 8)) {
+      const cut = { ...bare, tracks: bare.tracks.filter((item) => item.id !== track.id) };
+      expect(finish(circuit, cut).proof.opens.length > 0).toBe(look(circuit, cut, amps).open > 0);
+    }
+    const [a, b] = [...new Map(lay(circuit, board).pads.map((pad) => [pad.net, pad])).values()];
+    const bridged = { ...board, tracks: [...board.tracks, { id: "bridge", layer: 0, width: 0.3, points: [a.at, b.at] }] };
+    expect(look(circuit, bridged, amps).checked.problems.some((item) => item.key === "short")).toBe(true);
+    expect(finish(circuit, bridged).proof.shorts.length).toBeGreaterThan(0);
+  });
+});
+
+describe("changing a board", () => {
+  const { circuit, board, amps } = built("blink");
+  it("shows a new part as waiting, and finds it a place", () => {
+    const { [circuit.parts[1].id]: _gone, ...places } = board.places;
+    void _gone;
+    const next = { ...board, places };
+    const waiting = look(circuit, next, amps).checked.problems.find((item) => item.key === "waitingOne")!;
+    expect(waiting.parts).toEqual([circuit.parts[1].id]);
+    const made = repair(circuit, next, amps, waiting.fix!)!;
+    expect(made.checked.problems.filter((item) => item.level === "fail")).toEqual([]);
+  });
+  it("frees the tracks of a part and joins them again", () => {
+    const id = Object.keys(board.places)[2];
+    const bare = freeParts(circuit, board, new Set([id]));
+    expect(bare.tracks.length).toBeLessThan(board.tracks.length);
+    expect(repair(circuit, bare, amps, { do: "route" })!.open).toBe(0);
+  });
+  it("offers a wider track only when that helps", () => {
+    const [thin] = board.tracks;
+    const strong = Object.fromEntries(Object.keys(amps).map((key) => [key, amps[key] * 200]));
+    const hot = look(circuit, { ...board, fills: [] }, strong).checked.problems.find((item) => item.key === "hot" || item.key === "burns");
+    expect(thin && hot?.fix?.do).toBe("width");
+  });
+  it("makes room for screw holes in the corners", () => {
+    for (const id of ["blink", "driver", "relay"] as const) {
+      const { circuit, board, amps } = built(id);
+      const [w, h] = board.size;
+      let now: Board = { ...board, holes: [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b], k) => ({ id: `h${k}`, at: [a * (w / 2 - 2), b * (h / 2 - 2)], across: 3.2 })) };
+      for (let n = 0; n < 8; n += 1) {
+        const bad = look(circuit, now, amps).checked.problems.find((item) => item.fix?.do === "screw");
+        if (!bad) break;
+        now = repair(circuit, now, amps, bad.fix!)!.board;
+      }
+      expect(look(circuit, now, amps).checked.problems.filter((item) => item.level === "fail")).toEqual([]);
+    }
+  }, 60000);
+  it("keeps nothing on layers that are gone", () => {
+    const four = withLayers(board, 4);
+    expect(four.tracks.every((track) => track.layer === 0 || track.layer === 3)).toBe(true);
+    expect(withLayers(four, 2).tracks).toEqual(board.tracks);
+    const one = withLayers(board, 1);
+    expect(one.vias).toEqual([]);
+    expect(one.tracks.every((track) => track.layer === 0)).toBe(true);
+  });
+  it("comes back the same from a file, and leaves out what is not safe", () => {
+    const saved = cleanCircuit(JSON.parse(JSON.stringify({ ...circuit, boards: [board] })))!;
+    expect(saved.boards).toEqual([board]);
+    const wild = cleanCircuit({ ...circuit, boards: [{ ...board, layers: 9, thick: Infinity, size: [1e9, "x"], tracks: [{ id: "a", layer: 7, width: 1, points: [[0, 0], [1, 1]] }, { id: "b", layer: 0, width: -4, points: [[0, 0], [NaN, 1], [2, 2]] }], places: { __proto__: {}, nobody: { at: [0, 0] } } }, 4, null] } as unknown as Record<string, unknown>)!;
+    expect(wild.boards).toHaveLength(1);
+    expect(wild.boards![0]).toMatchObject({ layers: 2, thick: 1.6, size: [600, 40], places: {} });
+    expect(wild.boards![0].tracks).toEqual([{ id: "b", layer: 0, width: 0.05, points: [[0, 0], [2, 2]] }]);
+  });
+});
+
+describe("coils in the copper", () => {
+  for (const more of [{}, { layers: 4, count: 12, poles: 10 }, { out: 40, hole: 12, magnetOut: 38, magnetHole: 14, layers: 6, track: 0.15, space: 0.15, volts: 12 }]) it(`keeps its laps apart: ${JSON.stringify(more)}`, () => {
+    const { circuit, id } = coils(more);
+    const spec = circuit.own[0].coil!;
+    expect(closest(drawCoils(spec)!)).toBeGreaterThanOrEqual(spec.space - 0.005);
+    expect(cleanCircuit(JSON.parse(JSON.stringify(circuit)))!.own[0].coil).toEqual(spec);
+    const board = coilBoard(circuit, id)!;
+    const made = makeBoard(circuit, board, pinAmps(circuit).amps, { tries: 2 });
+    expect(made.open).toBe(0);
+    expect(finish(circuit, made.board).proof.ok).toBe(true);
+  }, 60000);
+  it("does not call the coil a wire: its two ends stay two nets", () => {
+    const { circuit, id } = coils();
+    const laid = lay(circuit, coilBoard(circuit, id)!);
+    expect(checkBoard(laid, () => 0).problems.some((item) => item.key === "short")).toBe(false);
+  });
+});
+
+describe("numbers and files", () => {
+  it("heats tracks as IPC-2221 says", () => {
+    // By hand: 1 = 0.048 · 20^0.44 · A^0.725 gives 10.7 square mil, which is 7.76 mil of 35 µm copper.
+    expect(widthFor(1, 35, 20)).toBeCloseTo(0.197, 2);
+    expect(warmer(1, widthFor(1, 35, 20), 35)).toBeCloseTo(20, 1);
+    expect(widthFor(1, 35, 20, true)).toBeGreaterThan(2 * widthFor(1, 35, 20));
+  });
+  it("zips and unzips", async () => {
+    const files = [{ name: "a.GTL", text: "G04 one*" }, { name: "b.DRL", text: "ñ\n".repeat(900) }];
+    expect(await unzip(zip(files))).toEqual(files);
+  });
+  it("reads files from another program: inches, arcs and areas", () => {
+    const layer = readGerber("x.gbr", "%FSLAX24Y24*%\n%MOIN*%\n%ADD10C,0.0100*%\nD10*\nX0Y0D02*\nX10000Y0D01*\nG36*\nX0Y0D02*\nX5000Y0D01*\nX5000Y5000D01*\nX0Y0D01*\nG37*\nM02*\n");
+    const line = layer.marks.find((mark) => "a" in mark) as { a: number[]; b: number[]; r: number };
+    expect(line.b[0] - line.a[0]).toBeCloseTo(25.4, 3);
+    expect(line.r).toBeCloseTo(0.127, 4);
+    expect(layer.marks.some((mark) => "rings" in mark)).toBe(true);
+  });
+  it("lists what to buy, and spreadsheets run none of it", () => {
+    const { circuit, board } = built("driver");
+    const laid = lay(circuit, board);
+    const list = shopping(laid, circuit, partNames(circuit, (key) => key), { cap: "Capacitor", resistor: "Resistor" }, "en");
+    expect(list.reduce((sum, item) => sum + item.items.length, 0)).toBe(laid.items.length);
+    expect(placement(laid).split("\r\n").length).toBe(laid.items.filter((item) => !item.foot.off).length + 2);
+    expect(table([["=1+1", "-2.5", "a,b"]])).toBe("\ufeff'=1+1,-2.5,\"a,b\"\r\n");
+  });
+  it("becomes a plate with holes for the Build page", () => {
+    const { circuit, board } = built("led");
+    const design = plateFrom("x", lay(circuit, { ...board, holes: [{ id: "h", at: [5, 5], across: 3.2 }] }), (key) => key)!;
+    expect(design.parts[0]).toMatchObject({ material: "fr4", name: "board.build.board" });
+    expect(design.parts[0].steps).toHaveLength(2);
+  });
+  it("has words for every problem the check can find", () => {
+    const keys = ["short", "openOne", "open", "loose", "waitingOne", "waiting", "close", "closeMaker", "hot", "burns", "thin", "viaAmps", "outside", "edge", "holes", "drill", "ring", "screwEdge", "screw", "bump", "over", "far", "makerLayers", "makerThick", "makerCopper", "makerSmall", "makerLarge", "coilLayers", "coilCopper", "coilInner", "coilFine"];
+    for (const key of keys) { expect(boardEn).toHaveProperty([`board.find.${key}`]); expect(boardEs).toHaveProperty([`board.find.${key}`]); }
+  });
+  it("makes a board for a circuit with nothing joined", () => {
+    const circuit: Circuit = wire("x", { a: ["resistor"], b: ["led"] }, []);
+    expect(makeBoard(circuit, startBoard(), {}).open).toBe(0);
+  });
+});
+
+describe("boards that look fine and are not", { timeout: 60_000 }, () => {
+  const straight = (points: Board["tracks"][number]["points"], more: Partial<Board["tracks"][number]> = {}) => ({ id: `t${points.flat().join("_")}`, layer: 0, width: 0.25, points, ...more });
+  const two = (more: Partial<Board> = {}) => {
+    const circuit = wire("two", { a: ["resistor", { ohms: 100 }], b: ["resistor", { ohms: 100 }], v: ["nine"] }, ["a.1 b.1", "a.2 b.2 v.plus"]) as Circuit;
+    return { circuit, board: startBoard({ shape: "round", size: [60, 60], corner: 0, grows: false, ...more }) };
+  };
+  const keys = (circuit: Circuit, board: Board, amps = {}) => look(circuit, board, amps).checked.problems.map((item) => `${item.level} ${item.key}`);
+  it("each supply pin of a chip needs its own copper", () => {
+    const circuit = wire("lm", { u: ["compare"], v: ["nine"] }, ["v.plus u.vp", "v.minus u.vn"]) as Circuit;
+    const { board, amps } = { ...makeBoard(circuit, startBoard(), {}), amps: {} };
+    expect(look(circuit, board, amps).open).toBe(0);
+    const pads = lay(circuit, board).pads.filter((pad) => pad.item === "u" && pad.pin === "vn");
+    expect(pads).toHaveLength(3);
+    const bare = { ...board, tracks: [], vias: [], fills: [] };
+    const joined = { ...bare, tracks: [straight([pads[1].at, pads[2].at])] };
+    const gone = look(circuit, bare, amps).open - look(circuit, joined, amps).open;
+    expect(gone).toBe(1);
+    expect(finish(circuit, joined).proof.opens.map(String)).toContain("u.vn,u.vn");
+  });
+  it("a hole in the middle cuts what crosses it", () => {
+    const { circuit, board } = two({ middle: 20, places: { a: { at: [-18, 0], turn: 90, side: "top", foot: "" }, b: { at: [18, 0], turn: 90, side: "top", foot: "" }, v: { at: [0, 20], turn: 0, side: "top", foot: "" } } });
+    const pads = lay(circuit, board).pads;
+    const of = (ref: string) => pads.find((pad) => pad.ref === ref)!.at;
+    const crossed = { ...board, tracks: [straight([of("a.1"), of("b.1")])] };
+    expect(keys(circuit, crossed)).toContain("fail outside");
+    expect(finish(circuit, crossed).proof.opens.map((pair) => [...pair].sort().join())).toContain("a.1,b.1");
+  });
+  it("one layer of copper lies where the legs come out", () => {
+    for (const style of ["easy", "small"] as const) {
+      const { circuit, board, checked } = built("blink", { layers: 1, style });
+      const laid = lay(circuit, board);
+      for (const item of laid.items) expect(item.place.side).toBe(item.foot.pads.some((pad) => pad.hole) ? "top" : "bottom");
+      expect(checked.problems.filter((item) => item.level === "fail" && item.key !== "open" && item.key !== "openOne")).toEqual([]);
+      const { files, proof } = finish(circuit, board);
+      expect(files.map((file) => file.name.split(".").pop())).toEqual(expect.arrayContaining(["GBL", "GBS"]));
+      expect(files.some((file) => /\.(GTL|GTS|GTP)$/.test(file.name))).toBe(false);
+      expect(proof.shorts).toEqual([]);
+      if (!checked.open.length) expect(proof.ok).toBe(true);
+      // Back to two layers everything stays where it was.
+      const wide = withLayers(board, 2, laid.items);
+      expect(look(circuit, wide, {}).open).toBe(checked.open.length);
+      expect(wide.tracks.every((track) => track.layer === 1)).toBe(true);
+    }
+  });
+  it("the nearest place of two tracks counts, whichever comes first", () => {
+    const { circuit, board } = two({ gap: 0.3 });
+    const near = (one: number, other: number) => keys(circuit, { ...board, tracks: [straight([[-20, -20], [0, -20], [20, -20]].map(([x, y]) => [x * 0.5, y] as [number, number])), { ...straight([[-10, -20 + 0.25 + one], [-2, -20 + 0.25 + one], [2, -20 + 0.25 + other], [10, -20 + 0.25 + other]]), id: "other" }] });
+    // Nothing owns these, so they are loose, and still too close.
+    expect(near(0.2, 0.05)).toContain("fail closeMaker");
+    expect(near(0.05, 0.2)).toContain("fail closeMaker");
+  });
+  it("the maker's limits hold for filled copper and for holes in coils", () => {
+    const { circuit, board } = built("driver");
+    expect(board.fills.length).toBeGreaterThan(0);
+    const thick: Board = { ...board, maker: "pcbway", copper: 105, gap: 0.2 };
+    expect(keys(circuit, thick)).toContain("fail fillGap");
+    const { circuit: motor, id } = coils();
+    const made = makeBoard(motor, coilBoard(motor, id)!, {});
+    expect(keys(motor, made.board)).not.toContain("fail drill");
+    if (lay(motor, made.board).coils.some((coil) => coil.dots.some((dot) => dot.hole < 0.254))) expect(keys(motor, { ...made.board, maker: "oshpark" })).toContain("fail drill");
+  });
+  it("a narrow track gets as warm in twenty pieces as in one", () => {
+    const { circuit, board } = two({ size: [100, 100], places: { a: { at: [-40, 0], turn: 90, side: "top", foot: "" }, b: { at: [40, 0], turn: 90, side: "top", foot: "" }, v: { at: [0, 20], turn: 0, side: "top", foot: "" } } });
+    const pads = lay(circuit, board).pads;
+    const [from, to] = ["a.1", "b.1"].map((ref) => pads.find((pad) => pad.ref === ref)!.at);
+    const at = (k: number): [number, number] => [from[0] + ((to[0] - from[0]) * k) / 20, from[1] + ((to[1] - from[1]) * k) / 20];
+    const amps = { "a.1": 3, "b.1": 3 };
+    const hot = (tracks: Board["tracks"]) => Math.max(...[...look(circuit, { ...board, tracks }, amps).checked.tracks.values()].map((item) => item.warmer));
+    const whole = hot([straight([from, to])]);
+    expect(whole).toBeGreaterThan(100);
+    expect(hot(Array.from({ length: 20 }, (_, k) => straight([at(k), at(k + 1)])))).toBeCloseTo(whole, 6);
+  });
+  it("capacitors on the shopping list say how many volts they stand", () => {
+    const { circuit, board } = built("driver");
+    const caps = shopping(lay(circuit, board), circuit, partNames(circuit, (key) => key), { cap: "cap", resistor: "resistor" }, "en-US").filter((item) => item.kind === "cap");
+    expect(caps.length).toBeGreaterThan(1);
+    for (const item of caps) expect(item.value).toMatch(/\d\sV$/);
+  }, 30_000);
+  it("turned, mirrored and scaled shapes in files of other programs", () => {
+    const file = (more: string) => readGerber("x.gtl", `%FSLAX46Y46*%%MOMM*%%ADD10R,4X1*%%ADD11O,4X1*%${more}D10*X0Y0D03*D11*X10000000Y0D03*M02*`);
+    const size = (more: string) => { const [box] = file(more).marks; const points = (box as { rings: [number, number][][] }).rings[0]; return [0, 1].map((k) => Math.max(...points.map((p) => p[k])) - Math.min(...points.map((p) => p[k]))); };
+    expect(size("")).toEqual([4, 1]);
+    size("%LR90*%").forEach((n, k) => expect(n).toBeCloseTo([1, 4][k], 9));
+    expect(size("%LS0.5*%")).toEqual([2, 0.5]);
+    const oval = file("%LMX*%%LR90*%").marks[1] as { a: [number, number]; b: [number, number]; r: number };
+    expect(Math.abs(oval.a[1] - oval.b[1])).toBeCloseTo(3, 9);
+    expect(oval.r).toBe(0.5);
+  });
+});
+
+describe("what is counted is what is drawn", () => {
+  it.each([[18, 6, 9, 4, 0.15], [40, 12, 12, 6, 0.2], [40, 12, 3, 4, 0.127], [68, 12, 3, 6, 0.1], [25, 8, 6, 2, 0.15]] as const)("a ring of %d mm with a hole of %d and %d coils", (out, hole, count, layers, gap) => {
+    const sizes = { out, hole, count, poles: 8, layers, track: gap, space: gap, copper: 35, thick: 1 };
+    const laps = lapsThatFit(sizes);
+    expect(laps).toBeGreaterThan(0);
+    const drawn = drawCoils({ ...sizes, turns: laps })!;
+    expect(drawn.turns).toBe(laps);
+    expect(closest(drawn)).toBeGreaterThanOrEqual(gap - 0.004);
+  }, 30_000);
+  it("two ways side by side share the current as their resistance asks", () => {
+    const line = (a: XY, b: XY, um: number) => ({ shape: { a, b, r: 0.25 }, um });
+    // Two pads, a straight track of 10 mm between them, and one of 30 mm that goes round.
+    const pieces = [line([0, 0], [0, 0], 0), line([10, 0], [10, 0], 0), line([0, 0], [10, 0], 35), line([0, 0], [0, 10], 35), line([0, 10], [10, 10], 35), line([10, 10], [10, 0], 35)];
+    const next: Record<number, number[]> = { 0: [2, 3], 1: [2, 5], 2: [0, 1], 3: [0, 4], 4: [3, 5], 5: [4, 1] };
+    const shared = shareAmps(pieces.map((_, k) => k), (k) => pieces[k], (k) => next[k], new Map([[0, 2], [1, 2]]));
+    expect(shared.get(2)).toBeCloseTo(1.5, 2);
+    for (const k of [3, 4, 5]) expect(shared.get(k)).toBeCloseTo(0.5, 2);
+  });
+});

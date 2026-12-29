@@ -17,17 +17,19 @@ It works for any project, and you don't need to know how to do it already.
 | [**Bench**](https://element-lab-seven.vercel.app/bench) | Mix 60+ ingredients and any of the 118 elements, set temperature, pressure and pH, then run the experiment and test the material. "See inside" shows what it is made of, down to the atoms |
 | [**Build**](https://element-lab-seven.vercel.app/build) | Design 3D parts from real materials, or from ones you mixed on the Bench. Choose whether they are 3D printed, cut or moulded, then test load, fit, pressure and spray. Download STL files for printing |
 | [**Circuits**](https://element-lab-seven.vercel.app/circuits) | Wire up 50 kinds of virtual parts, from batteries and LEDs to motors, sensors, driver chips and boards. Press the buttons, see the current flow, and find out what burns |
-| [**Motors**](https://element-lab-seven.vercel.app/motors) | Say what it should do and get a motor or engine to start from. Change any part, run it, jam it, and see what breaks first and which changes would help |
-| [**Elements**](https://element-lab-seven.vercel.app/elements) | Explore binding energy, stability, decay, fission and fusion for known and hypothetical nuclei |
+| [**Motors**](https://element-lab-seven.vercel.app/motors) | Make your own motor, solenoid, servo, actuator or engine, or pick one of the real ones in the library. Run it, jam it, and see what breaks first and which changes would help. Then put it in a circuit, a machine or a housing |
+| [**Machines**](https://element-lab-seven.vercel.app/machines) | Put gears, belts, screws, levers and shafts behind a motor or a hand, or send a liquid through a hose. See if it does the job and what gives way first |
+| [**Robots**](https://element-lab-seven.vercel.app/robots) | Give your own circuit and code wheels or an arm, and send it through a room with walls, lines and ramps |
+| [**Elements**](https://element-lab-seven.vercel.app/elements) | Explore binding energy, stability, decay, fission and fusion for known and hypothetical nuclei. Ask "could I make this element?" and see which beam and target it takes, how likely it is and how long it would last |
 | [**Lab**](https://element-lab-seven.vercel.app/lab) | Design a material formula and estimate its strength, stretch, tack, cost and safety |
 | [**Chemicals**](https://element-lab-seven.vercel.app/chemicals) | Look up compound properties and hazard classifications from PubChem |
 | [**Play**](https://element-lab-seven.vercel.app/play) | Quests and a daily challenge, checked by the same models the lab uses |
 
 ![A pressure bottle in Build, with its weakest place marked](docs/images/build.jpg)
 
-## Test your own Arduino code
+## Test your own code
 
-Put an Arduino Uno in a circuit, write or open a sketch, and press **Upload and run**. The code is compiled in your browser and runs on a virtual copy of the Uno's chip, wired to the rest of your circuit. You can pause it, step through it line by line, and send and read serial messages.
+Put an Arduino Uno, a Raspberry Pi Pico or an ESP32 in a circuit, write or open your code, and press **Upload and run**. Arduino code is compiled in your browser and runs on a virtual copy of the Uno's chip. The Pico and the ESP32 run MicroPython. Both are wired to the rest of your circuit. You can pause, go through the code line by line, and send and read messages.
 
 "Does it work?" then presses the buttons for you and reports:
 
@@ -38,10 +40,15 @@ Put an Arduino Uno in a circuit, write or open a sketch, and press **Upload and 
 
 What it does not do yet:
 
-- Only the Uno runs your code. The Pico and ESP32 can be wired and their pins set by hand.
-- It comes with the standard Arduino functions and the Servo, Stepper and EEPROM libraries. If a sketch needs another one, it says so.
+- Arduino code runs on the Uno only, and Python on the Pico and the ESP32 only.
+- Arduino code can use the standard functions and the Servo, Stepper and EEPROM libraries. If a sketch needs another one, it says so.
+- Python has no Wi-Fi, Bluetooth, I2C, SPI or light strips yet, and how long each step takes is only roughly right.
 - Messages sent from one board to another over a wire are not followed.
-- It has not been compared with a real Uno yet.
+- It has not been compared with real boards yet.
+
+## Design the circuit board
+
+Any circuit can become a board of your own. In **Circuits**, choose **Board**: set the shape and the number of layers, place the parts, and draw the tracks or let the app help. It checks tracks that are too thin for their current, gaps, holes, edges, and whether the board still matches your circuit, and it says what to change and why. Coils made on the Motors page become copper on the board. The files it gives you (Gerber, drill, parts list) are read back in and compared before you can download them.
 
 ## How it works
 
@@ -50,10 +57,12 @@ What it does not do yet:
 - **Fluids.** Nozzle tests account for viscosity, density and surface tension. ([`physics.ts`](src/lib/physics.ts))
 - **Circuits.** Every voltage and current is worked out as the circuit runs, with heat and breakage from data sheets, and checked against ngspice. ([`src/lib/circuit`](src/lib/circuit))
 - **Motors and engines.** Magnetic fields are worked out from the shape of the magnets and coils, and checked against three measured machines (within 13 %). Engines are checked against 30 real ones: most petrol four-strokes come out within 15 %, and kinds that miss by too much are marked as not proven. ([`src/lib/motion`](src/lib/motion))
-- **Code.** The same compiler version as in the Arduino program, built for the browser, and the Uno's chip simulated one instruction at a time with [avr8js](https://github.com/wokwi/avr8js). Your code never leaves your device unless you share it. ([`src/lib/code`](src/lib/code), [`scripts/uno`](scripts/uno))
-- **Nuclei.** Binding energies come from the liquid-drop mass formula, with measured values for light nuclei in fusion. ([`nuclear.ts`](src/lib/nuclear.ts), [`nuclearFusion.ts`](src/lib/nuclearFusion.ts))
+- **Machines and robots.** Gears, belts, screws and hoses follow textbook formulas. A robot runs the whole circuit and code while its body moves through the room, so a weak battery or a slow sensor shows. Neither has been compared with a real one. ([`src/lib/machine`](src/lib/machine), [`src/lib/robot`](src/lib/robot))
+- **Boards.** Track width follows the usual IPC formula, and the limits of several board makers are built in. ([`src/lib/board`](src/lib/board))
+- **Code.** The same compiler version as in the Arduino program, built for the browser, and the Uno's chip simulated one instruction at a time with [avr8js](https://github.com/wokwi/avr8js). Python is checked line for line against MicroPython itself. Your code never leaves your device unless you share it. ([`src/lib/code`](src/lib/code), [`src/lib/python`](src/lib/python), [`scripts/uno`](scripts/uno))
+- **Nuclei.** Weights, half-lives and ways of decaying are the measured ones for about 3,300 nuclei (NUBASE2020). Beyond those a simple liquid-drop model takes over. The chance of making a new element is fitted to published experiments: usually within 5 times, at worst 50 times. ([`nuclear.ts`](src/lib/nuclear.ts), [`nuclearFusion.ts`](src/lib/nuclearFusion.ts), [`makeElement.ts`](src/lib/makeElement.ts))
 
-The models are kept separate from the interface and covered by about 970 automated tests. The app is in English and Spanish, works on phones and with a keyboard, and has reduced-motion and display settings.
+The models are kept separate from the interface and covered by about 1,700 automated tests. The app is in English and Spanish, works on phones and with a keyboard, and has reduced-motion and display settings.
 
 ## Run it on your own computer
 
@@ -73,7 +82,7 @@ Built with TypeScript, Next.js, React, Tailwind CSS, three.js, Manifold and Vite
 
 ## What comes next
 
-Coils and motors, then designing circuit boards, then all of it working together. See the [roadmap](docs/ROADMAP.md).
+More boards and sensors that run your code, legs and drones for robots, and comparing results with real parts. See the [roadmap](docs/ROADMAP.md).
 
 ## Good to know
 

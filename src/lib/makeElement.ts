@@ -1,0 +1,135 @@
+import { NOT_SEEN, TYPICAL_MISS } from "./heavyData";
+import data from "./inside/elements.data.json";
+import { analyzeNucleus } from "./nuclear";
+import { beamForBarrier, fuse, PROJECTILES, realBeam, realResult, type FusionReport, type Projectile } from "./nuclearFusion";
+
+/** From an element someone wants, back to what they would need: which beam on which target, how hard, how long, and whether it would last. */
+
+type Nucleus = { z: number; n: number };
+/** How a target is had. plain: bought by the gram; guarded: only with a licence; reactor: made a little at a time in a few reactors. */
+export type Supply = "plain" | "guarded" | "reactor";
+export interface Target extends Nucleus { supply: Supply; /** Rough most there is for one target, against a normal one of about a third of a milligram a square centimetre. */ scarce?: boolean }
+
+const raw = data as { n: number; ra: boolean }[];
+const HEAVY: Target[] = [
+  { z: 82, n: 125, supply: "plain" }, { z: 82, n: 124, supply: "plain" }, { z: 83, n: 126, supply: "plain" },
+  { z: 88, n: 138, supply: "guarded" }, { z: 90, n: 142, supply: "guarded" }, { z: 92, n: 146, supply: "guarded" },
+  { z: 93, n: 144, supply: "reactor" }, { z: 94, n: 145, supply: "reactor" }, { z: 94, n: 148, supply: "reactor" }, { z: 94, n: 150, supply: "reactor" },
+  { z: 95, n: 146, supply: "reactor" }, { z: 95, n: 148, supply: "reactor" }, { z: 96, n: 149, supply: "reactor" }, { z: 96, n: 152, supply: "reactor" },
+  { z: 97, n: 152, supply: "reactor" }, { z: 98, n: 151, supply: "reactor" }, { z: 99, n: 155, supply: "reactor", scarce: true },
+];
+/** The commonest kind of every element that lasts, and the heavy ones that last long enough to be made into a target. */
+/** Sold enriched for hospitals: it is what scandium for scans is made from. */
+const CALCIUM_44: Target = { z: 20, n: 24, supply: "plain" };
+export const TARGETS: Target[] = [...raw.flatMap((item, k): Target[] => (item.ra ? [] : [{ z: k + 1, n: item.n, supply: "plain" }])), CALCIUM_44, ...HEAVY];
+
+/** These have to be held in a cell, or in a compound: there is no foil of them. */
+const GASES = new Set([1, 2, 7, 8, 9, 10, 17, 18, 36, 54]);
+/** Bromine and mercury are liquids. */
+export const isLiquidTarget = (target: Target): boolean => target.supply === "plain" && (target.z === 35 || target.z === 80);
+export const isGasTarget = (target: Target): boolean => target.supply === "plain" && GASES.has(target.z);
+
+export type Machine = "cyclotron" | "light" | "heavy";
+export interface Route {
+  projectile: Projectile;
+  target: Target;
+  beamLabMeV: number;
+  report: FusionReport;
+  made: Nucleus;
+  barn: number;
+  /** A real experiment gave this number. */
+  measured: boolean;
+  /** Tried for real and not seen, down to this many barns. */
+  limit?: number;
+  /** Atoms a day with this beam. */
+  perDay: number;
+  /** Seconds it lasts, on average half of them. Measured where it can be. */
+  lasts: number;
+  lastsMeasured: boolean;
+  machine: Machine;
+}
+/** How sure one collision number is, as a factor either way. */
+export const missOf = (route: Pick<Route, "measured" | "made">): number => (route.measured ? 2 : route.made.z >= 92 ? TYPICAL_MISS : 3);
+
+/** Particles in a beam, in millionths of an amp of whole nuclei: what is usual, and the most any machine gives. */
+export const BEAMS: Record<Machine, { usual: number; most: number }> = { cyclotron: { usual: 50, most: 500 }, light: { usual: 5, most: 50 }, heavy: { usual: 1, most: 10 } };
+const machineOf = (projectile: Projectile): Machine => (projectile.z <= 2 ? "cyclotron" : projectile.z <= 12 ? "light" : "heavy");
+/** A light beam gets through about a hundred times more target before it is too slow. `atomsPerDay` counts 10¹⁸ atoms in each square centimetre and one millionth of an amp. */
+const THICK: Record<Machine, number> = { cyclotron: 100, light: 2, heavy: 1 };
+
+/** Below this it is not an element at all: the electrons have no time to gather. */
+export const EXISTS = 1e-14;
+/** It has to fly out of the target and through a magnet to be caught. */
+export const CAUGHT = 1e-6;
+
+export function perDayOf(barn: number, machine: Machine, beam: number, scarce?: boolean): number {
+  return barn * 5.184e11 * THICK[machine] * beam * (scarce ? 1e-3 : 1);
+}
+
+function best(projectile: Projectile, target: Target, z: number): { beam: number; barn: number } | null {
+  const real = realResult(projectile, target);
+  if (real) return { beam: realBeam(projectile, target)!, barn: real.barn };
+  let found: { beam: number; barn: number; k: number } | null = null;
+  const look = (from: number, to: number, step: number) => {
+    for (let k = from; k <= to + 1e-9; k += step) {
+      const beam = beamForBarrier(projectile, target, k);
+      const report = fuse(projectile, target, beam);
+      const barn = report.crossSectionBarn ?? 0;
+      if (barn > (found?.barn ?? 0) && report.residue.some((item) => item.z === z)) found = { beam, barn, k };
+    }
+  };
+  look(0.9, projectile.z <= 2 ? 2.4 : 1.3, 0.05);
+  if (found) { const { k } = found as { k: number }; look(k - 0.04, k + 0.04, 0.01); }
+  return found;
+}
+
+/** Every pair whose protons add up, best first. */
+export function routesTo(z: number, share = 1): Route[] {
+  const routes: Route[] = [];
+  for (const projectile of PROJECTILES) {
+    if (projectile.id === "t" || projectile.id === "he3") continue;
+    for (const target of TARGETS) {
+      // The light ones are the model of a plasma, which has no cross section.
+      if (projectile.z + target.z !== z || projectile.z + projectile.n + target.z + target.n <= 20) continue;
+      const top = best(projectile, target, z);
+      if (!top) continue;
+      const report = fuse(projectile, target, top.beam);
+      const made = report.residue.find((item) => item.z === z)!;
+      const analysis = analyzeNucleus(made.z, made.n);
+      const machine = machineOf(projectile);
+      routes.push({
+        projectile, target, beamLabMeV: top.beam, report, made: { z: made.z, n: made.n }, barn: top.barn, machine,
+        measured: realResult(projectile, target) !== undefined,
+        limit: NOT_SEEN.find(([z1, a1, z2, a2]) => z1 === projectile.z && a1 === projectile.z + projectile.n && z2 === target.z && a2 === target.z + target.n)?.[4],
+        perDay: perDayOf(top.barn, machine, BEAMS[machine].usual * share, target.scarce),
+        lasts: analysis.halfLifeSeconds, lastsMeasured: analysis.timed,
+      });
+    }
+  }
+  // What has really been done comes first, then what lasts long enough to hold, then what gives the most.
+  const lasting = originOf(z) === "nature" ? 1e9 : z <= 100 ? 86400 : EXISTS;
+  const most = Math.max(...routes.map((route) => route.perDay));
+  // Up to bismuth a small cyclotron does it, and nobody would book one of the few great machines for that.
+  const easy = (route: Route) => (z <= 83 && route.machine === "cyclotron" && route.lasts >= 60 ? 2.5 : 0);
+  const worth = (route: Route) => easy(route) + (route.measured && route.perDay > most / 1000 ? 4 : 0) + (route.lasts >= lasting ? 2 : 0) + (route.lasts >= 3600 ? 0.5 : 0) + (route.lasts >= EXISTS ? 1 : 0);
+  return routes.sort((a, b) => worth(b) - worth(a) || b.perDay - a.perDay);
+}
+
+/** Where an element comes from now. nature: dug up; trace: a few atoms among billions, in the ores of uranium and thorium. */
+export type Origin = "nature" | "trace" | "reactor" | "beam" | "nobody";
+const REACTOR = new Set([43, 61, 93, 94, 95, 96, 97, 98, 99, 100]);
+const TRACE = new Set([84, 85, 86, 87, 88, 89, 91]);
+export const originOf = (z: number): Origin => (z > 118 ? "nobody" : REACTOR.has(z) ? "reactor" : z > 100 ? "beam" : TRACE.has(z) ? "trace" : "nature");
+
+/** buy: it is in the ground already; done: it has been made like this; reach: a large laboratory could, if the number is right; years: only with years of beam; beyond: not with anything there is; gone: it would not last; none: no pair adds up. */
+export type Answer = "buy" | "done" | "reach" | "years" | "beyond" | "gone" | "none";
+export function answerFor(z: number, route: Route | undefined): Answer {
+  if (originOf(z) === "nature") return "buy";
+  if (!route) return "none";
+  if (z <= 118) return "done";
+  if (route.lasts < EXISTS) return "gone";
+  const days = 1 / route.perDay;
+  return days < 100 ? "reach" : days < 3650 ? "years" : "beyond";
+}
+/** How far it is from the full shell of neutrons that theory expects to last longer. */
+export const FULL_SHELL = 184;

@@ -1,7 +1,7 @@
 "use client";
 
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
-import { partDef } from "@/lib/circuit/catalog";
+import { partDef, type PartDef } from "@/lib/circuit/catalog";
 import type { PartState } from "@/lib/circuit/engine";
 import { pinName, showAmount } from "@/lib/circuit/format";
 import { roomOf, shapeOf, spotOf, STEP, type Spot } from "@/lib/circuit/layout";
@@ -64,7 +64,7 @@ function lineOf(a: Spot, b: Spot, square: boolean, lane: number): Line {
 const speedOf = (amps: number) => { const size = Math.abs(amps); return size < 5e-6 ? 0 : Math.sign(amps) * Math.max(1, Math.min(7, Math.round(Math.log10(size) + 6))); };
 const round = (value: number, step: number) => Math.round(value / step) * step;
 
-function showOf(part: CircuitPart, state: PartState | undefined, going: boolean, locale: string): Show {
+function showOf(part: CircuitPart, def: PartDef | undefined, state: PartState | undefined, going: boolean, locale: string): Show {
   const closed = part.options.closed === "yes" || part.options.tilted === "yes";
   if (!state || state.broken) return { ...STILL, on: closed, angle: 90 };
   const { read } = state;
@@ -73,7 +73,8 @@ function showOf(part: CircuitPart, state: PartState | undefined, going: boolean,
     light: round(Math.min(1, Math.sqrt(Math.max(0, read.light ?? read.glow ?? 0))), 0.04),
     ...(read.red === undefined ? {} : { rgb: [read.red, read.green, read.blue].map((level) => round(Math.min(1, Math.sqrt(level)), 0.05)) as [number, number, number] }),
     spin: going && Math.abs(rpm) > 1 ? Math.sign(rpm) * Math.max(1, Math.min(8, Math.round(Math.log2(Math.abs(rpm)) - 4))) : 0,
-    angle: round(read.angle ?? 90, 1), on: closed || read.pulled === 1 || read.sound === 1 || (part.kind === "relay" && read.pulled === 1), blown: read.blown === 1,
+    angle: round(def?.moves === "flips" ? read.way : read.angle ?? 90, 1), out: def?.far && read.way !== undefined ? round(def.moves === "voice" ? 0.5 + read.way / def.far : read.way / def.far, 0.04) : 0,
+    on: closed || read.pulled === 1 || read.sound === 1 || (part.kind === "relay" && read.pulled === 1), blown: read.blown === 1,
     text: part.kind === "bench" ? showAmount(read.volts ?? 0, "V", locale) : "",
   };
 }
@@ -303,9 +304,9 @@ function Moving({ circuit, names, readings, going, symbols, volts, chosen, onKey
       </g>
       {circuit.parts.map((part) => {
         const state = now.parts[part.id];
-        const show = showOf(part, state, going, locale);
+        const show = showOf(part, partDef(part.kind, circuit.own), state, going, locale);
         return <PartOnDesk key={part.id} circuit={circuit} part={part} name={names.get(part.id) ?? ""} show={show} shown={JSON.stringify(show)} broken={state?.broken ?? false} hot={state && state.temp > 60 ? showAmount(round(state.temp, 1), "°C", locale) : ""} symbols={symbols} chosen={part.id === partId}
-          words={t("circuit.view.part", { part: names.get(part.id) ?? "", state: t(state?.broken ? "circuit.view.broken" : "circuit.view.ok") })} onKey={onKey} onFocusPart={onFocusPart} />;
+          words={t("circuit.view.part", { part: names.get(part.id) ?? "", state: t(state?.broken ? "circuit.view.broken" : "circuit.view.ok") }) + (show.text ? ` ${show.text}` : "")} onKey={onKey} onFocusPart={onFocusPart} />;
       })}
     </>
   );

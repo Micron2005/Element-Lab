@@ -98,6 +98,11 @@ export const GHS_PICTOGRAMS_ES: Record<string, string> = {
   "exclamation mark": "Irritante",
   irritant: "Irritante",
   "health hazard": "Peligro para la salud",
+  "acute toxic": "Tóxico",
+  compressed: "Gas a presión",
+  "compressed gas": "Gas a presión",
+  explosive: "Bomba explotando",
+  "environmental hazard": "Peligroso para el medio ambiente",
   environment: "Peligroso para el medio ambiente",
   ghs01: "Bomba explotando",
   ghs02: "Inflamable",
@@ -129,13 +134,21 @@ export function localizeGhsPictogram(value: string, locale: Locale): string {
 export function localizeGhsHazardStatement(value: string, locale: Locale): string {
   if (locale !== "es") return value;
   if (value === tr("en", "chem.ghsNotClassified")) return tr(locale, "chem.ghsNotClassified");
-  const match = value.match(/^(H\d{3})([^:]*):\s*(.*)$/i);
+  // Codes are often joined, as in "H300+H310+H330: Fatal if swallowed, in contact with skin or if inhaled".
+  const match = value.match(/^(H\d{3}(?:\s*\+\s*H\d{3})*)([^:]*):\s*(.*)$/i);
   if (!match) return localizeGhsClassificationNote(value, locale);
-  const [, code, qualifier] = match;
-  const spanish = GHS_HAZARD_STATEMENTS_ES[code.toUpperCase()];
-  return spanish ? `${code}${qualifier}: ${spanish}` : value;
+  const [, codes, qualifier] = match;
+  const parts = codes.split("+").map((code) => code.trim().toUpperCase());
+  const said = parts.map((code) => GHS_HAZARD_STATEMENTS_ES[code]);
+  if (said.some((text) => !text)) return value;
+  // Each one is a whole sentence, so only the first keeps its capital letter.
+  const text = said.map((one, k) => (k ? `${one![0].toLowerCase()}${one!.slice(1)}` : one!)).join(" ");
+  return `${parts.join("+")}${qualifier}: ${text}`;
 }
 
+/** PubChem writes numbers the English way. */
+const decimal = (text: string, locale: Locale) => (locale === "es" ? text.replace(".", ",") : text);
+const whole = (text: string, locale: Locale) => (locale === "es" ? Number(text.replaceAll(",", "")).toLocaleString("es") : text);
 export function localizeGhsClassificationNote(value: string, locale: Locale): string {
   if (locale !== "es") return value;
   if (value === tr("en", "chem.ghsNotClassified")) return tr(locale, "chem.ghsNotClassified");
@@ -158,7 +171,7 @@ export function localizeGhsClassificationNote(value: string, locale: Locale): st
       /\(only\s+([\d.]+)%\s+companies provided GHS information\)/i,
     )?.[1];
     const companyInfo = informationPercent
-      ? ` (${tr(locale, "chem.ghsCompanyInfo", { percent: informationPercent })})`
+      ? ` (${tr(locale, "chem.ghsCompanyInfo", { percent: decimal(informationPercent, locale) })})`
       : "";
     const echaInfo = /for more detailed information,\s*please visit\s+ECHA C&L website/i.test(value)
       ? ` ${tr(locale, "chem.ghsEchaInfo")}`
@@ -172,8 +185,8 @@ export function localizeGhsClassificationNote(value: string, locale: Locale): st
   if (!reportNote) return value;
   const [, lessThan = "", percent, reported, total] = reportNote;
   return tr(locale, "chem.ghsReportPercentNote", {
-    percent: `${lessThan.trim()}${lessThan ? " " : ""}${percent}`,
-    reported,
-    total,
+    percent: `${lessThan.trim()}${lessThan ? " " : ""}${decimal(percent, locale)}`,
+    reported: whole(reported, locale),
+    total: whole(total, locale),
   });
 }

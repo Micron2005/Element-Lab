@@ -175,6 +175,9 @@ export function suggestFixes(design: Design, test: TestId, report: TestReport): 
     return out;
   }
 
+  const wrong = failures(runTest(design, "make"));
+  // A change that leaves something that cannot be made is no help.
+  const makes = (next: Design) => (failures(runTest(next, "make")) <= wrong ? passes(next) : null);
   if (test === "spray") {
     const spray = report as SprayReport;
     if (spray.suggest) {
@@ -186,10 +189,10 @@ export function suggestFixes(design: Design, test: TestId, report: TestReport): 
         if (spray.stopper === "pressure") {
           const wall = runTest(next, "pressure");
           const strong = wall.verdict === "fail" ? strengthen(next, "pressure", wall) : next;
-          if (strong) offer("spray-walls", msg("build.fix.label.stronger"), passes(strong), [...describe(design, strong), msg("build.fix.bar", { bar })]);
+          if (strong) offer("spray-walls", msg("build.fix.label.stronger"), makes(strong), [...describe(design, strong), msg("build.fix.bar", { bar })]);
         } else if (settled(report)) {
           const same = Math.abs(sizeOf(design, vesselNozzle.steps[0].id, "hole") - spray.suggest.hole) < 0.005 && Math.abs(design.tests.pressure.bar - bar) < 0.01;
-          if (!same) offer("spray-use", msg("build.fix.label.use"), passes(next), [...describe(design, next), msg("build.fix.bar", { bar })]);
+          if (!same) offer("spray-use", msg("build.fix.label.use"), makes(next), [...describe(design, next), msg("build.fix.bar", { bar })]);
         }
       }
       return out;
@@ -198,7 +201,7 @@ export function suggestFixes(design: Design, test: TestId, report: TestReport): 
     const walls = runTest(design, "pressure");
     if (walls.verdict === "fail") {
       const strong = strengthen(design, "pressure", walls);
-      if (strong) offer("stronger", msg("build.fix.label.stronger"), passes(strong));
+      if (strong) offer("stronger", msg("build.fix.label.stronger"), makes(strong));
       const safe = safePressure(design, walls);
       if (safe) offer("lower", msg("build.fix.label.lower", { bar: safe.tests.pressure.bar }), passes(safe), [msg("build.fix.bar", { bar: safe.tests.pressure.bar })]);
     }
@@ -232,6 +235,11 @@ export function suggestFixes(design: Design, test: TestId, report: TestReport): 
       };
       if ((finding.id === "tooWide" || finding.id === "tooNarrow") && gap) settle("fits", gap.best);
       if (finding.id === "flangeShort") settle("flange", on.steps[0].v.outside);
+      if (finding.id === "plugsMeet" && gap) {
+        const half = Math.floor(gap.depth * 4.5) / 10;
+        const both = resolveDesign(design).parts.filter((item) => item.part.seat?.on === on.part.id && !item.part.hidden && (item.steps[0]?.v.plug ?? 0) > half);
+        offer(finding.id, msg("build.fix.label.size"), finished(both.reduce((next, item) => setSize(next, item.steps[0].id, "plug", half), design)));
+      }
       if (finding.id === "plugLong" && gap) settle("plug", Math.floor(gap.depth * 5) / 10);
     }
     if (out.length) return out;
@@ -239,15 +247,15 @@ export function suggestFixes(design: Design, test: TestId, report: TestReport): 
   if (report.verdict !== "fail") return out;
 
   const strong = strengthen(design, test, report);
-  if (strong) offer("stronger", msg("build.fix.label.stronger"), strong);
+  if (strong) offer("stronger", msg("build.fix.label.stronger"), makes(strong));
   const culprit = report.findings.find((finding) => finding.level === "fail")?.part;
   const part = design.parts.find((item) => item.id === culprit);
   if (part) {
     if (part.making === "printed") {
-      for (const up of AXES) if (up !== part.up) offer(`up-${up}`, msg("build.fix.label.up"), passes(withPart(design, part.id, { up })), [msg("build.fix.up", { part: msg("build.plainText", { text: part.name }), axis: msg(`build.axis.${up}`) })]);
+      for (const up of AXES) if (up !== part.up) offer(`up-${up}`, msg("build.fix.label.up"), makes(withPart(design, part.id, { up })), [msg("build.fix.up", { part: msg("build.plainText", { text: part.name }), axis: msg(`build.axis.${up}`) })]);
     }
     for (const making of makingsOf(part.material)) {
-      if (making !== part.making) offer(`make-${making}`, msg(`build.fix.label.${making}`), passes(withPart(design, part.id, { making })), [msg("build.fix.making", { part: msg("build.plainText", { text: part.name }), making: msg(`build.making.${making}`) })]);
+      if (making !== part.making) offer(`make-${making}`, msg(`build.fix.label.${making}`), makes(withPart(design, part.id, { making })), [msg("build.fix.making", { part: msg("build.plainText", { text: part.name }), making: msg(`build.making.${making}`) })]);
     }
   }
   if (test === "pressure") {

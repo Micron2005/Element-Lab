@@ -40,6 +40,7 @@ import { KNOWN_MOLECULES } from "@/lib/play/molecule";
 import { compileTemplate, describeTargets, type MixTargets, type QuestTemplate } from "@/lib/play/templates";
 import {
   deletePack,
+  MAX_PACKS,
   loadPacks,
   PACKS_CHANGE_EVENT,
   PACKS_KEY,
@@ -50,6 +51,7 @@ import { benchLibrary, localizeBenchIngredient } from "@/lib/bench/library";
 import { localizeReaction, REACTIONS } from "@/lib/bench/reactions";
 import type { Product } from "@/lib/bench/types";
 import { PLAY_PRODUCT_LABEL_KEYS } from "@/lib/play/labels";
+import { peek } from "@/lib/keep";
 import { decodeShare, readShareHash } from "@/lib/share";
 import { useT } from "./LocaleProvider";
 import LearnCard from "./LearnCard";
@@ -521,7 +523,7 @@ export default function PlayTool() {
   );
   const packsStorage = useSyncExternalStore(
     subscribeToPacks,
-    () => localStorage.getItem(PACKS_KEY) ?? "",
+    () => peek(PACKS_KEY) ?? "",
     () => "",
   );
   const packs = useMemo(() => loadPacks(packsStorage), [packsStorage]);
@@ -534,6 +536,7 @@ export default function PlayTool() {
     { type: "molecule", moleculeId: KNOWN_MOLECULES[0].id },
   ]);
   const [packMessage, setPackMessage] = useState("");
+  const [sure, setSure] = useState("");
   const [openedPackId, setOpenedPackId] = useState<string | null>(null);
   const [shareNotice, setShareNotice] = useState<{ invalid?: boolean; message?: string } | null>(null);
   const [rewardToast, setRewardToast] = useState("");
@@ -557,13 +560,23 @@ export default function PlayTool() {
         setShareNotice({ invalid: true });
         return;
       }
-      setOpenedPackId(saved.id);
-      setShareNotice({ message: t("play.ui.packAdded", { title: saved.title }) });
+      if (saved.saved === "saved") setOpenedPackId(saved.pack.id);
+      setShareNotice({ message: saved.saved === "saved" ? t("play.ui.packAdded", { title: saved.pack.title }) : saved.saved === "limit" ? t("play.ui.packLimit", { most: MAX_PACKS }) : t("keep.full") });
     }
     openPackLink();
     window.addEventListener("hashchange", openPackLink);
     return () => window.removeEventListener("hashchange", openPackLink);
   }, [t]);
+
+  // "Play" at the top leads to the list of quests, also when a quest is open on this very page.
+  useEffect(() => {
+    const toList = (event: MouseEvent) => {
+      if (event.button || event.metaKey || event.ctrlKey || event.shiftKey) return;
+      if ((event.target as Element | null)?.closest?.("a")?.getAttribute("href") === "/play") setActiveId(null);
+    };
+    document.addEventListener("click", toList);
+    return () => document.removeEventListener("click", toList);
+  }, []);
 
   const activeSource = activeId
     ? weeklyChallenges.find(({ id }) => id === activeId)?.quest ?? questById(activeId, locale)
@@ -655,7 +668,12 @@ export default function PlayTool() {
       setPackMessage(t("ui.packSaveError"));
       return;
     }
-    setOpenedPackId(saved.id);
+    // Nothing typed is lost: the editor stays open until it is really kept.
+    if (saved.saved !== "saved") {
+      setPackMessage(saved.saved === "limit" ? t("play.ui.packLimit", { most: MAX_PACKS }) : t("keep.full"));
+      return;
+    }
+    setOpenedPackId(saved.pack.id);
     closePackEditor();
   }
 
@@ -721,7 +739,7 @@ export default function PlayTool() {
           </ul>
           <div className="daily-card-footer">
             <p><strong>{t("ui.starsEarnedToday")}</strong> {currentDailyStars} / 3</p>
-            <p><strong>{t("ui.streak")}</strong> {currentStreak} {t("ui.days")}</p>
+            <p><strong>{t("ui.streak")}</strong> {currentStreak} {t(currentStreak === 1 ? "ui.day" : "ui.days")}</p>
             {dailyQuest.chapter === "molecules" ? (
               <button
                 type="button"
@@ -870,12 +888,15 @@ export default function PlayTool() {
                       <button
                         className="button button-secondary"
                         type="button"
+                        onBlur={() => setSure("")}
                         onClick={() => {
+                          if (sure !== pack.id) return setSure(pack.id);
                           deletePack(pack.id);
+                          setSure("");
                           setOpenedPackId(null);
                         }}
                       >
-                        {t("play.ui.delete")}
+                        {t(sure === pack.id ? "build.files.confirm" : "play.ui.delete")}
                       </button>
                     </div>
                   </div>

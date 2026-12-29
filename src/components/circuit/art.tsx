@@ -11,11 +11,13 @@ export interface Show {
   /** How fast it turns, from -8 to 8. */
   spin: number;
   angle: number;
+  /** 0 to 1: how far a rod has moved. */
+  out: number;
   on: boolean;
   blown: boolean;
   text: string;
 }
-export const STILL: Show = { light: 0, spin: 0, angle: 0, on: false, blown: false, text: "" };
+export const STILL: Show = { light: 0, spin: 0, angle: 0, out: 0, on: false, blown: false, text: "" };
 
 export const LIGHTS: Record<string, string> = { red: "#ff4b3e", yellow: "#ffd23e", green: "#46e070", blue: "#4a8dff", white: "#f4f8ff" };
 const LEAD = "#a9b4b8";
@@ -66,8 +68,12 @@ const REAL: Record<PartDef["look"], Art> = {
   motor: ({ show }) => <><Legs from={22} /><circle r={23} fill="#b7c0c4" stroke="#7d888c" strokeWidth={2} /><Spin show={show}><circle r={13} fill="#e6ebec" stroke="#8a969a" /><path d="M0 -12V12" stroke="#d9574a" strokeWidth={4} /></Spin><circle r={3} fill="#3b464a" /></>,
   gearmotor: ({ show }) => <><Legs from={22} /><rect x={-25} y={-22} width={50} height={44} rx={7} fill="#e0b62f" stroke="#00000044" /><Spin show={show}><circle r={17} fill="#272d2f" /><path d="M-15 0H15M0 -15V15" stroke="#e0b62f" strokeWidth={4} /></Spin><circle r={4} fill="#f2f5f5" /></>,
   servo: ({ w, h, show }) => <><Box w={w} h={h} fill="#2766b8" /><g transform={`translate(16 0) rotate(${show.angle - 90})`}><rect x={-6} y={-36} width={12} height={42} rx={6} fill="#eef2f3" stroke="#8a969a" /><circle r={5} fill="#9aa6aa" /></g></>,
-  solenoid: ({ show }) => <><Legs from={22} /><rect x={-24} y={-15} width={48} height={30} rx={2} fill="#8f9a9e" /><rect x={-16} y={-10} width={32} height={20} fill="#c77e43" /><rect x={show.on ? -14 : -2} y={-4} width={44} height={8} rx={2} fill="#e6ebec" stroke="#5a6468" /></>,
+  solenoid: ({ show }) => <><Legs from={22} /><rect x={-24} y={-15} width={48} height={30} rx={2} fill="#8f9a9e" /><rect x={-16} y={-10} width={32} height={20} fill="#c77e43" /><rect x={show.on ? -14 : -2 - 12 * show.out} y={-4} width={44} height={8} rx={2} fill="#e6ebec" stroke="#5a6468" /></>,
   stepper: ({ w, h, show }) => <><path d={`M${-w / 2 + 12} 36V18M-12 36V18M12 36V18M${w / 2 - 12} 36V18`} stroke={LEAD} strokeWidth={3} /><Box w={56} h={h} fill="#262b2d" edge="#ffffff33" /><circle r={16} fill="#aeb8bc" /><g transform={`rotate(${show.angle})`}><circle r={8} fill="#e6ebec" /><path d="M0 0V-14" stroke="#d9574a" strokeWidth={3.4} /></g></>,
+  threeleads: ({ show }) => <><path d="M-24 36V12M0 36V20M24 36V12" stroke={LEAD} strokeWidth={3} /><circle r={26} fill="#2f3a3e" stroke="#7d888c" strokeWidth={2} />{Array.from({ length: 9 }, (_, k) => <rect key={k} x={-3} y={-21} width={6} height={10} rx={1.5} fill="#d48a4c" transform={`rotate(${40 * k})`} />)}<Spin show={show}><circle r={24.5} fill="none" stroke="#c5ced1" strokeWidth={3} strokeDasharray="12 3.4" /><circle r={7} fill="#e6ebec" /><path d="M0 0V-7" stroke="#d9574a" strokeWidth={3} /></Spin></>,
+  swinger: ({ show }) => <><Legs from={20} /><circle r={22} fill="#3a4245" stroke="#7d888c" strokeWidth={2} /><circle r={15} fill="none" stroke="#d48a4c" strokeWidth={5} /><g transform={`rotate(${show.angle})`}><rect x={-4} y={-30} width={8} height={34} rx={4} fill="#eef2f3" stroke="#8a969a" /><circle r={5} fill="#9aa6aa" /></g></>,
+  rod: ({ show }) => <><Legs from={24} /><rect x={-26} y={-9} width={34} height={18} rx={3} fill="#30393d" stroke="#7d888c" /><rect x={-26} y={-20} width={20} height={12} rx={3} fill="#8f9a9e" /><rect x={6} y={-4} width={8 + 22 * show.out} height={8} rx={2} fill="#dfe6e8" stroke="#5a6468" /><circle cx={14 + 22 * show.out} r={5} fill="#aeb8bc" stroke="#5a6468" /></>,
+  wire: ({ show }) => <><Legs from={24 - 5 * show.out} /><path d={`M${-(24 - 5 * show.out)} 0H${24 - 5 * show.out}`} stroke={show.out > 0.1 ? "#ffb27a" : "#cfd8da"} strokeWidth={2.5} /><circle cx={-(24 - 5 * show.out)} r={4} fill="#c9a24a" /><circle cx={24 - 5 * show.out} r={4} fill="#c9a24a" /></>,
   chip: ({ w, h }) => <><Box w={w} h={h} fill="#1b2123" edge="#ffffff33" /><path d={`M-7 ${-h / 2}a7 7 0 0 0 14 0`} fill="#0c1112" /></>,
   ldr: () => <><Legs from={15} /><circle r={16} fill="#e6dcc2" stroke="#9d9274" /><path d="M-9 -7H9V-2H-9V3H9V8H-9" fill="none" stroke="#b0522f" strokeWidth={2.2} /></>,
   bead: ({ def, show }) => <><Legs from={10} />{def.kind === "tilt" ? <><rect x={-14} y={-9} width={28} height={18} rx={4} fill="#c2a14c" /><circle cx={show.on ? 6 : -6} r={5} fill="#f0f4f5" /></> : <ellipse rx={12} ry={11} fill="#2b3134" stroke="#7a868a" />}</>,
@@ -108,12 +114,14 @@ const SYMBOL: Record<string, Art> = {
   nmos: () => <><circle r={20} {...line} strokeWidth={1.2} /><path d="M-36 0H-10M-10 -11V11M-5 -13V-6M-5 -3V3M-5 6V13M-5 -10H12V-36M-5 10H12V36M12 10V0H-5M1 -3.500L-4 0l5 3.500" {...line} /></>,
   pmos: () => <><circle r={20} {...line} strokeWidth={1.2} /><path d="M-36 0H-10M-10 -11V11M-5 -13V-6M-5 -3V3M-5 6V13M-5 -10H12V-36M-5 10H12V36M12 10V0H-5M5 -3.500l5 3.500-5 3.500" {...line} /></>,
 };
+/** Your own motors use the symbol of what they are. */
+const symbolOf = (def: PartDef) => SYMBOL[def.kind] ?? (def.moves && def.moves !== "warms" ? SYMBOL[def.look] : undefined);
 const box: Art = ({ w, h, def }) => <><rect x={-w / 2} y={-h / 2} width={w} height={h} rx={2} {...line} />{def.kind === "relay" && <path d="M-36 -9h16v18h-16M-28 -9L-28 9" {...line} strokeWidth={1.2} />}</>;
 
 export function PartArt({ part, def, shape, show, symbols }: { part: CircuitPart; def: PartDef; shape: Shape; show: Show; symbols: boolean }) {
   const size = { w: shape.w * STEP, h: shape.h * STEP };
-  const Draw = symbols ? SYMBOL[def.kind] ?? box : REAL[def.look];
+  const Draw = symbols ? symbolOf(def) ?? box : REAL[def.look];
   return <>{Draw({ part, def, ...size, show })}</>;
 }
 /** Parts whose pins are named on the drawing, inside the body. */
-export const marksInside = (def: PartDef, symbols: boolean) => def.look === "chip" || def.look === "board" || def.kind === "relay" || def.kind === "servo" || (symbols && !SYMBOL[def.kind]);
+export const marksInside = (def: PartDef, symbols: boolean) => def.look === "chip" || def.look === "board" || def.kind === "relay" || def.look === "servo" || (symbols && !symbolOf(def));

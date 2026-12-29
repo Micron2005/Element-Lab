@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, useRef, useState } from "react";
 import { INGREDIENTS, localizeIngredient } from "@/lib/ingredients";
 import {
   localizeGhsClassificationNote,
@@ -8,6 +8,7 @@ import {
   localizeGhsPictogram,
   localizeGhsSignalWord,
 } from "@/lib/ghsSpanish";
+import { plain } from "@/lib/i18n";
 import { PageIntro, Panel } from "./shared";
 import { useT } from "./LocaleProvider";
 
@@ -23,6 +24,7 @@ type Chemical = {
   pictograms: string[];
   hazardStatements: string[];
   classificationNotes: string[];
+  hazardsKnown: boolean;
 };
 
 const CHEMICAL_API_PATH = "api/chemical";
@@ -34,12 +36,16 @@ export default function ChemicalsTool() {
   const { locale, t } = useT();
   const [query, setQuery] = useState("");
   const [chemical, setChemical] = useState<Chemical | null>(null);
+  const listed = (value: string) => (value === "" ? t("ui.notListed") : value);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  /** Answers can come in another order than they were asked for: only the newest question counts. */
+  const newest = useRef(0);
 
   const search = async (value = query) => {
     const term = value.trim();
     if (!term) return;
+    const mine = (newest.current += 1);
     setQuery(term);
     setLoading(true);
     setError("");
@@ -47,15 +53,16 @@ export default function ChemicalsTool() {
     try {
       const response = await fetch(`/${CHEMICAL_API_PATH}?q=${encodeURIComponent(term)}`);
       const result = await response.json();
+      if (mine !== newest.current) return;
       if (!response.ok) {
-        setError(t("chem.lookupFailed"));
+        setError(response.status === 404 ? t("chem.notFound", { name: term }) : t("chem.lookupFailed"));
         return;
       }
       setChemical(result as Chemical);
     } catch {
-      setError(t("chem.lookupFailed"));
+      if (mine === newest.current) setError(t("chem.lookupFailed"));
     } finally {
-      setLoading(false);
+      if (mine === newest.current) setLoading(false);
     }
   };
   const submit = (event: FormEvent<HTMLFormElement>) => {
@@ -81,11 +88,11 @@ export default function ChemicalsTool() {
                 <p className="small muted">{t("chem.pubchemNamesNote")}</p>
                 <a className="text-link" href={`https://pubchem.ncbi.nlm.nih.gov/compound/${chemical.cid}`} target="_blank" rel="noreferrer">{t("chem.openRecord")}</a>
                 <dl className="property-list">
-                  <dt>{t("ui.iupacName")}</dt><dd>{chemical.iupacName}</dd>
-                  <dt>{t("chem.formula")}</dt><dd>{chemical.formula}</dd>
-                  <dt>{t("ui.molecularWeight")}</dt><dd>{chemical.molecularWeight} g/mol</dd>
-                  <dt>{t("chem.smiles")}</dt><dd>{chemical.smiles}</dd>
-                  <dt>XLogP</dt><dd>{chemical.xlogp ?? t("ui.notListed")}</dd>
+                  <dt>{t("ui.iupacName")}</dt><dd>{listed(chemical.iupacName)}</dd>
+                  <dt>{t("chem.formula")}</dt><dd>{listed(chemical.formula)}</dd>
+                  <dt>{t("ui.molecularWeight")}</dt><dd>{chemical.molecularWeight === "" ? t("ui.notListed") : `${plain(Number(chemical.molecularWeight), locale)} g/mol`}</dd>
+                  <dt>{t("chem.smiles")}</dt><dd>{listed(chemical.smiles)}</dd>
+                  <dt>XLogP</dt><dd>{chemical.xlogp === null ? t("ui.notListed") : plain(chemical.xlogp, locale)}</dd>
                 </dl>
                 <div className="divider" />
                 <p className="section-label">{t("ui.ghsHazard")}</p>
@@ -96,7 +103,7 @@ export default function ChemicalsTool() {
                     {chemical.hazardStatements.length > 0 && <ul className="hazard-list">{chemical.hazardStatements.map((statement) => <li key={statement}>{localizeGhsHazardStatement(statement, locale)}</li>)}</ul>}
                     {chemical.classificationNotes.map((note) => <p className="small muted" key={note}>{localizeGhsClassificationNote(note, locale)}</p>)}
                   </>
-                ) : <p className="small muted">{t("ui.noGhs")}</p>}
+                ) : chemical.hazardsKnown ? <p className="small muted">{t("ui.noGhs")}</p> : <p className="notice">{t("chem.hazardsUnknown")}</p>}
               </div>
               <div>
                 {/* eslint-disable-next-line @next/next/no-img-element -- PubChem returns compound-specific PNG dimensions; render the remote structure directly. */}

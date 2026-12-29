@@ -13,7 +13,10 @@ export interface Check {
 
 export interface FormulaResult {
   solidsPct: number;
+  /** For a strand that has dried right through. */
   tensileMPa: number;
+  /** About how strong it is while the water is still in it, when it is mostly water. */
+  wetMPa?: number;
   elongationPct: number;
   tack: number;
   toughnessMJm3: number;
@@ -80,7 +83,10 @@ export function analyze(parts: Part[], locale: Locale = DEFAULT_LOCALE): Formula
   const solidW = solids.reduce((s, i) => s + i.w, 0);
   const share = (i: { w: number }) => (solidW ? i.w / solidW : 0);
 
-  const polymers = solids.filter((i) => i.ing.tensileMPa !== undefined && i.ing.role !== "filler");
+  const everyPolymer = solids.filter((i) => i.ing.tensileMPa !== undefined && i.ing.role !== "filler");
+  // What stays as dry grains holds nothing together. Nylon can also be melted, but not in a liquid that does not dissolve it.
+  const loose = (i: { ing: Ingredient }) => Boolean(i.ing.dissolvesIn && (solvents.length ? !solvents.some((s) => i.ing.dissolvesIn!.includes(s.ing.id)) : !i.ing.cure.includes("cooling")));
+  const polymers = everyPolymer.filter((i) => !loose(i));
   const polyW = polymers.reduce((s, i) => s + share(i), 0);
   let tensile = polyW
     ? polymers.reduce((s, i) => s + share(i) * (i.ing.tensileMPa ?? 0), 0) / polyW
@@ -89,7 +95,7 @@ export function analyze(parts: Part[], locale: Locale = DEFAULT_LOCALE): Formula
     ? polymers.reduce((s, i) => s + share(i) * (i.ing.elongationPct ?? 0), 0) / polyW
     : 0;
 
-  if (!polymers.length) {
+  if (!everyPolymer.length) {
     checks.push({ level: "bad", text: tr(locale, "formula.check.noPolymer") });
   }
 
@@ -150,9 +156,10 @@ export function analyze(parts: Part[], locale: Locale = DEFAULT_LOCALE): Formula
     }
     const s = share(c);
     if (c.ing.role === "crosslinker") {
-      const ideal = s >= 0.005 && s <= 0.08;
-      tensile *= ideal ? 1.35 : s > 0.08 ? 1.1 : 1.1;
-      elong *= ideal ? 0.75 : 0.5;
+      // Below half a percent there are not enough links to go around, so the effect fades out with the amount.
+      const enough = Math.min(1, s / 0.005);
+      tensile *= s > 0.08 ? 1.1 : 1 + 0.35 * enough;
+      elong *= s > 0.08 ? 0.5 : 1 - 0.25 * enough;
       if (s > 0.08) checks.push({
         level: "warn",
         text: tr(locale, "formula.check.crosslinkTooMuch", { name: ingredientName(c.ing, locale) }),
@@ -163,7 +170,7 @@ export function analyze(parts: Part[], locale: Locale = DEFAULT_LOCALE): Formula
   }
 
   // Polymer without a matching solvent won't flow out of a nozzle.
-  for (const p of polymers) {
+  for (const p of everyPolymer) {
     if (p.ing.dissolvesIn && solvents.length && !solvents.some((s) => p.ing.dissolvesIn!.includes(s.ing.id))) {
       checks.push({
         level: "bad",
@@ -208,8 +215,11 @@ export function analyze(parts: Part[], locale: Locale = DEFAULT_LOCALE): Formula
   const tack = Math.min(10, items.reduce((m, i) => Math.max(m, i.ing.tack * Math.min(1, share(i) * 6 + (i.ing.role === "adhesive" ? 0.4 : 0))), 0));
   if (tack < 4) checks.push({ level: "warn", text: tr(locale, "formula.check.lowTack") });
 
-  const cure = Array.from(new Set(items.flatMap((i) => i.ing.cure).filter((c) => c !== "none")));
-  let cureSeconds = 3600;
+  // Alginate only sets at once when it meets its salt. Without any it just dries. And water alone does not set at all.
+  const ions = items.some((i) => i.ing.role === "crosslinker" && i.ing.cure.includes("ionic-bath") && i.ing.crosslinks?.some((id) => presentIds.has(id)));
+  const setting = solidW > 0 ? items : [];
+  const cure = Array.from(new Set(setting.flatMap((i) => i.ing.cure).filter((c) => c !== "none" && (c !== "ionic-bath" || ions))));
+  let cureSeconds = solidW > 0 ? 3600 : 0;
   if (cure.includes("anionic")) cureSeconds = 10;
   else if (cure.includes("ionic-bath")) cureSeconds = 1;
   else if (cure.includes("shear") && solidW > 0.15) cureSeconds = 2;
@@ -229,14 +239,15 @@ export function analyze(parts: Part[], locale: Locale = DEFAULT_LOCALE): Formula
     .filter((i) => i.ing.role !== "solvent")
     .reduce<number>((m, i) => Math.max(m, i.ing.role === "crosslinker" ? Math.min(i.ing.toxicity, 1) : i.ing.toxicity), 0) as Hazard;
   const skin = items.reduce<number>((m, i) => Math.max(m, i.ing.skin), 0) as Hazard;
-  const edible = items.every((i) => i.ing.edible);
+  const edible = items.length > 0 && items.every((i) => i.ing.edible);
   if (skin >= 3) checks.push({ level: "bad", text: tr(locale, "formula.check.skin") });
   if (items.some((i) => i.ing.id === "borax")) checks.push({ level: "warn", text: tr(locale, "formula.check.borax") });
 
+  const biodegradable = items.length > 0 && items.every((i) => i.ing.biodegradable);
   const dissolveTime =
     avgWater === "dissolves" ? tr(locale, "formula.waterTime.dissolves") :
     avgWater === "swells" ? tr(locale, "formula.waterTime.swells") :
-    items.every((i) => i.ing.biodegradable) ? tr(locale, "formula.waterTime.biodegradable") :
+    biodegradable ? tr(locale, "formula.waterTime.biodegradable") :
     tr(locale, "formula.waterTime.durable");
   if (avgWater === "dissolves") checks.push({ level: "warn", text: tr(locale, "formula.check.waterDissolves") });
 
@@ -244,6 +255,12 @@ export function analyze(parts: Part[], locale: Locale = DEFAULT_LOCALE): Formula
     ? solids.reduce((s, i) => s + share(i) * i.ing.density, 0)
     : 1;
   const costPerKg = items.reduce((s, i) => s + i.w * i.ing.costPerKg, 0);
+  const waterPct = items.filter((i) => ["water", "acetic-acid"].includes(i.ing.id)).reduce((s, i) => s + i.w * 100, 0);
+  const chains = polyW * solidW;
+  // Twice as much polymer in a wet gel makes it about four times as strong. Slime never sets at all.
+  const slime = presentIds.has("pva") && presentIds.has("borax");
+  const wetMPa = waterPct >= 50 && polymers.length ? Number(Math.min(tensile, (slime ? 0.4 : 8) * chains ** 2).toPrecision(1)) : undefined;
+  if (wetMPa !== undefined) checks.push({ level: "warn", text: tr(locale, slime ? "formula.check.slimeWet" : "formula.check.driedOnly", { strength: wetMPa }) });
   const toughnessMJm3 = 0.5 * tensile * (elong / 100);
 
   const environment: string[] = [];
@@ -259,6 +276,7 @@ export function analyze(parts: Part[], locale: Locale = DEFAULT_LOCALE): Formula
   return {
     solidsPct: solidW * 100,
     tensileMPa: tensile,
+    wetMPa,
     elongationPct: elong,
     tack,
     toughnessMJm3,
@@ -270,7 +288,7 @@ export function analyze(parts: Part[], locale: Locale = DEFAULT_LOCALE): Formula
     edible,
     water: avgWater,
     dissolveTime,
-    biodegradable: items.every((i) => i.ing.biodegradable),
+    biodegradable,
     costPerKg,
     densityCured,
     environment,

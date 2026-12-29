@@ -18,6 +18,7 @@ interface Found {
   report: TestReport;
   fixes: Fix[] | null;
   ranOut?: boolean;
+  looking?: boolean;
 }
 
 /** Tests the circuit in the background a moment after each change, and looks for fixes when something is wrong. */
@@ -34,7 +35,7 @@ function useTests(circuit: Circuit, test: TestId, programs: Programs, onFault: (
     try {
       made = startTester({
         report: (from, id, report) => setFound({ key: keyOf(from, id), report, fixes: null }),
-        fixes: (from, fixes, ranOut) => setFound((now) => (now && now.key.endsWith(testKey(from)) ? { ...now, fixes, ranOut } : now)),
+        fixes: (from, fixes, ranOut, looking) => setFound((now) => (now && now.key.endsWith(testKey(from)) ? { ...now, fixes, ranOut, looking } : now)),
         fault: (why) => latest.current.onFault(why),
       });
     } catch (error) {
@@ -130,6 +131,7 @@ export default function CircuitTests({ circuit, programs, test, onTest, say, edi
                     <>
                       <p className="build-hint">{t("circuit.test.checked")}</p>
                       <ul>{fixes.map((fix) => <li key={fix.id}><div><strong>{say(fix.text)}</strong></div><button type="button" className="button button-primary" aria-label={`${t("circuit.fix.do")}: ${say(fix.text)}`} onClick={() => onFix(fix)}>{t("circuit.fix.do")}</button></li>)}</ul>
+                      {found?.looking && <p className="build-hint">{t("circuit.test.more")}</p>}
                     </>
                   )}
                 </div>

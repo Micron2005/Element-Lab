@@ -129,10 +129,12 @@ describe("learning cards", () => {
 
     const atom = atomCard(splitQuest, 92, 143, "es");
     const atomDetails = atom.sections.find((section) => section.heading === "Qué pasó en tu prueba")?.body ?? "";
-    expect(atomDetails).toContain("Vida media estimada:");
+    expect(atomDetails).toContain("Semivida medida:");
     expect(atomDetails).toContain("Impacto de neutrón:");
     expect(atomDetails).not.toContain("Estimated half-life:");
     expect(atomDetails).not.toContain("Neutron hit:");
+    expect(atomDetails).toContain("Uranio-235");
+    expect(atomDetails).not.toMatch(/Uranium|Iodine/);
   });
 
   it("uses the fizz event and product label from the simulated mix run", () => {
@@ -203,7 +205,7 @@ describe("learning cards", () => {
     )?.body ?? "";
     expect(happened).toContain("MeV");
     expect(happened.toLowerCase()).toContain("fission");
-    expect(happened.trim()).toMatch(/rough liquid-drop estimates, not measurements\.$/);
+    expect(happened.trim()).toMatch(/Known nuclei use measured values\. The energy of a split is an estimate\.$/);
 
     const newElement = atomCard(newElementQuest, 120, 244);
     expect(newElement.context.toLowerCase()).toContain("prediction");
@@ -211,7 +213,7 @@ describe("learning cards", () => {
       (section) => section.heading === "What happened in your run",
     )?.body ?? "";
     expect(newElementHappened.trim()).toMatch(
-      /rough liquid-drop estimates, and a model nucleus is a prediction, not a real element\.$/,
+      /a prediction and not a real element\.$/,
     );
     expect(() => atomCard(newElementQuest, 0, 0)).not.toThrow();
   });

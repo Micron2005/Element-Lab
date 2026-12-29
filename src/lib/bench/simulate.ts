@@ -1,16 +1,26 @@
 import { effectivePH, solventBoilingPointC, waterBoilingPointC } from "./conditions";
 import { CUSTOM_PREFIX } from "./custom";
-import { WATER_REACTIVE_METAL_IDS } from "./elementIngredients";
+import { atomicNumber, elementFacts } from "../inside/elements";
+import { elementSymbolOf, isGasElement, WATER_REACTIVE_METAL_IDS } from "./elementIngredients";
 import { benchById, localizeBenchIngredient } from "./library";
-import { DEFAULT_LOCALE, tr, type Locale, type MessageKey } from "../i18n";
+import { fmtTime } from "../formula";
+import { DEFAULT_LOCALE, fixed, tr, type Locale, type MessageKey } from "../i18n";
 import {
   localizeReaction,
   localizeReactionEvent,
   REACTIONS,
+  SETS_FROM,
   statusForActivity,
+  vulcanizes,
+  ACID_METALS,
+  gassingMetals,
+  sulfurPerRubber,
+  wetFactor,
   type EvaluatedReaction,
   type ReactionContext,
+  HEAT_SETS,
 } from "./reactions";
+import { clashes } from "./violent";
 import type {
   Experiment,
   Product,
@@ -28,27 +38,51 @@ const roundTo = (value: number, decimals = 2) => {
 const partAmount = (experiment: Experiment, id: string) =>
   experiment.parts.reduce((total, part) => total + (part.id === id ? Math.max(0, part.pct) : 0), 0);
 
+/** The Bench's acetic acid is dilute: 98% of it is water. */
+const WATERY = ["water", "acetic-acid"];
 const solutionSolvents: Record<string, string[]> = {
-  "spider-silk": ["water", "hfip"],
-  "silk-fibroin": ["water", "hfip"],
-  pva: ["water"],
-  alginate: ["water"],
-  chitosan: ["water"],
-  gelatin: ["water"],
-  mfp5: ["water"],
-  collagen: ["water", "hfip"],
-  casein: ["water"],
-  "whey-protein": ["water"],
-  "soy-protein": ["water"],
+  "spider-silk": [...WATERY, "hfip", "formic-acid"],
+  "silk-fibroin": [...WATERY, "hfip", "formic-acid"],
+  pva: WATERY,
+  alginate: WATERY,
+  chitosan: WATERY,
+  gelatin: WATERY,
+  mfp5: WATERY,
+  collagen: [...WATERY, "hfip"],
+  casein: WATERY,
+  "whey-protein": WATERY,
+  "soy-protein": WATERY,
   zein: ["ethanol", "hfip"],
   keratin: ["hfip"],
-  "hyaluronic-acid": ["water"],
-  nylon66: ["hfip"],
+  "hyaluronic-acid": WATERY,
+  nylon66: ["hfip", "formic-acid"],
 };
+/** Strengths in the library are for the natural thread. Silk cast flat, or spun again in a lab, is weaker. */
+const NATURAL_THREADS: Record<string, { film: number; fiber: number; stretch: number }> = {
+  "spider-silk": { film: 0.1, fiber: 0.35, stretch: 0.6 },
+  "silk-fibroin": { film: 0.15, fiber: 0.5, stretch: 0.6 },
+  keratin: { film: 0.15, fiber: 0.6, stretch: 0.6 },
+};
+/** How far a wet gel stretches before it tears, in percent. Its dry film is a different thing. */
+const GEL_STRETCH: Record<string, number> = { gelatin: 100, alginate: 40, chitosan: 40, "silk-fibroin": 40, "spider-silk": 40 };
+/** MPa for a gel that is all polymer; it falls with the square of how much water is in it. */
+const GEL_STRENGTH: Record<string, number> = { alginate: 50, chitosan: 20, "hyaluronic-acid": 1 };
+/** Sheets that hold together without a polymer: nanopaper and graphene-oxide paper. */
+const SHEET_FORMERS = ["cnf", "graphene-oxide"];
+/** Below about this much polymer in the liquid, no gel spans the whole of it. */
+const THINNEST_GEL_PCT = 0.5;
+/** What has no liquid left in it. */
+export const DRY_PRODUCTS: readonly Product[] = ["film", "fiber", "solid"];
+export const evaporates = (id: string) => benchById[id]?.category === "solvent" || benchById[id]?.volatile === true;
+/** How much of the strength × stretch box lies under the pull curve: rubber starts soft, the rest starts stiff. */
+export const workShare = (rubbery: boolean) => (rubbery ? 1 / 3 : 2 / 3);
+const precise = (value: number) => Number(value.toPrecision(3));
 const solventExemptions = new Set(["latex", "pu", "cyanoacrylate", "pib"]);
 
 export function matchingSolventIds(id: string, ph = 7): string[] {
   if (id === "chitosan" && ph > 6.5) return [];
+  // Strong lye cuts the sulfur bridges of hair and wool, and they dissolve.
+  if (id === "keratin" && ph >= 12) return ["hfip", ...WATERY];
   return solutionSolvents[id] ?? [];
 }
 
@@ -88,11 +122,11 @@ function reactionName(
   context: ReactionContext,
   locale: Locale,
 ): string {
-  if (
-    id === "filler-reinforcement" &&
-    context.present.has("iron-powder") &&
-    acidIdsForPairs.some((acid) => context.present.has(acid))
-  ) {
+  if (id === "bicarbonate-bubbles" && !context.present.has("sodium-bicarbonate")) return tr(locale, "bench.reaction.name.chalkAcid");
+  const metals = gassingMetals(context);
+  const metalMix = !["graphene", "cnt", "silica", "cnf", "graphene-oxide", "gold-np", "silver-np"].some((filler) => context.present.has(filler));
+  if (id === "filler-reinforcement" && (metals.length ? !metals.includes("iron-powder") : metalMix)) return tr(locale, "bench.reaction.name.metalGas");
+  if (id === "filler-reinforcement" && metals.length) {
     const matrix = [...context.present].some(
       (ingredientId) =>
         ["protein", "polymer"].includes(benchById[ingredientId]?.category ?? "") &&
@@ -105,6 +139,7 @@ function reactionName(
   }
   if (id === "alginate-fe-zn") {
     if (context.present.has("fecl3")) return tr(locale, "bench.reaction.name.alginateIronThree");
+    if (context.present.has("cuso4")) return tr(locale, "bench.reaction.name.alginateCopper");
     return tr(locale, "bench.reaction.name.alginateZinc");
   }
   if (id === "phenol-oxidase") {
@@ -117,12 +152,10 @@ function reactionName(
 }
 
 function reactionMechanism(id: string, context: ReactionContext, locale: Locale): string {
-  if (
-    id === "filler-reinforcement" &&
-    context.present.has("iron-powder") &&
-    acidIdsForPairs.some((acid) => context.present.has(acid))
-  ) {
-    return tr(locale, "bench.reaction.mechanism.ironAcid");
+  if (id === "bicarbonate-bubbles" && !context.present.has("sodium-bicarbonate")) return tr(locale, "bench.reaction.mechanism.chalkAcid");
+  const metals = gassingMetals(context);
+  if (id === "filler-reinforcement" && metals.length) {
+    return tr(locale, metals.includes("iron-powder") ? "bench.reaction.mechanism.ironAcid" : "bench.reaction.mechanism.metalGas");
   }
   const reaction = REACTIONS.find((candidate) => candidate.id === id);
   return reaction ? localizeReaction(reaction, locale).mechanism : id;
@@ -179,10 +212,10 @@ function eventSetSeconds(
       const humidity = context.experiment.conditions.atmosphere === "nitrogen"
         ? Math.min(5, context.experiment.conditions.humidityPct)
         : context.experiment.conditions.humidityPct;
-      return reaction.setSeconds * clamp(1.5 - humidity / 100, 0.5, 1);
+      return reaction.setSeconds * (context.waterPct >= 1 ? 0.5 : clamp(1.5 - humidity / 100, 0.5, 1));
     }
     case "latex-cure":
-      return context.present.has("sulfur")
+      return vulcanizes(context)
         ? Math.max(reaction.setSeconds, context.experiment.conditions.cureMinutes * 60)
         : reaction.setSeconds;
     default:
@@ -209,6 +242,7 @@ function recognizedPairs(
     case "alginate-fe-zn":
       push("alginate", "fecl3");
       push("alginate", "zncl2");
+      push("alginate", "cuso4");
       break;
     case "borax-pva":
       for (const id of presentParts) {
@@ -296,9 +330,19 @@ function recognizedPairs(
         for (const partner of ["water", ...acidIdsForPairs]) push(metal, partner);
       }
       break;
+    case "acid-curd":
+      for (const protein of ["casein", "soy-protein"]) for (const acid of acidIdsForPairs) push(protein, acid);
+      break;
+    case "heat-gel":
+      for (const protein of HEAT_SETS) push(protein, "water");
+      break;
+    case "violent-mix":
+      for (const { a, b } of clashes(experiment)) push(a, b);
+      break;
     case "bicarbonate-bubbles":
       for (const acid of ["acetic-acid", "formic-acid", "citric-acid"]) {
         push("sodium-bicarbonate", acid);
+        push("caco3", acid);
       }
       break;
     case "filler-reinforcement":
@@ -307,7 +351,8 @@ function recognizedPairs(
           if (["protein", "polymer"].includes(benchById[other]?.category ?? "")) push(filler, other);
         }
       }
-      for (const acid of acidIdsForPairs) push("iron-powder", acid);
+      for (const acid of acidIdsForPairs) for (const metal of ACID_METALS) push(metal, acid);
+      push("element-al", "sodium-hydroxide");
       break;
   }
   if (id === "latex-cure" && experiment.conditions.forming === "heat-cure") {
@@ -375,24 +420,31 @@ function notModelledInteractions(
   return { notModelled: lines, count: unmodelledIds.length };
 }
 
-function highestHazard(
-  experiment: Experiment,
-  field: "toxicity" | "skin",
-  threshold = 0.5,
-): 0 | 1 | 2 | 3 {
+export const isRadioactive = (id: string): boolean => {
+  const symbol = elementSymbolOf(id);
+  return Boolean(symbol && symbol !== "Bi" && elementFacts(atomicNumber(symbol) as number, "en").radioactive);
+};
+/** How dangerous this much of something is. Thinned out it counts for less, but the worst things count from a tenth of a percent, as on real labels, and radiation always does. */
+export function hazardOf(id: string, pct: number, level: number): 0 | 1 | 2 | 3 {
+  if (!(pct > 0)) return 0;
+  if (isRadioactive(id)) return level as 0 | 1 | 2 | 3;
+  if (level >= 3) return pct >= 0.1 ? 3 : pct >= 0.01 ? 2 : pct >= 0.001 ? 1 : 0;
+  return (pct >= 0.5 ? level : 0) as 0 | 1 | 2;
+}
+function highestHazard(experiment: Experiment, field: "toxicity" | "skin"): 0 | 1 | 2 | 3 {
   return experiment.parts.reduce((highest, part) => {
     const ingredient = benchById[part.id];
-    if (!ingredient || part.pct < threshold) return highest;
-    return Math.max(highest, ingredient[field]) as 0 | 1 | 2 | 3;
+    return ingredient ? (Math.max(highest, hazardOf(part.id, part.pct, ingredient[field])) as 0 | 1 | 2 | 3) : highest;
   }, 0 as 0 | 1 | 2 | 3);
 }
 
+const staysInWater = (id: string): boolean => { const ingredient = benchById[id]; return ingredient ? ingredient.category !== "solvent" && ingredient.water === "resists" && !isGasElement(id) : false; };
 function waterBehavior(
   experiment: Experiment,
   evaluated: EvaluatedReaction[],
   locale: Locale,
 ): { water: RunResult["water"]; dissolveTime: string } {
-  const active = new Set(evaluated.filter((event) => event.activity > 0).map((event) => event.reaction.id));
+  const active = new Set(evaluated.filter((event) => event.activity >= SETS_FROM).map((event) => event.reaction.id));
   if (active.has("alginate-calcium") || active.has("alginate-fe-zn")) {
     return { water: "swells", dissolveTime: tr(locale, "bench.model.water.ionExchange") };
   }
@@ -406,16 +458,33 @@ function waterBehavior(
   ) {
     return { water: "resists", dissolveTime: tr(locale, "bench.model.water.noDissolve") };
   }
-  if (active.has("borax-pva") || experiment.parts.some((part) => part.id === "gelatin")) {
+  const formers = experiment.parts.reduce((sum, part) => sum + (["protein", "polymer"].includes(benchById[part.id]?.category ?? "") ? part.pct : 0), 0);
+  // Silk only stands up to water once its chains have folded into β-sheets.
+  const looseSilk = evaluated.some((event) => event.reaction.id === "silk-beta-sheet" && event.activity < SETS_FROM) && partAmount(experiment, "silk-fibroin") + partAmount(experiment, "spider-silk") > formers * 0.3;
+  if (partAmount(experiment, "keratin") > formers / 2 && effectivePH(experiment) >= 12) return { water: "dissolves", dissolveTime: tr(locale, "bench.model.water.minutesToHours") };
+  if (looseSilk) return { water: "dissolves", dissolveTime: tr(locale, "bench.model.water.minutesToHours") };
+  if (active.has("acid-curd") || active.has("heat-gel")) return { water: "swells", dissolveTime: tr(locale, "bench.model.water.swells") };
+  if (active.has("borax-pva") || partAmount(experiment, "gelatin") > formers * 0.3) {
     return { water: "dissolves", dissolveTime: tr(locale, "bench.model.water.hoursOrLess") };
   }
   const structural = experiment.parts
     .map((part) => benchById[part.id])
     .filter((ingredient) => ingredient && ["protein", "polymer"].includes(ingredient.category));
-  if (structural.some((ingredient) => ingredient.water === "dissolves")) {
+  // A trace that washes out leaves the rest standing.
+  const share = (water: "dissolves" | "swells") => experiment.parts.reduce((sum, part) => {
+    const ingredient = benchById[part.id];
+    return sum + (ingredient && ["protein", "polymer"].includes(ingredient.category) && ingredient.water === water ? part.pct : 0);
+  }, 0);
+  if (!structural.length) {
+    // Salts, sugars, acids and liquids: what is left standing is only what water cannot take up.
+    const left = experiment.parts.reduce((sum, part) => sum + (staysInWater(part.id) ? part.pct : 0), 0);
+    const total = experiment.parts.reduce((sum, part) => sum + part.pct, 0);
+    if (total > 0 && left < total / 2) return { water: "dissolves", dissolveTime: tr(locale, experiment.parts.some((part) => benchById[part.id]?.category === "solvent") ? "bench.model.water.mixes" : "bench.model.water.seconds") };
+  }
+  if (share("dissolves") > formers * 0.3) {
     return { water: "dissolves", dissolveTime: tr(locale, "bench.model.water.minutesToHours") };
   }
-  if (structural.some((ingredient) => ingredient.water === "swells")) {
+  if (share("swells") + share("dissolves") > formers * 0.3) {
     return { water: "swells", dissolveTime: tr(locale, "bench.model.water.swells") };
   }
   return { water: "resists", dissolveTime: tr(locale, "bench.model.water.noDissolve") };
@@ -428,63 +497,84 @@ function resultProduct(
   setSeconds: number,
   evaporationFast: boolean,
   missingSolvent: boolean,
+  /** An enzyme has cut the chains that would hold it together. */
+  digested: boolean,
 ): Product {
-  const active = new Set(evaluated.filter((event) => event.activity > 0).map((event) => event.reaction.id));
-  if (active.has("sodium-water")) return "dangerous";
-  if (active.has("cyanoacrylate") && (context.waterPct > 0 || context.present.has("acetic-acid") || context.present.has("formic-acid"))) {
+  const active = new Set(evaluated.filter((event) => event.activity >= SETS_FROM).map((event) => event.reaction.id));
+  if (active.has("sodium-water") || active.has("violent-mix")) return "dangerous";
+  if (active.has("cyanoacrylate") && context.waterPct >= 1) {
     return "clumps";
   }
   const alginateIndex = experiment.parts.findIndex((part) => part.id === "alginate");
   const calciumIndex = experiment.parts.findIndex((part) => ["cacl2", "caco3"].includes(part.id));
-  if (alginateIndex >= 0 && calciumIndex >= 0 && calciumIndex < alginateIndex) {
+  if (alginateIndex >= 0 && calciumIndex >= 0 && calciumIndex < alginateIndex && active.has("alginate-calcium")) {
     return "clumps";
   }
   if (missingSolvent) return "clumps";
-  if (experiment.conditions.forming === "cast-film") return "film";
-  if (experiment.conditions.forming === "heat-cure") return "solid";
+  if (active.has("acid-curd")) return "clumps";
+  const structure = experiment.parts.filter((part) => ["protein", "polymer"].includes(benchById[part.id]?.category ?? ""));
+  const mass = structure.reduce((sum, part) => sum + part.pct, 0);
+  const most = (id: string) => context.amount(id) > mass / 2;
+  const { forming, tempC, cureMinutes } = experiment.conditions;
+  // Glues are liquids until they cure. Drying does nothing for them.
+  const uncured = (most("pu") && !active.has("pu-moisture-cure")) || (most("cyanoacrylate") && !active.has("cyanoacrylate"));
+  if (forming === "cast-film" && !uncured && (mass > 0 || SHEET_FORMERS.some((id) => context.present.has(id)))) return "film";
+  if (forming === "heat-cure" && mass > 0 && !uncured) {
+    // Heat dries a solution, melts nylon and links rubber. A cold oven does none of it.
+    if (most("nylon66") && context.amount("hfip") + context.amount("formic-acid") < 30 ? tempC >= 265 : (tempC >= 50 && cureMinutes >= 10) || vulcanizes(context)) return "solid";
+  }
   if (experiment.conditions.forming === "extrude-bath") {
     const bath = experiment.conditions.bathId;
-    const alginateBath = bath === "cacl2" && active.has("alginate-calcium");
+    const alginateBath = (bath === "cacl2" && active.has("alginate-calcium")) || (["fecl3", "zncl2", "cuso4"].includes(bath ?? "") && active.has("alginate-fe-zn"));
     const silkBath = ["ethanol", "methanol"].includes(bath ?? "") && active.has("silk-beta-sheet");
     const chitosanBath = bath === "sodium-citrate" && active.has("chitosan-solubility");
-    if (alginateBath || silkBath || chitosanBath) return "fiber";
+    // Rubber gloves and threads are made this way: salt or acid in the bath makes latex set.
+    const latexBath = active.has("latex-cure") && !vulcanizes(context);
+    if (alginateBath || silkBath || chitosanBath || latexBath) return "fiber";
     return "solution";
   }
   if (experiment.conditions.forming === "extrude-air") {
     if (active.has("cyanoacrylate") && context.waterPct === 0) return "adhesive";
-    if ((setSeconds > 0 && setSeconds <= 2) || evaporationFast) return "fiber";
-    if (active.has("borax-pva")) return "slime";
-    return "solution";
+    if (mass > 0 && !uncured && ((setSeconds > 0 && setSeconds <= 2) || evaporationFast)) return "fiber";
+    // Too slow to become a thread in the air, but it still sets where it lands.
   }
   if (active.has("cyanoacrylate")) return "adhesive";
+  // Chains too far apart to touch cannot hold the liquid: it stays a liquid.
+  if (!context.present.has("latex") && !context.present.has("pu") && mass > 0 && context.waterPct >= 50 && mass < THINNEST_GEL_PCT) return "solution";
   if (active.has("borax-pva")) return "slime";
   if (
     active.has("catechol-oxidation") ||
     active.has("catechol-iron") ||
-    (active.has("phenol-oxidase") && context.present.has("dopamine"))
+    ((active.has("phenol-oxidase") || active.has("hrp-crosslinking")) && context.present.has("dopamine"))
   ) {
     return "adhesive";
   }
-  if (active.has("gelatin-thermogel") || active.has("chitosan-solubility")) return "gel";
-  if (active.has("transglutaminase") || active.has("phenol-oxidase") || active.has("genipin-amine") || active.has("glutaraldehyde-amine")) {
-    return "gel";
-  }
+  // Stirred into a mix, ions of calcium, iron or zinc set alginate at once.
+  if (active.has("alginate-calcium") || active.has("alginate-fe-zn")) return "gel";
+  // Polyisobutylene is a gum from the start: it is neither a liquid nor a powder.
+  if (most("pib")) return "solid";
+  if (active.has("latex-cure")) return vulcanizes(context) ? "solid" : "clumps";
+  if (active.has("pu-moisture-cure")) return "solid";
+  const proteinGel = ["gelatin-thermogel", "heat-gel", "transglutaminase", "phenol-oxidase", "hrp-crosslinking", "genipin-amine", "glutaraldehyde-amine"].some((id) => active.has(id)) ||
+    (active.has("silk-beta-sheet") && context.waterPct >= 30);
+  if (active.has("chitosan-solubility") || (proteinGel && !digested)) return "gel";
   if (active.has("bicarbonate-bubbles")) return "solution";
-  const hasStructure = experiment.parts.some((part) =>
-    ["protein", "polymer"].includes(benchById[part.id]?.category ?? ""),
-  );
-  if (!hasStructure) return "nothing";
+  if (!structure.length) return "nothing";
   return "solution";
 }
 
 export function simulate(experiment: Experiment, locale: Locale = DEFAULT_LOCALE): RunResult {
-  const inputParts = experiment.parts.filter(
+  const known = experiment.parts.filter(
     (part) => benchById[part.id] && Number.isFinite(part.pct) && part.pct > 0,
   );
+  // Only shares matter: 5 parts in 25 is the same mix as 20 in 100.
+  const whole = known.reduce((sum, part) => sum + part.pct, 0);
+  const inputParts = Math.abs(whole - 100) > 0.01 ? known.map((part) => ({ ...part, pct: (part.pct / whole) * 100 })) : known;
   const partsExperiment: Experiment = {
     ...experiment,
     parts: inputParts,
-    conditions: { ...experiment.conditions },
+    // A bath chosen earlier plays no part once nothing is pushed into it.
+    conditions: { ...experiment.conditions, bathId: experiment.conditions.forming === "extrude-bath" ? experiment.conditions.bathId : undefined },
   };
   const ph = effectivePH(partsExperiment);
   const missingSolventParts = inputParts.filter((part) => {
@@ -495,11 +585,12 @@ export function simulate(experiment: Experiment, locale: Locale = DEFAULT_LOCALE
       matchingSolventPct(partsExperiment, part.id, ph) < 30
     );
   });
-  const missingSolvent = missingSolventParts.length > 0;
+  // Grains that nothing dissolves only spoil the whole when there is not at least as much around them to hold them.
+  const missingMass = missingSolventParts.reduce((sum, part) => sum + part.pct, 0);
+  const structureMass = inputParts.reduce((sum, part) => sum + (["protein", "polymer"].includes(benchById[part.id].category) ? part.pct : 0), 0);
+  const missingSolvent = missingMass > 0 && structureMass - missingMass < missingMass;
   const present = new Set(inputParts.map((part) => part.id));
-  if (experiment.conditions.forming === "extrude-bath" && experiment.conditions.bathId) {
-    present.add(experiment.conditions.bathId);
-  }
+  if (partsExperiment.conditions.bathId) present.add(partsExperiment.conditions.bathId);
   const waterPct = inputParts.reduce((total, part) => {
     if (part.id === "water" || part.id === "acetic-acid") return total + part.pct;
     return total;
@@ -517,7 +608,9 @@ export function simulate(experiment: Experiment, locale: Locale = DEFAULT_LOCALE
     .filter((reaction) => reaction.needs(partsExperiment, present))
     .map((reaction) => {
       const fit = reaction.fit(context);
-      const activity = clamp(fit.activity, 0, 1);
+      const wetness = wetFactor(reaction.id, context);
+      const activity = clamp(fit.activity * wetness, 0, 1);
+      if (wetness === 0 || (wetness < 1 && fit.activity > 0)) fit.reasons = [tr("en", wetness > 0 ? "bench.reaction.reason.littleWater" : "bench.reaction.reason.noWater")];
       return {
         reaction,
         activity,
@@ -549,7 +642,7 @@ export function simulate(experiment: Experiment, locale: Locale = DEFAULT_LOCALE
   const solventParts = inputParts
     .map((part) => ({ part, ingredient: benchById[part.id] }))
     .filter((item) => item.ingredient?.boilC !== undefined);
-  const waterPresent = inputParts.some((part) => part.id === "water" && part.pct > 0);
+  const waterPresent = inputParts.some((part) => WATERY.includes(part.id) && part.pct > 0);
   const waterBp = waterBoilingPointC(conditions.pressureKPa);
   const waterBoiling = waterPresent && conditions.tempC >= waterBp;
   const solventBoiling = solventParts.some(({ part, ingredient }) =>
@@ -566,19 +659,26 @@ export function simulate(experiment: Experiment, locale: Locale = DEFAULT_LOCALE
   const evaporationFast = solventBoiling && !waterBoiling;
 
   const warnings: Warning[] = [];
-  if (!inputParts.some((part) => ["protein", "polymer"].includes(benchById[part.id]?.category ?? ""))) {
+  // Nanopaper and graphene-oxide paper hold together without a polymer.
+  const sheetMass = conditions.forming === "cast-film" && structureMass === 0 ? SHEET_FORMERS.reduce((sum, id) => sum + partAmount(partsExperiment, id), 0) : 0;
+  if (!sheetMass && !inputParts.some((part) => ["protein", "polymer"].includes(benchById[part.id]?.category ?? ""))) {
     warnings.push({ level: "bad", text: tr(locale, "bench.model.warning.noStructure") });
   }
+  const liquidPct = inputParts.reduce((sum, part) => sum + (evaporates(part.id) || WATERY.includes(part.id) ? part.pct : 0), 0);
   if (missingSolvent) {
     warnings.push({
       level: "warn",
-      text: tr(locale, "bench.model.warning.dryPowder"),
+      text: liquidPct >= 30
+        ? tr(locale, "bench.model.warning.notDissolved", { ingredient: missingSolventParts.map((part) => localizeBenchIngredient(benchById[part.id], locale).name).join(", ") })
+        : tr(locale, "bench.model.warning.dryPowder"),
     });
+  } else if (missingMass > 0) {
+    warnings.push({ level: "warn", text: tr(locale, "bench.model.warning.powderInside", { ingredient: missingSolventParts.map((part) => localizeBenchIngredient(benchById[part.id], locale).name).join(", ") }) });
   }
   const solidsPct = inputParts.reduce((total, part) => {
-    return total + (benchById[part.id].category === "solvent" ? 0 : part.pct);
+    return total + (evaporates(part.id) ? 0 : part.pct);
   }, 0);
-  if (solidsPct < 5 && inputParts.length > 0) {
+  if (solidsPct < 5 && inputParts.length > 0 && !sheetMass) {
     warnings.push({ level: "warn", text: tr(locale, "bench.model.warning.lowSolids") });
   }
   if (waterBoiling && (conditions.atmosphere === "vacuum" || conditions.pressureKPa < 20)) {
@@ -595,8 +695,10 @@ export function simulate(experiment: Experiment, locale: Locale = DEFAULT_LOCALE
   if (conditions.mixMinutes < 1 && inputParts.length > 3) {
     warnings.push({ level: "warn", text: tr(locale, "bench.model.warning.incompleteMix") });
   }
-  if (conditions.tempC > 200 || (conditions.tempC > 80 && inputParts.some((part) => benchById[part.id].category === "protein"))) {
+  if (conditions.tempC > 80 && inputParts.some((part) => benchById[part.id].category === "protein" && !HEAT_SETS.includes(part.id))) {
     warnings.push({ level: "bad", text: tr(locale, "bench.model.warning.highHeat") });
+  } else if (inputParts.some((part) => benchById[part.id].category === "polymer" && conditions.tempC > (part.id === "nylon66" ? 300 : 200))) {
+    warnings.push({ level: "bad", text: tr(locale, "bench.model.warning.polymerHeat") });
   }
   if (inputParts.some((part) => part.id === "chitosan") && ph > 6.5) {
     warnings.push({ level: "warn", text: tr(locale, "bench.model.warning.chitosanPH") });
@@ -614,6 +716,7 @@ export function simulate(experiment: Experiment, locale: Locale = DEFAULT_LOCALE
   const calciumInMix = calciumIndex >= 0 && alginateIndex >= 0;
   if (
     calciumInMix &&
+    evaluated.some((event) => event.reaction.id === "alginate-calcium" && event.activity >= SETS_FROM) &&
     (conditions.forming === "beaker" || calciumIndex < alginateIndex)
   ) {
     warnings.push({
@@ -622,7 +725,7 @@ export function simulate(experiment: Experiment, locale: Locale = DEFAULT_LOCALE
     });
   }
   if (inputParts.some((part) => part.id === "sulfur") && inputParts.some((part) => part.id === "latex") && conditions.tempC < (present.has("zno") ? 120 : 140)) {
-    warnings.push({ level: "warn", text: tr(locale, "bench.model.warning.latexCold") });
+    warnings.push({ level: "warn", text: tr(locale, conditions.tempC < 60 ? "bench.model.warning.latexCold" : "bench.model.warning.latexCool") });
   }
   if (
     evaluated.some((event) => event.reaction.id === "alginate-fe-zn" && event.activity > 0) &&
@@ -630,21 +733,32 @@ export function simulate(experiment: Experiment, locale: Locale = DEFAULT_LOCALE
   ) {
     warnings.push({ level: "warn", text: tr(locale, "bench.model.warning.ironColor") });
   }
-  if (inputParts.some((part) => part.id === "iron-powder") && acidIdsForPairs.some((id) => present.has(id))) {
-    warnings.push({ level: "bad", text: tr(locale, "bench.model.warning.ironAcid") });
+  const metals = gassingMetals(context);
+  if (metals.length) {
+    warnings.push({ level: "bad", text: metals.includes("iron-powder") ? tr(locale, "bench.model.warning.ironAcid") : tr(locale, "bench.model.warning.metalGas", { ingredient: metals.map((id) => localizeBenchIngredient(benchById[id], locale).name).join(", ") }) });
   }
+  const sulfurPhr = vulcanizes(context) ? sulfurPerRubber(context) : 0;
+  if (sulfurPhr > 10) warnings.push({ level: "warn", text: tr(locale, "bench.model.warning.tooMuchSulfur") });
   if (evaluated.some((event) => event.reaction.id === "bicarbonate-bubbles" && event.activity > 0) && !degassed) {
-    warnings.push({ level: "warn", text: tr(locale, "bench.model.warning.bubbles") });
+    warnings.push({ level: "warn", text: tr(locale, present.has("sodium-bicarbonate") ? "bench.model.warning.bubbles" : "bench.model.warning.chalkBubbles") });
   }
   if (evaluated.some((event) => event.reaction.id === "silk-beta-sheet" && event.activity === 0)) {
     warnings.push({ level: "warn", text: tr(locale, "bench.model.warning.silk") });
   }
-  if (evaluated.some((event) => event.reaction.id === "cyanoacrylate" && event.activity > 0 && waterPct > 0)) {
+  if (evaluated.some((event) => event.reaction.id === "cyanoacrylate" && event.activity > 0 && waterPct >= 1)) {
     warnings.push({ level: "bad", text: tr(locale, "bench.model.warning.cyanoacrylate") });
   }
+  const foams = present.has("pu") && waterPct >= 1;
+  if (foams) warnings.push({ level: "warn", text: tr(locale, "bench.model.warning.foams") });
   if (evaluated.some((event) => event.reaction.id === "sodium-water" && event.activity > 0)) {
     warnings.push({ level: "bad", text: tr(locale, "bench.model.warning.sodium") });
   }
+  const named = (id: string) => localizeBenchIngredient(benchById[id], locale).name;
+  for (const { why, a, b } of clashes(experiment)) warnings.push({ level: "bad", text: tr(locale, `bench.model.warning.violent.${why}`, { a: named(a), b: named(b) }) });
+  const rays = inputParts.filter(({ id }) => isRadioactive(id));
+  if (rays.length) warnings.push({ level: "bad", text: tr(locale, "bench.model.warning.radioactive", { ingredient: rays.map(({ id }) => named(id)).join(", ") }) });
+  // Mercury opens the skin of aluminium, and then the whole piece turns to powder.
+  if (present.has("element-al") && present.has("element-hg")) warnings.push({ level: "bad", text: tr(locale, "bench.model.warning.amalgam") });
 
   let tensileBase = 0;
   let elongationBase = 0;
@@ -659,6 +773,30 @@ export function simulate(experiment: Experiment, locale: Locale = DEFAULT_LOCALE
     );
   });
   const contributingIds = new Set(contributingParts.map((part) => part.id));
+  const activeEventIds = new Set(evaluated.filter((event) => event.activity > 0).map((event) => event.reaction.id));
+  const networkFormerMass = contributingParts.reduce((total, part) => total + part.pct, 0);
+  // Whichever way it sets first is when it sets.
+  let setSeconds = evaluated.reduce((least, event) => (event.setSeconds > 0 && event.activity >= SETS_FROM ? Math.min(least, event.setSeconds) : least), Infinity);
+  if (setSeconds === Infinity) setSeconds = 0;
+  const wetParts = inputParts.some((part) => evaporates(part.id));
+  const drySeconds = conditions.forming === "cast-film" && wetParts
+    ? (waterPresent ? 2 * 60 * 60 : 20 * 60)
+    : conditions.forming === "extrude-air" && wetParts ? (waterPresent ? 60 : 20) : 0;
+  if (setSeconds === 0 && conditions.forming === "heat-cure") setSeconds = Math.max(1, conditions.cureMinutes * 60);
+  else if (setSeconds === 0) setSeconds = drySeconds;
+  else if (conditions.forming === "cast-film" && drySeconds > 0) setSeconds = Math.min(setSeconds, drySeconds);
+  const proteinShare = networkFormerMass > 0 ? contributingParts.reduce((sum, part) => sum + (benchById[part.id].category === "protein" ? part.pct : 0), 0) / networkFormerMass : 0;
+  const product = resultProduct(
+    partsExperiment,
+    context,
+    evaluated,
+    setSeconds,
+    evaporationFast,
+    missingSolvent,
+    (proteaseEvent?.activity ?? 0) >= 0.6 && proteinShare > 0.5,
+  );
+  const dry = DRY_PRODUCTS.includes(product);
+  if (product === "nothing" || (product === "solution" && ["heat-cure", "cast-film"].includes(conditions.forming))) setSeconds = 0;
   const proteaseStrengthFactor = proteaseEvent?.activity
     ? 1 - 0.85 * proteaseEvent.activity
     : 1;
@@ -668,21 +806,25 @@ export function simulate(experiment: Experiment, locale: Locale = DEFAULT_LOCALE
     const baseTensile = ingredient.tensileMPa ?? 0;
     let componentFactor = 1;
     if (ingredient.id === "chitosan" && ph > 6.5) componentFactor *= 0.2;
-    if (ingredient.category === "protein" && conditions.tempC > 80) componentFactor *= 0.3;
+    if (ingredient.category === "protein" && conditions.tempC > 80 && !HEAT_SETS.includes(ingredient.id)) componentFactor *= 0.3;
     if (ingredient.category === "protein") componentFactor *= proteaseStrengthFactor;
+    componentFactor *= NATURAL_THREADS[ingredient.id]?.[product === "fiber" ? "fiber" : "film"] ?? 1;
+    // Rubber that was never vulcanized is soft and tears early.
+    if (ingredient.id === "latex" && !vulcanizes(context)) componentFactor *= 0.2;
     tensileBase += part.pct * baseTensile * componentFactor;
-    elongationBase += part.pct * (ingredient.elongationPct ?? 0) * componentFactor;
+    elongationBase += part.pct * (product === "gel" ? GEL_STRETCH[ingredient.id] ?? 60 : (ingredient.elongationPct ?? 0) * (NATURAL_THREADS[ingredient.id]?.stretch ?? 1)) * (ingredient.category === "protein" ? proteaseStrengthFactor : 1);
     structuralWeight += part.pct;
   }
   if (structuralWeight > 0) {
     tensileBase /= structuralWeight;
     elongationBase /= structuralWeight;
   }
-  const solidsFraction = clamp(solidsPct / 100, 0, 1);
+  // Once a film or a thread is dry, nobody can tell how thin the solution was.
+  const solidsFraction = dry ? 1 : clamp(solidsPct / 100, 0, 1);
   const consumedSolids = new Map<string, number>();
   const consumedByRule: Record<string, string[]> = {
     "alginate-calcium": ["cacl2", "caco3"],
-    "alginate-fe-zn": ["fecl3", "zncl2"],
+    "alginate-fe-zn": ["fecl3", "zncl2", "cuso4"],
     "borax-pva": ["borax"],
     "catechol-iron": ["fecl3"],
     "chitosan-solubility": ["sodium-citrate"],
@@ -696,10 +838,8 @@ export function simulate(experiment: Experiment, locale: Locale = DEFAULT_LOCALE
       consumedSolids.set(id, Math.max(consumedSolids.get(id) ?? 0, event.activity));
     }
   }
-  const networkFormerMass = contributingParts.reduce((total, part) => total + part.pct, 0);
   const nonNetworkSolids = inputParts.reduce((total, part) => {
-    const ingredient = benchById[part.id];
-    if (ingredient.category === "solvent" || contributingIds.has(part.id)) return total;
+    if (evaporates(part.id) || contributingIds.has(part.id)) return total;
     return total + part.pct * (1 - (consumedSolids.get(part.id) ?? 0));
   }, 0);
   const networkMassFraction = clamp(
@@ -714,7 +854,7 @@ export function simulate(experiment: Experiment, locale: Locale = DEFAULT_LOCALE
   let tensile = tensileBase * solidsFraction * networkMassFraction * (1 + networkSum);
   const hasElastomer = inputParts.some((part) => benchById[part.id].tags.includes("elastomer"));
   const boraxActive = evaluated.some((event) => event.reaction.id === "borax-pva" && event.activity > 0);
-  let elongation = elongationBase * solidsFraction;
+  let elongation = elongationBase * (product === "gel" || product === "slime" ? 1 : solidsFraction);
   if (!hasElastomer && !boraxActive) elongation *= Math.max(0, 1 - 0.4 * networkSum);
   let tack = inputParts.reduce((total, part) => total + part.pct * benchById[part.id].tack, 0) / 100;
 
@@ -732,18 +872,14 @@ export function simulate(experiment: Experiment, locale: Locale = DEFAULT_LOCALE
         elongation *= 1 + (effects.elongationMultiplier - 1) * activity;
       }
       if (effects.tackDelta !== undefined) tack += effects.tackDelta * activity;
-      if (
-        reaction.id === "latex-cure" &&
-        present.has("sulfur") &&
-        conditions.tempC >= (present.has("zno") ? 120 : 140) &&
-        conditions.cureMinutes >= 10
-      ) {
+      if (reaction.id === "latex-cure" && vulcanizes(context)) {
         tensile *= 1 + (2.5 - 1) * activity;
       }
-    } else if (reaction.id === "silk-beta-sheet") {
-      tensile *= 0.3;
     }
+    if (reaction.id === "silk-beta-sheet") tensile *= 0.3 + 0.7 * activity;
   }
+  // Cured rubber is dry to the touch.
+  if (vulcanizes(context) && evaluated.some((event) => event.reaction.id === "latex-cure" && event.activity >= SETS_FROM)) tack *= 0.1;
   const solidsDenominator = Math.max(solidsPct, 1);
   const plasticizerFraction = inputParts
     .filter((part) => ["glycerol", "sorbitol"].includes(part.id))
@@ -762,7 +898,14 @@ export function simulate(experiment: Experiment, locale: Locale = DEFAULT_LOCALE
     "gold-np": 0.02,
     "silver-np": 0.02,
   };
-  const fillerParts = inputParts.filter((part) => part.id in fillerLimits);
+  if (product === "film" && sheetMass > 0) {
+    // Measured on papers of the pure sheets: nanopaper about 100 to 200 MPa and 5 %, graphene-oxide paper about 80 MPa and under 1 %.
+    const share = clamp(sheetMass / solidsDenominator, 0, 1);
+    const cnf = partAmount(partsExperiment, "cnf") / sheetMass;
+    tensile = (cnf * 150 + (1 - cnf) * 80) * share ** 2 * (plasticizerFraction > 0 ? Math.max(0.15, 1 - 1.8 * plasticizerFraction) : 1);
+    elongation = (cnf * 5 + (1 - cnf) * 0.6) * (1 + 4 * plasticizerFraction);
+  }
+  const fillerParts = sheetMass > 0 ? [] : inputParts.filter((part) => part.id in fillerLimits);
   for (const part of fillerParts) {
     const ingredient = benchById[part.id];
     const share = part.pct / solidsDenominator;
@@ -792,27 +935,7 @@ export function simulate(experiment: Experiment, locale: Locale = DEFAULT_LOCALE
   tensile = Math.max(0, Math.min(1500, tensile));
   elongation = Math.max(0, elongation);
 
-  const activeEventIds = new Set(evaluated.filter((event) => event.activity > 0).map((event) => event.reaction.id));
-  let setSeconds = evaluated.reduce((maximum, event) => Math.max(maximum, event.setSeconds), 0);
-  if (setSeconds === 0 && conditions.forming === "heat-cure") {
-    setSeconds = Math.max(1, conditions.cureMinutes * 60);
-  } else if (setSeconds === 0 && (conditions.forming === "extrude-air" || conditions.forming === "cast-film")) {
-    const hasWaterSolvent = inputParts.some((part) => part.id === "water");
-    const hasVolatileSolvent = solventParts.length > 0;
-    if (hasVolatileSolvent) {
-      setSeconds = conditions.forming === "extrude-air"
-        ? (hasWaterSolvent ? 60 : 20)
-        : (hasWaterSolvent ? 2 * 60 * 60 : 20 * 60);
-    }
-  }
-  const product = resultProduct(
-    partsExperiment,
-    context,
-    evaluated,
-    setSeconds,
-    evaporationFast,
-    missingSolvent,
-  );
+  if (foams) tensile *= 0.3;
   if (
     !["solution", "nothing", "clumps", "dangerous"].includes(product) &&
     (!Number.isFinite(setSeconds) || setSeconds <= 0)
@@ -824,14 +947,18 @@ export function simulate(experiment: Experiment, locale: Locale = DEFAULT_LOCALE
   const latexVulcanized =
     product === "solid" &&
     evaluated.some((event) => event.reaction.id === "latex-cure" && event.activity >= 0.5) &&
-    present.has("latex") &&
-    present.has("sulfur");
+    vulcanizes(context);
   if (!["solution", "nothing", "clumps", "dangerous"].includes(product)) {
     if (latexVulcanized) {
       tensile = Math.min(tensile, 30);
+      // Between soft rubber and ebonite lies a leathery stretch that is weak at both ends.
+      if (sulfurPhr > 5) {
+        tensile *= sulfurPhr < 15 ? 1 - 0.06 * (sulfurPhr - 5) : Math.min(1.7, 0.4 + (1.3 * (sulfurPhr - 15)) / 15);
+        elongation *= clamp(1 - (sulfurPhr - 5) / 25, 0.008, 1);
+      }
     } else if (networkFormerMass > 0) {
       const strongestFormer = Math.max(
-        ...contributingParts.map((part) => benchById[part.id].tensileMPa ?? 0),
+        ...contributingParts.map((part) => (benchById[part.id].tensileMPa ?? 0) * (NATURAL_THREADS[part.id]?.[product === "fiber" ? "fiber" : "film"] ?? 1)),
       );
       tensile = Math.min(tensile, strongestFormer * 1.25, 1500);
     }
@@ -844,10 +971,13 @@ export function simulate(experiment: Experiment, locale: Locale = DEFAULT_LOCALE
         "glutaraldehyde-amine",
         "latex-cure",
       ]);
-      const covalentNetwork = evaluated.some(
-        (event) => covalentIds.has(event.reaction.id) && event.activity >= 0.5,
-      );
-      tensile = Math.min(tensile, covalentNetwork ? 5 : 1);
+      const covalent = evaluated.reduce((sum, event) => sum + (covalentIds.has(event.reaction.id) ? event.activity : 0), 0);
+      // A gel is mostly water. Twice as much polymer in it makes it about four times as strong.
+      const chains = (networkFormerMass / 100) ** 2;
+      const stiff = contributingParts.reduce((sum, part) => sum + part.pct * (GEL_STRENGTH[part.id] ?? 4), 0) / Math.max(networkFormerMass, 0.01);
+      const wetStrength = product === "slime" ? 0.4 * chains : (stiff + 8 * Math.min(1, covalent)) * chains;
+      // What an enzyme has cut is weaker than the same gel without it.
+      tensile = Math.min(tensile, wetStrength * (1 - proteinShare * (1 - proteaseStrengthFactor)));
     }
   } else {
     tensile = Math.min(tensile, 0.5);
@@ -856,6 +986,10 @@ export function simulate(experiment: Experiment, locale: Locale = DEFAULT_LOCALE
   }
   if (product === "dangerous") {
     warnings.push({ level: "bad", text: tr(locale, "bench.model.warning.dangerous") });
+  }
+  // Heat-cure already waits for the time that was set.
+  if (["gel", "solid", "film", "adhesive"].includes(product) && conditions.forming === "beaker" && setSeconds > conditions.cureMinutes * 60) {
+    warnings.push({ level: "warn", text: tr(locale, "bench.model.warning.stillSetting", { time: fmtTime(setSeconds, locale), given: fmtTime(conditions.cureMinutes * 60, locale) }) });
   }
   if (tensile <= 0 && inputParts.length > 0) {
     warnings.push({ level: "warn", text: tr(locale, "bench.model.warning.noNetwork") });
@@ -866,7 +1000,7 @@ export function simulate(experiment: Experiment, locale: Locale = DEFAULT_LOCALE
   const networkFormerHazard = inputParts.reduce((highest, part) => {
     const ingredient = benchById[part.id];
     return ["protein", "polymer"].includes(ingredient.category)
-      ? Math.max(highest, ingredient.toxicity)
+      ? Math.max(highest, hazardOf(part.id, part.pct, ingredient.toxicity))
       : highest;
   }, 0);
   const consumedIds = new Set<string>();
@@ -886,10 +1020,10 @@ export function simulate(experiment: Experiment, locale: Locale = DEFAULT_LOCALE
   if (activeEventIds.has("borax-pva")) consumedIds.add("borax");
   let curedToxicity = inputParts.reduce((highest, part) => {
     const ingredient = benchById[part.id];
-    if (part.pct < 0.5) return highest;
     const toxicity = Math.max(
       0,
-      ingredient.toxicity - (consumedIds.has(part.id) ? 1 : 0),
+      // A little of what evaporated always stays behind in a dry piece.
+      hazardOf(part.id, part.pct, ingredient.toxicity) - (consumedIds.has(part.id) || (dry && evaporates(part.id)) ? 1 : 0),
     );
     return Math.max(highest, toxicity);
   }, 0);
@@ -905,7 +1039,7 @@ export function simulate(experiment: Experiment, locale: Locale = DEFAULT_LOCALE
       skin = Math.max(skin, event.reaction.effects.skin) as RunResult["skin"];
     }
   }
-  if (activeEventIds.has("sodium-water")) {
+  if (activeEventIds.has("sodium-water") || activeEventIds.has("violent-mix")) {
     wetToxicity = 3;
     curedToxicity = 3;
     skin = 3;
@@ -914,16 +1048,19 @@ export function simulate(experiment: Experiment, locale: Locale = DEFAULT_LOCALE
     inputParts.length > 0 &&
     inputParts.every((part) => benchById[part.id].edible) &&
     !activeEventIds.has("glutaraldehyde-amine") &&
-    !activeEventIds.has("sodium-water");
+    !activeEventIds.has("sodium-water") &&
+    !activeEventIds.has("violent-mix");
   if (ph <= 2 || ph >= 12.5) {
     wetToxicity = Math.max(wetToxicity, 2) as RunResult["wetToxicity"];
     skin = 3;
     edible = false;
-    warnings.push({ level: "bad", text: tr(locale, "bench.model.warning.corrosive", { ph: ph.toFixed(1) }) });
+    warnings.push({ level: "bad", text: tr(locale, "bench.model.warning.corrosive", { ph: fixed(ph, 1, locale) }) });
   } else if (ph <= 3 || ph >= 11) {
     skin = Math.max(skin, 2) as RunResult["skin"];
   }
-  const baseWater = waterBehavior(partsExperiment, evaluated, locale);
+  const baseWater = product === "film" && sheetMass > 0
+    ? { water: "swells" as const, dissolveTime: tr(locale, "bench.model.water.swells") }
+    : waterBehavior(partsExperiment, evaluated, locale);
   const biodegradable =
     inputParts.length > 0 &&
     inputParts.every((part) => benchById[part.id].biodegradable);
@@ -961,10 +1098,10 @@ export function simulate(experiment: Experiment, locale: Locale = DEFAULT_LOCALE
     product,
     productLabel: productLabel(product, locale),
     summary,
-    tensileMPa: roundTo(tensile, 2),
+    tensileMPa: precise(tensile),
     elongationPct: roundTo(elongation, 2),
     tack: roundTo(clamp(tack, 0, 10), 2),
-    toughnessMJm3: roundTo((tensile * elongation * 0.5) / 100, 2),
+    toughnessMJm3: precise((tensile * elongation * workShare(hasElastomer || elongation >= 200)) / 100),
     setSeconds: roundTo(setSeconds, 1),
     wetToxicity: wetToxicity as RunResult["wetToxicity"],
     curedToxicity: curedToxicity as RunResult["curedToxicity"],
@@ -974,7 +1111,7 @@ export function simulate(experiment: Experiment, locale: Locale = DEFAULT_LOCALE
     dissolveTime: baseWater.dissolveTime,
     biodegradable,
     costPerKg: roundTo(costPerKg, 2),
-    effectivePH: roundTo(activeEventIds.has("sodium-water") ? 14 : ph, 2),
+    effectivePH: roundTo(ph, 2),
     events: localizedEvents,
     warnings: warningsDeduplicated,
     notModelled: notModelled,

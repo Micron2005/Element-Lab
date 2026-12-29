@@ -1,4 +1,5 @@
-import { analyzeNucleus, bindingEnergy, type NucleusReport } from "./nuclear";
+import { analyzeNucleus, bestBinding, lastsText, type NucleusReport } from "./nuclear";
+import { nuclide } from "./nuclides";
 import {
   fissionProducts,
   nucleusRef,
@@ -6,71 +7,18 @@ import {
   type NuclearStep,
   type NucleusRef,
 } from "./nuclearScene";
+import { heavyShift, MEASURED_YIELD, TYPICAL_MISS, WORST_MISS } from "./heavyData";
 import { DEFAULT_LOCALE, tr, type Locale, type MessageKey } from "./i18n";
 
 const AMU_MEV = 931.494;
 const ALPHA = 1 / 137.036;
 const HBAR_OMEGA_MEV = 4;
 const BOLTZMANN_MEV_PER_K = 8.617e-11;
-const MEASURED_BINDING = new Map<string, number>([
-  ["0,1", 0],
-  ["1,0", 0],
-  ["1,1", 2.224566],
-  ["1,2", 8.481798],
-  ["2,1", 7.718043],
-  ["2,2", 28.295673],
-  ["2,3", 27.4057],
-  ["2,4", 29.2686],
-  ["3,3", 31.99454],
-  ["3,4", 39.2446],
-  ["4,3", 37.6004],
-  ["4,4", 56.4995],
-  ["4,5", 58.165],
-  ["5,5", 64.7507],
-  ["5,6", 76.2051],
-  ["6,5", 73.4399],
-  ["6,6", 92.1617],
-  ["6,7", 97.108],
-  ["6,8", 105.2845],
-  ["7,6", 94.1054],
-  ["7,7", 104.6587],
-  ["7,8", 115.4919],
-  ["8,7", 111.9554],
-  ["8,8", 127.6193],
-  ["8,9", 131.7627],
-  ["8,10", 139.8078],
-  ["9,10", 147.8013],
-  ["10,10", 160.6448],
-]);
-const MEASURED_HALF_LIFE = new Map<string, string>([
-  ["1,0", "stable"],
-  ["1,1", "stable"],
-  ["1,2", "years:12.3"],
-  ["2,1", "stable"],
-  ["2,2", "stable"],
-  ["2,3", "neutron-drop:7:-22"],
-  ["2,4", "seconds:0.81"],
-  ["3,3", "stable"],
-  ["3,4", "stable"],
-  ["4,3", "days:53"],
-  ["4,4", "alpha-split:8:-17"],
-  ["4,5", "stable"],
-  ["5,5", "stable"],
-  ["5,6", "stable"],
-  ["6,5", "minutes:20.4"],
-  ["6,6", "stable"],
-  ["6,7", "stable"],
-  ["6,8", "years:5730"],
-  ["7,6", "minutes:10.0"],
-  ["7,7", "stable"],
-  ["7,8", "stable"],
-  ["8,7", "minutes:2.0"],
-  ["8,8", "stable"],
-  ["8,9", "stable"],
-  ["8,10", "stable"],
-  ["9,10", "stable"],
-  ["10,10", "stable"],
-]);
+/** Seconds, where it was measured. Infinity when it lasts. */
+export function measuredSeconds(z: number, n: number): number | undefined {
+  const real = nuclide(z, n);
+  return real?.timed ? real.seconds : undefined;
+}
 
 export interface Projectile {
   id: string;
@@ -87,8 +35,12 @@ export const PROJECTILES: Projectile[] = [
   { id: "he4", label: "He-4", z: 2, n: 2 },
   { id: "c12", label: "C-12", z: 6, n: 6 },
   { id: "o16", label: "O-16", z: 8, n: 8 },
+  { id: "o18", label: "O-18", z: 8, n: 10 },
+  { id: "ne22", label: "Ne-22", z: 10, n: 12 },
+  { id: "mg26", label: "Mg-26", z: 12, n: 14 },
   { id: "ca48", label: "Ca-48", z: 20, n: 28 },
   { id: "ti50", label: "Ti-50", z: 22, n: 28 },
+  { id: "v51", label: "V-51", z: 23, n: 28 },
   { id: "cr54", label: "Cr-54", z: 24, n: 30 },
   { id: "fe58", label: "Fe-58", z: 26, n: 32 },
   { id: "ni64", label: "Ni-64", z: 28, n: 36 },
@@ -100,7 +52,8 @@ export interface FusionRecipe {
   labelKey: MessageKey;
   projectileId: string;
   target: { z: number; n: number };
-  beam: { labMeV: number } | { barrierFactor: number };
+  /** real: the energy the experiments used. */
+  beam: { labMeV: number } | { barrierFactor: number } | "real";
   realNoteKey: MessageKey;
 }
 
@@ -134,7 +87,7 @@ export const FUSION_RECIPES: FusionRecipe[] = [
     labelKey: "elements.recipe.nobelium",
     projectileId: "ca48",
     target: { z: 82, n: 126 },
-    beam: { barrierFactor: 1 },
+    beam: "real",
     realNoteKey: "elements.recipeNote.nobelium",
   },
   {
@@ -142,7 +95,7 @@ export const FUSION_RECIPES: FusionRecipe[] = [
     labelKey: "elements.recipe.nihonium",
     projectileId: "zn70",
     target: { z: 83, n: 126 },
-    beam: { barrierFactor: 1 },
+    beam: "real",
     realNoteKey: "elements.recipeNote.nihonium",
   },
   {
@@ -150,7 +103,7 @@ export const FUSION_RECIPES: FusionRecipe[] = [
     labelKey: "elements.recipe.oganesson",
     projectileId: "ca48",
     target: { z: 98, n: 151 },
-    beam: { barrierFactor: 1.03 },
+    beam: "real",
     realNoteKey: "elements.recipeNote.oganesson",
   },
   {
@@ -158,7 +111,7 @@ export const FUSION_RECIPES: FusionRecipe[] = [
     labelKey: "elements.recipe.tennessine",
     projectileId: "ca48",
     target: { z: 97, n: 152 },
-    beam: { barrierFactor: 1.03 },
+    beam: "real",
     realNoteKey: "elements.recipeNote.tennessine",
   },
   {
@@ -206,38 +159,13 @@ function massKey(z: number, n: number): string {
   return `${z},${n}`;
 }
 
-export function bestBinding(z: number, n: number): number {
-  return MEASURED_BINDING.get(massKey(z, n)) ?? bindingEnergy(z, n);
-}
-
 export function measuredHalfLife(
   z: number,
   n: number,
   locale: Locale = DEFAULT_LOCALE,
 ): string | undefined {
-  const value = MEASURED_HALF_LIFE.get(massKey(z, n));
-  if (!value || value === "stable") return value;
-  const [kind, amount, exponent] = value.split(":");
-  const decimalPlaces = amount?.split(".")[1]?.length ?? 0;
-  const formatted = new Intl.NumberFormat(locale === "es" ? "es" : "en-US", {
-    minimumFractionDigits: decimalPlaces,
-    maximumFractionDigits: decimalPlaces,
-  }).format(Number(amount));
-  if (kind === "years") return tr(locale, "elements.measured.years", { value: formatted });
-  if (kind === "days") return tr(locale, "elements.measured.days", { value: formatted });
-  if (kind === "minutes") return tr(locale, "elements.measured.minutes", { value: formatted });
-  if (kind === "seconds") return tr(locale, "elements.measured.seconds", { value: formatted });
-  if (kind === "neutron-drop" || kind === "alpha-split") {
-    const superscript = (exponent ?? "").replace(/[0-9-]/g, (digit) => ({
-      "0": "⁰", "1": "¹", "2": "²", "3": "³", "4": "⁴",
-      "5": "⁵", "6": "⁶", "7": "⁷", "8": "⁸", "9": "⁹", "-": "⁻",
-    })[digit] ?? digit);
-    const scientific = `${amount}×10${superscript}`;
-    return kind === "neutron-drop"
-      ? tr(locale, "elements.measured.neutron-drop", { value: scientific })
-      : tr(locale, "elements.measured.alpha-split", { value: scientific });
-  }
-  return value;
+  const seconds = measuredSeconds(z, n);
+  return seconds === undefined ? undefined : seconds === Infinity ? "stable" : lastsText(seconds, true, locale);
 }
 
 function barrierMeV(
@@ -287,8 +215,7 @@ export function fmtOneIn(probability: number, locale: "en" | "es" = "en"): strin
   if (probability >= 0.5) return tr(locale, "elements.fusion.mostHits");
   const odds = 1 / probability;
   if (odds >= 1e12) {
-    const exponent = Math.floor(Math.log10(odds));
-    const coefficient = Number((odds / 10 ** exponent).toPrecision(2));
+    const [coefficient, exponent] = odds.toExponential(1).split("e").map(Number);
     return coefficient === 1
       ? tr(locale, "elements.fusion.oneInPower", { exponent })
       : tr(locale, "elements.fusion.oneInScaled", {
@@ -301,24 +228,29 @@ export function fmtOneIn(probability: number, locale: "en" | "es" = "en"): strin
   });
 }
 
+/** Everything small a hot light nucleus can throw off, with what it costs. */
 function separations(z: number, n: number): Separation[] {
   const binding = bestBinding(z, n);
-  const choices: Separation[] = [];
-  if (n >= 1) {
-    choices.push({ type: "n", energy: binding - bestBinding(z, n - 1), z, n: n - 1 });
+  const way = (type: Separation["type"], dz: number, dn: number): Separation[] =>
+    z - dz >= 1 && n - dn >= 0 ? [{ type, energy: binding - bestBinding(dz, dn) - bestBinding(z - dz, n - dn), z: z - dz, n: n - dn }] : [];
+  return [...way("n", 0, 1), ...way("p", 1, 0), ...(z + n > 4 ? way("alpha", 2, 2) : [])];
+}
+
+/** A nucleus that falls apart before anyone could see it, down to pieces that last. */
+function settle(z: number, n: number): { pieces: { z: number; n: number }[]; free: Separation["type"][] } {
+  const pieces: { z: number; n: number }[] = [];
+  const free: Separation["type"][] = [];
+  let [z1, n1] = [z, n];
+  for (let k = 0; k < 8; k += 1) {
+    const real = nuclide(z1, n1);
+    const way = real?.decays[0];
+    if (!real || (real.seconds ?? 0) >= 1e-12 || !way || !"nNpPa".includes(way)) break;
+    if (way === "a") { free.push("alpha"); pieces.push({ z: 2, n: 2 }); [z1, n1] = [z1 - 2, n1 - 2]; continue; }
+    const type = way === "n" || way === "N" ? "n" : "p";
+    free.push(type);
+    if (type === "n") n1 -= 1; else z1 -= 1;
   }
-  if (z >= 2) {
-    choices.push({ type: "p", energy: binding - bestBinding(z - 1, n), z: z - 1, n });
-  }
-  if (z >= 4 && n >= 4) {
-    choices.push({
-      type: "alpha",
-      energy: binding - bestBinding(2, 2) - bestBinding(z - 2, n - 2),
-      z: z - 2,
-      n: n - 2,
-    });
-  }
-  return choices;
+  return { pieces: [...pieces, { z: z1, n: n1 }], free };
 }
 
 function addEmission(emitted: Emission[], type: Emission["type"], count = 1): void {
@@ -424,11 +356,51 @@ function survivalFactor(fissility: number): number {
   return r / (1 + r);
 }
 
+interface RealResult { barn: number; neutrons: number; heat: number }
+/** What experiments got from this pair: the most they made, how many neutrons boiled off, and the heat it was made with. */
+export function realResult(projectile: { z: number; n: number }, target: { z: number; n: number }): RealResult | undefined {
+  const found = MEASURED_YIELD.find(([z1, a1, z2, a2]) => z1 === projectile.z && a1 === projectile.z + projectile.n && z2 === target.z && a2 === target.z + target.n);
+  return found && { barn: found[4], neutrons: found[5], heat: found[6] };
+}
+/** The beam that leaves the heat with which the experiments made the most. */
+export function realBeam(projectile: { z: number; n: number }, target: { z: number; n: number }): number | undefined {
+  const real = realResult(projectile, target);
+  if (!real) return undefined;
+  const [a1, a2] = [projectile.z + projectile.n, target.z + target.n];
+  return ((real.heat - fusionQ(projectile, target)) * (a1 + a2)) / a2;
+}
+export const fusionQ = (projectile: { z: number; n: number }, target: { z: number; n: number }): number =>
+  bestBinding(projectile.z + target.z, projectile.n + target.n) - bestBinding(projectile.z, projectile.n) - bestBinding(target.z, target.n);
+export function recipeBeam(recipe: FusionRecipe, projectile: Projectile): number {
+  if (recipe.beam === "real") return realBeam(projectile, recipe.target) ?? beamForBarrier(projectile, recipe.target, 1);
+  return "labMeV" in recipe.beam ? recipe.beam.labMeV : beamForBarrier(projectile, recipe.target, recipe.beam.barrierFactor);
+}
+
+const corrections = new Map<string, number>();
+/** What the bare model is multiplied by for a pair nobody has measured. */
+function correction(projectile: { z: number; n: number }, target: { z: number; n: number }): number {
+  if (projectile.z + target.z <= 84) return 1;
+  const key = `${massKey(projectile.z, projectile.n)}+${massKey(target.z, target.n)}`;
+  let share = corrections.get(key);
+  if (share === undefined) {
+    let [most, heat] = [0, 34];
+    for (let k = 0.9; k < 1.3; k += 0.01) {
+      const report = finishReport(projectile, target, beamForBarrier(projectile, target, k), DEFAULT_LOCALE, true);
+      if ((report.crossSectionBarn ?? 0) > most) [most, heat] = [report.crossSectionBarn!, report.excitationMeV];
+    }
+    share = 10 ** heavyShift(projectile, target, heat);
+    corrections.set(key, share);
+  }
+  return share;
+}
+
 function finishReport(
   projectile: { z: number; n: number },
   target: { z: number; n: number },
   beamLabMeV: number,
   locale: Locale,
+  /** The bare barrier model, not yet brought to real experiments. */
+  raw = false,
 ): FusionReport {
   const a1 = projectile.z + projectile.n;
   const a2 = target.z + target.n;
@@ -441,10 +413,7 @@ function finishReport(
   const ecmMeV = (beamLabMeV * a2) / (a1 + a2);
   const radius = 1.4 * (Math.cbrt(a1) + Math.cbrt(a2));
   const barrier = (1.44 * projectile.z * target.z) / radius;
-  const qMeV =
-    bestBinding(compoundZ, compoundN) -
-    bestBinding(projectile.z, projectile.n) -
-    bestBinding(target.z, target.n);
+  const qMeV = fusionQ(projectile, target);
   const excitationMeV = ecmMeV + qMeV;
   const light = compoundA <= 20;
   const notes = [tr(locale, "elements.fusion.modelNote")];
@@ -460,6 +429,12 @@ function finishReport(
   let residue: NucleusRef[] = [];
   let energyReleasedMeV = 0;
   let residueReport: NucleusReport | undefined;
+
+  // Out the way they came in is not a reaction.
+  const same = (item: Separation) => {
+    const [dz, dn] = item.type === "n" ? [0, 1] : item.type === "p" ? [1, 0] : [2, 2];
+    return (dz === projectile.z && dn === projectile.n) || (item.z === projectile.z && item.n === projectile.n);
+  };
 
   if (light) {
     const reducedMass = (a1 * a2 * AMU_MEV) / (a1 + a2);
@@ -483,40 +458,30 @@ function finishReport(
       tr(locale, "elements.fusion.lightFuelNote"),
     );
 
-    let residueZ = compoundZ;
-    let residueN = compoundN;
-    let emittedAlpha = false;
-    const easiest = separations(compoundZ, compoundN).sort(
-      (left, right) => left.energy - right.energy,
-    )[0];
-    if (easiest && (easiest.energy <= 0 || easiest.energy < excitationMeV)) {
+    const ways = separations(compoundZ, compoundN).filter((item) => !same(item) && item.energy < excitationMeV).sort((left, right) => left.energy - right.energy);
+    const easiest = ways[0];
+    const held = settle(compoundZ, compoundN);
+    if (easiest) {
+      if (ways.length > 1) notes.push(tr(locale, "elements.fusion.otherWays"));
+      const rest = settle(easiest.z, easiest.n);
       addEmission(emitted, easiest.type);
-      residueZ = easiest.z;
-      residueN = easiest.n;
-      emittedAlpha = easiest.type === "alpha";
-    } else {
+      for (const type of rest.free) addEmission(emitted, type);
+      for (const item of rest.pieces) if (item.z === 1 && item.n === 0) addEmission(emitted, "p");
+      residue = [...(easiest.type === "alpha" ? [{ z: 2, n: 2 }] : []), ...rest.pieces].filter((item) => item.z > 1 || item.n > 0).map((item) => nucleusRef(item.z, item.n, locale));
+    } else if (!held.free.length && nuclide(compoundZ, compoundN)) {
       addEmission(emitted, "gamma");
+      residue = [compound];
+      chancePerCollision *= 1e-4;
+      dominant = "bounce";
+      notes.push(tr(locale, "elements.fusion.gammaNote"));
+    } else {
+      successPossible = false;
+      dominant = "bounce";
+      chancePerCollision = 0;
+      notes.push(tr(locale, compoundZ === 2 && compoundN === 0 ? "elements.fusion.sun" : "elements.fusion.nothing"));
     }
-
-    let residuePieces = [nucleusRef(residueZ, residueN, locale)];
-    if (residueZ >= 4 && residueN >= 4) {
-      const alphaSeparation =
-        bestBinding(residueZ, residueN) -
-        bestBinding(2, 2) -
-        bestBinding(residueZ - 2, residueN - 2);
-      if (alphaSeparation <= 0) {
-        residuePieces = [
-          nucleusRef(2, 2, locale),
-          nucleusRef(residueZ - 2, residueN - 2, locale),
-        ];
-        addEmission(emitted, "alpha");
-      }
-    }
-    residue = [...(emittedAlpha ? [nucleusRef(2, 2, locale)] : []), ...residuePieces];
-    energyReleasedMeV =
-      residue.reduce((sum, item) => sum + bestBinding(item.z, item.n), 0) -
-      bestBinding(projectile.z, projectile.n) -
-      bestBinding(target.z, target.n);
+    // Loose protons weigh what they weigh; they hold nothing.
+    energyReleasedMeV = successPossible ? residue.reduce((sum, item) => sum + bestBinding(item.z, item.n), 0) - bestBinding(projectile.z, projectile.n) - bestBinding(target.z, target.n) : 0;
   } else {
     const exponent = (2 * Math.PI * (ecmMeV - barrier)) / HBAR_OMEGA_MEV;
     const logOnePlusExp =
@@ -532,53 +497,94 @@ function finishReport(
     const zProduct = projectile.z * target.z;
     const pCompound =
       zProduct <= 1600 ? 1 : Math.exp(-(zProduct - 1600) / 80);
+    const real = raw ? undefined : realResult(projectile, target);
+    const known = raw || real ? 1 : correction(projectile, target);
+    // Real yields rise and fall within a few MeV: a narrow hill for a cool start, a wider one for a hot one.
+    const wide = real && real.heat < 25 ? 4 : 7;
+    const near = real !== undefined && Math.abs(excitationMeV - real.heat) <= wide;
     const compoundFissility = (compoundZ ** 2) / compoundA / 50.9;
 
     if (excitationMeV < 0) {
       successPossible = false;
       dominant = "bounce";
       chancePerTouch = 0;
-    } else if (compoundFissility >= 1) {
+    } else if (compoundFissility >= 1 && !real) {
       successPossible = false;
       dominant = "fusion-fission";
       chancePerTouch = 0;
     } else {
-      const currentZ = compoundZ;
+      let currentZ = compoundZ;
+      // Light and middling nuclei throw off protons and helium as readily as neutrons. Heavy ones hold those in with their charge.
+      const allWays = !real && !raw && compoundZ < 84;
+      const alphas: NucleusRef[] = [];
       let currentN = compoundN;
       let remainingExcitation = excitationMeV;
       let survival = 1;
+      let onlyLight = false;
       let neutronCount = 0;
       for (let index = 0; index < 10; index += 1) {
-        if (currentN <= 0) break;
+        if (currentN <= 0 || (near && neutronCount === real.neutrons)) break;
         const fissility = (currentZ ** 2) / (currentZ + currentN) / 50.9;
+        if (allWays) {
+          // What gets out easiest: held least, with the hill that its charge has to get over.
+          const hill = (item: Separation) => { const [dz, da] = item.type === "n" ? [0, 1] : item.type === "p" ? [1, 1] : [2, 4]; return (1.44 * dz * item.z) / (1.4 * (Math.cbrt(da) + Math.cbrt(item.z + item.n))); };
+          const [way] = separations(currentZ, currentN).filter((item) => item.energy + 0.8 * hill(item) < remainingExcitation && nuclide(item.z, item.n) && !(currentZ === compoundZ && currentN === compoundN && same(item))).sort((x, y) => x.energy + hill(x) - y.energy - hill(y));
+          if (!way) break;
+          if (way.type !== "n") {
+            const kinetic = Math.min(hill(way) + 2 * Math.sqrt((10 * remainingExcitation) / (currentZ + currentN)), remainingExcitation - way.energy);
+            remainingExcitation = Math.max(0, remainingExcitation - way.energy - kinetic);
+            survival *= survivalFactor(fissility);
+            [currentZ, currentN] = [way.z, way.n];
+            addEmission(emitted, way.type);
+            if (way.type === "alpha") alphas.push(nucleusRef(2, 2, locale));
+            continue;
+          }
+        }
         const neutronSeparation =
-          bindingEnergy(currentZ, currentN) -
-          bindingEnergy(currentZ, currentN - 1);
-        if (neutronSeparation > 0 && remainingExcitation <= neutronSeparation) {
+          bestBinding(currentZ, currentN) -
+          bestBinding(currentZ, currentN - 1);
+        if (!near && neutronSeparation > 0 && remainingExcitation <= neutronSeparation) {
           break;
         }
         if (neutronSeparation > 0) {
-          const kinetic = Math.min(2, remainingExcitation - neutronSeparation);
-          remainingExcitation -= neutronSeparation + kinetic;
+          // A neutron that boils off takes twice the temperature with it.
+          const kinetic = Math.min(2 * Math.sqrt((10 * remainingExcitation) / (currentZ + currentN)), Math.max(0, remainingExcitation - neutronSeparation));
+          remainingExcitation = Math.max(0, remainingExcitation - neutronSeparation - kinetic);
         }
         survival *= survivalFactor(fissility);
         currentN -= 1;
         neutronCount += 1;
       }
-      if (neutronCount === 0) survival *= survivalFactor(compoundFissility);
+      if (neutronCount === 0 && currentZ === compoundZ) {
+        survival *= survivalFactor(compoundFissility);
+        // Only what came in has the energy to leave again. That is quick, and shining the energy off is slow.
+        if (allWays && projectile.z > 0) {
+          survival *= 1e-4;
+          onlyLight = true;
+          notes.push(tr(locale, "elements.fusion.gammaNote"));
+        }
+      }
       if (remainingExcitation > 0.1) addEmission(emitted, "gamma");
       if (neutronCount > 0) addEmission(emitted, "n", neutronCount);
-      residue = [nucleusRef(currentZ, currentN, locale)];
+      residue = [nucleusRef(currentZ, currentN, locale), ...alphas];
       energyReleasedMeV =
-        bestBinding(currentZ, currentN) -
+        bestBinding(currentZ, currentN) +
+        alphas.length * bestBinding(2, 2) -
         bestBinding(projectile.z, projectile.n) -
         bestBinding(target.z, target.n);
-      chancePerTouch = pCompound * survival;
-      chancePerCollision = touchFrac * chancePerTouch;
-      crossSectionBarn = sigmaCaptureFm2 * 0.01 * pCompound * survival;
+      if (real) {
+        crossSectionBarn = real.barn * Math.exp(-(((excitationMeV - real.heat) / wide) ** 2));
+        chancePerCollision = Math.min(1, crossSectionBarn / (0.01 * Math.PI * radius ** 2));
+        chancePerTouch = touchFrac > 0 ? Math.min(1, chancePerCollision / touchFrac) : 0;
+      } else {
+        chancePerTouch = Math.min(1, pCompound * survival * known);
+        chancePerCollision = touchFrac * chancePerTouch;
+        crossSectionBarn = sigmaCaptureFm2 * 0.01 * chancePerTouch;
+      }
+      if (compoundZ > 84) notes.push(tr(locale, real ? "elements.fusion.realNote" : "elements.fusion.heavyNote", { n: TYPICAL_MISS, worst: WORST_MISS }));
       atomsPerDay = crossSectionBarn * 5.184e11;
 
-      if (ecmMeV < 0.999 * barrier) dominant = "bounce";
+      if (ecmMeV < 0.999 * barrier || onlyLight) dominant = "bounce";
       else if (pCompound < 0.5) dominant = "quasi-fission";
       else if (survival < 0.5) dominant = "fusion-fission";
       else dominant = "fuses";
@@ -596,7 +602,7 @@ function finishReport(
 
   const residueMeasured =
     residue.length > 0 &&
-    residue.every((item) => MEASURED_BINDING.has(massKey(item.z, item.n)));
+    residue.every((item) => nuclide(item.z, item.n)?.weighed);
   if (residue.length === 1) {
     residueReport = analyzeNucleus(residue[0].z, residue[0].n, locale);
   }
@@ -608,11 +614,8 @@ function finishReport(
   }
   if (
     residue.some((item) => {
-      const key = massKey(item.z, item.n);
-      if (key === "2,3" || key === "4,4") return true;
-      if (measuredHalfLife(item.z, item.n) !== undefined) return false;
       const report = analyzeNucleus(item.z, item.n, locale);
-      return !report.bound || report.fissility >= 1;
+      return !report.bound || report.halfLifeSeconds < 1e-14;
     })
   ) {
     notes.push(tr(locale, "elements.fusion.instantFallApart"));
@@ -627,7 +630,7 @@ function finishReport(
     locale,
   );
   const products = reactionProducts(residue, emitted);
-  const successCaption = tr(locale, "fusion.successCaption", {
+  const successCaption = tr(locale, chancePerCollision >= 0.5 ? "elements.fusion.successMost" : "fusion.successCaption", {
     odds: oneInPhrase(chancePerCollision, locale),
     products: products.join(" + ") || tr(locale, "elements.fusion.compoundForms"),
   });

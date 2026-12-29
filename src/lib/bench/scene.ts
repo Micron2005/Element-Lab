@@ -261,6 +261,9 @@ function effectSpecs(eventId: string, locale: Locale): { kind: EffectKind; label
         { kind: "bubbles", label: tr(locale, "bench.model.scene.hydrogenBubbles") },
       ];
       break;
+    case "violent-mix":
+      specs = [{ kind: "spark" }, { kind: "heat" }];
+      break;
     case "bicarbonate-bubbles":
       specs = [{ kind: "bubbles", label: tr(locale, "bench.model.scene.co2Bubbles") }];
       break;
@@ -294,7 +297,7 @@ function effectLabel(
   return description;
 }
 
-const ON_CONTACT_EVENTS = new Set(["sodium-water", "bicarbonate-bubbles"]);
+const ON_CONTACT_EVENTS = new Set(["sodium-water", "violent-mix", "bicarbonate-bubbles"]);
 
 function buildEffects(experiment: Experiment, result: RunResult, phases: ScenePhase[], locale: Locale): {
   effects: SceneEffect[];
@@ -323,7 +326,7 @@ function buildEffects(experiment: Experiment, result: RunResult, phases: ScenePh
     : finalPhase?.end ?? 1;
   const span = Math.max(0, activeEnd - activeStart);
   const effects: SceneEffect[] = activeEvents.flatMap((event, index) => {
-    const participants = eventParticipantIds(event.id, experiment.parts);
+    const participants = eventParticipantIds(event.id, experiment);
     const species = experiment.parts
       .filter((part) => participants.has(part.id))
       .map((part) => part.id);

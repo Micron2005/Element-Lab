@@ -1,6 +1,6 @@
 import { ROOM_C, Sim, Unsettled, type Brain, type Break, type Peak } from "./engine";
-import { brainsFor } from "../code/brains";
-import type { Use, Uno } from "../code/uno";
+import { brainsFor, type Coded } from "../code/brains";
+import type { Use } from "../code/use";
 import { graphOf, inputsOf, withInputs, type Input } from "./graph";
 import type { Circuit } from "./types";
 
@@ -19,6 +19,8 @@ export interface Seen {
   /** Where its temperature is heading. */
   hot: number;
   hotMax: number;
+  /** At each pin, the current that lasted at least a fifth of a second, as heat counts it. */
+  flow: number[];
 }
 export interface Trial {
   set: [Input, boolean][];
@@ -28,38 +30,50 @@ export interface Trial {
   drawn: Map<string, number>;
   /** False when it was too much work to follow to the end. */
   finished: boolean;
+  /** The moment it got to, in seconds, and whether it stopped there because the equations had no answer. */
+  reached: number;
+  stuck: boolean;
+  /** Followed for a shorter time than usual, since so much happens in it. */
+  cut?: boolean;
   /** A capacitor was still filling or emptying when it ended. */
   changing: boolean;
   /** What the program of each board did, how long it was followed, and what it sent. */
   boards: Map<string, { use: Use; seconds: number; said: string }>;
+  /** Something heavy was still getting faster when it ended. How hot it all gets once that is over cannot be told from this. */
+  speeding: string[];
 }
 
 const SAMPLES = 60;
+/** So many of them are a fifth of a second, in a trial of the usual length. */
+const FIFTH = 10;
 /** Programs often do something the moment a button goes down, so they get to see it happen, once they have got to loop(). */
 const PRESS_AT = 0.5;
-/** A program that has not set a pin by now is not going to at once. */
+/** A program that has not set a pin so long after its first line is not going to at once. */
 const WAKES_BY = 0.05;
 /** Light and warmth are there before the power comes on, and a program may look at them only once, in setup(). */
 const there = (input: Input) => input.key === "light" || input.key === "celsius";
 
 /** Runs a circuit from switched off, with these switches and sensors as set, and then lets go of them. */
 export function runTrial(circuit: Circuit, set: [Input, boolean][], seconds = 1.2, { budget = 60000, end = Infinity, enough, given, bounce = false }: { budget?: number; end?: number; /** What drives the boards instead of their programs. */ given?: ReadonlyMap<string, Brain>; /** Contacts jump a few times as they close, as real ones do. */ bounce?: boolean; /** Nothing more to wait for: it may stop here. */ enough?: (parts: Map<string, Seen>) => boolean } = {}): Trial {
-  const brains: Map<string, Uno> = given ? new Map() : brainsFor(circuit);
+  const brains: Map<string, Coded> = given ? new Map() : brainsFor(circuit);
   const later = brains.size > 0 && set.some(([input, on]) => on && !there(input));
   const sim = new Sim(withInputs(circuit, later ? set.map(([input, on]) => [input, on && there(input)]) : set), Math.max(0.02, seconds / 100), given ?? brains);
   let pressed = !later;
-  const parts = new Map<string, Seen>(sim.ids.map((id) => [id, { most: {}, least: {}, volts: [0, 0], amps: 0, felt: 0, twitch: 0, peaks: [], hot: ROOM_C, hotMax: Infinity }]));
+  const parts = new Map<string, Seen>(sim.ids.map((id) => [id, { most: {}, least: {}, volts: [0, 0], amps: 0, felt: 0, twitch: 0, peaks: [], hot: ROOM_C, hotMax: Infinity, flow: [] }]));
+  const last = new Map<string, number[][]>(sim.ids.map((id) => [id, []]));
   const drawn = new Map<string, number>();
   const caps = circuit.parts.filter((part) => part.kind === "cap").map((part) => part.id);
   const filled = new Map<string, number[]>();
   let finished = true;
+  let stuck = false;
   // Between two samples a pin may have pulsed many times, so it is also looked at just before each change.
   // Such a moment counts for what a part gets at most, not for a battery that dips for an instant.
   let awake = brains.size ? Infinity : 0;
+  const wakes = WAKES_BY + Math.max(0, ...[...brains.values()].map((brain) => brain.start).filter((start) => start > 0.1));
   const look = (switched: boolean, steady = false) => {
     if (!switched && !steady) return;
     const waking = sim.t < awake;
-    if (awake === Infinity && (sim.t > WAKES_BY || [...brains.values()].some((brain) => brain.use.pins.some((pin) => pin.output)))) awake = sim.t + 0.001;
+    if (awake === Infinity && (sim.t > wakes || [...brains.values()].some((brain) => brain.use.pins.some((pin) => pin.output)))) awake = sim.t + 0.001;
     for (const [id, seen] of parts) {
       const state = sim.state(id)!;
       if (waking) seen.twitch = Math.max(seen.twitch, Math.abs(state.read.rpm ?? 0));
@@ -71,6 +85,11 @@ export function runTrial(circuit: Circuit, set: [Input, boolean][], seconds = 1.
       seen.volts = [Math.min(seen.volts[0], across), Math.max(seen.volts[1], across)];
       seen.amps = Math.max(seen.amps, Math.abs(state.amps[0] ?? 0));
       seen.felt = sim.felt(id);
+      if (!steady) continue;
+      const recent = last.get(id)!;
+      recent.push(state.amps.map((amps) => amps * amps));
+      if (recent.length > FIFTH) recent.shift();
+      if (recent.length === FIFTH) recent[0].forEach((_, pin) => { seen.flow[pin] = Math.max(seen.flow[pin] ?? 0, Math.sqrt(recent.reduce((sum, item) => sum + item[pin], 0) / FIFTH)); });
     }
   };
   try {
@@ -78,7 +97,7 @@ export function runTrial(circuit: Circuit, set: [Input, boolean][], seconds = 1.
       // Starting up is not how it will run for hours, so heat is judged from the second half.
       if (k === SAMPLES / 2) sim.measure();
       const before = sim.steps;
-      if (!pressed && sim.t >= PRESS_AT && (sim.t >= seconds / 2 || [...brains.values()].every((brain) => brain.use.loops > 0))) {
+      if (!pressed && sim.t >= PRESS_AT && (sim.t >= seconds / 2 || [...brains.values()].every((brain) => brain.use.loops > 0 || brain.use.ended))) {
         const on = withInputs(circuit, set);
         if (bounce) for (const [next, wait] of [[on, 4e-4], [withInputs(circuit, set.map(([input, now]) => [input, now && !input.person])), 6e-4]] as const) {
           sim.update(next);
@@ -107,28 +126,119 @@ export function runTrial(circuit: Circuit, set: [Input, boolean][], seconds = 1.
   } catch (error) {
     if (!(error instanceof Unsettled)) throw error;
     finished = false;
+    stuck = true;
   }
   const changing = [...filled.values()].some(([, half, late, last]) => Math.abs(last - late) > 0.01 && Math.sign(last - late) === Math.sign(late - half) && Math.abs(last - late) > 0.01 * Math.abs(last));
   const boards = new Map([...brains].map(([id, brain]) => [id, { use: brain.finish(), seconds: sim.t, said: brain.hear() }]));
-  return { set, parts, breaks: [...sim.breaks], drawn, finished, changing, boards };
+  const speeding = sim.ids.filter((id) => sim.state(id)?.read.speeding === 1);
+  return { speeding, set, parts, breaks: [...sim.breaks], drawn, finished, reached: sim.t, stuck, changing, boards };
+}
+
+/**
+ * A program that works for two seconds and then rests for ten has not been seen resting in a short look, so it seems to get far too hot.
+ * This follows one whole round of its loop() for those parts and puts right where their temperature is heading.
+ */
+export function followRest(circuit: Circuit, runs: Trial[], end: number): void {
+  const tooHot = (run: Trial) => Math.max(0, ...[...run.parts.values()].map((seen) => (seen.hot - ROOM_C) / (seen.hotMax - ROOM_C)));
+  const slow = runs.filter((run) => run.finished && run.boards.size > 0 && tooHot(run) > 0.8 && [...run.boards.values()].every(({ use }) => !use.ended && use.loops < 6)).sort((a, b) => tooHot(b) - tooHot(a)).slice(0, 2);
+  for (const run of slow) {
+    const brains = brainsFor(circuit);
+    const early = run.set.map(([input, on]): [Input, boolean] => [input, on && there(input)]);
+    const sim = new Sim(withInputs(circuit, early), 0.05, brains);
+    const round = () => Math.min(...[...brains.values()].map((brain) => brain.use.loops));
+    let from: { t: number; loops: number } | null = null;
+    let whole = false;
+    let first: Map<string, number> | null = null;
+    try {
+      while (!whole && Date.now() < end && !sim.breaks.length) {
+        if (!sim.run(sim.t + 0.05, 200000, undefined, end)) break;
+        if (sim.t > PRESS_AT && sim.t < PRESS_AT + 0.06) sim.update(withInputs(circuit, run.set));
+        if (!from) { if (round() > 0) { from = { t: sim.t, loops: round() }; sim.measure(); } }
+        else {
+          whole = round() > from.loops && sim.t - from.t > 1;
+          if (!first && sim.t - from.t > 0.5) first = new Map(sim.ids.map((id) => [id, sim.finalTemp(id)?.temp ?? 0]));
+        }
+      }
+    } catch (error) {
+      if (!(error instanceof Unsettled)) throw error;
+      continue;
+    }
+    if (!from || sim.breaks.length) continue;
+    // Cut short, this only holds for what worked first and rests now: it will rest longer still.
+    for (const [id, seen] of run.parts) { const now = sim.finalTemp(id); if (now && now.temp < seen.hot && (whole || now.temp < 0.9 * (first?.get(id) ?? 0))) seen.hot = now.temp; }
+  }
+}
+
+/**
+ * A button that switches off what another one switched on does nothing by itself, nor when both are held down.
+ * This presses and lets go of another one first, then this one or not, and tells whether that makes a difference to these parts.
+ */
+export function mattersAfter(circuit: Circuit, input: Input, others: Input[], watched: string[], end: number): boolean {
+  const all = [input, ...others];
+  const at = (down: Input | null) => withInputs(circuit, all.map((item): [Input, boolean] => [item, item === down]));
+  const after = (first: Input, second: Input | null): number[] | null => {
+    const brains = brainsFor(circuit);
+    const sim = new Sim(at(null), 0.01, brains);
+    const wakes = Math.max(0.3, ...[...brains.values()].map((brain) => brain.start + 0.4));
+    const steps = [first, null, second, null].map((down, n) => [down, wakes + n * 0.3] as const);
+    try {
+      if (!sim.run(wakes, 200000, undefined, end)) return null;
+      for (const [down, from] of steps) {
+        sim.update(at(down));
+        sim.measure();
+        if (!sim.run(from + 0.3, 200000, undefined, end)) return null;
+      }
+    } catch (error) {
+      if (error instanceof Unsettled) return null;
+      throw error;
+    }
+    return watched.map((id) => Math.abs(sim.average(id)));
+  };
+  return others.some((first) => {
+    const [plain, pressed] = [after(first, null), after(first, input)];
+    return plain !== null && pressed !== null && plain.some((amps, k) => Math.abs(amps - pressed[k]) > 0.1 * Math.max(amps, pressed[k]) + 1e-5);
+  });
 }
 
 function keep(sim: Sim, parts: Map<string, Seen>, heat = true) {
+  const busy = sim.ids.some((id) => sim.state(id)?.read.speeding === 1);
   for (const [id, seen] of parts) {
     for (const peak of sim.peaks(id)) {
       const old = seen.peaks.find((item) => item.id === peak.id && item.pin === peak.pin);
       if (!old) seen.peaks.push(peak);
       else if (peak.used > old.used) Object.assign(old, peak);
     }
-    const warm = heat ? sim.finalTemp(id) : null;
+    const warm = heat ? (busy ? { temp: sim.state(id)!.temp, max: sim.finalTemp(id)?.max ?? Infinity } : sim.finalTemp(id)) : null;
     if (warm && warm.temp > seen.hot) [seen.hot, seen.hotMax] = [warm.temp, warm.max];
     else if (warm) seen.hotMax = warm.max;
   }
 }
 
-/** Ways to set the switches and sensors: all of them for up to four, otherwise none, each alone, and all together. */
+/** Some circuits act only while a sensor reads something in the middle. These are the setting it has now and two steps between its ends, with every switch open and closed. */
+export function between(circuit: Circuit): [Input, boolean][][] {
+  const inputs = inputsOf(graphOf(circuit));
+  const sensors = inputs.filter((input) => !input.person && typeof input.low === "number");
+  if (!sensors.length) return [];
+  const at = (input: Input, share: number | null): Input => {
+    const [low, high] = [input.low as number, input.high as number];
+    const own = circuit.parts.find((part) => part.id === input.part)!.values[input.key];
+    // Light goes by how many times more there is, everything else by how much more.
+    return { ...input, high: share === null ? own : input.key === "light" ? low * (high / low) ** share : low + (high - low) * share };
+  };
+  const hands = inputs.some((input) => !sensors.includes(input)) ? [false, true] : [false];
+  return [null, 1 / 3, 2 / 3].flatMap((share) => hands.map((on) => inputs.map((input): [Input, boolean] => (sensors.includes(input) ? [at(input, share), true] : [input, on]))));
+}
+
+/** Every way there is, for what only comes on with the right few pressed, as a lock with a code does. Null when that is too many. */
+export function everyWay(circuit: Circuit): [Input, boolean][][] | null {
+  const inputs = inputsOf(graphOf(circuit));
+  if (inputs.length > 9) return null;
+  return Array.from({ length: 2 ** inputs.length }, (_, n) => inputs.map((input, k): [Input, boolean] => [input, Boolean(n & (1 << k))]));
+}
+
+/** Ways to set the switches and sensors: all of them for up to four, otherwise none, each alone, all but each one, and all together. */
 export function combinations(circuit: Circuit, few = false): [Input, boolean][][] {
   const inputs = inputsOf(graphOf(circuit));
   if (inputs.length <= (few ? 1 : 4)) return Array.from({ length: 2 ** inputs.length }, (_, n) => inputs.map((input, k) => [input, Boolean(n & (1 << k))]));
-  return [inputs.map((input) => [input, false]), ...inputs.map((one) => inputs.map((input): [Input, boolean] => [input, input === one])), inputs.map((input) => [input, true])];
+  return [inputs.map((input) => [input, false]), ...inputs.map((one) => inputs.map((input): [Input, boolean] => [input, input === one])), inputs.map((input) => [input, true]), ...(few ? [] : inputs.map((one) => inputs.map((input): [Input, boolean] => [input, input !== one])))];
 }

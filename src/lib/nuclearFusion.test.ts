@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  bestBinding,
   beamForBarrier,
   fmtCrossSection,
   fmtOneIn,
@@ -8,9 +7,11 @@ import {
   FUSION_RECIPES,
   measuredHalfLife,
   oneInPhrase,
+  recipeBeam,
   PROJECTILES,
 } from "./nuclearFusion";
 import { tr } from "./i18n";
+import { bestBinding } from "./nuclear";
 
 function projectile(id: string) {
   const found = PROJECTILES.find((item) => item.id === id);
@@ -22,18 +23,15 @@ function recipeRun(id: string) {
   const recipe = FUSION_RECIPES.find((item) => item.id === id);
   if (!recipe) throw new Error(`Missing recipe ${id}`);
   const shot = projectile(recipe.projectileId);
-  const beamLabMeV =
-    "labMeV" in recipe.beam
-      ? recipe.beam.labMeV
-      : beamForBarrier(shot, recipe.target, recipe.beam.barrierFactor);
+  const beamLabMeV = recipeBeam(recipe, shot);
   return { recipe, shot, beamLabMeV, report: fuse(shot, recipe.target, beamLabMeV) };
 }
 
 describe("nuclear fusion model", () => {
   it("uses measured bindings for light nuclei and falls back to the liquid-drop model", () => {
-    expect(bestBinding(2, 2)).toBe(28.295673);
+    expect(bestBinding(2, 2)).toBeCloseTo(28.2957, 3);
     expect(bestBinding(0, 1)).toBe(0);
-    expect(bestBinding(1, 0)).toBe(0);
+    expect(bestBinding(1, 0)).toBeCloseTo(0, 3);
     expect(bestBinding(12, 14)).toBeGreaterThan(0);
   });
 
@@ -169,5 +167,66 @@ describe("nuclear fusion model", () => {
       odds: oneInPhrase(1 / 18, "en"),
       products,
     })).toBe("1 hit in 18: H-3 + p.");
+  });
+
+  it("gives what really comes out of light pairs", () => {
+    const out = (p: [number, number], t: [number, number], mev: number) => {
+      const report = fuse({ z: p[0], n: p[1] }, { z: t[0], n: t[1] }, mev);
+      return { pieces: report.residue.map(({ z, n }) => `${z},${n}`).sort(), loose: Object.fromEntries(report.emitted.map(({ type, count }) => [type, count])), energy: report.energyReleasedMeV, works: report.successPossible, report };
+    };
+    // Two protons cannot hold, and helium or oxygen let a proton go again or keep it only with a gamma ray.
+    expect(out([1, 0], [1, 0], 1).works).toBe(false);
+    expect(out([1, 0], [1, 0], 1).report.notes.join(" ")).toContain("Sun");
+    expect(out([1, 0], [2, 2], 5).works).toBe(false);
+    expect(out([1, 0], [8, 8], 5)).toMatchObject({ pieces: ["9,8"], loose: { gamma: 1 } });
+    expect(out([1, 0], [8, 8], 5).energy).toBeCloseTo(0.6, 1);
+    const dHe3 = out([1, 1], [2, 1], 0.5);
+    expect(dHe3).toMatchObject({ pieces: ["2,2"], loose: { p: 1 } });
+    expect(dHe3.energy).toBeCloseTo(18.35, 1);
+    const he3 = out([2, 1], [2, 1], 1);
+    expect(he3).toMatchObject({ pieces: ["2,2"], loose: { p: 2 } });
+    expect(he3.energy).toBeCloseTo(12.86, 1);
+    // Boron and a proton: three alphas. Rutherford's nitrogen and alpha: oxygen-17 and a proton. Chadwick's beryllium: a neutron.
+    expect(out([1, 0], [5, 6], 0.7).pieces).toEqual(["2,2", "2,2", "2,2"]);
+    expect(out([1, 0], [5, 6], 0.7).energy).toBeCloseTo(8.68, 1);
+    expect(out([2, 2], [7, 7], 7)).toMatchObject({ pieces: ["8,9"], loose: { p: 1 } });
+    expect(out([2, 2], [4, 5], 5)).toMatchObject({ pieces: ["6,6"], loose: { n: 1 } });
+    expect(out([2, 2], [6, 6], 3)).toMatchObject({ pieces: ["8,8"], loose: { gamma: 1 } });
+  });
+
+  it.each([
+    // Carbon and oxygen burning in stars, copper, a tracer for scans, and the helium that makes astatine.
+    [[6, 6], [6, 6], 18, ["10,10", "2,2"], {}, 4.62], [[8, 8], [8, 8], 20, ["15,16"], { p: 1 }, 7.68], [[2, 2], [13, 14], 7, ["14,16"], { p: 1 }, 2.37],
+    [[1, 0], [29, 34], 8, ["30,33"], { n: 1 }, -4.15], [[1, 0], [28, 36], 11, ["29,35"], { n: 1 }, -2.46], [[1, 0], [42, 58], 20, ["43,56"], { n: 2 }, -7.72], [[1, 0], [30, 38], 22, ["31,36"], { n: 2 }, -11.98], [[2, 2], [83, 126], 29, ["85,126"], { n: 2 }, -20.33],
+  ] as [[number, number], [number, number], number, string[], object, number][])("%j on %j throws off what it does in a lab", (p, t, mev, pieces, loose, energy) => {
+    const report = fuse({ z: p[0], n: p[1] }, { z: t[0], n: t[1] }, mev);
+    expect(report.residue.map(({ z, n }) => `${z},${n}`).sort()).toEqual(pieces.sort());
+    expect(Object.fromEntries(report.emitted.filter(({ type }) => type === "n" || type === "p").map(({ type, count }) => [type, count]))).toEqual(loose);
+    expect(report.energyReleasedMeV).toBeCloseTo(energy, 1);
+  });
+
+  it("never makes nothing new, nor loses a particle", { timeout: 60_000 }, () => {
+    for (const shot of PROJECTILES) for (let z = 1; z <= 98; z += 1) for (const n of [z, Math.round(z * 1.3)]) {
+      const report = fuse(shot, { z, n }, beamForBarrier(shot, { z, n }, 1.05));
+      if (!report.successPossible) continue;
+      const loose = (type: string) => report.emitted.find((item) => item.type === type)?.count ?? 0;
+      expect(report.residue.reduce((sum, item) => sum + item.z, 0) + loose("p"), `${shot.id} on ${z},${n}`).toBe(shot.z + z);
+      expect(report.residue.reduce((sum, item) => sum + item.n, 0) + loose("n"), `${shot.id} on ${z},${n}`).toBe(shot.n + n);
+      const pieces = report.residue.map((item) => `${item.z},${item.n}`).sort().join(" ");
+      expect(pieces, `${shot.id} on ${z},${n}`).not.toBe([`${shot.z},${shot.n}`, `${z},${n}`].sort().join(" "));
+    }
+  });
+
+  it("keeps a proton only rarely when nothing but light can leave", () => {
+    for (const [z, n] of [[28, 30], [20, 20], [26, 28]]) {
+      const report = fuse({ z: 1, n: 0 }, { z, n }, 8);
+      expect(report.dominant).toBe("bounce");
+      expect(report.crossSectionBarn).toBeLessThan(1e-3);
+    }
+    expect(fuse({ z: 1, n: 0 }, { z: 29, n: 36 }, 10).crossSectionBarn).toBeGreaterThan(0.1);
+  });
+  it("does not say one hit in most hits", () => {
+    const { report } = { report: fuse(projectile("d"), { z: 1, n: 2 }, 3) };
+    expect(report.steps.map((step) => step.caption).join(" ")).toContain("Most hits: He-4 + n.");
   });
 });

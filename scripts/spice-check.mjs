@@ -10,16 +10,15 @@ const MODELS = `
 .model d1n4148 D(IS=4.35n N=1.906 RS=0.646 BV=100)
 .model d1n5819 D(IS=31.7u N=1.373 RS=0.051 BV=40)
 .model dz5 D(IS=1e-14 N=1 RS=1)
-.model q2222 NPN(IS=1.4e-14 BF=200 BR=4 IKF=0)
-.model q3904 NPN(IS=6.7e-15 BF=150 BR=4)
-.model q3906 PNP(IS=1.4e-15 BF=150 BR=4)
+.model q2222 NPN(IS=1.4e-14 BF=200 BR=4 IKF=0 RB=10 RC=0.5)
+.model q3904 NPN(IS=6.7e-15 BF=150 BR=4 RB=10 RC=1.5)
+.model q3906 PNP(IS=1.4e-15 BF=150 BR=4 RB=10 RC=2.5)
 .model m7000 NMOS(LEVEL=1 VTO=1.8 KP=0.24 RD=4.5 LAMBDA=0)
 .model mlogic NMOS(LEVEL=1 VTO=2 KP=31 RD=0.018 LAMBDA=0)
-.model mp3401 PMOS(LEVEL=1 VTO=-1.3 KP=9 RD=0.035 LAMBDA=0)
+.model mp3401 PMOS(LEVEL=1 VTO=-1.3 KP=21 RD=0.045 LAMBDA=0)
 `;
 const LED = { red: 2, green: 3.2 };
 const led = (colour) => `.model led${colour} D(IS=${0.02 / Math.exp((LED[colour] - 0.02 * 8) / (2 * 0.02585))} N=2 RS=8)`;
-/** The base and emitter of ours have 5 Ω in series, as a real one roughly does. */
 const bench = (v, a = "in") => `V1 ${a} s1 DC ${v}\nRs1 s1 0 0.01`;
 const ALK = { 1: 1.6, 2: 3.2, 3: 4.8, 4: 6.4 };
 const aa = (n) => `V1 in s1 DC ${ALK[n]}\nRs1 s1 0 ${0.15 * n}`;
@@ -39,7 +38,7 @@ const LIST = [
   ["Schottky at 0.5 A", { b: B(3.3), r: R(6), d: ["schottky"] }, ["b.plus r.1", "r.2 d.a", "d.k b.minus"], `${bench(3.3)}\nR1 in a 6\nD1 a 0 d1n5819`, "op", { "v:d.a": "v(a)" }],
   ["diode backwards", { b: B(12), r: R(1000), d: ["diode"] }, ["b.plus r.1", "r.2 d.k", "d.a b.minus"], `${bench(12)}\nR1 in a 1000\nD1 0 a d1n4007`, "op", { "v:d.k": "v(a)" }],
   ["diodes sharing a load", { b: B(5), c: B(4.8), d: ["schottky"], e: ["schottky"], r: R(20) }, ["b.plus d.a", "c.plus e.a", "d.k e.k r.1", "r.2 b.minus c.minus"], `${bench(5)}\nV2 in2 s2 4.8\nRs2 s2 0 0.01\nD1 in a d1n5819\nD2 in2 a d1n5819\nR1 a 0 20`, "op", { "v:r.1": "v(a)" }],
-  ["NPN as a switch", { b: B(5), r1: R(1000), r2: R(100), q: ["npn"] }, ["b.plus r1.1 r2.1", "r1.2 q.b", "r2.2 q.c", "q.e b.minus"], `${bench(5)}\nR1 in b 1000\nR2 in c 100\nQ1 c b 0 q2222`, "op", { "v:q.b": "v(b)", "a:q.c": "@q1[ic]" }],
+  ["NPN as a switch", { b: B(5), r1: R(1000), r2: R(100), q: ["npn"] }, ["b.plus r1.1 r2.1", "r1.2 q.b", "r2.2 q.c", "q.e b.minus"], `${bench(5)}\nR1 in b 1000\nR2 in c 100\nQ1 c b 0 q2222`, "op", { "v:q.b": "v(b)", "a:q.c": "@q1[ic]", "v:q.c": "v(c)" }],
   ["NPN following", { b: B(9), r1: R(10000), r2: R(10000), r3: R(1000), q: ["npn", { model: "2N3904" }] }, ["b.plus r1.1 q.c", "r1.2 r2.1 q.b", "q.e r3.1", "r2.2 r3.2 b.minus"], `${bench(9)}\nR1 in b 10000\nR2 b 0 10000\nR3 e 0 1000\nQ1 in b e q3904`, "op", { "v:q.e": "v(e)" }],
   ["NPN amplifier", { b: B(12), r1: R(47000), r2: R(10000), rc: R(2200), re: R(1000), q: ["npn", { model: "2N3904" }] }, ["b.plus r1.1 rc.1", "r1.2 r2.1 q.b", "rc.2 q.c", "q.e re.1", "r2.2 re.2 b.minus"], `${bench(12)}\nR1 in b 47000\nR2 b 0 10000\nRC in c 2200\nRE e 0 1000\nQ1 c b e q3904`, "op", { "v:q.c": "v(c)", "v:q.e": "v(e)" }],
   ["PNP as a high switch", { b: B(5), r1: R(4700), r2: R(470), q: ["pnp", { model: "2N3906" }] }, ["b.plus q.e", "q.b r1.1", "q.c r2.1", "r1.2 r2.2 b.minus"], `${bench(5)}\nR1 b 0 4700\nR2 c 0 470\nQ1 c b in q3906`, "op", { "v:q.b": "v(b)", "v:q.c": "v(c)" }],
@@ -51,7 +50,9 @@ const LIST = [
   ["capacitor filling", { b: B(5), r: R(1000), c: ["cap", { farads: 1e-4 }] }, ["b.plus r.1", "r.2 c.1", "c.2 b.minus"], `${bench(5)}\nR1 in a 1000\nC1 a 0 100u IC=0`, 0.1, { "v:c.1": "v(a)" }],
   ["capacitor emptying into an LED", { b: B(5), r1: R(10), r2: R(1000), c: ["cap", { farads: 1e-3 }], d: ["led"] }, ["b.plus r1.1", "r1.2 c.1 r2.1", "r2.2 d.a", "c.2 d.k b.minus"], `${bench(5)}\nR1 in a 10\nR2 a b 1000\nC1 a 0 1m IC=0\nD1 b 0 ledred\n${led("red")}`, 0.02, { "v:c.1": "v(a)", "v:d.a": "v(b)" }],
   ["coil current building", { b: B(5), r: R(10), l: ["coil", { henry: 0.1, ohms: 1, most: 2 }] }, ["b.plus r.1", "r.2 l.1", "l.2 b.minus"], `${bench(5)}\nR1 in a 10\nRL a c 1\nL1 c 0 0.1 IC=0`, 0.01, { "a:l.1": "i(l1)" }],
-  ["coil and capacitor ringing", { b: B(5), r: R(20), l: ["coil", { henry: 0.01, ohms: 1, most: 2 }], c: ["cap", { farads: 1e-5 }] }, ["b.plus r.1", "r.2 l.1", "l.2 c.1", "c.2 b.minus"], `${bench(5)}\nR1 in a 20\nRL a c 1\nL1 c d 10m IC=0\nC1 d 0 10u IC=0`, 0.0012, { "v:c.1": "v(d)" }],
+  // Our bench supply takes no current back, as a real one, so a swing is looked at before it turns round.
+  ["coil and capacitor ringing", { b: B(5), r: R(20), l: ["coil", { henry: 0.01, ohms: 1, most: 2 }], c: ["cap", { farads: 1e-5 }] }, ["b.plus r.1", "r.2 l.1", "l.2 c.1", "c.2 b.minus"], `${bench(5)}\nR1 in a 20\nRL a c 1\nL1 c d 10m IC=0\nC1 d 0 10u IC=0`, 0.0009, { "v:c.1": "v(d)" }],
+  ["slow swing with little loss", { b: B(5), r: R(1), l: ["coil", { henry: 0.1, ohms: 0.1, most: 2 }], c: ["cap", { farads: 1e-4 }] }, ["b.plus r.1", "r.2 l.1", "l.2 c.1", "c.2 b.minus"], `${bench(5)}\nR1 in a 1\nRL a c 0.1\nL1 c d 100m IC=0\nC1 d 0 100u IC=0`, 0.0095, { "v:c.1": "v(d)" }],
   ["two filters in a row", { b: B(5), r1: R(1000), r2: R(10000), c1: ["cap", { farads: 1e-6 }], c2: ["cap", { farads: 1e-7 }] }, ["b.plus r1.1", "r1.2 c1.1 r2.1", "r2.2 c2.1", "c1.2 c2.2 b.minus"], `${bench(5)}\nR1 in a 1000\nR2 a b 10000\nC1 a 0 1u IC=0\nC2 b 0 0.1u IC=0`, 0.002, { "v:c1.1": "v(a)", "v:c2.1": "v(b)" }],
   ["motor held still", { b: ["aa", { cells: "4" }], m: ["motor", { load: 0 }, 0] }, ["b.plus m.1", "m.2 b.minus"], `${aa(4)}\nR1 in 0 7.5`, "op", { "v:m.1": "v(in)" }, { m: { jam: "yes" } }],
   ["motor turning freely", { b: B(6), r: R(2), m: ["motor", { load: 0 }] }, ["b.plus r.1", "r.2 m.1", "m.2 b.minus"], `${bench(6)}\nR1 in a 2\nRm a m 7.5\nI1 m 0 0.07`, "op", { "v:m.1": "v(a)" }],

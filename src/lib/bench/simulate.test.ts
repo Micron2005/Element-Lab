@@ -17,8 +17,8 @@ function experiment(
 }
 
 describe("bench simulation", () => {
-  it("keeps the specified reaction table to twenty rules", () => {
-    expect(REACTIONS).toHaveLength(20);
+  it("keeps the reaction table to the specified rules", () => {
+    expect(REACTIONS).toHaveLength(23);
   });
 
   it("forms alginate fiber in a calcium bath and warns about calcium-first beaker mixing", () => {
@@ -86,10 +86,9 @@ describe("bench simulation", () => {
   it("activates transglutaminase at its optimum and blocks it when denatured", () => {
     const ingredients = [
       { id: "gelatin", pct: 40 },
-      { id: "water", pct: 57.94937 },
+      { id: "water", pct: 55 },
       { id: "transglutaminase", pct: 2 },
-      { id: "acetic-acid", pct: 0.05 },
-      { id: "sodium-hydroxide", pct: 0.00063 },
+      { id: "acetic-acid", pct: 3 },
     ];
     const good = simulate(
       experiment(ingredients, { tempC: 50 }),
@@ -317,5 +316,31 @@ describe("bench simulation", () => {
 
     expect(waterFilm.setSeconds).toBe(2 * 60 * 60);
     expect(alcoholFilm.setSeconds).toBe(20 * 60);
+  });
+});
+
+describe("what forms in a beaker", () => {
+  const mix = (parts: [string, number][], conditions: Partial<Experiment["conditions"]> = {}) => simulate({ parts: parts.map(([id, pct]) => ({ id, pct })), conditions: { ...DEFAULT_CONDITIONS, forming: "beaker", ...conditions } });
+  it("sets what sets on a real bench", () => {
+    expect(mix([["water", 96], ["alginate", 2], ["cacl2", 2]]).product).toBe("gel");
+    expect(mix([["water", 96], ["alginate", 2], ["zncl2", 2]]).product).toBe("gel");
+    expect(mix([["water", 89], ["silk-fibroin", 10], ["hrp", 0.5], ["hydrogen-peroxide", 0.5]], { tempC: 25 }).product).toBe("gel");
+    expect(mix([["pu", 100]], { humidityPct: 60 }).product).toBe("solid");
+    expect(mix([["latex", 97], ["sulfur", 3]], { tempC: 145, cureMinutes: 30 }).product).toBe("solid");
+    expect(mix([["water", 50], ["silk-fibroin", 10], ["ethanol", 40]]).product).toBe("gel");
+  });
+  it("an enzyme that cuts protein keeps gelatin from setting, but not alginate", () => {
+    const cold = { tempC: 15 };
+    expect(mix([["water", 90], ["gelatin", 10]], cold).product).toBe("gel");
+    const eaten = mix([["water", 89], ["gelatin", 10], ["papain", 1]], { tempC: 24 });
+    const whole = mix([["water", 90], ["gelatin", 10]], { tempC: 24 });
+    expect(eaten.tensileMPa).toBeLessThan(whole.tensileMPa);
+    const alginate = [["water", 95], ["alginate", 2], ["cacl2", 2]] as [string, number][];
+    expect(mix([...alginate, ["trypsin", 1]], { tempC: 37 }).product).toBe("gel");
+  });
+  it("says what water does to salts and liquids", () => {
+    for (const id of ["kcl", "nacl", "ethanol", "water", "acetic-acid"]) expect(mix([[id, 100]]).water, id).toBe("dissolves");
+    expect(mix([["silica", 100]]).water).toBe("resists");
+    expect(mix([["graphene", 100]]).water).toBe("resists");
   });
 });

@@ -25,7 +25,7 @@ export function shapeOf(def: PartDef, part: CircuitPart): Shape {
   const ids = def.pins(part).map((pin) => pin.id);
   if (def.group === "power") return { w: 8, h: 4, pins: column(ids, 5, "right", -1) };
   if (def.kind === "relay") return { w: 8, h: 6, pins: { ...column(["c1", "c2"], -5, "left", -1), ...column(["no", "com", "nc"], 5, "right", -2) } };
-  if (def.kind === "servo") return { w: 8, h: 6, pins: column(ids, -5, "left", -2) };
+  if (def.look === "servo") return { w: 8, h: 6, pins: column(ids, -5, "left", -2) };
   if (["npn", "pnp"].includes(def.kind)) return { w: 4, h: 4, pins: { c: { x: 1, y: -3, side: "top" }, b: { x: -3, y: 0, side: "left" }, e: { x: 1, y: 3, side: "bottom" } } };
   if (["nmos", "pmos"].includes(def.kind)) return { w: 4, h: 4, pins: { d: { x: 1, y: -3, side: "top" }, g: { x: -3, y: 0, side: "left" }, s: { x: 1, y: 3, side: "bottom" } } };
   if (def.look === "chip" || def.look === "board") {
@@ -34,7 +34,7 @@ export function shapeOf(def: PartDef, part: CircuitPart): Shape {
     const w = def.look === "board" ? 14 : 8;
     return { w, h: 2 * high, pins: { ...column(ids.slice(0, left), -w / 2 - 1, "left", 1 - high), ...column(ids.slice(left), w / 2 + 1, "right", 1 - high) } };
   }
-  if (ids.length === 2) return { w: 4, h: ["motor", "gearmotor", "solenoid", "buzzer", "button", "switch"].includes(def.kind) ? 4 : 2, pins: { [ids[0]]: { x: -3, y: 0, side: "left" }, [ids[1]]: { x: 3, y: 0, side: "right" } } };
+  if (ids.length === 2) return { w: 4, h: ["motor", "gearmotor", "solenoid", "buzzer", "button", "slide", "swinger", "rod"].includes(def.look) ? 4 : 2, pins: { [ids[0]]: { x: -3, y: 0, side: "left" }, [ids[1]]: { x: 3, y: 0, side: "right" } } };
   return { w: Math.max(4, ids.length * 2), h: 4, pins: row(ids, 3, "bottom") };
 }
 
@@ -103,7 +103,9 @@ export function arrange(circuit: Circuit): Circuit {
   for (let depth = 0; depth <= Math.max(0, ...level.values()); depth += 1) {
     let list: CircuitPart[] = [];
     let high = 0;
-    for (const { part } of graph.parts.filter((item) => level.get(item.part.id) === depth)) {
+    // Boards last: their wires reach far, and nothing small ends up behind them.
+    const here = graph.parts.filter((item) => level.get(item.part.id) === depth).sort((a, b) => Number(a.def.group === "board") - Number(b.def.group === "board"));
+    for (const { part } of here) {
       const need = roomOf(circuit, part)[1] * 2 + GAP;
       if (list.length && high + need > 44) {
         columns.push(list);

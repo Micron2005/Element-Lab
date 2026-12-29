@@ -1,4 +1,4 @@
-import type { Limit, Running, Stamps, View } from "./engine";
+import type { Limit, Running, Shaft, Stamps, View } from "./engine";
 
 /** Shared behaviour that the parts in the catalogue are put together from. */
 
@@ -27,9 +27,15 @@ export interface Junction {
   backOhms?: number;
 }
 
+/** How softly a diode starts to give way when pushed backwards: amps at that voltage, and volts for each step up. */
+const [SOFT, KNEE] = [0.002, 0.02];
 /** Amps through a diode at a voltage, and how fast they rise. */
 export function diode({ is, n, rs, back = Infinity, backOhms = 1 }: Junction, v: number): [amps: number, slope: number] {
-  if (v < -back) return [(v + back) / backOhms - is, 1 / backOhms];
+  // Giving way starts softly. A sharp corner here would let a search for the answer stop at the corner itself.
+  if (v < -back + 1) {
+    const w = wright(Math.log((SOFT * backOhms) / KNEE) - (v + back) / KNEE);
+    return [(-KNEE / backOhms) * w - is, w / (1 + w) / backOhms + 1e-12];
+  }
   const nvt = n * VT;
   const w = wright(Math.log((is * rs) / nvt) + (v + is * rs) / nvt);
   const amps = (nvt / rs) * w - is;
@@ -40,6 +46,13 @@ export function stampDiode(s: Stamps, view: View, a: number, k: number, junction
   const v = view.v(a) - view.v(k);
   const [amps, slope] = diode(junction, v);
   s.curve(a, k, v, amps, slope);
+}
+
+/** Lets current through only from `k` to `a`, once it is pushed past this many volts. The other way round it does nothing: that is up to the rest of the part. */
+export function stampGivesWay(s: Stamps, view: View, a: number, k: number, back: number, backOhms = 1) {
+  const v = view.v(a) - view.v(k);
+  const past = v < -back + 1 ? diode({ is: 0, n: 1, rs: 1, back, backOhms }, v) : [0, 0];
+  s.curve(a, k, v, past[0] + 1e-12 * v, past[1] + 1e-12);
 }
 
 /**
@@ -58,27 +71,78 @@ export function source(s: Stamps, view: View, minus: number, plus: number, volts
   s.i(from, plus, held + (free - held) * soft + g * v);
 }
 
+/** The capacitors at the way out of a supply. They take up what a motor sends back for a moment. */
+export class Reserve {
+  private volts: number;
+  private earlier: number;
+  constructor(private readonly farads: () => number, at: number, private readonly ohms = 0.05) { this.volts = this.earlier = at; }
+  stamp(s: Stamps, view: View, minus: number, plus: number) {
+    const [now, last, first] = rate(view);
+    const c = this.farads() / view.dt;
+    const share = 1 + this.ohms * c * now;
+    s.g(plus, minus, (c * now) / share);
+    s.i(minus, plus, (c * (last * this.volts - first * this.earlier)) / share);
+  }
+  settle(view: View, minus: number, plus: number) {
+    const [now, last, first] = rate(view);
+    const c = this.farads() / view.dt;
+    const next = ((view.v(plus) - view.v(minus)) / this.ohms + c * (last * this.volts - first * this.earlier)) / (1 / this.ohms + c * now);
+    this.earlier = this.volts;
+    this.volts = next;
+  }
+}
+
+/**
+ * How fast something changes, from its value now and the two before it: (now × first − last × second + earlier × third) / dt.
+ * Looking back twice keeps a swing between a coil and a capacitor from dying too soon.
+ */
+export function rate({ dt, before }: View): [now: number, last: number, earlier: number] {
+  const r = before ? dt / before : 0;
+  return !r || r > 2.2 ? [1, 1, 0] : [(1 + 2 * r) / (1 + r), 1 + r, (r * r) / (1 + r)];
+}
+
 /** Resistance and inductance in series. Remembers its current. */
 export class Coil {
   amps = 0;
+  private earlier = 0;
   constructor(readonly ohms: () => number, readonly henry: () => number) {}
+  /** Something else sets its current. */
+  hold(amps: number) { [this.earlier, this.amps] = [amps, amps]; }
   /** `push` is a voltage inside the coil that works against the current, as a turning motor makes. */
   stamp(s: Stamps, view: View, a: number, b: number, push = 0, extraOhms = 0) {
     const l = this.henry() / view.dt;
-    const g = 1 / (this.ohms() + extraOhms + l);
+    const [now, last, earlier] = rate(view);
+    const g = 1 / (this.ohms() + extraOhms + l * now);
     s.g(a, b, g);
-    s.i(a, b, g * (l * this.amps - push));
+    s.i(a, b, g * (l * (last * this.amps - earlier * this.earlier) - push));
+  }
+  private next(view: View, a: number, b: number, push: number, extraOhms: number) {
+    const l = this.henry() / view.dt;
+    const [now, last, earlier] = rate(view);
+    return (view.v(a) - view.v(b) - push + l * (last * this.amps - earlier * this.earlier)) / (this.ohms() + extraOhms + l * now);
   }
   settle(view: View, a: number, b: number, push = 0, extraOhms = 0) {
-    const l = this.henry() / view.dt;
-    this.amps = (view.v(a) - view.v(b) - push + l * this.amps) / (this.ohms() + extraOhms + l);
+    const next = this.next(view, a, b, push, extraOhms);
+    this.earlier = this.amps;
+    this.amps = next;
+    this.most = Math.max(Math.abs(next), this.most * Math.exp(-view.dt / 0.01));
+  }
+  private most = 0;
+  /**
+   * How much too long this step is for what the current does in it; 1 is as long as it should be.
+   * A step that does not look back counts all of it at the current it ends with. In a converter, which lives off a coil
+   * that empties into a capacitor, that would lose most of what the coil held.
+   */
+  rough(view: View, a: number, b: number) {
+    const change = Math.abs(this.next(view, a, b, 0, 0) - this.amps);
+    return change / ((rate(view)[2] ? 0.2 : 0.03) * Math.max(1e-3, this.most, Math.abs(this.amps)));
   }
 }
 
 /** Reads inputs as on or off, with a gap between the two so they do not chatter. */
 export class Inputs {
   readonly on: boolean[];
-  constructor(private readonly pins: number[], private readonly ground: number, private readonly high: (view: View) => number, private readonly low: (view: View) => number) {
+  constructor(readonly pins: number[], private readonly ground: number, private readonly high: (view: View) => number, private readonly low: (view: View) => number) {
     this.on = pins.map(() => false);
   }
   private now(view: View, i: number) {
@@ -107,7 +171,8 @@ export class Awake {
   }
 }
 
-const BODY: Junction = { is: 1e-9, n: 1.5, rs: 0.05 };
+/** The diode that is inside most chips and transistors without being asked for. */
+export const BODY: Junction = { is: 1e-9, n: 1.5, rs: 0.05 };
 export type Side = "high" | "low" | "off";
 /** One output that can be joined to the plus side, the minus side or neither. Coil current can always find its way back. */
 export function halfBridge(s: Stamps, view: View, plus: number, minus: number, out: number, side: Side, ohms: number) {
@@ -124,21 +189,26 @@ export interface Bipolar {
   beta: number;
   /** Collector current at which the gain has halved. */
   knee: number;
+  /** Ohms on the way to the collector. */
+  rc: number;
 }
-/** Ebers-Moll. `sign` is 1 for NPN and -1 for PNP. */
+const BASE_OHMS = 10;
+/** Ebers-Moll. `sign` is 1 for NPN and -1 for PNP. Takes two terminals of its own: the base and the collector behind their resistance. */
 export class BipolarModel {
   private gain: number;
   private near = 0;
   constructor(private readonly p: () => Bipolar, private readonly sign: 1 | -1) {
     this.gain = p().beta;
   }
-  stamp(s: Stamps, view: View, c: number, b: number, e: number) {
-    const { is } = this.p();
+  stamp(s: Stamps, view: View, collector: number, base: number, e: number, c: number, b: number) {
+    const { is, rc } = this.p();
     const { sign } = this;
     const back = 4;
+    s.g(collector, c, 1 / rc);
+    s.g(base, b, 1 / BASE_OHMS);
     for (const [other, beta] of [[e, this.gain], [c, back]] as const) {
       const v = sign * (view.v(b) - view.v(other));
-      const [amps, slope] = diode({ is: is / beta, n: 1, rs: 5 }, v);
+      const [amps, slope] = diode({ is: is / beta, n: 1, rs: 0.1 }, v);
       s.curve(b, other, view.v(b) - view.v(other), sign * amps, slope);
       // The large current this small one lets through, from the far terminal to this one.
       const far = other === e ? c : e;
@@ -209,6 +279,7 @@ export function motor(spec: MotorSpec, load: () => number, jammed: () => boolean
   const drag = kt * spec.idle;
   const coil = new Coil(() => ohms, () => ohms * 2e-4);
   let speed = 0;
+  let turned = 0;
   let still = true;
   const share = () => Math.max(0, load());
   /** Friction and the load, as a share of what it can do when held still. Both only ever slow it down. */
@@ -235,10 +306,51 @@ export function motor(spec: MotorSpec, load: () => number, jammed: () => boolean
         still = next * speed <= 0;
         speed = still ? 0 : next;
       }
+      turned += speed * view.dt;
     },
+    shaft: () => ({
+      get speed() { return speed / spec.gear; },
+      set speed(next) { if (jammed()) return; speed = next * spec.gear; still = speed === 0; },
+      get at() { return turned / spec.gear; },
+      set at(next) { turned = next * spec.gear; },
+      inertia: inertia * spec.gear ** 2, keeps: 1,
+    }),
     heat: () => coil.amps ** 2 * ohms,
     read: () => ({ rpm: (speed * 60) / (2 * Math.PI) / spec.gear, torque: share() * spec.torque * (still ? 0 : 1), jammed: jammed() || (still && Math.abs(coil.amps) > spec.stall * 0.2) ? 1 : 0 }),
   };
+}
+
+/**
+ * A servo that has something real fixed to its arm. Inside it is a motor with gears that gets more push the further it is from where it was told to be,
+ * so it gives way a little under a weight, and all the way under too much of it.
+ */
+export class ServoDrive implements Shaft {
+  speed = 0;
+  at: number;
+  /** The share of all its strength it uses now. */
+  used = 0;
+  readonly keeps = 1;
+  readonly inertia: number;
+  /** Strength in N·m and speed in radians a second, both at the voltage they are given for. Angles are in radians. */
+  constructor(private readonly stall: number, private readonly free: number, start: number) {
+    this.at = start;
+    // By itself it is up to speed in about a thirtieth of a second.
+    this.inertia = (0.03 * stall) / free;
+  }
+  go(dt: number, goal: number, on: boolean, share: number) {
+    const { stall, free, inertia } = this;
+    const most = on ? stall * share : 0;
+    const [stiff, calm] = [most / 0.05, (most * 0.03) / 0.05];
+    const wanted = (this.speed + (dt / inertia) * stiff * (goal - this.at)) / (1 + (dt / inertia) * (calm + stiff * dt));
+    const push = Math.min(most, Math.max(-most, stiff * (goal - this.at - wanted * dt) - calm * wanted));
+    const slows = on ? stall / free : 0;
+    const rub = 0.06 * stall;
+    this.used = most ? Math.min(1, Math.abs(push - slows * this.speed) / most) : 0;
+    const next = (this.speed + (dt / inertia) * push) / (1 + (dt / inertia) * slows);
+    const slower = (dt / inertia) * rub;
+    this.speed = Math.abs(next) <= slower ? 0 : next - Math.sign(next) * slower;
+    this.at += this.speed * dt;
+  }
 }
 
 /** Reads a value off a table of points, in a straight line between them. */

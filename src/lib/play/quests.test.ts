@@ -56,7 +56,7 @@ describe("play quests", () => {
     const pack = savePack({
       title: "Generated",
       quests: [{ type: "mix", title: "A mix", targets: { minTack: 1 } }],
-    })!;
+    })!.pack;
 
     expect(daily?.id).toBe("daily:2025-04-12");
     expect(questById(`pack:${pack.id}:0`)?.title).toBe("A mix");
@@ -111,9 +111,9 @@ describe("play quests", () => {
 
     const slime = questById("mix-slime") as MixQuest;
     const weakerSlime = mix([
-      { id: "pva", pct: 5 },
-      { id: "borax", pct: 2 },
-      { id: "water", pct: 93 },
+      { id: "alginate", pct: 2 },
+      { id: "cacl2", pct: 1 },
+      { id: "water", pct: 97 },
     ]);
     expect(slime.grade(weakerSlime, run(weakerSlime)).stars).toBe(1);
 
@@ -172,10 +172,11 @@ describe("play quests", () => {
     expect(binding.grade(6, 6).stars).toBe(1);
 
     const alpha = questById("atom-alpha") as AtomQuest;
-    expect(alpha.grade(92, 143).stars).toBe(2);
+    expect(alpha.grade(92, 143).stars).toBe(3);
+    expect(alpha.grade(117, 177).stars).toBe(2);
 
     const element = questById("atom-new-element") as AtomQuest;
-    expect(element.grade(120, 172).stars).toBe(1);
+    expect(element.grade(120, 168).stars).toBe(1);
   });
 
   it("returns zero stars without throwing for nonpositive or non-finite nuclei", () => {

@@ -34,5 +34,25 @@ describe("analyze", () => {
   it("flags an empty formula as missing structural polymer", () => {
     const result = analyze([]);
     expect(result.checks.some((check) => check.text.includes("No structural polymer"))).toBe(true);
+    expect(result.edible).toBe(false);
+    expect(result.biodegradable).toBe(false);
+  });
+
+  it("what does not dissolve holds nothing, and melted nylon still does", () => {
+    expect(analyze([{ id: "nylon66", pct: 15 }, { id: "water", pct: 85 }]).tensileMPa).toBe(0);
+    expect(analyze([{ id: "nylon66", pct: 15 }, { id: "formic-acid", pct: 85 }]).tensileMPa).toBeGreaterThan(50);
+    expect(analyze([{ id: "nylon66", pct: 100 }]).tensileMPa).toBeGreaterThan(50);
+  });
+
+  it("alginate sets at once only with calcium, and water alone never sets", () => {
+    expect(analyze([{ id: "alginate", pct: 3 }, { id: "water", pct: 97 }]).cureSeconds).toBe(120);
+    expect(analyze([{ id: "alginate", pct: 3 }, { id: "cacl2", pct: 0.1 }, { id: "water", pct: 96.9 }]).cureSeconds).toBe(1);
+    expect(analyze([{ id: "water", pct: 100 }])).toMatchObject({ cureSeconds: 0, cure: [] });
+  });
+
+  it("a trace of linker changes next to nothing", () => {
+    const stretch = (pct: number) => analyze([{ id: "chitosan", pct: 5 }, { id: "acetic-acid", pct: 95 - pct }, ...(pct ? [{ id: "genipin", pct }] : [])]).elongationPct;
+    expect(stretch(0.00001) / stretch(0)).toBeCloseTo(1, 3);
+    expect(stretch(0.1) / stretch(0)).toBeCloseTo(0.75, 2);
   });
 });

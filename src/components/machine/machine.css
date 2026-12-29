@@ -1,0 +1,50 @@
+.machine-layout { display: grid; grid-template-columns: minmax(300px, 1fr) minmax(0, 1.5fr); gap: 16px; align-items: start; }
+.machine-layout > .build-tests { position: sticky; top: 86px; min-width: 0; }
+.machine-add { margin-top: 0; }
+.machine-view-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.machine-view-top h2 { margin: 0; }
+.machine .machine-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr)); gap: 10px; margin-top: 12px; }
+.machine-card { display: grid; min-width: 0; align-content: start; gap: 2px; padding: 8px 10px 10px; border: 1px solid #2b3f45; border-radius: 12px; background: #0d1618; }
+.machine-card.is-warn { border-color: #b98a35; }
+.machine-card.is-fail { border-color: #c65b5b; }
+.machine-card svg { display: block; width: 100%; height: auto; max-height: 120px; }
+.machine-card button { min-height: 44px; padding: 4px 2px; border: 0; background: none; color: var(--accent); font: inherit; font-size: .95rem; text-align: left; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; overflow-wrap: anywhere; }
+.machine-card span, .machine-card em { color: #c2d0ce; font-size: .84rem; font-style: normal; line-height: 1.4; overflow-wrap: anywhere; }
+.machine-card em { color: #9eb1b5; }
+.m-body { fill: #2c5550; stroke: #7fd6c6; stroke-width: 1.2; }
+.m-hole { fill: #0d1618; }
+.m-mark { fill: #ffd08a; }
+.m-shaft { fill: #6f868b; }
+.m-load { fill: #8a6a35; stroke: #ffd08a; stroke-width: 1.2; }
+.m-line { fill: none; stroke: #a9c3c0; stroke-width: 2; stroke-linejoin: round; }
+.m-bar { fill: none; stroke: #a9c3c0; stroke-width: 6; stroke-linecap: round; }
+.m-band { fill: none; stroke: #c2d0ce; stroke-width: 2.5; }
+.m-chain { fill: none; stroke: #c2d0ce; stroke-width: 3.5; stroke-dasharray: 4 2; }
+.m-ground { fill: none; stroke: #6f868b; stroke-width: 3; }
+.m-shell { fill: none; stroke: #7fd6c6; stroke-width: 2.5; }
+.m-water { fill: #2f6f9f; }
+.m-pipe { fill: none; stroke: #4c6a70; stroke-width: 11; }
+.m-stream { fill: none; stroke: #6cb8ea; stroke-width: 4; stroke-dasharray: 9 7; }
+.m-jet { fill: none; stroke: #6cb8ea; stroke-width: 4; stroke-dasharray: 10 5; }
+.m-spin, .m-slide, .m-lift, .m-sink, .m-swing, .m-stream, .m-jet { animation-play-state: paused; }
+.is-running :is(.m-spin, .m-slide, .m-lift, .m-sink, .m-swing, .m-stream, .m-jet) { animation-play-state: running; }
+.m-spin { animation: m-spin 2s linear infinite paused; }
+.m-slide { animation: m-slide 3s ease-in-out infinite alternate paused; }
+.m-lift { animation: m-lift 3s ease-in-out infinite alternate paused; }
+.m-sink { animation: m-lift 3s ease-in-out infinite alternate-reverse paused; }
+.m-swing { animation: m-swing 3s ease-in-out infinite alternate paused; }
+.m-stream, .m-jet { animation: m-stream 1s linear infinite paused; }
+@keyframes m-spin { to { transform: rotate(360deg); } }
+@keyframes m-slide { to { transform: translateX(10px); } }
+@keyframes m-lift { to { transform: translateY(-10px); } }
+@keyframes m-swing { to { transform: rotate(-9deg); } }
+@keyframes m-stream { to { stroke-dashoffset: -48; } }
+@media (max-width: 850px) {
+  .machine-layout { grid-template-columns: minmax(0, 1fr); }
+  .machine-layout > .build-tests { position: static; order: -1; }
+}
+@media (max-width: 480px) { .machine .machine-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (prefers-reduced-motion: reduce) {
+  .machine-run { display: none; }
+  .m-spin, .m-slide, .m-lift, .m-sink, .m-swing, .m-stream, .m-jet { animation: none; }
+}

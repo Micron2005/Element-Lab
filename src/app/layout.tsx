@@ -5,6 +5,7 @@ import { Suspense } from "react";
 import { BetaOnly, BetaProvider } from "@/components/BetaProvider";
 import { BetaAnnouncement, BetaBadge } from "@/components/BetaStatus";
 import DisplaySettings from "@/components/DisplaySettings";
+import KeepFocus from "@/components/KeepFocus";
 import { LocaleProvider } from "@/components/LocaleProvider";
 import ReportProblemButton from "@/components/ReportProblemButton";
 import SkipLink from "@/components/SkipLink";
@@ -23,6 +24,8 @@ const navItems = [
   ["nav.build", "/build"],
   ["nav.circuits", "/circuits"],
   ["nav.motors", "/motors"],
+  ["nav.machines", "/machines"],
+  ["nav.robots", "/robots"],
   ["nav.lab", "/lab"],
   ["nav.chemicals", "/chemicals"],
   ["nav.elements", "/elements"],
@@ -54,14 +57,13 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
           <LocaleProvider locale={locale}>
             <div className="site-shell">
               <SkipLink />
+              <KeepFocus />
               <nav className="topbar" aria-label={t("shell.navigation")}>
                 <div className="topbar-brand-actions">
                   <Link className="brand" href="/"><span className="brand-mark" aria-hidden="true">S</span><span>SCIENCE <b>LAB</b></span><BetaBadge /></Link>
                   <DisplaySettings />
                 </div>
-                <div className="nav-links">{navItems.map(([labelKey, href]) => href === "/play"
-                  ? <a href={href} key={href}>{t(labelKey)}</a>
-                  : <Link href={href} key={href}>{t(labelKey)}</Link>)}</div>
+                <div className="nav-links">{navItems.map(([labelKey, href]) => <Link href={href} key={href}>{t(labelKey)}</Link>)}</div>
                 <span className="lab-status"><span className="status-dot" /> {t("shell.status")}</span>
               </nav>
               <Suspense fallback={null}>

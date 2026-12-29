@@ -10,10 +10,12 @@ const tools = [
   { number: "02", title: "home.buildTitle", href: "/build", label: "home.buildLabel", copy: "home.buildCopy", action: "home.buildAction" },
   { number: "03", title: "home.circuitsTitle", href: "/circuits", label: "home.circuitsLabel", copy: "home.circuitsCopy", action: "home.circuitsAction" },
   { number: "04", title: "home.motorsTitle", href: "/motors", label: "home.motorsLabel", copy: "home.motorsCopy", action: "home.motorsAction" },
-  { number: "05", title: "home.labTitle", href: "/lab", label: "home.labLabel", copy: "home.labCopy", action: "home.labAction" },
-  { number: "06", title: "home.chemicalsTitle", href: "/chemicals", label: "home.chemicalsLabel", copy: "home.chemicalsCopy", action: "home.chemicalsAction" },
-  { number: "07", title: "home.elementsTitle", href: "/elements", label: "home.elementsLabel", copy: "home.elementsCopy", action: "home.elementsAction" },
-  { number: "08", title: "home.assistantTitle", href: "/assistant", label: "home.assistantLabel", copy: "home.assistantCopy", action: "home.assistantAction" },
+  { number: "05", title: "home.machinesTitle", href: "/machines", label: "home.machinesLabel", copy: "home.machinesCopy", action: "home.machinesAction" },
+  { number: "06", title: "home.robotsTitle", href: "/robots", label: "home.robotsLabel", copy: "home.robotsCopy", action: "home.robotsAction" },
+  { number: "07", title: "home.labTitle", href: "/lab", label: "home.labLabel", copy: "home.labCopy", action: "home.labAction" },
+  { number: "08", title: "home.chemicalsTitle", href: "/chemicals", label: "home.chemicalsLabel", copy: "home.chemicalsCopy", action: "home.chemicalsAction" },
+  { number: "09", title: "home.elementsTitle", href: "/elements", label: "home.elementsLabel", copy: "home.elementsCopy", action: "home.elementsAction" },
+  { number: "10", title: "home.assistantTitle", href: "/assistant", label: "home.assistantLabel", copy: "home.assistantCopy", action: "home.assistantAction" },
 ].filter(({ href }) => ASSISTANT_ENABLED || href !== "/assistant");
 
 export async function generateMetadata() {

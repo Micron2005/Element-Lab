@@ -6,5 +6,7 @@ export default defineConfig({
   test: {
     environment: "node",
     include: ["src/**/*.test.ts"],
+    // The heavy ones take a few seconds, and longer when all run at once.
+    testTimeout: 30_000,
   },
 });

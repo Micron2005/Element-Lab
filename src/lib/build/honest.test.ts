@@ -247,3 +247,33 @@ describe("shapes that were added", () => {
     expect(now.parts[1].mesh.triangles.length).toBe(3);
   });
 });
+
+describe("what gives way first", () => {
+  const bar = (kg: number) => single(newPart("Bar", newStep("bar", "mm", { length: "80", width: "15", height: "5" }), { material: "pla" }), { kg, where: "tip", held: "one", staysOn: false, margin: 2, droop: 20 });
+  it("tells how much it holds and when it sags too far as two limits", () => {
+    const report = testLoad(bar(2), resolveDesign(bar(2)));
+    expect(report.headline.key).toBe("build.load.fail.root");
+    const holds = report.headline.vars!.safe as number;
+    const sags = report.notes.find((note) => note.key === "build.load.note.sagsFirst")!.vars!.safe as number;
+    expect(sags).toBeLessThan(holds);
+    expect(testLoad(bar(sags * 0.99), resolveDesign(bar(sags * 0.99))).verdict).toBe("pass");
+    const near = testLoad(bar(holds * 0.99), resolveDesign(bar(holds * 0.99)));
+    expect(near.headline.key).toBe("build.load.fail.droop");
+  });
+  it("says whether the air was counted", () => {
+    for (const whole of [true, false]) {
+      const design = bottle((item) => { item.tests.spray.whole = whole; });
+      expect(testSpray(design, resolveDesign(design)).notes[0].key).toBe(whole ? "build.spray.note.reach" : "build.spray.note.air");
+    }
+  });
+  it("never offers a change to a sprayer that cannot be made", () => {
+    let seen = 0;
+    for (const fluid of ["plain:water", "plain:oil", "plain:glycerine"]) for (const mode of ["now", "wanted", "best"] as const) for (const distanceM of [0.5, 3, 12]) for (const strandMm of [0.3, 2]) {
+      const design = bottle((item) => Object.assign(item.tests.spray, { fluid, mode, distanceM, strandMm }));
+      const failing = (item: Design) => runTest(item, "make").findings.filter((entry) => entry.level === "fail").length;
+      const before = failing(design);
+      for (const fix of suggestFixes(design, "spray", runTest(design, "spray"))) { seen += 1; expect(failing(fix.design), `${fluid} ${mode} ${distanceM} ${strandMm} ${fix.id}`).toBeLessThanOrEqual(before); }
+    }
+    expect(seen).toBeGreaterThan(0);
+  });
+});

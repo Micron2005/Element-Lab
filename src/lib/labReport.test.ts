@@ -85,6 +85,7 @@ describe("lab report documents", () => {
     expect(pdfSafe("H₂O → 5 μm ≥ 3 ≈ 2 — 25 °C ✓ 日本")).toBe(
       "H2O -> 5 µm >= 3 ~ 2 — 25 °C OK ??",
     );
+    expect(pdfSafe("10⁻¹⁷ m², 4.5×10⁹, Ca²⁺, cm³")).toBe("10^-17 m², 4.5×10^9, Ca^2+, cm³");
     expect(pdfSafe("Q β− and γ, −3")).toBe("Q beta- and gamma, -3");
   });
 

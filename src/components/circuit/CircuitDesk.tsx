@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import { partDef } from "@/lib/circuit/catalog";
-import { cleanCircuit, connect, cut, dropOwn, fromFile, keepOwn, LIMITS, patch, removePart, toFile } from "@/lib/circuit/clean";
+import { cleanCircuit, connect, cut, dropOwn, fromFile, keepOwn, LIMITS, patch, removePart, toFile, withOwn } from "@/lib/circuit/clean";
 import type { Break } from "@/lib/circuit/engine";
 import { emptyCircuit, makePart, newId } from "@/lib/circuit/doc";
 import { makeSay, partNames, showAmount } from "@/lib/circuit/format";
@@ -11,15 +11,21 @@ import { arrange, freeSpot, roomOf } from "@/lib/circuit/layout";
 import { makeCircuit, type Plan } from "@/lib/circuit/make";
 import { starter, STARTERS } from "@/lib/circuit/starters";
 import { CIRCUIT_KEY, CIRCUIT_OPEN_KEY, circuits } from "@/lib/circuit/store";
-import type { Circuit, CircuitPart, Msg, TestId } from "@/lib/circuit/types";
+import type { Circuit, CircuitPart, Msg, OwnPart, TestId } from "@/lib/circuit/types";
+import { takeOver } from "@/lib/handover";
+import { motorsOf } from "@/lib/robot/parts";
 import { asLoaded, hasRoom, takeFix } from "@/lib/circuit/view";
 import { example } from "@/lib/code/examples";
 import { download, fileName } from "@/lib/download";
 import { decodeShare, encodeShare, MAX_ENCODED_LENGTH, readShareHash, type SharePayload } from "@/lib/share";
 import { change, deviceShelf, redo, startHistory, undo, type History, type SaveResult } from "@/lib/shelf";
+import { insideOf, replaced } from "@/lib/replaced";
 import { Choice, Tick } from "../build/fields";
 import { useT } from "../LocaleProvider";
+import { useMeanwhile } from "../useMeanwhile";
 import ShareButton from "../ShareButton";
+import ToRobot from "./ToRobot";
+import BoardDesk from "./board/BoardDesk";
 import CircuitTests from "./CircuitTests";
 import CodePanel from "./CodePanel";
 import CircuitView, { type Chosen } from "./CircuitView";
@@ -75,7 +81,8 @@ export default function CircuitDesk() {
   const [page, setPage] = useState<"start" | "make" | "desk">(circuit.parts.length ? "desk" : "start");
   const [picking, setPicking] = useState(false);
   const [owning, setOwning] = useState<string | null>(null);
-  const [symbols, setSymbols] = useState(false);
+  const [look, setLook] = useState<"real" | "diagram" | "board">("real");
+  const symbols = look === "diagram";
   const [volts, setVolts] = useState(true);
   const [going, setGoing] = useState(true);
   const [slower, setSlower] = useState(1);
@@ -121,6 +128,12 @@ export default function CircuitDesk() {
 
   const latest = useRef({ circuit, saved: saved.circuit, openCircuit });
   useEffect(() => { latest.current = { circuit, saved: saved.circuit, openCircuit }; }, [circuit, saved, openCircuit]);
+  // Another page made a circuit while this one was out of sight.
+  useEffect(() => {
+    const id = takeOver("circuits");
+    const sent = id && id !== latest.current.circuit.id ? circuits.load(deviceShelf(), id) : null;
+    if (sent) latest.current.openCircuit(sent);
+  }, []);
 
   useEffect(() => {
     if (readShareHash(window.location.hash) !== null) window.history.replaceState(null, "", window.location.pathname + window.location.search);
@@ -148,28 +161,36 @@ export default function CircuitDesk() {
   }, [circuit, saved]);
   // Closing the page, or going to another tool, inside that moment must not lose the last change.
   useEffect(() => {
-    const leave = () => { const last = latest.current; if (last.saved !== last.circuit && last.circuit.parts.length) safeSave(last.circuit); };
+    const leave = () => { const last = latest.current; if (last.saved !== last.circuit && last.circuit.parts.length) setSaved({ circuit: last.circuit, how: safeSave(last.circuit) }); };
     window.addEventListener("pagehide", leave);
     return () => {
       window.removeEventListener("pagehide", leave);
       leave();
     };
   }, []);
+  useMeanwhile(circuit.id, (key) => circuits.load(deviceShelf(), key), setTheirs);
 
   const otherVersion = useMemo(() => (theirs && JSON.stringify(theirs) !== JSON.stringify(cleanCircuit(circuit)) ? theirs : null), [theirs, circuit]);
-  const link = useMemo(() => encodeShare({ v: 1, kind: "circuit", circuit }), [circuit]);
-  const share = useCallback((): SharePayload => ({ v: 1, kind: "circuit", circuit }), [circuit]);
+  // The tracks of a board seldom fit in a link. The circuit alone mostly does.
+  const [whole, link] = useMemo(() => { const all = encodeShare({ v: 1, kind: "circuit", circuit }); if (all.length <= MAX_ENCODED_LENGTH || !circuit.boards) return [circuit, all]; const bare = { ...circuit, boards: undefined }; return [bare, encodeShare({ v: 1, kind: "circuit", circuit: bare })]; }, [circuit]);
+  const share = useCallback((): SharePayload => ({ v: 1, kind: "circuit", circuit: whole }), [whole]);
 
-  function add(kind: string) {
-    if (!hasRoom(circuit)) return;
+  function add(kind: string, base = circuit) {
+    if (!hasRoom(base)) return;
     // A board that can run code comes with a first program.
-    const part = makePart(kind, circuit.own, partDef(kind)?.ports ? { options: { by: "code" }, code: example("blink", locale) } : {});
-    edit((now) => {
+    const part = makePart(kind, base.own, partDef(kind)?.ports ? { options: { by: "code" }, code: example("blink", locale, kind) } : {});
+    edit((before) => {
+      const now = { ...before, own: base.own };
       const beside = chosen && "part" in chosen ? now.parts.find((item) => item.id === chosen.part) : now.parts[now.parts.length - 1];
       const near: [number, number] = beside ? [beside.at[0] + roomOf(now, beside)[0] + roomOf(now, part)[0] + 2, beside.at[1]] : [0, 0];
       return { ...now, parts: [...now.parts, { ...part, at: freeSpot({ ...now, parts: [...now.parts, part] }, part, near) }] };
     });
     setChosen({ part: part.id });
+  }
+  function addOwn(own: OwnPart) {
+    const next = withOwn(circuit, own);
+    if (next) add(next.kind, next.circuit);
+    return next !== null;
   }
   function copy(id: string) {
     const from = circuit.parts.find((part) => part.id === id);
@@ -245,7 +266,7 @@ export default function CircuitDesk() {
               <label htmlFor="circuit-name">{t("circuit.name")}</label>
               <input id="circuit-name" className="input" value={circuit.name} maxLength={LIMITS.name} autoComplete="off" onChange={(event) => edit((now) => ({ ...now, name: event.target.value }), "name")} />
             </div>
-            <button type="button" className="button button-primary" aria-expanded={picking} onClick={() => setPicking(!picking)}>{t(picking ? "circuit.add.close" : "circuit.add")}</button>
+            <button type="button" className="button button-primary" aria-expanded={picking} onClick={() => { if (look === "board") setLook("real"); setPicking(!picking); }}>{t(picking ? "circuit.add.close" : "circuit.add")}</button>
             <button type="button" className="button button-secondary" disabled={!history.past.length} onClick={() => setHistory(undo)}>{t("build.undo")}</button>
             <button type="button" className="button button-secondary" disabled={!history.future.length} onClick={() => setHistory(redo)}>{t("build.redo")}</button>
             <span className={`build-saved${saved.how === "saved" ? "" : " is-bad"}`} role="status">{saving ? t("build.saving") : saved.how === "saved" ? t("build.saved") : t(`circuit.save.${saved.how}`)}</span>
@@ -262,32 +283,36 @@ export default function CircuitDesk() {
               onDrop={owning ? () => { edit((now) => dropOwn(now, owning)); setChosen(null); setOwning(null); } : undefined} />
           )}
 
-          <div className={`circuit-layout${picking ? " is-picking" : ""}`}>
-            {picking && <Library circuit={circuit} onAdd={add} onOwn={() => setOwning("")} />}
-            <div className="circuit-middle">
-              <RunBar readings={readings} circuit={circuit} going={going} slower={slower} onGoing={setGoing} onSlower={setSlower} onRestart={() => { restart(); setGoing(true); }} />
-              <TryIt circuit={circuit} names={names} pressed={pressed} onPress={press} onToggle={toggle} edit={edit} />
-              <CircuitView key={circuit.id} circuit={running} names={names} readings={readings} going={going} symbols={symbols} volts={volts} chosen={chosen} onChoose={setChosen} onJoin={join} onDelete={remove} onPress={press} onToggle={toggle}
-                onMove={(id, at) => edit((now) => patch(now, id, (part) => ({ ...part, at: [Math.max(-400, Math.min(400, at[0])), Math.max(-400, Math.min(400, at[1]))] })), `${id}:at`)} />
-              <Broken readings={readings} circuit={circuit} say={say} />
-              <div className="build-row circuit-viewing">
-                <div className="circuit-looks" role="group" aria-label={t("circuit.view.label")}>
-                  <button type="button" className="button button-secondary" aria-pressed={!symbols} onClick={() => setSymbols(false)}>{t("circuit.view.real")}</button>
-                  <button type="button" className="button button-secondary" aria-pressed={symbols} onClick={() => setSymbols(true)}>{t("circuit.view.diagram")}</button>
-                </div>
-                <button type="button" className="button button-secondary" disabled={circuit.parts.length < 2} onClick={() => edit(arrange)}>{t("circuit.view.tidy")}</button>
-                <Tick label={t("circuit.view.volts")} checked={volts} onChange={setVolts} />
-              </div>
-            </div>
-            <PartPanel circuit={circuit} names={names} readings={readings} chosen={chosen} edit={edit} onChoose={setChosen} onJoin={join} onDelete={remove} onCopy={copy} onOwn={setOwning} />
+          <div className="circuit-looks" role="group" aria-label={t("circuit.view.label")}>
+            {(["real", "diagram", "board"] as const).map((id) => <button key={id} type="button" className="button button-secondary" aria-pressed={look === id} onClick={() => { setLook(id); if (id === "board") setPicking(false); }}>{t(`circuit.view.${id}`)}</button>)}
           </div>
-          <CodePanel circuit={circuit} names={names} readings={readings} code={code} going={going} chosen={chosen && "part" in chosen ? chosen.part : null} edit={edit} onGoing={setGoing} onStep={step} onType={type} onClear={clear} />
-          {circuit.parts.length > 0 && <CircuitTests circuit={loaded} programs={code.programs} test={test} onTest={setTest} say={say} edit={edit} onFault={setFault} onShow={(what) => { setChosen(what); document.querySelector(".circuit-view")?.scrollIntoView({ block: "center" }); }} onFix={(fix) => edit((now) => takeFix(now, fix.circuit))} />}
+          {look === "board" ? <BoardDesk key={circuit.id} circuit={circuit} names={names} programs={code.programs} code={code} edit={edit} /> : (
+            <>
+              <div className={`circuit-layout${picking ? " is-picking" : ""}`}>
+                {picking && <Library circuit={circuit} onAdd={(kind) => add(kind)} onAddOwn={addOwn} onOwn={() => setOwning("")} />}
+                <div className="circuit-middle">
+                  <RunBar readings={readings} circuit={circuit} going={going} slower={slower} onGoing={setGoing} onSlower={setSlower} onRestart={() => { restart(); setGoing(true); }} />
+                  <TryIt circuit={circuit} names={names} pressed={pressed} onPress={press} onToggle={toggle} edit={edit} />
+                  <CircuitView key={circuit.id} circuit={running} names={names} readings={readings} going={going} symbols={symbols} volts={volts} chosen={chosen} onChoose={setChosen} onJoin={join} onDelete={remove} onPress={press} onToggle={toggle}
+                    onMove={(id, at) => edit((now) => patch(now, id, (part) => ({ ...part, at: [Math.max(-400, Math.min(400, at[0])), Math.max(-400, Math.min(400, at[1]))] })), `${id}:at`)} />
+                  <Broken readings={readings} circuit={circuit} say={say} />
+                  <div className="build-row circuit-viewing">
+                    <button type="button" className="button button-secondary" disabled={circuit.parts.length < 2} onClick={() => edit(arrange)}>{t("circuit.view.tidy")}</button>
+                    <Tick label={t("circuit.view.volts")} checked={volts} onChange={setVolts} />
+                  </div>
+                </div>
+                <PartPanel circuit={circuit} names={names} readings={readings} chosen={chosen} edit={edit} onChoose={setChosen} onJoin={join} onDelete={remove} onCopy={copy} onOwn={setOwning} />
+              </div>
+              <CodePanel circuit={circuit} names={names} readings={readings} code={code} going={going} chosen={chosen && "part" in chosen ? chosen.part : null} edit={edit} onGoing={setGoing} onStep={step} onType={type} onClear={clear} />
+              {circuit.parts.length > 0 && <CircuitTests circuit={loaded} programs={code.programs} test={test} onTest={setTest} say={say} edit={edit} onFault={setFault} onShow={(what) => { setChosen(what); document.querySelector(".circuit-view")?.scrollIntoView({ block: "center" }); }} onFix={(fix) => edit((now) => takeFix(now, fix.circuit))} />}
+            </>
+          )}
         </>
       )}
 
+      {motorsOf(circuit).length > 0 && <ToRobot circuit={circuit} />}
       <Files circuit={circuit} page={page} onOpen={openCircuit} onNew={() => openCircuit(emptyCircuit(t("circuit.untitled")))} onMake={() => setPage("make")} saved={saved.circuit}>
-        {circuit.parts.length > 0 && <ShareButton build={share} label={t("build.share")} disabledReason={link.length > MAX_ENCODED_LENGTH ? t("build.share.long") : undefined} />}
+        {circuit.parts.length > 0 && <ShareButton build={share} label={t(whole === circuit ? "build.share" : "circuit.share.bare")} disabledReason={link.length > MAX_ENCODED_LENGTH ? t("build.share.long") : undefined} />}
       </Files>
       <p className="build-hint">{t("circuit.safety")}</p>
     </div>
@@ -332,7 +357,7 @@ function Broken({ readings, circuit, say }: { readings: Readings; circuit: Circu
 /** Buttons, switches, knobs and what the sensors sense: everything a person would touch while it runs. */
 function TryIt({ circuit, names, pressed, onPress, onToggle, edit }: { circuit: Circuit; names: Map<string, string>; pressed: ReadonlySet<string>; onPress: (id: string, down: boolean) => void; onToggle: (id: string) => void; edit: Edit }) {
   const { t } = useT();
-  const touch = circuit.parts.filter((part) => ["button", "switch", "tilt", "knob"].includes(part.kind) || partDef(part.kind, circuit.own)?.values.some((item) => item.live && (["ldr", "ntc", "distance", "hall"].includes(part.kind) || item.key === "level")));
+  const touch = circuit.parts.filter((part) => ["button", "switch", "tilt", "knob"].includes(part.kind) || partDef(part.kind, circuit.own)?.values.some((item) => item.live && (["ldr", "ntc", "distance", "hall"].includes(part.kind) || item.key === "level" || item.key === "against")));
   if (!touch.length) return null;
   const holdOn = (part: CircuitPart) => ({
     onPointerDown: (event: PointerEvent<HTMLButtonElement>) => { if (event.button) return; event.currentTarget.setPointerCapture(event.pointerId); onPress(part.id, true); },
@@ -350,7 +375,7 @@ function TryIt({ circuit, names, pressed, onPress, onToggle, edit }: { circuit: 
           const name = names.get(part.id) ?? "";
           if (part.kind === "button") return <button key={part.id} type="button" aria-pressed={pressed.has(part.id)} className={`button circuit-hold ${pressed.has(part.id) ? "button-primary" : "button-secondary"}`} {...holdOn(part)}>{t("circuit.controls.press", { part: name })}</button>;
           if (part.kind === "switch" || part.kind === "tilt") { const on = (part.options.closed ?? part.options.tilted) === "yes"; return <button key={part.id} type="button" className={`button ${on ? "button-primary" : "button-secondary"}`} aria-pressed={on} onClick={() => onToggle(part.id)}>{part.kind === "tilt" ? `${name}: ${t("circuit.option.tilted")}` : t(on ? "circuit.controls.on" : "circuit.controls.off", { part: name })}</button>; }
-          return partDef(part.kind, circuit.own)!.values.filter((item) => item.live).map((item) => <Slider key={`${part.id}${item.key}`} def={item} label={name} value={part.values[item.key]} onChange={(value) => edit((now) => patch(now, part.id, (one) => ({ ...one, values: { ...one.values, [item.key]: value } })), `${part.id}:${item.key}`)} />);
+          return partDef(part.kind, circuit.own)!.values.filter((item) => item.live).map((item) => <Slider key={`${part.id}${item.key}`} def={item} label={item.key === "against" ? `${name}: ${t("circuit.value.against")}` : name} value={part.values[item.key]} onChange={(value) => edit((now) => patch(now, part.id, (one) => ({ ...one, values: { ...one.values, [item.key]: value } })), `${part.id}:${item.key}`)} />);
         })}
       </div>
     </section>
@@ -360,6 +385,7 @@ function TryIt({ circuit, names, pressed, onPress, onToggle, edit }: { circuit: 
 function Files({ circuit, page, onOpen, onNew, onMake, saved, children }: { circuit: Circuit; page: string; onOpen: (circuit: Circuit) => void; onNew: () => void; onMake: () => void; saved: Circuit | null; children: React.ReactNode }) {
   const { t } = useT();
   const [problem, setProblem] = useState(false);
+  const [lost, setLost] = useState<string[]>([]);
   const [sure, setSure] = useState("");
   const [gone, setGone] = useState(0);
   // Read again after each save or delete.
@@ -374,8 +400,10 @@ function Files({ circuit, page, onOpen, onNew, onMake, saved, children }: { circ
   }, [saved, gone]);
   async function upload(file: File | undefined) {
     if (!file) return;
-    const found = file.size > 2_000_000 ? null : fromFile(await file.text().catch(() => ""));
+    const text = file.size > 2_000_000 ? "" : await file.text().catch(() => "");
+    const found = fromFile(text);
     setProblem(!found);
+    setLost(found ? replaced(insideOf(text), found) : []);
     // Always a copy: another tab may hold a newer save of the same one.
     if (found) onOpen({ ...found, id: newId() });
   }
@@ -389,6 +417,7 @@ function Files({ circuit, page, onOpen, onNew, onMake, saved, children }: { circ
         <label className="button button-secondary build-upload"><input type="file" accept=".json,application/json" onChange={(event) => { void upload(event.target.files?.[0]); event.target.value = ""; }} />{t("circuit.files.upload")}</label>
         {children}
       </div>
+      {lost.length > 0 && <p className="build-problem" role="alert">{t("build.files.replaced", { count: lost.length, list: lost.slice(0, 8).join(", ") + (lost.length > 8 ? "…" : "") })}</p>}
       {problem && <p className="build-problem" role="alert">{t("circuit.files.bad")}</p>}
       <h3>{t("circuit.files.mine")}</h3>
       {list.length === 0 ? <p className="build-hint">{t("build.files.none")}</p> : (

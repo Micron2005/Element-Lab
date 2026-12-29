@@ -9,7 +9,7 @@ import {
 } from "./shootTest";
 import { simulate } from "./simulate";
 import type { Conditions, Experiment, Part, RunResult } from "./types";
-import { DEFAULT_LOCALE, tr, type Locale } from "../i18n";
+import { DEFAULT_LOCALE, plain, tr, type Locale } from "../i18n";
 
 export interface TwoPartSetup {
   ratioA: number;
@@ -90,6 +90,8 @@ export function combineAtTip(
   };
   for (const part of normalizedParts(a.parts)) addPart(part, shareA);
   for (const part of normalizedParts(bParts)) addPart(part, shareB);
+  // Both sides meet at the same moment, so nothing went in first. Calcium listed first would read as "added first".
+  combined.sort((left, right) => Number(["cacl2", "caco3"].includes(left.id)) - Number(["cacl2", "caco3"].includes(right.id)));
 
   const rounded = combined.map((part) => ({
     ...part,
@@ -113,8 +115,8 @@ export function combineAtTip(
   };
 }
 
-function viscosityText(viscosityPas: number): string {
-  return String(Number(viscosityPas.toPrecision(3)));
+function viscosityText(viscosityPas: number, locale: Locale): string {
+  return plain(Number(viscosityPas.toPrecision(3)), locale);
 }
 
 function hasFastNetworkFormation(result: RunResult): boolean {
@@ -130,7 +132,7 @@ export function tipOutcome(
   locale: Locale = DEFAULT_LOCALE,
 ): string {
   if (
-    (result.product === "solution" || result.product === "nothing") &&
+    (result.product === "gel" || result.product === "solution" || result.product === "nothing") &&
     result.setSeconds > 0 &&
     hasFastNetworkFormation(result)
   ) {
@@ -203,7 +205,7 @@ function checkCartridgeCore(
   return check(
     null,
     tr(locale, "bench.model.twoPart.staysLiquid", {
-      viscosity: viscosityText(viscosityPas),
+      viscosity: viscosityText(viscosityPas, locale),
     }),
   );
 }
@@ -252,7 +254,7 @@ function twoPartShootCore(
   const result = simulate(experiment, locale);
   const combined = { experiment, result };
   const clogsNozzle = clogsAtTip(result.setSeconds, setup);
-  const predictedShot = shootTest(experiment, result, setup, locale);
+  const predictedShot = shootTest(experiment, result, setup, locale, true);
   const shot = clogsNozzle ? null : predictedShot;
   const volumeMl = predictedShot.jet?.volumeMl;
   const [shareA, shareB] = ratioShares(ratio);

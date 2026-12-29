@@ -1,0 +1,373 @@
+print 5
+#####
+if x
+    pass
+#####
+if x:
+pass
+#####
+if x = 3: pass
+#####
+x = (1, 2
+#####
+x = [1, 2)
+#####
+x = 'abc
+#####
+def f(a, a): pass
+#####
+def f(a=1, b): pass
+#####
+return 5
+#####
+break
+#####
+continue
+#####
+for x in range(3)
+  pass
+#####
+  x = 5
+#####
+if 1:
+    x = 1
+  y = 2
+#####
+x = 5 +
+#####
+x ==
+#####
+1x = 5
+#####
+x = 08
+#####
+x = 0b12
+#####
+else: pass
+#####
+try: pass
+#####
+class: pass
+#####
+def (a): pass
+#####
+def f() pass
+#####
+f(a=1, 2)
+#####
+f(a=1, a=2)
+#####
+x + 1 = 5
+#####
+'a' = 5
+#####
+None = 5
+#####
+True = 1
+#####
+f() = 3
+#####
+[a, b] = 1, 2
+#####
+x += 1 += 2
+#####
+a, b += 1
+#####
+yield 5
+#####
+await x
+#####
+lambda x: x = 5
+#####
+import
+#####
+from x import
+#####
+import a.b as c, d
+#####
+from . import x
+#####
+global x
+#####
+def f():
+    x = 1
+    global x
+#####
+def f():
+    nonlocal x
+#####
+def f():
+    print(x)
+    global x
+#####
+x = 5;
+#####
+x = 5; y = 6
+#####
+if 1: x = 5; y = 6
+#####
+if 1: if 2: x = 3
+#####
+while 1: pass; break
+#####
+x = 1 if 2
+#####
+x = [i for i in 5 if i else 3]
+#####
+del 5
+#####
+del f()
+#####
+del (a, b)
+#####
+del a, b
+#####
+with a as b, c as d: pass
+#####
+with (a as b, c as d): pass
+#####
+assert
+#####
+raise a, b
+#####
+raise a from b
+#####
+try:
+    x
+except A, B:
+    pass
+#####
+try:
+    x
+except (A, B):
+    pass
+#####
+try:
+    x
+finally:
+    y
+else:
+    z
+#####
+x = {1: 2, 3}
+#####
+x = {1, 2: 3}
+#####
+x = {1: 2 for x in y}
+#####
+x = [1,, 2]
+#####
+x = [,]
+#####
+x = (,)
+#####
+x = 5 5
+#####
+x y
+#####
+x = a b
+#####
+x = @
+#####
+x = $
+#####
+x = a ? b : c
+#####
+x++
+#####
+x = a && b
+#####
+x = !a
+#####
+if a { b }
+#####
+"abc" "def"
+#####
+b'a' 'b'
+#####
+f'{a!x}'
+#####
+f'{}'
+#####
+f'{a b}'
+#####
+f'{a'
+#####
+x = '\x1'
+#####
+x = '\u12'
+#####
+x = """abc
+#####
+x = 5 \
+ + 3
+#####
+def f(*, a): pass
+#####
+def f(*): pass
+#####
+def f(**k, a): pass
+#####
+def f(*a, *b): pass
+#####
+class A(B, metaclass=C): pass
+#####
+class A(): x = 5
+#####
+@d
+x = 5
+#####
+@d
+def f(): pass
+#####
+async def f():
+    async with a as b: pass
+#####
+def f():
+    async with a: pass
+#####
+match x:
+    case 1: pass
+#####
+type X = int
+#####
+def f[T](x): pass
+#####
+x: int
+#####
+x: int = 5
+#####
+x = y = z = 1
+#####
+x = yield
+#####
+(x := 5)
+#####
+x := 5
+#####
+f(x := 5)
+#####
+x = 1_0
+#####
+x = 1__0
+#####
+x = 0x
+#####
+x = 1.5.2
+#####
+x = 1e
+#####
+print("a"
+print("b")
+#####
+if 1:
+	x = 1
+        y = 2
+#####
+if 1:
+    x = 1
+	y = 2
+#####
+def f():
+#####
+for i in range(3):
+#####
+elif x: pass
+#####
+if x: pass
+else if y: pass
+#####
+not
+#####
+x = not
+#####
+x is not None
+#####
+x not in y
+#####
+x not y
+#####
+a <> b
+#####
+exec "x"
+#####
+x = `a`
+#####
+f(**a, b)
+#####
+f(*a, b)
+#####
+f(**a, b=1)
+#####
+f(x for x in y)
+#####
+f(x for x in y, 1)
+#####
+x[1:2, 3]
+#####
+x[]
+#####
+x[1:2:3:4]
+#####
+x.5
+#####
+x.class
+#####
+class = 5
+#####
+print = 5
+#####
+def f(): return
+#####
+def f():
+    return 1, 2
+#####
+class A:
+    return 5
+#####
+class A:
+    x = 1
+    def f(self): pass
+#####
+for i, in x: pass
+#####
+for 5 in x: pass
+#####
+for i in 1, 2: pass
+#####
+while x: pass
+else: pass
+#####
+pass pass
+#####
+import a as b.c
+#####
+from a import b, c,
+#####
+from a import (b, c,)
+#####
+from a import *
+#####
+def f():
+    from a import *
+#####
+x = lambda: (yield)
+#####
+x = lambda *a, **k: 1
+#####
+x = -5 ** 2
+#####
+x = 1 < 2 < 3
+#####
+é = 5
+#####
+if (a and
+    b): pass
+#####
+x = 1 # hi
+#####
+#hi
+#####
+x = {}
+  
+y = 2

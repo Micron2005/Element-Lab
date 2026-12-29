@@ -1,5 +1,5 @@
 import { benchById } from "./library";
-import type { Conditions, Experiment } from "./types";
+import type { BenchIngredient, Conditions, Experiment } from "./types";
 
 export const DEFAULT_CONDITIONS: Conditions = {
   tempC: 25,
@@ -18,10 +18,68 @@ export function waterBoilingPointC(pressureKPa: number): number {
   return 1730.63 / (8.07131 - Math.log10(pressureMmHg)) - 233.426;
 }
 
+const amountOf = (experiment: Experiment, ids: readonly string[]) =>
+  experiment.parts.reduce((total, part) => total + (ids.includes(part.id) && part.pct > 0 ? part.pct : 0), 0);
+
+/** pH is about ions in water. A dry powder has none. Latex comes with its own water. */
+export const hasWater = (experiment: Experiment): boolean =>
+  amountOf(experiment, ["water", "acetic-acid", "formic-acid", "latex"]) >= 1;
+
+/** Slaked lime hardly dissolves, so calcium takes water no higher than this. */
+const LIME_WATER_PH = 12.45;
+/** Where acid has eaten all the chalk it can. */
+const CHALK_PH = 6;
+/** Above this chitosan is a powder in the water. */
+const CHITOSAN_PH = 6.5;
+const CHALK_MOL_PER_PCT = 10 / 100.09;
+
+/** How much of the chalk the acid in the mix takes up, 0 to 1. */
+export function chalkDissolved(experiment: Experiment): number {
+  const chalk = amountOf(experiment, ["caco3"]);
+  if (chalk <= 0 || !hasWater(experiment) || balancePH(experiment) >= CHALK_PH) return 0;
+  const phWith = (share: number) => balancePH(experiment, 2 * CHALK_MOL_PER_PCT * chalk * share);
+  if (phWith(1) <= CHALK_PH) return 1;
+  let low = 0;
+  let high = 1;
+  for (let k = 0; k < 40; k += 1) {
+    const middle = (low + high) / 2;
+    if (phWith(middle) < CHALK_PH) low = middle;
+    else high = middle;
+  }
+  return high;
+}
+
 export function effectivePH(experiment: Experiment): number {
-  const species = experiment.parts.flatMap((part) => {
+  if (!hasWater(experiment)) return 7;
+  const chalk = chalkDissolved(experiment);
+  const ph = balancePH(experiment, 2 * CHALK_MOL_PER_PCT * amountOf(experiment, ["caco3"]) * chalk);
+  // Chitosan that stays a powder does not count: only what dissolves takes up acid.
+  if (ph > CHITOSAN_PH && amountOf(experiment, ["chitosan"]) > 0) {
+    return Math.max(CHITOSAN_PH + 0.1, effectivePH({ ...experiment, parts: experiment.parts.filter(({ id }) => id !== "chitosan") }));
+  }
+  if (ph <= LIME_WATER_PH || amountOf(experiment, ["element-ca"]) <= 0) return ph;
+  const others = { ...experiment, parts: experiment.parts.filter(({ id }) => id !== "element-ca") };
+  return Math.max(LIME_WATER_PH, balancePH(others));
+}
+
+/**
+ * Millimoles of acid groups (glutamate, aspartate) and of amines (lysine) in a gram of the proteins that dissolve.
+ * They take up acid and lye, so milk needs far more lemon than water does. All are sold close to neutral.
+ */
+const PROTEIN_GROUPS: Record<string, readonly [acids: number, amines: number]> = { casein: [1.25, 0.55], "soy-protein": [1.3, 0.4], "whey-protein": [1.4, 0.8], gelatin: [1.1, 0.3] };
+type Species = { acidBase: NonNullable<BenchIngredient["acidBase"]>; concentration: number; cations: number };
+const buffers = (id: string, pct: number): Species[] => (PROTEIN_GROUPS[id] ?? []).map((mmol, k) => {
+  const pKa = k ? 10.4 : 4.4;
+  const lost = 1 / (1 + 10 ** (pKa - 7));
+  const concentration = (mmol / 100) * pct;
+  return { acidBase: { molPerPct: mmol / 100, pKas: [pKa], chargeProtonated: k }, concentration, cations: concentration * (lost - k) };
+});
+
+function balancePH(experiment: Experiment, extraCations = 0): number {
+  const species = experiment.parts.flatMap((part): Species[] => {
     const acidBase = benchById[part.id]?.acidBase;
-    if (!acidBase || !Number.isFinite(part.pct) || part.pct <= 0) return [];
+    if (!Number.isFinite(part.pct) || part.pct <= 0) return [];
+    if (!acidBase) return buffers(part.id, part.pct);
     const formulaUnits = acidBase.molPerPct * part.pct;
     return [{
       acidBase,
@@ -31,7 +89,7 @@ export function effectivePH(experiment: Experiment): number {
   });
   if (species.length === 0) return 7;
 
-  const cations = species.reduce((total, item) => total + item.cations, 0);
+  const cations = species.reduce((total, item) => total + item.cations, extraCations);
   const chargeBalance = (ph: number) => {
     const hydrogen = 10 ** -ph;
     const speciesCharge = species.reduce((total, item) => {

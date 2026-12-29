@@ -8,7 +8,7 @@ export type ReactionText = {
 
 export const REACTION_TEXT_ES: Record<Reaction["id"], ReactionText> = {
   "alginate-calcium": { name: "Alginato y calcio", mechanism: "Los iones de calcio forman uniones iónicas de tipo «caja de huevos» entre las cadenas de alginato." },
-  "alginate-fe-zn": { name: "Alginato con hierro o zinc", mechanism: "Los iones de hierro o zinc forman uniones iónicas entre las cadenas de alginato." },
+  "alginate-fe-zn": { name: "Alginato con hierro, zinc o cobre", mechanism: "Los iones de hierro, zinc o cobre forman uniones iónicas entre las cadenas de alginato." },
   "borax-pva": { name: "Slime elástico de bórax y PVA", mechanism: "Los iones borato unen de forma reversible los grupos diol de las cadenas de PVA.", effects: { note: "Los enlaces reversibles de borato pueden autorrepararse después de estirarlos." } },
   transglutaminase: { name: "Reticulación de proteínas con transglutaminasa", mechanism: "La transglutaminasa forma enlaces covalentes isopeptídicos entre cadenas de proteína." },
   "phenol-oxidase": { name: "Reticulación con tirosinasa o lacasa", mechanism: "Los grupos fenol y catecol oxidados forman enlaces adhesivos de quinona." },
@@ -25,6 +25,9 @@ export const REACTION_TEXT_ES: Record<Reaction["id"], ReactionText> = {
   "latex-cure": { name: "Coagulación y vulcanización del látex", mechanism: "El ácido o el calcio coagulan el látex; el azufre caliente forma enlaces cruzados de vulcanización." },
   "protease-digestion": { name: "Digestión por proteasa", mechanism: "Las proteasas cortan cadenas de proteína y también pueden digerir otras enzimas." },
   "sodium-water": { name: "Metal reactivo y agua", mechanism: "El metal reacciona con el agua, libera hidrógeno y calor y deja una base fuerte." },
+  "violent-mix": { name: "Reacción violenta", mechanism: "Una sustancia toma electrones con mucha facilidad y otra los cede, así que se libera mucho calor de golpe." },
+  "acid-curd": { name: "La proteína se corta con ácido", mechanism: "Cerca de pH 4,6 estas cadenas de proteína pierden su carga, dejan de repelerse y se agrupan." },
+  "heat-gel": { name: "La proteína cuaja con calor", mechanism: "El calor despliega las proteínas y las cadenas abiertas se unen entre sí. Al enfriarse no se deshace, como en un huevo cocido." },
   "bicarbonate-bubbles": { name: "Burbujas de ácido y bicarbonato", mechanism: "El ácido y el bicarbonato liberan burbujas de dióxido de carbono." },
   "filler-reinforcement": { name: "Refuerzo con cargas", mechanism: "Las cargas dispersas refuerzan una matriz hasta que predomina la aglomeración; el hierro en polvo puede liberar hidrógeno en medio ácido." },
 };

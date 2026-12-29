@@ -1,9 +1,12 @@
+import type { CoilSpec } from "../board/coil";
+import type { Board } from "../board/types";
+
 /** Text to show later in the reader's language. A value can itself be a message, an amount with a unit, or a part or pin of the design. */
 export interface Msg {
   key: string;
   vars?: Record<string, string | number | Msg | Amount | Ref>;
 }
-export type Unit = "V" | "A" | "Ω" | "W" | "F" | "H" | "Hz" | "Ah" | "°C" | "s" | "h" | "rpm" | "°" | "%" | "lx" | "cm" | "mT" | "N·m" | "×";
+export type Unit = "V" | "A" | "Ω" | "W" | "F" | "H" | "Hz" | "Ah" | "°C" | "s" | "h" | "rpm" | "°" | "%" | "lx" | "cm" | "mT" | "N·m" | "×" | "N" | "m" | "m/s" | "mm" | "g" | "g·cm²" | "N·m/A" | "N/A";
 export interface Amount {
   n: number;
   u: Unit;
@@ -36,7 +39,8 @@ export interface Wire {
   b: string;
 }
 
-export type OwnBehaviour = "none" | "switch" | "driver" | "regulator" | "amplifier" | "sensor";
+export type OwnBehaviour = "none" | "switch" | "driver" | "regulator" | "amplifier" | "sensor"
+  | "turns" | "three" | "steps" | "slides" | "flips" | "voice" | "swings" | "holds" | "servo" | "travels" | "warms";
 /** A part typed in from its data sheet. */
 export interface OwnPart {
   id: string;
@@ -46,6 +50,8 @@ export interface OwnPart {
   /** Name printed beside each pin. The behaviour decides what the first ones are for. */
   pins: string[];
   numbers: Record<string, number>;
+  /** Coils that are drawn on a circuit board: enough to draw them again. */
+  coil?: CoilSpec;
 }
 
 export interface TestSettings {
@@ -61,6 +67,8 @@ export interface Circuit {
   wires: Wire[];
   own: OwnPart[];
   tests: TestSettings;
+  /** The boards it is built on. */
+  boards?: Board[];
 }
 
 export type Blame = "design" | "limit" | "fault";

@@ -19,7 +19,7 @@ export const LESSONS_ES: Record<LessonId, LessonText> = {
   "alginate-fe-zn": {
     what: {
       simple: "Los iones de metal sujetan las cadenas de alga y las atan entre sí, y el líquido se convierte en gel.",
-      standard: "El hierro lleva carga 3+ y el zinc 2+. Los grupos –COO⁻ del alginato son negativos, así que cada ion atrae grupos de más de una cadena y las une.",
+      standard: "El hierro lleva carga 3+; el zinc y el cobre, 2+. Los grupos –COO⁻ del alginato son negativos, así que cada ion atrae grupos de más de una cadena y las une.",
       deeper: "El hierro(III) puede sujetar grupos carboxilato de hasta tres cadenas, y eso da una red más cerrada que con el zinc. El zinc se une con menos fuerza y de forma menos selectiva que el calcio.",
     },
     why: {
@@ -250,6 +250,45 @@ export const LESSONS_ES: Record<LessonId, LessonText> = {
     },
     change: "Cambia el metal por sal de mesa, donde el sodio ya perdió su electrón.",
   },
+  "violent-mix": {
+    what: {
+      simple: "Una de estas sustancias sujeta poco sus electrones y la otra tira fuerte de ellos. Se los pasan tan rápido que todo se calienta muchísimo. Nunca lo hagas de verdad.",
+      standard: "Átomos que ceden electrones con facilidad (metales, hidrógeno, combustibles) se encuentran con otros que los quieren mucho (oxígeno, cloro, flúor, azufre, peróxido). Se forman enlaces más fuertes de golpe y la energía sobrante sale como calor y luz.",
+      deeper: "Es una reacción redox que libera mucha energía. El calor la acelera, y al acelerarse da más calor, así que se dispara. En un gas o un polvo fino llega a todas partes a la vez, y explota.",
+    },
+    why: {
+      simple: "Lo que se forma puede estar caliente, ardiendo, saltando o ser venenoso, todo a la vez.",
+      standard: "El calor hace hervir los líquidos y enciende lo que puede arder. Los gases que se forman ocupan mucho más sitio que antes, así que la mezcla revienta el recipiente.",
+      deeper: "Los profesionales usan campanas, pantallas, frío y cantidades mínimas, y aun así hay accidentes. Esta aplicación no calcula la fuerza de la explosión.",
+    },
+    change: "Quita la sustancia que lo provoca.",
+  },
+  "acid-curd": {
+    what: {
+      simple: "El ácido hace que la proteína de la leche o la soja se junte en grumos blancos y blandos. Así empieza el queso fresco.",
+      standard: "Estas proteínas flotan en el agua porque sus cargas las separan. El ácido añade H⁺ y anula las cargas negativas. Cerca de pH 4,6 ya nada las separa y se agrupan.",
+      deeper: "Cada proteína tiene un pH en el que sus cargas se compensan, su punto isoeléctrico: 4,6 en la caseína y 4,5 en la soja. Más abajo las cadenas quedan positivas, se repelen y se redisuelven poco a poco.",
+    },
+    why: {
+      simple: "Los grumos no se pegan bien entre sí, así que salen cuajos y un líquido aguado, no una pieza sólida.",
+      standard: "A los grumos solo los sujetan fuerzas débiles: zonas grasas y puentes de hidrógeno. Si sacas el agua y los calientas, se unen en una masa más firme.",
+      deeper: "En la leche la caseína forma bolitas con fosfato de calcio dentro. El ácido también lo disuelve, y por eso estos cuajos son más blandos que los hechos con cuajo animal.",
+    },
+    change: "No pongas el ácido.",
+  },
+  "heat-gel": {
+    what: {
+      simple: "El calor abre las proteínas enrolladas, que se enredan y se pegan entre sí. Es lo que hace la clara de huevo en la sartén.",
+      standard: "Las proteínas están plegadas en bolas. A más de unos 70 °C se abren, y partes que estaban escondidas se encuentran con las de otras cadenas y se sujetan.",
+      deeper: "Al abrirse quedan libres grupos de azufre (–SH) y zonas grasas. Los –SH se intercambian con puentes S–S vecinos y forman enlaces covalentes, así que al enfriar no vuelve a ser líquido.",
+    },
+    why: {
+      simple: "La red guarda el agua dentro, y el líquido se vuelve un sólido blando.",
+      standard: "Hace falta bastante proteína, un 8 % o más, para que la red llegue de un lado a otro. Con menos solo se enturbia.",
+      deeper: "Cerca del punto isoeléctrico o con mucha sal el gel es blanco y granuloso; lejos y con poca sal, claro y fino. Este modelo no distingue esos casos.",
+    },
+    change: "No lo calientes.",
+  },
   "bicarbonate-bubbles": {
     what: {
       simple: "El ácido y el bicarbonato intercambian partes y forman gas dióxido de carbono. Eso es la efervescencia.",
@@ -275,6 +314,32 @@ export const LESSONS_ES: Record<LessonId, LessonText> = {
       deeper: "Las partículas se atraen, y la atracción por gramo crece cuanto más pequeñas son. Mantenerlas separadas es lo difícil de cualquier nanocompuesto.",
     },
     change: "Quita el relleno.",
+  },
+  "metal-gas": {
+    what: {
+      simple: "El líquido se come el metal y produce gas hidrógeno. El hidrógeno arde con facilidad.",
+      standard: "El metal da electrones al hidrógeno del líquido. El metal se disuelve como iones y el hidrógeno sale como gas H₂.",
+      deeper: "Zinc en ácido: Zn + 2 H⁺ → Zn²⁺ + H₂. El magnesio hace lo mismo, más rápido. Al aluminio lo protege una fina piel de óxido. Una base fuerte disuelve esa piel: 2 Al + 2 OH⁻ + 6 H₂O → 2 Al(OH)₄⁻ + 3 H₂.",
+    },
+    why: {
+      simple: "El metal se gasta, la mezcla se calienta y el gas puede prenderse.",
+      standard: "El polvo fino tiene una superficie enorme, así que va rápido. Calor e hidrógeno juntos son peligrosos en una botella cerrada, que puede reventar.",
+      deeper: "La facilidad con que un metal suelta electrones marca la rapidez: primero el magnesio, luego el aluminio, el zinc y el hierro. El cobre, la plata y el oro no los sueltan, y los ácidos débiles no los atacan.",
+    },
+    change: "Quita el ácido o la base fuerte.",
+  },
+  "chalk-acid": {
+    what: {
+      simple: "El ácido se come la tiza y produce gas dióxido de carbono. Eso es la efervescencia.",
+      standard: "La tiza es carbonato de calcio. El ácido da H⁺ al carbonato, que se separa en agua y gas dióxido de carbono. El calcio pasa al agua.",
+      deeper: "CaCO₃ + 2 H⁺ → Ca²⁺ + H₂O + CO₂. La tiza casi no se disuelve en agua sola, así que es el ácido el que libera su calcio.",
+    },
+    why: {
+      simple: "La tiza gasta el ácido, así que la mezcla queda menos ácida. El calcio libre puede unir otras cosas.",
+      standard: "Mientras quede tiza, sigue gastando ácido y el pH sube hasta cerca de 6. Los iones de calcio libres pueden unir cadenas de alginato o cuajar el látex.",
+      deeper: "Así se cuaja el alginato de forma pareja en los alimentos: un ácido lento libera el calcio en todas partes a la vez, sin grumos.",
+    },
+    change: "Quita el ácido.",
   },
   "iron-acid": {
     what: {
@@ -400,6 +465,7 @@ export const PRODUCT_LOOKS_ES: Record<ProductStructureId, { name: string; look: 
   "carbon-dioxide": { name: "Dióxido de carbono", look: "El gas de las burbujas. Un carbono entre dos oxígenos, en línea recta." },
   hydrogen: { name: "Gas hidrógeno", look: "Dos átomos de hidrógeno que comparten un par de electrones. Arde con mucha facilidad." },
   "calcium-link": { name: "Enlace de calcio", look: "Un ion de calcio sujeto por grupos –COO⁻ de dos cadenas distintas. El agua también toca el calcio, pero no está dibujada." },
+  "copper-link": { name: "Enlace de cobre", look: "Un ion de cobre sujeto por grupos –COO⁻ de dos cadenas distintas. Dibujado de forma sencilla." },
   "zinc-link": { name: "Enlace de zinc", look: "Un ion de zinc sujeto por grupos –COO⁻ de dos cadenas distintas. Dibujado de forma sencilla." },
   "iron-link": { name: "Enlace de hierro", look: "Un ion de hierro sujeto por grupos –COO⁻ de tres cadenas. Dibujado de forma sencilla." },
   "iron-catechol": { name: "Enlace hierro–catecol", look: "Un hierro sujeto por tres anillos de catecol, con dos oxígenos de cada uno. Es la forma cerca de pH 8." },

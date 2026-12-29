@@ -5,28 +5,15 @@ import {
   CUSTOM_STORAGE,
   parseStoredCustom,
 } from "@/lib/bench/custom";
+import { entries, keepUnread, readKept } from "@/lib/keep";
 import { setCustomIngredients } from "@/lib/bench/library";
 import type { BenchIngredient } from "@/lib/bench/types";
 
 const MAX_CUSTOM_INGREDIENTS = 100;
+export const TOO_MANY = "too-many";
 
 export function loadCustomIngredients(): BenchIngredient[] {
-  let list: BenchIngredient[] = [];
-  try {
-    const stored = localStorage.getItem(CUSTOM_STORAGE);
-    if (stored !== null) {
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(stored);
-      } catch {
-        localStorage.removeItem(CUSTOM_STORAGE);
-        parsed = [];
-      }
-      list = parseStoredCustom(parsed).slice(0, MAX_CUSTOM_INGREDIENTS);
-    }
-  } catch {
-    list = [];
-  }
+  const list = parseStoredCustom(readKept(CUSTOM_STORAGE).value).slice(0, MAX_CUSTOM_INGREDIENTS);
   setCustomIngredients(list);
   return list;
 }
@@ -53,24 +40,28 @@ export function useCustomIngredients(): {
     };
   }, []);
 
-  const persist = useCallback((next: BenchIngredient[]) => {
+  const persist = useCallback((next: BenchIngredient[], from: BenchIngredient[]) => {
+    keepUnread(CUSTOM_STORAGE, entries(), from.length);
     localStorage.setItem(CUSTOM_STORAGE, JSON.stringify(next));
     setCustomIngredients(next);
     setList(next);
   }, []);
 
+  // Another tab may have added some since this page opened, so each change starts from what is kept now.
   function save(ingredient: BenchIngredient) {
+    const list = loadCustomIngredients();
     const existing = list.some((item) => item.id === ingredient.id);
     if (!existing && list.length >= MAX_CUSTOM_INGREDIENTS) {
-      throw new Error("You can save up to 100 custom ingredients.");
+      throw new Error(TOO_MANY);
     }
     const next = existing
       ? list.map((item) => (item.id === ingredient.id ? ingredient : item))
       : [...list, ingredient];
-    persist(next);
+    persist(next, list);
   }
 
   const saveMany = useCallback((ingredients: BenchIngredient[]) => {
+    const list = loadCustomIngredients();
     const next = [...list];
     for (const ingredient of ingredients) {
       const existingIndex = next.findIndex((item) => item.id === ingredient.id);
@@ -80,12 +71,13 @@ export function useCustomIngredients(): {
         next.push(ingredient);
       }
     }
-    persist(next);
+    persist(next, list);
     return next;
-  }, [list, persist]);
+  }, [persist]);
 
   function remove(id: string) {
-    persist(list.filter((ingredient) => ingredient.id !== id));
+    const list = loadCustomIngredients();
+    persist(list.filter((ingredient) => ingredient.id !== id), list);
   }
 
   return { list, ready, save, saveMany, remove };

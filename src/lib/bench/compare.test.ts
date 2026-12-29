@@ -53,7 +53,7 @@ describe("bench run comparison", () => {
       run("Con baño", alginate),
       run("Sin baño", withoutBath),
     ], "es");
-    expect(comparison.why.join(" ")).toContain("pasó de ocurrió a");
+    expect(comparison.why.join(" ")).toContain("Antes: ocurrió. Ahora:");
   });
 
   it("localizes hazard levels in safety comparison values", () => {
@@ -222,5 +222,13 @@ describe("bench run comparison", () => {
     const input = run("A", alginate);
     expect(() => compareRuns([input])).toThrow();
     expect(() => compareRuns([input, input, input, input])).toThrow();
+  });
+
+  it("writes a weak gel with the figures that count, and Spanish with commas", () => {
+    const table = compareRuns([run("A", { ...alginate, parts: [{ id: "gelatin", pct: 5 }, { id: "water", pct: 95 }], conditions: { ...alginate.conditions, forming: "beaker", bathId: undefined, tempC: 5 } }), run("B", { ...alginate, parts: [{ id: "gelatin", pct: 10 }, { id: "water", pct: 90 }], conditions: { ...alginate.conditions, forming: "beaker", bathId: undefined, tempC: 5 } })], "es");
+    const text = JSON.stringify(table);
+    expect(text).not.toMatch(/"0,0 MPa"/);
+    expect(text).toMatch(/0,0\d+ MPa/);
+    expect(text).not.toMatch(/\d\.\d+ (?:MPa|h|min)/);
   });
 });

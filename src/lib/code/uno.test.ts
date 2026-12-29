@@ -23,6 +23,9 @@ const says = async (setup: string, loop = "", top = "", seconds = 0.3, circuit =
 describe("the chip", () => {
   beforeAll(async () => { await build("void setup() {}\nvoid loop() {}"); }, 30_000);
 
+  it("letters beyond plain English arrive whole", async () => {
+    expect(await says('Serial.println("21 °C, señal, 日本");')).toEqual(["21 °C, señal, 日本"]);
+  });
   it("does every instruction as avr8js does", { timeout: 30_000 }, async () => {
     const { program } = await build(example("fade", "en"));
     const make = () => { const words = new Uint16Array(0x4000); new Uint8Array(words.buffer).set(program!.flash); const cpu = new CPU(words, 2048); new AVRTimer(cpu, timer0Config); new AVRIOPort(cpu, portBConfig); return cpu; };

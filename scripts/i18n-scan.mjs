@@ -15,6 +15,7 @@ const OVERLAY_COVERED_DATA_TABLES = new Map([
   ["src/lib/bench/library.ts", new Set(["benchLibrary"])],
   ["src/lib/bench/presets.ts", new Set(["benchPresets"])],
   ["src/lib/ingredients.ts", new Set(["INGREDIENTS", "INGREDIENT_FORMULA_ES"])], // Formula labels: src/lib/bench/displayLabels.test.ts.
+  ["src/lib/nuclides.data.ts", new Set(["NUCLIDE_ROWS"])], // Numbers and units, read by src/lib/nuclides.ts.
   ["src/lib/ghsSpanish.ts", new Set(["GHS_HAZARD_STATEMENTS_ES", "GHS_PICTOGRAMS_ES", "GHS_SIGNAL_WORDS_ES"])], // GHS coverage: src/lib/ghsSpanish.test.ts.
   ["src/lib/glossary.ts", new Set(["GLOSSARY"])],
   ["src/lib/inside/lessons.ts", new Set(["LESSONS_EN", "PRODUCT_LESSONS_EN", "LOOKS_EN", "PRODUCT_LOOKS_EN"])], // Coverage: src/lib/inside/index.test.ts.
@@ -43,6 +44,7 @@ three time two type value vacuum water warning weak weight what happened partial
 
 /** Part names as printed on their data sheets, and words only a developer sees. Matched whole, never word by word. */
 const PHRASES = `
+A4988 (Pololu 1182)
 Energizer E91
 Energizer CR2032
 Omron B3F
@@ -57,8 +59,17 @@ Circuit test failed
 `.trim().split("\n");
 
 const STATIC_ALLOWLIST = new Set(`
+-gerber.zip
+-parts.csv
+-placement.csv
+N·m/A
+A4988 (Pololu 1182)
+A·t
+mN·m/A
 .circuit.json
 .motion.json
+.machine.json
+.robot.json
 ./testWorker.ts
 translateY(px)
 .build.json
@@ -310,8 +321,17 @@ function scanI18n({ root = DEFAULT_ROOT } = {}) {
     !relativePath.startsWith("src/lib/i18n/") &&
     !relativePath.startsWith("src/app/api/") &&
     relativePath !== "src/lib/assistantPrompt.ts" &&
+    // Names of real motors and actuators, as their makers write them.
+    relativePath !== "src/lib/motion/library.ts" &&
     // Arduino code, and words that only the compiler and the chip read. The examples carry both languages themselves.
-    !/^src\/lib\/code\/(?:compile|compiler|elf|examples|link|program|sketch)\.ts$/.test(relativePath),
+    relativePath !== "src/lib/robot/examples.ts" &&
+    !/^src\/lib\/code\/(?:compile|compiler|elf|examples|link|program|sketch)\.ts$/.test(relativePath) &&
+    // Python code, and MicroPython's own words. The page explains each mistake in its own language.
+    !relativePath.startsWith("src/lib/python/") &&
+    // The Arduino code written for a motor. Its comments come in both languages from the same place.
+    relativePath !== "src/lib/circuit/fromMotion.ts" &&
+    // Names from shops and the language of machines.
+    !/^src\/lib\/board\/(footprints|gerber|makers|read|zip)\.ts$/.test(relativePath),
   );
   const sourceFiles = new Map(relativeFiles.map((relativePath) => [relativePath, parseFile(root, relativePath)]));
   const { keys: messageKeys, values: englishValues } = dictionary(root, "src/lib/i18n/en.ts");

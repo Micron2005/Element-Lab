@@ -502,6 +502,7 @@ SHAPES = {
     "new:carbon-dioxide": lambda: from_smiles("O=C=O"),
     "new:hydrogen": lambda: from_smiles("[H][H]"),
     "new:calcium-link": lambda: around_metal("Ca", 2, 2, "*C(=O)[O-]", 0, 2.4),
+    "new:copper-link": lambda: around_metal("Cu", 2, 2, "*C(=O)[O-]", 0, 1.95),
     "new:zinc-link": lambda: around_metal("Zn", 2, 2, "*C(=O)[O-]", 0, 2.05),
     "new:iron-link": lambda: around_metal("Fe", 3, 3, "*C(=O)[O-]", 0, 2.05),
     "new:iron-catechol": lambda: around_metal("Fe", 3, 3, "[O-]c1ccc(*)cc1[O-]", 0, 2.02),

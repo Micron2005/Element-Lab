@@ -47,7 +47,7 @@ describe("immutable molecule graphs", () => {
     const oSingle = cycleBond(o, "a1", "a2");
     const oDouble = cycleBond(oSingle, "a1", "a2");
     expect(bondBetween(oDouble, "a1", "a2")?.order).toBe(2);
-    expect(cycleBond(oDouble, "a1", "a2")).toEqual(oDouble);
+    expect(cycleBond(oDouble, "a1", "a2").bonds).toHaveLength(0);
     expect(bondsUsed(oDouble, "a1")).toBe(ATOMS.O.valence);
   });
 
@@ -71,7 +71,8 @@ describe("immutable molecule graphs", () => {
     expect(formula(KNOWN_MOLECULES.find((molecule) => molecule.id === "water")!.graph)).toBe("H2O");
     expect(formula(KNOWN_MOLECULES.find((molecule) => molecule.id === "carbon-dioxide")!.graph)).toBe("CO2");
     expect(formula(KNOWN_MOLECULES.find((molecule) => molecule.id === "ethanol")!.graph)).toBe("C2H6O");
-    expect(formula(KNOWN_MOLECULES.find((molecule) => molecule.id === "hydrogen-chloride")!.graph)).toBe("ClH");
+    expect(formula(KNOWN_MOLECULES.find((molecule) => molecule.id === "hydrogen-chloride")!.graph)).toBe("HCl");
+    expect(["ammonia", "hydrogen-fluoride", "hydrogen-cyanide", "phosphine"].map((id) => KNOWN_MOLECULES.find((molecule) => molecule.id === id)?.formula)).toEqual(["NH3", "HF", "HCN", "PH3"]);
     expect(prettyFormula("C2H6O")).toBe("C₂H₆O");
   });
 

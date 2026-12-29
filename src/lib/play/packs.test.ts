@@ -47,8 +47,8 @@ describe("quest packs", () => {
 
   it("uses stable content IDs, deduplicates saves, and deletes packs", () => {
     const storage = stubStorage();
-    const first = savePack(contents, new Date("2025-01-01T00:00:00Z"))!;
-    const duplicate = savePack(contents, new Date("2025-01-02T00:00:00Z"))!;
+    const first = savePack(contents, new Date("2025-01-01T00:00:00Z"))!.pack;
+    const duplicate = savePack(contents, new Date("2025-01-02T00:00:00Z"))!.pack;
     expect(first.id).toBe(duplicate.id);
     expect(first.createdAt).toBe(duplicate.createdAt);
     expect(packId({ ...contents, author: "Another teacher" })).not.toBe(first.id);
@@ -60,7 +60,7 @@ describe("quest packs", () => {
 
   it("loads valid saved packs and ignores malformed entries", () => {
     const storage = stubStorage();
-    const pack = savePack(contents)!;
+    const pack = savePack(contents)!.pack;
     storage.setItem(PACKS_KEY, JSON.stringify([pack, { ...pack, id: "wrong" }, null]));
     expect(loadPacks()).toEqual([pack]);
   });
@@ -68,7 +68,7 @@ describe("quest packs", () => {
   it("still opens packs saved with a grade level, under the same id", () => {
     const storage = stubStorage();
     const old = { ...contents, level: "middle" as const };
-    const saved = savePack(old)!;
+    const saved = savePack(old)!.pack;
     expect(saved.id).not.toBe(packId(contents));
     storage.setItem(PACKS_KEY, JSON.stringify([saved]));
     expect(loadPacks()).toEqual([saved]);

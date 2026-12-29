@@ -11,6 +11,8 @@ type ChemicalRecord = {
   pictograms: string[];
   hazardStatements: string[];
   classificationNotes: string[];
+  /** False when the safety data could not be fetched. That is not the same as there being none. */
+  hazardsKnown: boolean;
 };
 
 const PICTOGRAM_NAMES: Record<string, string> = {
@@ -24,6 +26,22 @@ const PICTOGRAM_NAMES: Record<string, string> = {
   GHS08: "Health hazard",
   GHS09: "Environment",
 };
+
+/** The same hazard often comes from several sources. One line for each code is enough, and "not classified" only counts when there is nothing else. */
+function pickHazards(statements: string[]): string[] {
+  const best = new Map<string, string>();
+  const other: string[] = [];
+  for (const line of statements) {
+    const code = line.match(/^(H\d{3}(?:\s*\+\s*H\d{3})*)/i)?.[1]?.toUpperCase().replace(/\s+/g, "");
+    if (!code) { if (!other.includes(line)) other.push(line); continue; }
+    // The longest of them says the most, and the "(99.8%)" sort tells where it comes from.
+    const now = best.get(code);
+    if (!now || line.replace(/\s*\([^)]*\)/, "").length > now.replace(/\s*\([^)]*\)/, "").length) best.set(code, line);
+  }
+  const real = [...best.values()];
+  const list = [...real, ...other.filter((line) => !real.length || !/^not classified$/i.test(line.trim()))];
+  return list.slice(0, 40);
+}
 
 async function fetchJson(url: string): Promise<Response> {
   return fetch(url, { signal: AbortSignal.timeout(10_000), headers: { accept: "application/json" } });
@@ -94,7 +112,7 @@ function collectGhs(data: unknown) {
   return {
     signalWord,
     pictograms: [...pictograms],
-    hazardStatements: [...new Set(statements)].slice(0, 15),
+    hazardStatements: pickHazards(statements),
     classificationNotes: [...new Set(notes)].slice(0, 8),
   };
 }
@@ -115,23 +133,23 @@ export async function GET(request: Request) {
     const propertiesUrl = `https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/cid/${encodeURIComponent(String(cid))}/property/Title,IUPACName,MolecularFormula,MolecularWeight,ConnectivitySMILES,XLogP/JSON`;
     const [propertiesResponse, ghsResponse] = await Promise.all([
       fetchJson(propertiesUrl),
-      fetchJson(`https://pubchem.ncbi.nlm.nih.gov/rest/pug_view/data/compound/${encodeURIComponent(String(cid))}/JSON?heading=GHS+Classification`),
+      fetchJson(`https://pubchem.ncbi.nlm.nih.gov/rest/pug_view/data/compound/${encodeURIComponent(String(cid))}/JSON?heading=GHS+Classification`).then(async (response) => (response.ok ? { data: await response.json() as unknown } : response.status === 404 ? { data: null } : null)).catch(() => null),
     ]);
     if (!propertiesResponse.ok) return Response.json({ error: "PubChem properties were unavailable." }, { status: 502 });
     const propertyData = await propertiesResponse.json() as { PropertyTable?: { Properties?: JsonObject[] } };
     const property = propertyData.PropertyTable?.Properties?.[0];
     if (!property) return Response.json({ error: "PubChem returned no compound properties." }, { status: 502 });
-    const ghsData = ghsResponse.ok ? await ghsResponse.json() : null;
-    const ghs = collectGhs(ghsData);
+    const ghs = collectGhs(ghsResponse?.data ?? null);
     const record: ChemicalRecord = {
       cid,
       name: String(property.Title ?? query),
-      iupacName: String(property.IUPACName ?? "Not listed"),
-      formula: String(property.MolecularFormula ?? "Not listed"),
-      molecularWeight: String(property.MolecularWeight ?? "Not listed"),
-      smiles: String(property.ConnectivitySMILES ?? "Not listed"),
+      iupacName: String(property.IUPACName ?? ""),
+      formula: String(property.MolecularFormula ?? ""),
+      molecularWeight: String(property.MolecularWeight ?? ""),
+      smiles: String(property.ConnectivitySMILES ?? ""),
       xlogp: typeof property.XLogP === "number" ? property.XLogP : null,
       ...ghs,
+      hazardsKnown: ghsResponse !== null,
     };
     return Response.json(record);
   } catch (error) {

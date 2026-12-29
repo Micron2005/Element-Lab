@@ -1,6 +1,6 @@
 import { fmtTime, hazardWord } from "../formula";
-import { DEFAULT_LOCALE, tr, type Locale, type MessageKey } from "../i18n";
-import { effectivePH } from "./conditions";
+import { DEFAULT_LOCALE, fixed, plain, tr, type Locale, type MessageKey } from "../i18n";
+import { effectivePH, hasWater } from "./conditions";
 import { localizeBenchIngredient, benchById } from "./library";
 import { localizeReactionEvent } from "./reactions";
 import { BENCH_REACTION_STATUS_LABEL_KEYS } from "./displayLabels";
@@ -61,20 +61,21 @@ export function reactionStatusLabel(
     : tr(locale, BENCH_REACTION_STATUS_LABEL_KEYS[status]);
 }
 
-function formatPct(value: number): string {
-  return `${Number.isInteger(value) ? value : Number(value.toFixed(1))}%`;
+function formatPct(value: number, locale: Locale): string {
+  return `${plain(Number(value.toFixed(1)), locale)}%`;
 }
 
-function formatMPa(value: number): string {
-  return value >= 100 ? Math.round(value).toString() : value.toFixed(1);
+function formatMPa(value: number, locale: Locale): string {
+  // A gel holds a few thousandths of a MPa, and that is not nothing.
+  return value >= 100 ? Math.round(value).toString() : value > 0 && value < 1 ? plain(Number(value.toPrecision(2)), locale) : fixed(value, 1, locale);
 }
 
-function formatToughness(value: number): string {
-  return Number(value.toPrecision(2)).toString();
+function formatToughness(value: number, locale: Locale): string {
+  return plain(Number(value.toPrecision(2)), locale);
 }
 
-function formatCost(value: number): string {
-  return value < 10 && value > -10 ? value.toFixed(2) : Math.round(value).toString();
+function formatCost(value: number, locale: Locale): string {
+  return value < 10 && value > -10 ? fixed(value, 2, locale) : Math.round(value).toString();
 }
 
 function formatTime(seconds: number, locale: Locale): string {
@@ -101,15 +102,15 @@ function conditionValues(input: CompareInput, locale: Locale): string[] {
       ? "bench.model.compare.atmosphere.vacuum"
       : "bench.model.compare.atmosphere.nitrogen";
   return [
-    `${conditions.tempC} °C`,
-    `${conditions.pressureKPa} kPa`,
+    `${plain(conditions.tempC, locale)} °C`,
+    `${plain(conditions.pressureKPa, locale)} kPa`,
     tr(locale, atmosphereKey),
     `${conditions.humidityPct}%`,
-    `${conditions.mixRpm} rpm × ${conditions.mixMinutes} min`,
-    `${conditions.cureMinutes} min`,
+    `${conditions.mixRpm} rpm × ${plain(conditions.mixMinutes, locale)} min`,
+    `${plain(conditions.cureMinutes, locale)} min`,
     tr(locale, FORMING_KEYS[conditions.forming]),
     bath,
-    effectivePH(input.experiment).toFixed(1),
+    hasWater(input.experiment) ? fixed(effectivePH(input.experiment), 1, locale) : tr(locale, "bench.ph.dry"),
   ];
 }
 
@@ -125,8 +126,8 @@ function bestIndex(
   return matches.length === 1 ? matches[0] : null;
 }
 
-function signed(value: number, decimals: number): string {
-  const formatted = value.toFixed(decimals);
+function signed(value: number, decimals: number, locale: Locale): string {
+  const formatted = fixed(value, decimals, locale);
   return value > 0 ? `+${formatted}` : formatted;
 }
 
@@ -141,7 +142,7 @@ function makeMeasures(runs: CompareInput[], locale: Locale): Comparison["measure
     values: string[],
     best: number | null = null,
     numbers?: number[],
-    delta: (value: number) => string = (value) => signed(value, 1),
+    delta: (value: number) => string = (value) => signed(value, 1, locale),
     requireSolid = false,
   ): Comparison["measures"][number] => ({
     label,
@@ -159,48 +160,48 @@ function makeMeasures(runs: CompareInput[], locale: Locale): Comparison["measure
     metric(tr(locale, "bench.model.compare.measure.product"), results.map(({ productLabel }) => productLabel)),
     metric(
       tr(locale, "bench.model.compare.measure.strength"),
-      results.map((result) => isNotSolid(result.product) ? tr(locale, "bench.model.compare.notSolid") : `${formatMPa(result.tensileMPa)} MPa`),
+      results.map((result) => isNotSolid(result.product) ? tr(locale, "bench.model.compare.notSolid") : `${formatMPa(result.tensileMPa, locale)} MPa`),
       bestAmongSolids(results.map(({ tensileMPa }) => tensileMPa), "higher"),
       results.map(({ tensileMPa }) => tensileMPa),
-      (value) => `${signed(value, 1)} MPa`,
+      (value) => (value !== 0 && Math.abs(value) < 1 ? `${value < 0 ? "−" : "+"}${formatMPa(Math.abs(value), locale)} MPa` : `${signed(value, 1, locale)} MPa`),
       true,
     ),
     metric(
       tr(locale, "bench.model.compare.measure.stretch"),
-      results.map((result) => isNotSolid(result.product) ? tr(locale, "bench.model.compare.notSolid") : `${Number(result.elongationPct.toFixed(1))}%`),
+      results.map((result) => isNotSolid(result.product) ? tr(locale, "bench.model.compare.notSolid") : `${plain(Number(result.elongationPct.toFixed(1)), locale)}%`),
       bestAmongSolids(results.map(({ elongationPct }) => elongationPct), "higher"),
       results.map(({ elongationPct }) => elongationPct),
-      (value) => `${signed(value, 1)}%`,
+      (value) => `${signed(value, 1, locale)}%`,
       true,
     ),
     metric(
       tr(locale, "bench.model.compare.measure.toughness"),
-      results.map((result) => isNotSolid(result.product) ? tr(locale, "bench.model.compare.notSolid") : `${formatToughness(result.toughnessMJm3)} MJ/m³`),
+      results.map((result) => isNotSolid(result.product) ? tr(locale, "bench.model.compare.notSolid") : `${formatToughness(result.toughnessMJm3, locale)} MJ/m³`),
       bestAmongSolids(results.map(({ toughnessMJm3 }) => toughnessMJm3), "higher"),
       results.map(({ toughnessMJm3 }) => toughnessMJm3),
-      (value) => `${signed(value, 2)} MJ/m³`,
+      (value) => `${signed(value, 2, locale)} MJ/m³`,
       true,
     ),
     metric(
       tr(locale, "bench.model.compare.measure.stickiness"),
-      results.map(({ tack }) => `${tack.toFixed(1)}/10`),
+      results.map(({ tack }) => `${fixed(tack, 1, locale)}/10`),
       null,
       results.map(({ tack }) => tack),
-      (value) => `${signed(value, 1)}/10`,
+      (value) => `${signed(value, 1, locale)}/10`,
     ),
     metric(
       tr(locale, "bench.model.compare.measure.setTime"),
       results.map(({ setSeconds }) => formatTime(setSeconds, locale)),
       null,
       results.map(({ setSeconds }) => setSeconds),
-      (value) => `${value < 0 ? "−" : "+"}${fmtTime(Math.abs(value))}`,
+      (value) => `${value < 0 ? "−" : "+"}${fmtTime(Math.abs(value), locale)}`,
     ),
     metric(
       tr(locale, "bench.model.compare.measure.cost"),
-      results.map(({ costPerKg }) => `$${formatCost(costPerKg)}/kg`),
+      results.map(({ costPerKg }) => `$${formatCost(costPerKg, locale)}/kg`),
       bestAmongSolids(results.map(({ costPerKg }) => costPerKg), "lower"),
       results.map(({ costPerKg }) => costPerKg),
-      (value) => `${value > 0 ? "+" : value < 0 ? "−" : ""}$${formatCost(Math.abs(value))}/kg`,
+      (value) => `${value > 0 ? "+" : value < 0 ? "−" : ""}$${formatCost(Math.abs(value), locale)}/kg`,
     ),
     metric(
       tr(locale, "bench.model.compare.measure.safety"),
@@ -214,15 +215,15 @@ function makeMeasures(runs: CompareInput[], locale: Locale): Comparison["measure
       bestAmongSolids(results.map(maxHazard), "lower"),
       results.map(maxHazard),
       (value) => Math.abs(value) === 1
-        ? tr(locale, "bench.model.compare.hazardLevel", { value: signed(value, 0) })
-        : tr(locale, "bench.model.compare.hazardLevelPlural", { value: signed(value, 0) }),
+        ? tr(locale, "bench.model.compare.hazardLevel", { value: signed(value, 0, locale) })
+        : tr(locale, "bench.model.compare.hazardLevelPlural", { value: signed(value, 0, locale) }),
     ),
     metric(
       tr(locale, "bench.model.compare.measure.confidence"),
       results.map(({ confidence }) => `${Math.round(confidence * 100)}%`),
       bestAmongSolids(results.map(({ confidence }) => confidence), "higher"),
       results.map(({ confidence }) => confidence * 100),
-      (value) => tr(locale, "bench.model.compare.percentagePoints", { value: signed(value, 1) }),
+      (value) => tr(locale, "bench.model.compare.percentagePoints", { value: signed(value, 1, locale) }),
     ),
   ];
 }
@@ -307,17 +308,17 @@ function makeWhy(
       const after = ingredientMaps[index].get(ingredient.id) ?? null;
       if (before === after) continue;
       if (before === null && after !== null) {
-        why.push(tr(locale, "bench.model.compare.whyAdds", { run: label, ingredient: ingredient.name, amount: formatPct(after) }));
+        why.push(tr(locale, "bench.model.compare.whyAdds", { run: label, ingredient: ingredient.name, amount: formatPct(after, locale) }));
       } else if (before !== null && after === null) {
-        why.push(tr(locale, "bench.model.compare.whyRemoves", { run: label, ingredient: ingredient.name, amount: formatPct(before) }));
+        why.push(tr(locale, "bench.model.compare.whyRemoves", { run: label, ingredient: ingredient.name, amount: formatPct(before, locale) }));
       } else if (before !== null && after !== null && Math.abs(after - before) >= 1) {
         why.push(
           tr(locale, "bench.model.compare.whyUses", {
             run: label,
             direction: tr(locale, after < before ? "bench.model.compare.direction.less" : "bench.model.compare.direction.more"),
             ingredient: ingredient.name,
-            before: formatPct(before),
-            after: formatPct(after),
+            before: formatPct(before, locale),
+            after: formatPct(after, locale),
           }),
         );
       }
@@ -353,12 +354,12 @@ function makeWhy(
       const before = measure.values[0];
       const after = measure.values[index];
       const render = (value: number) => {
-        if (measure.label === tr(locale, "bench.model.compare.measure.strength")) return `${formatMPa(value)}${measure.unit}`;
-        if (measure.label === tr(locale, "bench.model.compare.measure.stretch")) return `${Number(value.toFixed(1))}${measure.unit}`;
-        if (measure.label === tr(locale, "bench.model.compare.measure.toughness")) return `${formatToughness(value)}${measure.unit}`;
-        if (measure.label === tr(locale, "bench.model.compare.measure.stickiness")) return `${value.toFixed(1)}${measure.unit}`;
+        if (measure.label === tr(locale, "bench.model.compare.measure.strength")) return `${formatMPa(value, locale)}${measure.unit}`;
+        if (measure.label === tr(locale, "bench.model.compare.measure.stretch")) return `${plain(Number(value.toFixed(1)), locale)}${measure.unit}`;
+        if (measure.label === tr(locale, "bench.model.compare.measure.toughness")) return `${formatToughness(value, locale)}${measure.unit}`;
+        if (measure.label === tr(locale, "bench.model.compare.measure.stickiness")) return `${fixed(value, 1, locale)}${measure.unit}`;
         if (measure.label === tr(locale, "bench.model.compare.measure.setTime")) return formatTime(value, locale);
-        if (measure.label === tr(locale, "bench.model.compare.measure.cost")) return `$${formatCost(value)}/kg`;
+        if (measure.label === tr(locale, "bench.model.compare.measure.cost")) return `$${formatCost(value, locale)}/kg`;
         if (measure.label === tr(locale, "bench.model.compare.measure.safetyShort")) return `${formatHazard(value, locale)}${measure.unit}`;
         return `${Math.round(value)}${measure.unit}`;
       };

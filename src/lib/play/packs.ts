@@ -1,3 +1,4 @@
+import { entries, keepUnread } from "../keep";
 import { benchLibrary } from "../bench/library";
 import { REACTIONS } from "../bench/reactions";
 import type { Hazard, Product } from "../bench/types";
@@ -211,29 +212,35 @@ export function loadPacks(rawValue?: string): QuestPack[] {
   }
 }
 
-export function savePack(raw: PackContents, now = new Date()): QuestPack | null {
+/** The pack as it was saved, or why it was not. */
+export type PackSaved = { pack: QuestPack; saved: "saved" | "limit" | "full" };
+export function savePack(raw: PackContents, now = new Date()): PackSaved | null {
   const contents = sanitizePackContents(raw);
   if (!contents) return null;
   const id = hashContent(contents.pack);
   const packs = loadPacks();
   const existing = packs.find((pack) => pack.id === id);
-  if (existing) return existing;
+  if (existing) return { pack: existing, saved: "saved" };
   const pack: QuestPack = { id, ...contents.pack, createdAt: now.toISOString() };
-  const next = [pack, ...packs].slice(0, MAX_PACKS);
+  // The oldest one is somebody's work too, so it is not pushed out.
+  if (packs.length >= MAX_PACKS) return { pack, saved: "limit" };
   if (typeof window !== "undefined") {
+    keepUnread(PACKS_KEY, entries(), packs.length);
     try {
-      window.localStorage.setItem(PACKS_KEY, JSON.stringify(next));
+      window.localStorage.setItem(PACKS_KEY, JSON.stringify([pack, ...packs]));
     } catch {
-      return pack;
+      return { pack, saved: "full" };
     }
     window.dispatchEvent?.(new Event(PACKS_CHANGE_EVENT));
   }
-  return pack;
+  return { pack, saved: "saved" };
 }
 
 export function deletePack(id: string): QuestPack[] {
-  const next = loadPacks().filter((pack) => pack.id !== id);
+  const all = loadPacks();
+  const next = all.filter((pack) => pack.id !== id);
   if (typeof window !== "undefined") {
+    keepUnread(PACKS_KEY, entries(), all.length);
     try {
       window.localStorage.setItem(PACKS_KEY, JSON.stringify(next));
     } catch {

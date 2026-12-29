@@ -127,8 +127,13 @@ describe("predictions", () => {
     "latex-vulcanized": mix({ latex: 95, sulfur: 5 }, { forming: "heat-cure", tempC: 150, cureMinutes: 30 }),
     "protease-digestion": mix({ gelatin: 10, papain: 1, water: 89 }, { tempC: 50 }),
     "sodium-water": mix({ "element-k": 5, water: 95 }),
+    "violent-mix": mix({ "element-al": 20, "element-br": 80 }),
+    "acid-curd": mix({ casein: 3, "acetic-acid": 10, water: 87 }),
+    "heat-gel": mix({ "whey-protein": 12, water: 88 }, { tempC: 80, cureMinutes: 30 }),
     "bicarbonate-bubbles": mix({ "sodium-bicarbonate": 5, "citric-acid": 5, water: 90 }),
     "filler-reinforcement": mix({ pva: 10, silica: 0.5, water: 89.5 }, { forming: "cast-film" }),
+    "metal-gas": mix({ "element-zn": 5, "citric-acid": 5, water: 90 }),
+    "chalk-acid": mix({ caco3: 5, "citric-acid": 5, water: 90 }),
     "iron-acid": mix({ "iron-powder": 5, "acetic-acid": 10, water: 85 }),
   };
 
@@ -140,6 +145,14 @@ describe("predictions", () => {
     expect(view(next as Experiment).happened.map((item) => item.lessonId)).not.toContain(lessonId);
     const total = (value: Experiment) => value.parts.reduce((sum, { pct }) => sum + pct, 0);
     if (experiment.parts.some(({ id }) => id === "water")) expect(total(next as Experiment)).toBeCloseTo(total(experiment));
+  });
+
+  it("teaches only what happened in this mix", () => {
+    const cold = view(mix({ latex: 95, sulfur: 3, cacl2: 2 }));
+    expect(cold.happened.map((item) => item.lessonId)).toEqual(["latex-cure"]);
+    expect(cold.items.some(({ key }) => key === "new:sulfur-bridge")).toBe(false);
+    const dopamine = view(mix({ dopamine: 5, hrp: 0.5, "hydrogen-peroxide": 0.5, water: 94 }));
+    expect(dopamine.items.some(({ key }) => key === "new:dityrosine")).toBe(false);
   });
 
   it("answers with what the model says about the changed mix", () => {

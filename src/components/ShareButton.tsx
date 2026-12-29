@@ -16,6 +16,7 @@ export default function ShareButton({
   const { t } = useT();
   const [link, setLink] = useState("");
   const [copied, setCopied] = useState(false);
+  const [long, setLong] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const timerRef = useRef<number | null>(null);
 
@@ -45,6 +46,8 @@ export default function ShareButton({
       `${window.location.pathname}${window.location.search}`,
       build(),
     );
+    setLong(url === null);
+    if (url === null) return;
 
     if (typeof navigator.share === "function") {
       try {
@@ -84,6 +87,7 @@ export default function ShareButton({
       >
         {disabledReason ?? label}
       </button>
+      {long && <span className="share-status" role="alert">{t("share.tooLong")}</span>}
       {copied && <span className="share-status" aria-live="polite">{t("share.linkCopied")}</span>}
       {link && (
         <input

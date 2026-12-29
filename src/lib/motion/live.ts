@@ -1,29 +1,35 @@
-import type { Change, Design, Kind, Report, Test } from "./types";
+import type { Change, Design, Report, Test, With } from "./types";
 import type { Ask, Reply } from "./worker";
 
 export interface Tester {
   test: (design: Design, test: Test) => void;
-  make: (design: Design, kind: Kind, volts: number) => void;
+  make: (design: Design, how: With, volts: number) => void;
   stop: () => void;
 }
-/** Works everything out beside the page, so the page never stops. Answers to older questions are dropped. */
-export function startTester(on: { report: (design: Design, test: Test, report: Report) => void; changes: (design: Design, test: Test, changes: Change[]) => void; made: (design: Design) => void; fault: (why: string) => void }): Tester {
-  const worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
+/** Works everything out beside the page, so the page never stops. Answers to older questions are dropped. Looking for a size takes long, so that has a worker of its own and tests go on meanwhile. */
+export function startTester(on: { report: (design: Design, test: Test, report: Report) => void; changes: (design: Design, test: Test, changes: Change[]) => void; made: (design: Design, asked: Design) => void; fault: (why: string) => void }): Tester {
+  const start = () => {
+    const made = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
+    made.onerror = (event) => { event.preventDefault(); on.fault(event.message || "worker"); };
+    return made;
+  };
+  const worker = start();
+  let maker: Worker | null = null;
   let id = 0;
-  let asked: Ask | null = null;
-  const send = (ask: Ask) => { asked = ask; worker.postMessage(ask); };
+  let asked: Extract<Ask, { do: "test" }> | null = null;
   worker.onmessage = ({ data }: MessageEvent<Reply>) => {
     if (!asked || data.id !== asked.id) return;
-    if ("made" in data) on.made(data.made);
-    else if (asked.do === "test") {
-      if ("report" in data) on.report(asked.design, asked.test, data.report);
-      else on.changes(asked.design, asked.test, data.changes);
-    }
+    if ("report" in data) on.report(asked.design, asked.test, data.report);
+    else if ("changes" in data) on.changes(asked.design, asked.test, data.changes);
   };
-  worker.onerror = (event) => { event.preventDefault(); on.fault(event.message || "worker"); };
   return {
-    test: (design, test) => send({ id: (id += 1), do: "test", design, test }),
-    make: (design, kind, volts) => send({ id: (id += 1), do: "make", design, kind, volts }),
-    stop: () => worker.terminate(),
+    test: (design, test) => { asked = { id: (id += 1), do: "test", design, test }; worker.postMessage(asked); },
+    make: (design, how, volts) => {
+      maker?.terminate();
+      const own = (maker = start());
+      own.onmessage = ({ data }: MessageEvent<Reply>) => { own.terminate(); if (maker === own) maker = null; if ("made" in data) on.made(data.made, design); };
+      own.postMessage({ id: 0, do: "make", design, how, volts } satisfies Ask);
+    },
+    stop: () => { worker.terminate(); maker?.terminate(); },
   };
 }

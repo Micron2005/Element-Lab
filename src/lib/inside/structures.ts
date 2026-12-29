@@ -38,7 +38,7 @@ export interface Structure {
 
 /** New things a reaction makes, shown beside the ingredients. */
 export type ProductStructureId =
-  | "carbon-dioxide" | "hydrogen" | "calcium-link" | "zinc-link" | "iron-link" | "iron-catechol"
+  | "carbon-dioxide" | "hydrogen" | "calcium-link" | "zinc-link" | "copper-link" | "iron-link" | "iron-catechol"
   | "borate-link" | "isopeptide" | "quinone" | "dityrosine" | "imine-bridge"
   | "cyanoacrylate-chain" | "urea-link" | "sulfur-bridge";
 

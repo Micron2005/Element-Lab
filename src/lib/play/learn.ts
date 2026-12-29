@@ -1,7 +1,9 @@
 import { fmtTime } from "../formula";
-import { benchById } from "../bench/library";
+import { hasWater } from "../bench/conditions";
+import { benchById, localizeBenchIngredient } from "../bench/library";
 import type { Experiment, Product, RunResult } from "../bench/types";
 import { analyzeNucleus, localizeElementName } from "../nuclear";
+import { nuclide } from "../nuclides";
 import { decayChain, neutronHit, type NuclearStepKind } from "../nuclearScene";
 import { localizeMolecule, prettyFormula, type KnownMolecule, type MoleculeId } from "./molecule";
 import { localizeQuest, type AtomQuest, type MixQuest } from "./quests";
@@ -432,7 +434,7 @@ export function moleculeCard(
 function mixRunDetails(experiment: Experiment, result: RunResult, locale: Locale, includeMechanisms: boolean): string {
   const ingredients = experiment.parts
     .filter((part) => part.pct > 0)
-    .map((part) => `${benchById[part.id]?.name ?? part.id} ${formatNumber(part.pct, locale, 1)}%`)
+    .map((part) => `${benchById[part.id] ? localizeBenchIngredient(benchById[part.id], locale).name : part.id} ${formatNumber(part.pct, locale, 1)}%`)
     .join(", ");
   const events = includeMechanisms
     ? result.events
@@ -457,7 +459,7 @@ function mixRunDetails(experiment: Experiment, result: RunResult, locale: Locale
         ? events
         : [tr(locale, "play.learn.mix.noEvents")]
       : []),
-    tr(locale, "play.learn.mix.ph", { value: formatNumber(result.effectivePH, locale, 1) }),
+    hasWater(experiment) ? tr(locale, "play.learn.mix.ph", { value: formatNumber(result.effectivePH, locale, 1) }) : `${tr(locale, "bench.ph.dry")}.`,
     result.setSeconds > 0
       ? tr(locale, "play.learn.mix.setTime", { time: fmtTime(result.setSeconds, locale) })
       : tr(locale, "play.learn.mix.notSet"),
@@ -512,8 +514,8 @@ export function mixCard(
   );
 }
 
-function nucleusCaveat(quest: AtomQuest, locale: Locale): string {
-  return quest.id === "atom-new-element"
+function nucleusCaveat(z: number, n: number, locale: Locale): string {
+  return z > 0 && n >= 0 && !nuclide(z, n)
     ? tr(locale, "play.learn.nucleus.caveat.prediction")
     : tr(locale, "play.learn.nucleus.caveat.measurement");
 }
@@ -526,7 +528,7 @@ function nucleusRunDetails(
 ): string {
   if (!Number.isInteger(z) || !Number.isFinite(z) || z <= 0 ||
       !Number.isInteger(n) || !Number.isFinite(n) || n < 0) {
-    return tr(locale, "play.learn.nucleus.invalid", { caveat: nucleusCaveat(quest, locale) });
+    return tr(locale, "play.learn.nucleus.invalid", { caveat: nucleusCaveat(z, n, locale) });
   }
   try {
     const report = analyzeNucleus(z, n, locale);
@@ -534,7 +536,7 @@ function nucleusRunDetails(
       tr(locale, "play.learn.nucleus.result", {
         name: report.name, symbol: report.symbol, z, n, a: report.a, verdict: report.verdict,
       }),
-      tr(locale, "play.learn.nucleus.halfLife", { value: report.halfLife }),
+      tr(locale, report.timed ? "play.learn.nucleus.halfLifeMeasured" : "play.learn.nucleus.halfLife", { value: report.halfLife }),
       tr(locale, "play.learn.nucleus.bindingEnergy", {
         value: formatNumber(report.perNucleonMeV, locale, 2),
       }),
@@ -543,7 +545,7 @@ function nucleusRunDetails(
       }),
     ];
     if (quest.id === "atom-split") {
-      const hit = neutronHit(z, n);
+      const hit = neutronHit(z, n, locale);
       lines.push(tr(locale, "play.learn.nucleus.neutronHit", {
         kind: stepLabel(hit.kind, locale),
         from: hit.from.name,
@@ -553,7 +555,7 @@ function nucleusRunDetails(
         value: formatNumber(hit.energyMeV, locale, 2),
       }));
     } else {
-      const firstStep = decayChain(z, n, 1)[0];
+      const firstStep = decayChain(z, n, 1, locale)[0];
       if (firstStep) {
         lines.push(tr(locale, "play.learn.nucleus.firstStep", {
           kind: stepLabel(firstStep.kind, locale),
@@ -562,10 +564,10 @@ function nucleusRunDetails(
         }));
       }
     }
-    lines.push(nucleusCaveat(quest, locale));
+    lines.push(nucleusCaveat(z, n, locale));
     return lines.join("\n");
   } catch {
-    return tr(locale, "play.learn.nucleus.failed", { caveat: nucleusCaveat(quest, locale) });
+    return tr(locale, "play.learn.nucleus.failed", { caveat: nucleusCaveat(z, n, locale) });
   }
 }
 
@@ -584,7 +586,7 @@ export function atomCard(
     { heading: tr(locale, "play.learn.heading.whyItMatters"), body: lesson.whyItMatters },
   ];
   return createCard(
-    `${localizedQuest.title} — ${localizeElementName(quest.reference.z, locale)}`,
+    `${localizedQuest.title} — ${localizeElementName(z, locale)}`,
     sections,
     lesson.usedFor,
     lesson.askPrompt,

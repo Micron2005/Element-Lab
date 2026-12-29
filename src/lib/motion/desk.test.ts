@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { motionEn, motionEs } from "../i18n/messages/motion";
+import { motionEn as firstEn, motionEs as firstEs } from "../i18n/messages/motion";
+import { motionPartsEn, motionPartsEs } from "../i18n/messages/motionParts";
 import { better, run } from "./better";
+import { differs } from "./differs";
 import { cleanDesign, emptyDesign, ENGINE, ENGINE_LIMITS, JOB, JOB_LIMITS, MOTOR, MOTOR_LIMITS } from "./doc";
 import { EXAMPLES, REAL } from "./examples";
 import { makeSay, showAmount } from "./format";
@@ -9,6 +11,9 @@ import { enginePieces, enginePose } from "./mesh";
 import { factsOf, mostTorque, problemOf, running, topSpeed, warm } from "./motor";
 import { fromFile, toFile } from "./store";
 import { TESTS, type Change, type Design, type EngineDesign, type Job, type MotorDesign, type Msg, type Test } from "./types";
+
+const motionEn = { ...firstEn, ...motionPartsEn };
+const motionEs = { ...firstEs, ...motionPartsEs };
 
 const TURN = Math.PI / 30;
 const design = (kind: Design["kind"], parts: { motor?: Partial<MotorDesign>; engine?: Partial<EngineDesign>; job?: Partial<Job> } = {}): Design => ({ ...emptyDesign("x", kind), motor: { ...MOTOR, ...parts.motor }, engine: { ...ENGINE, ...parts.engine }, job: { ...JOB, ...parts.job } });
@@ -141,7 +146,7 @@ describe("words", () => {
       const report = run(from, test);
       for (const message of [report.headline, ...report.findings.map((item) => item.text), ...report.notes, ...report.numbers.flatMap((item) => [item.label, item.value])]) read(message);
     }
-    for (const from of [design("motor", { job: { torque: 2 } }), design("motor", { motor: { coils: "board", magnet: "arc", volts: 6, limit: 1, sides: 1, steel: false }, job: { torque: 0.4 } }), design("engine", { job: { torque: 30, rpm: 3000 } })]) for (const change of all(from, "job")) [change.text, ...(change.steps ?? [])].forEach(read);
+    for (const from of [design("motor", { job: { torque: 2 } }), design("motor", { motor: { coils: "board", magnet: "arc", volts: 6, limit: 1, sides: 1, steel: false }, job: { torque: 0.4 } }), design("engine", { job: { torque: 30, rpm: 3000 } })]) for (const change of all(from, "job")) { read(change.text); if (change.many) expect(differs(from, change.design, (key) => (key in motionEn ? (motionEn as Record<string, string>)[key] : key), "en-US").length).toBeGreaterThan(0); }
     expect([...missing]).toEqual([]);
   });
   it("names every setting, choice, change and example", () => {
@@ -150,7 +155,7 @@ describe("words", () => {
     for (const key of Object.keys(JOB_LIMITS)) has(`motion.job.${key}`);
     for (const { id } of EXAMPLES) { has(`motion.example.${id}`); has(`motion.example.${id}.copy`); }
     for (const { id } of REAL) has(`motion.real.${id}`);
-    for (const id of ["sides", "steel", "grade", "cooler", "gap", "thick", "moreTurns", "fewerTurns", "tall", "strands", "copper", "layers", "fewLayers", "track", "size", "volts", "limit", "limitTo", "gear", "fan", "metal", "bestAt", "bore", "cylinders", "breathing.simple", "breathing.good", "breathing.tuned", "valves", "boost", "squeeze", "stroke", "wall", "rod", "rodOf", "water", "together"]) has(`motion.better.${id}`);
+    for (const id of ["sides", "steel", "grade", "cooler", "gap", "thick", "wind", "windStrands", "tall", "strands", "copper", "layers", "fewLayers", "track", "size", "volts", "limit", "limitTo", "gear", "fan", "metal", "bestAt", "bore", "cylinders", "breathing.simple", "breathing.good", "breathing.tuned", "valves", "boost", "squeeze", "stroke", "wall", "rod", "rodOf", "water", "together"]) has(`motion.better.${id}`);
     for (const id of ["limit", "volts", "start", "heat", "magnets", "flies", "wall", "rod", "piston", "knock", "cold", "cool", "force", "slow"]) has(`motion.why.${id}`);
     expect([...missing]).toEqual([]);
     expect(Object.keys(motionEs)).toEqual(Object.keys(motionEn));

@@ -1,6 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import { peek } from "@/lib/keep";
 import { GEAR_CHANGE_EVENT, GEAR_KEY, parseGear, type GearLoadout } from "@/lib/play/rewards";
 
 function subscribe(onChange: () => void) {
@@ -13,6 +14,6 @@ function subscribe(onChange: () => void) {
 }
 
 export function useGearLoadout(): GearLoadout {
-  const raw = useSyncExternalStore(subscribe, () => localStorage.getItem(GEAR_KEY), () => null);
+  const raw = useSyncExternalStore(subscribe, () => peek(GEAR_KEY), () => null);
   return parseGear(raw);
 }

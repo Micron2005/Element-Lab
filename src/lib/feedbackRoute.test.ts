@@ -15,12 +15,13 @@ const report = {
   },
 };
 
-function request(cookie?: string) {
+function request(cookie?: string, extra: Record<string, string> = {}) {
   return new Request("http://localhost/api/feedback", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
       ...(cookie ? { Cookie: cookie } : {}),
+      ...extra,
     },
     body: JSON.stringify(report),
   });
@@ -73,5 +74,16 @@ describe("feedback API", () => {
     };
     expect(body.title).toBe("[Beta] Bug: The report button failed.");
     expect(body.labels).toEqual(["beta-feedback", "Bug"]);
+  });
+
+  it("takes only a few reports from one address, and none sent by another website", async () => {
+    vi.stubEnv("GITHUB_FEEDBACK_TOKEN", "test-token");
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ html_url: "https://github.com/x/y/issues/1" }, { status: 201 })));
+    const from = (address: string) => POST(request("beta=1", { "X-Forwarded-For": address })).then((response) => response.status);
+    const all: number[] = [];
+    for (let i = 0; i < 7; i += 1) all.push(await from("203.0.113.5"));
+    expect(all).toEqual([200, 200, 200, 200, 200, 429, 429]);
+    expect(await from("203.0.113.6")).toBe(200);
+    expect((await POST(request("beta=1", { Origin: "https://elsewhere.example" }))).status).toBe(403);
   });
 });

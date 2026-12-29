@@ -5,7 +5,6 @@
 .circuit-chosen > *, .circuit-library > * { margin: 0; min-width: 0; }
 .circuit-chosen > .button, .circuit-library > .button { justify-self: start; }
 .circuit h2 { overflow-wrap: anywhere; }
-.circuit .build-saved { align-self: end; padding-bottom: 12px; }
 
 .circuit-run { display: grid; gap: 6px; }
 .circuit-runrow { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
@@ -155,3 +154,4 @@ html[data-motion="reduce"] :is(.circuit-flow, .circuit-spin) { animation: none; 
 .code-messages pre { height: 190px; }
 .code-messages pre span { color: #9db3af; }
 @media (pointer: coarse) { .code-editor { font-size: 16px; } }
+.code-licences { display: inline-flex; min-height: 44px; align-items: center; }

@@ -75,7 +75,7 @@ function OnePart({ circuit, names, readings, edit, onJoin, onDelete, onCopy, onO
   const [inside, setInside] = useState(false);
   const pins = pinsOf(circuit, part, t);
   const value = (key: string, next: number) => edit((now) => patch(now, part.id, (item) => ({ ...item, values: { ...item.values, [key]: next } })), `${part.id}:${key}`);
-  const option = (key: string, next: string) => edit((now) => patch(now, part.id, (item) => ({ ...item, options: { ...item.options, [key]: next }, ...(key === "by" && next === "code" && !item.code?.trim() ? { code: example("blink", locale) } : {}) })));
+  const option = (key: string, next: string) => edit((now) => patch(now, part.id, (item) => ({ ...item, options: { ...item.options, [key]: next }, ...(key === "by" && next === "code" && !item.code?.trim() ? { code: example("blink", locale, part.kind) } : {}) })));
   const coded = runsCode(part);
   const board = def.group === "board";
   const modes = new Set(pins.map((pin) => part.options[pin.id]));
@@ -125,8 +125,8 @@ function OnePart({ circuit, names, readings, edit, onJoin, onDelete, onCopy, onO
       </p>
       {part.kind === "lithium" && <p className="build-safety">{t("circuit.safety")}</p>}
       <div className="build-row">
-        {def.group === "own" ? <button type="button" className="button button-secondary" onClick={() => onOwn(part.kind.slice(4))}>{t("circuit.own.edit")}</button>
-          : <button type="button" className="button button-secondary" aria-expanded={inside} onClick={() => setInside(!inside)}>{t("circuit.chosen.inside")}</button>}
+        {def.group === "own" && <button type="button" className="button button-secondary" onClick={() => onOwn(part.kind.slice(4))}>{t("circuit.own.edit")}</button>}
+        {(def.group !== "own" || def.moves) && <button type="button" className="button button-secondary" aria-expanded={inside} onClick={() => setInside(!inside)}>{t("circuit.chosen.inside")}</button>}
         <button type="button" className="button button-secondary" onClick={() => edit((now) => patch(now, part.id, (item) => ({ ...item, turn: ((item.turn + 90) % 360) as CircuitPart["turn"] })))}>{t("circuit.chosen.turn")}</button>
         <button type="button" className="button button-secondary" disabled={circuit.parts.length >= LIMITS.parts} onClick={() => onCopy(part.id)}>{t("circuit.chosen.copy")}</button>
         <button type="button" className="button button-secondary" onClick={() => onDelete({ part: part.id })}>{t("circuit.chosen.delete")}</button>
@@ -137,8 +137,10 @@ function OnePart({ circuit, names, readings, edit, onJoin, onDelete, onCopy, onO
 }
 
 const READ: [key: string, unit: Unit][] = [["rpm", "rpm"], ["torque", "N·m"], ["angle", "°"], ["light", "%"], ["limit", "A"], ["gate", "V"], ["ohms", "Ω"]];
+/** What pushes or turns by its own numbers has units of its own. */
+const moveReads = (def: PartDef): [key: string, unit: Unit][] => { const { unit } = def.values[0]; const turns = unit === "N·m"; return [["push", unit], ["needs", unit], ["way", turns ? "°" : "mm"]]; };
 /** In the order of what a person should know first. */
-const STATES: [key: string, bad: boolean][] = [["blown", true], ["tripped", true], ["jammed", true], ["low", true], ["short", true], ["asleep", true], ["limiting", true], ["sound", false], ["pulled", false], ["on", false]];
+const STATES: [key: string, bad: boolean][] = [["blown", true], ["tripped", true], ["jammed", true], ["slips", true], ["low", true], ["unarmed", true], ["lost", true], ["short", true], ["asleep", true], ["limiting", true], ["sound", false], ["pulled", false], ["speeding", false], ["on", false]];
 const STATE_WORD: Record<string, string> = { sound: "beeping" };
 
 function LiveFacts({ part, def, readings }: { part: CircuitPart; def: PartDef; readings: Readings }) {
@@ -164,7 +166,7 @@ function LiveFacts({ part, def, readings }: { part: CircuitPart; def: PartDef; r
       <dl className="build-facts">
         {across !== null && <Fact name={t("circuit.chosen.across")} value={amount(across, "V")} />}
         <Fact name={t("circuit.chosen.through")} value={amount(through, "A")} />
-        {READ.map(([key, unit]) => (read[key] === undefined ? null : <Fact key={key} name={t(`circuit.read.${key}`)} value={amount(key === "light" ? read.light * 100 : key === "rpm" ? Math.abs(read.rpm) : read[key], unit)} />))}
+        {[...READ, ...(def.moves ? moveReads(def) : [])].map(([key, unit]) => (read[key] === undefined ? null : <Fact key={key} name={t(`circuit.read.${key}`)} value={amount(key === "light" ? read.light * 100 : key === "rpm" ? Math.abs(read.rpm) : read[key], unit)} />))}
         {whole && <Fact name={t("circuit.chosen.heat")} value={amount(state.watts, "W")} />}
         {whole && <Fact name={state.temp > 60 ? t("circuit.hot") : t("circuit.chosen.temp")} value={`${nice(Math.round(state.temp), locale)} °C`} bad={state.temp > 60} />}
       </dl>
@@ -180,12 +182,12 @@ function Inside({ def }: { def: PartDef }) {
   const [atom, setAtom] = useState<number | null>(null);
   const structure = elementStructure(symbol);
   const at = atom ?? exampleAtom(structure, symbol);
-  const own = `${symbol}.${def.kind}`;
+  const own = `${symbol}.${def.moves ?? def.kind}`;
   return (
     <div className="build-inside">
       <h3>{t("circuit.inside.title")}</h3>
       {def.inside.length > 1 && <div className="build-row">{def.inside.map((item) => <button key={item} type="button" className="button button-secondary" aria-pressed={item === symbol} onClick={() => { setSymbol(item); setAtom(null); }}>{nameOf(item)}</button>)}</div>}
-      <p>{t(`circuit.inside.${["Mn.ntc", "C.polyfuse"].includes(own) ? own : symbol}`)}</p>
+      <p>{t(`circuit.inside.${["Mn.ntc", "C.polyfuse", "Ni.warms"].includes(own) ? own : symbol}`)}</p>
       <Structure3D structure={structure} label={nameOf(symbol)} selected={at} onSelect={setAtom} />
       <ElementCard symbol={structure.atoms[at].el} structure={structure} atomIndex={at} heading="h3" />
     </div>

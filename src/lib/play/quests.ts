@@ -6,7 +6,7 @@ import {
   localizeMolecule,
   type MolGraph,
 } from "./molecule";
-import { analyzeNucleus, bindingEnergy } from "../nuclear";
+import { analyzeNucleus } from "../nuclear";
 import { decayChain, neutronHit } from "../nuclearScene";
 import { benchById } from "../bench/library";
 import { benchPresets } from "../bench/presets";
@@ -16,7 +16,7 @@ import type { QuestTemplate } from "./templates";
 import { dailyFor } from "./daily";
 import { loadPacks } from "./packs";
 import { compileTemplate } from "./templates";
-import { DEFAULT_LOCALE, tr, type Locale } from "../i18n";
+import { DEFAULT_LOCALE, fixed, tr, type Locale } from "../i18n";
 import { CHAPTER_TEXT_ES, QUEST_TEXT_ES, type BuiltinQuestId } from "../i18n/data/es/quests";
 
 export type Chapter = "molecules" | "mixing" | "atoms";
@@ -257,7 +257,7 @@ export const MIX_THRESHOLDS = {
   slimeElongationPct: 40,
   filmCostPerKg: 1,
   adhesiveTack: 4.8,
-  fiberTensileMPa: 800,
+  fiberTensileMPa: 300,
   fiberElongationPct: 15,
   skinSafeHazard: 1,
 };
@@ -394,7 +394,7 @@ const mixQuests: MixQuest[] = [
       if (result.costPerKg > MIX_THRESHOLDS.filmCostPerKg) {
         return {
           stars: 2,
-          feedback: [tr(locale, "play.grade.formedBioFilm"), tr(locale, "play.grade.lowerCost", { value: MIX_THRESHOLDS.filmCostPerKg.toFixed(2) })],
+          feedback: [tr(locale, "play.grade.formedBioFilm"), tr(locale, "play.grade.lowerCost", { value: fixed(MIX_THRESHOLDS.filmCostPerKg, 2, locale) })],
         };
       }
       return { stars: 3, feedback: [tr(locale, "play.grade.filmDissolves"), tr(locale, "play.grade.everythingBiodegradable"), tr(locale, "play.grade.costWithinBudget")] };
@@ -525,7 +525,7 @@ const mixQuests: MixQuest[] = [
           stars: 2,
           feedback: [
             tr(locale, "play.grade.enzymeInRange"),
-            tr(locale, "play.grade.movePhOptimum", { value: result.effectivePH.toFixed(1) }),
+            tr(locale, "play.grade.movePhOptimum", { value: fixed(result.effectivePH, 1, locale) }),
           ],
         };
       }
@@ -556,7 +556,7 @@ function findPeakBindingPerNucleon(): number {
     for (let n = minimumN; n <= maximumN; n += 1) {
       const report = analyzeNucleus(z, n);
       if (report.bound && z + n > 1) {
-        maximum = Math.max(maximum, bindingEnergy(z, n) / (z + n));
+        maximum = Math.max(maximum, report.perNucleonMeV);
       }
     }
   }
@@ -566,24 +566,6 @@ function findPeakBindingPerNucleon(): number {
 export const MAX_BINDING_PER_NUCLEON = findPeakBindingPerNucleon();
 
 const YEAR_SECONDS = 365.25 * 24 * 60 * 60;
-
-function halfLifeSeconds(halfLife: string): number {
-  if (halfLife.startsWith("Stable")) return Number.POSITIVE_INFINITY;
-  if (halfLife.includes("< 10^-21")) return 0;
-  const match = /([\d.]+(?:e[+-]?\d+)?)\s*(years|hours|ms|s)\b/i.exec(halfLife);
-  if (!match) return 0;
-  const amount = Number(match[1]);
-  switch (match[2].toLowerCase()) {
-    case "years":
-      return amount * YEAR_SECONDS;
-    case "hours":
-      return amount * 60 * 60;
-    case "ms":
-      return amount / 1000;
-    default:
-      return amount;
-  }
-}
 
 function validNucleus(z: number, n: number): boolean {
   return Number.isInteger(z) && Number.isFinite(z) && z > 0 &&
@@ -612,7 +594,7 @@ const atomQuests: AtomQuest[] = [
     grade: (z, n, locale = DEFAULT_LOCALE) => {
       if (!validNucleus(z, n)) return invalidNucleusGrade(locale);
       try {
-        const split = neutronHit(z, n);
+        const split = neutronHit(z, n, locale);
         if (split.kind !== "fission") {
           return { stars: 0, feedback: [tr(locale, "play.grade.noFission")] };
         }
@@ -623,7 +605,7 @@ const atomQuests: AtomQuest[] = [
             feedback: [tr(locale, "play.grade.fissionTriggered"), tr(locale, "play.grade.reachEnergy", { value: NUCLEAR_THRESHOLDS.splitEnergyMeV })],
           };
         }
-        if (halfLifeSeconds(report.halfLife) < NUCLEAR_THRESHOLDS.longLivedYears * YEAR_SECONDS) {
+        if (report.halfLifeSeconds < NUCLEAR_THRESHOLDS.longLivedYears * YEAR_SECONDS) {
           return {
             stars: 2,
             feedback: [
@@ -661,18 +643,18 @@ const atomQuests: AtomQuest[] = [
         }
         if (report.perNucleonMeV < MAX_BINDING_PER_NUCLEON * NUCLEAR_THRESHOLDS.bindingTwoStarFraction) {
           return { stars: 1, feedback: [
-            tr(locale, "play.grade.bindingEnergy", { value: report.perNucleonMeV.toFixed(2) }),
+            tr(locale, "play.grade.bindingEnergy", { value: fixed(report.perNucleonMeV, 2, locale) }),
             tr(locale, "play.grade.moveIronNickel"),
           ] };
         }
         if (report.perNucleonMeV < MAX_BINDING_PER_NUCLEON * NUCLEAR_THRESHOLDS.bindingThreeStarFraction) {
           return { stars: 2, feedback: [
-            tr(locale, "play.grade.bindingEnergy", { value: report.perNucleonMeV.toFixed(2) }),
+            tr(locale, "play.grade.bindingEnergy", { value: fixed(report.perNucleonMeV, 2, locale) }),
             tr(locale, "play.grade.reachIronNickel"),
           ] };
         }
         return { stars: 3, feedback: [
-          tr(locale, "play.grade.bindingEnergy", { value: report.perNucleonMeV.toFixed(2) }),
+          tr(locale, "play.grade.bindingEnergy", { value: fixed(report.perNucleonMeV, 2, locale) }),
           tr(locale, "play.grade.withinOnePercent"),
         ] };
       } catch {
@@ -697,22 +679,24 @@ const atomQuests: AtomQuest[] = [
     grade: (z, n, locale = DEFAULT_LOCALE) => {
       if (!validNucleus(z, n)) return invalidNucleusGrade(locale);
       try {
-        const chain = decayChain(z, n, 32);
+        const chain = decayChain(z, n, 32, locale);
         if (chain[0]?.kind !== "alpha") {
           return { stars: 0, feedback: [tr(locale, "play.grade.notAlpha")] };
         }
-        if (chain.length < 3) {
+        // The last entry is the nucleus that stays; it is not a step.
+        const steps = chain.filter((step) => step.kind !== "stable").length;
+        if (steps < 3) {
           return { stars: 1, feedback: [tr(locale, "play.grade.firstAlpha"), tr(locale, "play.grade.followThree")] };
         }
         if (chain[chain.length - 1].kind !== "stable") {
           return { stars: 2, feedback: [
-            tr(locale, "play.grade.followedSteps", { count: chain.length }),
+            tr(locale, "play.grade.followedSteps", { count: steps }),
             tr(locale, "play.grade.stableChain"),
           ] };
         }
         return { stars: 3, feedback: [
           tr(locale, "play.grade.firstAlpha"),
-          tr(locale, "play.grade.chainIncludes", { count: chain.length }),
+          tr(locale, "play.grade.chainIncludes", { count: steps }),
           tr(locale, "play.grade.endsStable"),
         ] };
       } catch {
@@ -739,11 +723,11 @@ const atomQuests: AtomQuest[] = [
       if (z < 119) return { stars: 0, feedback: [tr(locale, "play.grade.chooseZ119")] };
       try {
         const report = analyzeNucleus(z, n);
-        const first = decayChain(z, n, 1)[0];
+        const first = decayChain(z, n, 1, locale)[0];
         if (!report.bound || first?.kind === "neutron-drip" || first?.kind === "proton-drip") {
           return { stars: 0, feedback: [tr(locale, "play.grade.nucleonDrip")] };
         }
-        const lifetime = halfLifeSeconds(report.halfLife);
+        const lifetime = report.halfLifeSeconds;
         if (lifetime < NUCLEAR_THRESHOLDS.newElementTwoStarSeconds) {
           return { stars: 1, feedback: [tr(locale, "play.grade.boundAbove118"), tr(locale, "play.grade.reachMicrosecond")] };
         }

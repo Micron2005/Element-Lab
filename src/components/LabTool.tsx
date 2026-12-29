@@ -12,9 +12,11 @@ import ShareNotice from "./ShareNotice";
 import { decodeShare, readShareHash } from "@/lib/share";
 import { shareUrl } from "@/lib/share";
 import { formulaReport } from "@/lib/labReport";
+import NumberBox from "./NumberBox";
 import LabReportButton from "./LabReportButton";
 import { useT } from "./LocaleProvider";
-import { tr, type MessageKey, type MessageVars } from "@/lib/i18n";
+import { keep, readKept, type Kept } from "@/lib/keep";
+import { fixed, plain, tr, type MessageKey, type MessageVars } from "@/lib/i18n";
 
 type SavedFormula = { name: string; parts: Part[] };
 type LabMessage = { key: MessageKey; vars?: MessageVars };
@@ -41,48 +43,91 @@ function safeParts(value: unknown): Part[] | null {
   ).map((part) => ({ id: part.id, pct: Math.min(100, Math.max(0, part.pct)) }));
 }
 
+/** A formula out of a file, and the names of what in it this app does not know or cannot read. */
+function readFormula(raw: unknown): { parts: Part[]; dropped: string[] } {
+  const list = Array.isArray(raw) ? raw : (raw as { parts?: unknown } | null)?.parts;
+  const dropped: string[] = [];
+  const parts = new Map<string, number>();
+  for (const item of Array.isArray(list) ? list : []) {
+    const { id, pct } = (item ?? {}) as { id?: unknown; pct?: unknown };
+    const share = typeof pct === "string" && pct.trim() ? Number(pct.replace(",", ".")) : pct;
+    if (typeof id === "string" && INGREDIENTS.some((ingredient) => ingredient.id === id) && typeof share === "number" && Number.isFinite(share) && share >= 0 && share <= 100) parts.set(id, Math.min(100, (parts.get(id) ?? 0) + share));
+    else dropped.push(typeof id === "string" && id ? id.slice(0, 40) : "?");
+  }
+  return { parts: [...parts].map(([id, pct]) => ({ id, pct })), dropped };
+}
+
+function safeSaved(value: unknown): SavedFormula[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item): SavedFormula[] => {
+    const parts = item && typeof item === "object" && typeof (item as SavedFormula).name === "string" ? safeParts((item as SavedFormula).parts) : null;
+    return parts ? [{ name: (item as SavedFormula).name, parts }] : [];
+  });
+}
+
 export default function LabTool() {
   const { locale, t } = useT();
   const [parts, setParts] = useState<Part[]>(PRESETS[0].parts);
   const [ready, setReady] = useState(false);
   const [selectedPreset, setSelectedPreset] = useState("");
   const [addId, setAddId] = useState("");
+  const [kept, setKept] = useState<Kept>("saved");
   const [saveName, setSaveName] = useState("");
   const [saved, setSaved] = useState<SavedFormula[]>([]);
   const [selectedSave, setSelectedSave] = useState("");
   const [message, setMessage] = useState<LabMessage | null>(null);
   const [shareNotice, setShareNotice] = useState<{ invalid: boolean; dropped: string[] } | null>(null);
+  /** What a click just replaced or threw away. */
+  const [before, setBefore] = useState<{ mix?: { parts: Part[]; selectedPreset: string }; saved?: SavedFormula[] } | null>(null);
   const [shareUndo, setShareUndo] = useState<{ parts: Part[]; selectedPreset: string } | null>(null);
-  const importRef = useRef<HTMLInputElement>(null);
   const [loadInputs, setLoadInputs] = useState({ massKg: 70, strands: 1, dynamicFactor: 2, safetyFactor: 3 });
   const result = useMemo(() => analyze(parts, locale), [parts, locale]);
   const total = parts.reduce((sum, part) => sum + part.pct, 0);
 
+  // The page stays here behind the others. What is on it is only read once, or a full device would put something old in its place.
+  const readOnce = useRef(false);
+  const unsaved = useRef(false);
   useEffect(() => {
     let active = true;
     queueMicrotask(() => {
       if (!active) return;
-      try {
-        const current = JSON.parse(localStorage.getItem(STORAGE_CURRENT) ?? "null");
-        const restored = safeParts(current?.parts ?? current);
-        if (restored) setParts(restored);
-        const stored = JSON.parse(localStorage.getItem(STORAGE_SAVED) ?? "[]");
-        if (Array.isArray(stored)) setSaved(stored.filter((item) => item && typeof item.name === "string" && safeParts(item.parts)).map((item) => ({ name: item.name, parts: safeParts(item.parts) ?? [] })));
-      } catch {
-        setMessage({ key: "lab.ui.error.restore" });
+      if (readOnce.current) {
+        if (!unsaved.current) setSaved(safeSaved(readKept(STORAGE_SAVED).value));
+        return;
       }
+      readOnce.current = true;
+      // Each is read on its own: when one is damaged the other is still there.
+      const current = readKept(STORAGE_CURRENT);
+      const restored = safeParts((current.value as { parts?: unknown } | null | undefined)?.parts ?? current.value);
+      if (restored) setParts(restored);
+      const stored = readKept(STORAGE_SAVED);
+      setSaved(safeSaved(stored.value));
+      if (current.damaged || stored.damaged) setMessage({ key: "lab.ui.error.restore" });
       setReady(true);
     });
     return () => { active = false; };
   }, []);
 
   useEffect(() => {
-    if (ready) localStorage.setItem(STORAGE_CURRENT, JSON.stringify({ parts }));
+    if (!ready) return;
+    const how = keep(STORAGE_CURRENT, { parts });
+    queueMicrotask(() => setKept(how));
   }, [parts, ready]);
 
+  // Another tab may have saved something too.
   useEffect(() => {
-    if (ready) localStorage.setItem(STORAGE_SAVED, JSON.stringify(saved));
-  }, [saved, ready]);
+    const other = (event: StorageEvent) => { if (event.key === STORAGE_SAVED && !unsaved.current) setSaved(safeSaved(readKept(STORAGE_SAVED).value)); };
+    window.addEventListener("storage", other);
+    return () => window.removeEventListener("storage", other);
+  }, []);
+  function changeSaved(make: (now: SavedFormula[]) => SavedFormula[]): boolean {
+    const next = make(saved);
+    setSaved(next);
+    const how = keep(STORAGE_SAVED, next);
+    unsaved.current = how !== "saved";
+    setKept(how);
+    return how === "saved";
+  }
 
   useEffect(() => {
     if (!ready) return;
@@ -130,16 +175,34 @@ export default function LabTool() {
     setParts((current) => [...current, { id: addId, pct: 1 }]);
     setAddId("");
   };
+  const swapMix = (next: Part[], preset: string) => {
+    setBefore(parts.length ? { mix: { parts, selectedPreset } } : null);
+    setParts(next.map((part) => ({ ...part })));
+    setSelectedPreset(preset);
+  };
+  const undo = () => {
+    if (before?.mix) {
+      setParts(before.mix.parts);
+      setSelectedPreset(before.mix.selectedPreset);
+    }
+    if (before?.saved) {
+      const old = before.saved;
+      changeSaved(() => old);
+    }
+    setBefore(null);
+    setMessage(null);
+  };
   const saveFormula = () => {
     const name = saveName.trim();
     if (!name) {
       setMessage({ key: "lab.ui.error.nameRequired" });
       return;
     }
-    setSaved((current) => [...current.filter((item) => item.name !== name), { name, parts }]);
+    setBefore(saved.some((item) => item.name === name) ? { saved } : null);
+    const done = changeSaved((current) => [...current.filter((item) => item.name !== name), { name, parts }]);
     setSelectedSave(name);
     setSaveName("");
-    setMessage({ key: "lab.ui.message.saved", vars: { name } });
+    setMessage(done ? { key: "lab.ui.message.saved", vars: { name } } : null);
   };
   const downloadFormula = () => {
     const blob = new Blob([JSON.stringify({ name: tr("en", "lab.ui.exportName"), parts }, null, 2)], { type: "application/json" });
@@ -153,12 +216,10 @@ export default function LabTool() {
   const importFormula = async (file?: File) => {
     if (!file) return;
     try {
-      const imported = JSON.parse(await file.text());
-      const nextParts = safeParts(imported.parts ?? imported);
-      if (!nextParts) throw new Error("invalid_parts");
-      setParts(nextParts);
-      setSelectedPreset("");
-      setMessage({ key: "lab.ui.message.imported" });
+      const { parts: nextParts, dropped } = readFormula(JSON.parse(await file.text()));
+      if (!nextParts.length) throw new Error("invalid_parts");
+      swapMix(nextParts, "");
+      setMessage(dropped.length ? { key: "lab.ui.message.importedPart", vars: { names: dropped.join(", ") } } : { key: "lab.ui.message.imported" });
     } catch {
       setMessage({ key: "lab.ui.error.invalidJson" });
     }
@@ -166,12 +227,13 @@ export default function LabTool() {
   const loadFormula = () => {
     const formula = saved.find((item) => item.name === selectedSave);
     if (formula) {
-      setParts(formula.parts);
+      swapMix(formula.parts, "");
       setMessage({ key: "lab.ui.message.loaded", vars: { name: formula.name } });
     }
   };
   const deleteFormula = () => {
-    setSaved((current) => current.filter((item) => item.name !== selectedSave));
+    setBefore({ saved });
+    changeSaved((current) => current.filter((item) => item.name !== selectedSave));
     setSelectedSave("");
     setMessage({ key: "lab.ui.message.deleted" });
   };
@@ -205,14 +267,15 @@ export default function LabTool() {
           <Panel title={t("lab.buildMix")} subtitle={t("lab.adjustPercentages")}>
             <div className="preset-row">
               <div><label className="field-label" htmlFor="preset-select">{t("lab.ui.startPreset")}</label><select id="preset-select" className="select" value={selectedPreset} onChange={(event) => {
-                const preset = PRESETS[Number(event.target.value)];
-                setSelectedPreset(event.target.value);
-                if (preset) setParts(preset.parts.map((part) => ({ ...part })));
+                // "Custom formula" is the first line and keeps the mix as it is.
+                const preset = event.target.value === "" ? undefined : PRESETS[Number(event.target.value)];
+                if (preset) swapMix(preset.parts, event.target.value);
+                else setSelectedPreset("");
               }}><option value="">{t("lab.ui.customFormula")}</option>{PRESETS.map((preset, index) => <option value={index} key={preset.name}>{t(preset.nameKey)}</option>)}</select></div>
               <button className="button button-secondary button-small" type="button" onClick={() => setParts((current) => current.map((part) => ({ ...part, pct: total ? part.pct * 100 / total : 0 })))}>{t("lab.ui.normalize")}</button>
-              <label className="button button-secondary button-small" htmlFor="import-formula">{t("lab.ui.import")}</label>
+              <label className="button button-secondary button-small build-upload"><input type="file" accept="application/json,.json" onChange={(event) => { void importFormula(event.target.files?.[0]); event.target.value = ""; }} />{t("lab.ui.import")}</label>
             </div>
-            <input ref={importRef} id="import-formula" className="file-input" type="file" accept="application/json,.json" onChange={(event) => importFormula(event.target.files?.[0])} />
+            {before?.mix && <p className="small muted" role="status">{t("lab.ui.replaced")} <button className="button button-secondary button-small" type="button" onClick={undo}>{t("share.undo")}</button></p>}
             {parts.length === 0 && <p className="small muted">{t("lab.emptyMix")}</p>}
             {parts.map((part, index) => {
               const ingredient = INGREDIENTS.find((item) => item.id === part.id) as Ingredient;
@@ -221,7 +284,7 @@ export default function LabTool() {
                 <div className="ingredient-row" key={`${part.id}-${index}`}>
                   <div className="ingredient-head"><span className="ingredient-name">{ingredientName}</span><span className="badge badge-neutral">{t(ROLE_KEYS[ingredient.role])}</span></div>
                   <div className="ingredient-control">
-                    <label className="field-label" htmlFor={`amount-${index}`}><input id={`amount-${index}`} className="input" aria-label={tr(locale, "lab.ui.ingredientPercent", { name: ingredientName })} type="number" min="0" max="100" step="0.5" value={part.pct} onChange={(event) => changePart(index, Number(event.target.value))} /></label>
+                    <label className="field-label" htmlFor={`amount-${index}`}><NumberBox id={`amount-${index}`} className="input" aria-label={tr(locale, "lab.ui.ingredientPercent", { name: ingredientName })} min={0} max={100} step="any" value={part.pct} onChange={(pct) => changePart(index, pct)} /></label>
                     <input aria-label={tr(locale, "lab.ui.ingredientSlider", { name: ingredientName })} type="range" min="0" max="100" step="0.5" value={part.pct} onChange={(event) => changePart(index, Number(event.target.value))} />
                     <button className="icon-button" type="button" aria-label={tr(locale, "lab.ui.removeIngredient", { name: ingredientName })} onClick={() => setParts((current) => current.filter((_, i) => i !== index))}>×</button>
                   </div>
@@ -229,7 +292,7 @@ export default function LabTool() {
                 </div>
               );
             })}
-            <div className="totals-row"><span className={`total-value ${Math.abs(total - 100) > 0.01 ? "warn" : "good"}`}>{t("lab.ui.total")} {total.toFixed(1)}%</span><span className="small muted">{t("lab.analysisNormalizes")}</span></div>
+            <div className="totals-row"><span className={`total-value ${Math.abs(total - 100) > 0.01 ? "warn" : "good"}`}>{t("lab.ui.total")} {fixed(total, 1, locale)}%</span><span className="small muted">{t("lab.analysisNormalizes")}</span></div>
             <div className="button-row" style={{ marginTop: 13 }}>
               <select className="select" aria-label={t("lab.ui.addIngredient")} value={addId} onChange={(event) => setAddId(event.target.value)} style={{ flex: 1, minWidth: 180 }}>
                 <option value="">{t("lab.addIngredient")}</option>
@@ -251,7 +314,7 @@ export default function LabTool() {
                     `${window.location.pathname}${window.location.search}`,
                     { v: 1, kind: "formula", parts: parts.map((part) => ({ ...part })) },
                   );
-                  return formulaReport(parts, result, { ...extra, shareUrl: url }, locale);
+                  return formulaReport(parts, result, { ...extra, shareUrl: url ?? undefined }, locale);
                 }}
               />
             </div>
@@ -267,18 +330,19 @@ export default function LabTool() {
               <button className="button button-danger button-small" type="button" onClick={deleteFormula} disabled={!selectedSave}>{t("lab.ui.deleteButton")}</button>
               <button className="button button-secondary button-small" type="button" onClick={downloadFormula}>{t("lab.ui.download")}</button>
             </div>
-            {message && <p className="small muted" role="status">{tr(locale, message.key, message.vars)}</p>}
+            {kept !== "saved" && <p className="small bad" role="alert">{t(`keep.${kept}`)}</p>}
+            {message && <p className="small muted" role="status">{tr(locale, message.key, message.vars)} {before?.saved && <button className="button button-secondary button-small" type="button" onClick={undo}>{t("share.undo")}</button>}</p>}
           </Panel>
         </div>
-        <div className="stack">
+        {total <= 0 ? <div className="stack"><Panel title={t("lab.ui.liveEstimate")}><p className="small muted">{t("lab.emptyMix")}</p></Panel></div> : <div className="stack">
           <Panel title={t("lab.ui.liveEstimate")} subtitle={t("lab.ui.roughModel")}>
             <div className="metric-grid">
-              <div className="metric-card"><span className="metric-label">{t("lab.ui.strength")}</span><p className="metric-value">{result.tensileMPa.toFixed(0)} <span className="metric-label">MPa</span></p></div>
-              <div className="metric-card"><span className="metric-label">{t("lab.ui.stretch")}</span><p className="metric-value">{result.elongationPct.toFixed(0)} <span className="metric-label">%</span></p></div>
-              <div className="metric-card"><span className="metric-label">{t("lab.ui.toughness")}</span><p className="metric-value">{result.toughnessMJm3.toFixed(1)} <span className="metric-label">MJ/m³</span></p></div>
+              <div className="metric-card"><span className="metric-label">{t("lab.ui.strength")}</span><p className="metric-value">{fixed(result.tensileMPa, 0, locale)} <span className="metric-label">MPa</span></p></div>
+              <div className="metric-card"><span className="metric-label">{t("lab.ui.stretch")}</span><p className="metric-value">{fixed(result.elongationPct, 0, locale)} <span className="metric-label">%</span></p></div>
+              <div className="metric-card"><span className="metric-label">{t("lab.ui.toughness")}</span><p className="metric-value">{fixed(result.toughnessMJm3, 1, locale)} <span className="metric-label">MJ/m³</span></p></div>
               <div className="metric-card"><span className="metric-label">{t("lab.ui.setTime")}</span><p className="metric-value">{fmtTime(result.cureSeconds, locale)}</p></div>
             </div>
-            <div className="stickiness"><span className="metric-label">{t("lab.ui.stickiness")}</span><div className="stick-bar" role="meter" aria-label={t("lab.ui.stickiness")} aria-valuemin={0} aria-valuemax={10} aria-valuenow={result.tack}><span style={{ width: `${Math.max(0, Math.min(100, result.tack * 10))}%` }} /></div><strong className="small">{result.tack.toFixed(1)}/10</strong></div>
+            <div className="stickiness"><span className="metric-label">{t("lab.ui.stickiness")}</span><div className="stick-bar" role="meter" aria-label={t("lab.ui.stickiness")} aria-valuemin={0} aria-valuemax={10} aria-valuenow={result.tack}><span style={{ width: `${Math.max(0, Math.min(100, result.tack * 10))}%` }} /></div><strong className="small">{fixed(result.tack, 1, locale)}/10</strong></div>
             <div className="divider" />
             <p className="section-label">{t("lab.ui.howItSets")}</p>
             <ul className="plain-list">{result.cure.map((mechanism) => <li key={mechanism}><span className="check-icon good">↗</span>{cureLabel(mechanism, locale)}</li>)}</ul>
@@ -289,15 +353,14 @@ export default function LabTool() {
               <div className="info-item"><span className="metric-label">{t("lab.ui.edible")}</span><strong>{result.edible ? t("report.yes") : t("report.no")}</strong></div>
               <div className="info-item"><span className="metric-label">{t("lab.ui.water")}</span><strong>{waterLabel(result.water, locale)} · {result.dissolveTime}</strong></div>
               <div className="info-item"><span className="metric-label">{t("lab.ui.breakdown")}</span><strong>{result.biodegradable ? t("report.biodegradable") : t("lab.ui.notBiodegradable")}</strong></div>
-              <div className="info-item"><span className="metric-label">{t("lab.ui.costEstimate")}</span><strong>${result.costPerKg.toFixed(2)} / kg</strong></div>
-              <div className="info-item"><span className="metric-label">{t("lab.ui.solids")}</span><strong>{result.solidsPct.toFixed(1)}%</strong></div>
+              <div className="info-item"><span className="metric-label">{t("lab.ui.costEstimate")}</span><strong>${fixed(result.costPerKg, 2, locale)} / kg</strong></div>
+              <div className="info-item"><span className="metric-label">{t("lab.ui.solids")}</span><strong>{fixed(result.solidsPct, 1, locale)}%</strong></div>
             </div>
           </Panel>
           <Panel title={t("lab.ui.strengthContext")} subtitle={t("lab.ui.strengthContextNote")}>
-            {[[t("lab.ui.humanHair"), 200], [t("lab.ui.nylonFiber"), 900], [t("lab.ui.steelWire"), 1000], [t("lab.ui.spiderSilk"), 1100], ["Kevlar", 3600]].map(([name, value]) => (
-              <div className="strength-row" key={name}><span>{name}</span><div className="bar-track"><div className="bar-fill" style={{ width: `${Math.min(100, result.tensileMPa / Math.max(3600, Number(value)) * 100)}%`, opacity: Number(value) === 3600 ? 0.6 : 1 }} /></div><span>{value} MPa</span></div>
+            {[[t("lab.ui.yourMix"), Math.round(result.tensileMPa)], [t("lab.ui.humanHair"), 200], [t("lab.ui.nylonFiber"), 900], [t("lab.ui.steelWire"), 1000], [t("lab.ui.spiderSilk"), 1100], ["Kevlar", 3600]].map(([name, value], index) => (
+              <div className="strength-row" key={name}><span>{name}</span><div className="bar-track"><div className="bar-fill" style={{ width: `${Math.min(100, Number(value) / 36)}%`, opacity: index === 0 ? 1 : 0.45 }} /></div><span>{value} MPa</span></div>
             ))}
-            <p className="small muted" style={{ marginBottom: 0 }}>{t("lab.ui.yourEstimate")} <strong>{result.tensileMPa.toFixed(0)} MPa</strong></p>
           </Panel>
           <Panel title={t("report.checks")}>
             {sortedChecks.length ? <ul className="check-list">{sortedChecks.map((check, index) => <li key={`${check.text}-${index}`}><span className={`check-icon ${check.level}`}>{check.level === "bad" ? "×" : check.level === "warn" ? "!" : "✓"}</span>{check.text}</li>)}</ul> : <p className="small good">{t("lab.ui.noIssues")}</p>}
@@ -312,12 +375,12 @@ export default function LabTool() {
                 [t("lab.ui.strands"), "strands", "count", 1, 100],
                 [t("lab.ui.dynamicFactor"), "dynamicFactor", "×", 1, 10],
                 [t("lab.ui.safetyFactor"), "safetyFactor", "×", 1, 10],
-              ] as const).map(([label, key, unit, min, max]) => <div key={key}><label className="field-label" htmlFor={`load-${key}`}>{label} ({unit === "count" ? t("lab.ui.count") : unit})</label><input className="input" id={`load-${key}`} type="number" min={min} max={max} step={key === "strands" ? 1 : 0.1} value={loadInputs[key]} onChange={(event) => setLoadInputs((current) => ({ ...current, [key]: Math.max(min, Number(event.target.value) || min) }))} /></div>)}
+              ] as const).map(([label, key, unit, min, max]) => <div key={key}><label className="field-label" htmlFor={`load-${key}`}>{label} ({unit === "count" ? t("lab.ui.count") : unit})</label><NumberBox className="input" id={`load-${key}`} min={min} max={max} step={key === "strands" ? 1 : 0.1} value={loadInputs[key]} onChange={(value) => setLoadInputs((current) => ({ ...current, [key]: value }))} /></div>)}
             </div>
-            <div className="load-output"><span className="metric-label">{t("lab.ui.requiredDiameter")}</span><strong>{Number.isFinite(load.diameterMm) ? load.diameterMm.toFixed(2) : "∞"} mm</strong><p className="small muted">{t("lab.ui.diameterCompare")}</p></div>
+            <div className="load-output"><span className="metric-label">{t("lab.ui.requiredDiameter")}</span><strong>{Number.isFinite(load.diameterMm) ? fixed(load.diameterMm, 2, locale) : "∞"} mm</strong><p className="small muted">{t("lab.ui.diameterCompare")}</p>{result.wetMPa !== undefined && <p className="small warn">{t("lab.ui.loadDried", { strength: plain(result.wetMPa, locale) })}</p>}</div>
             {ASSISTANT_ENABLED && <Link href="/assistant" className="button button-primary" style={{ marginTop: 13, width: "100%" }}>{t("lab.ui.askAssistant")}</Link>}
           </Panel>
-        </div>
+        </div>}
       </div>
     </>
   );

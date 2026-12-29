@@ -12,7 +12,7 @@ const kindOptions = [
   ["Confusing", "beta.report.kind.confusing"],
 ] as const;
 
-type FeedbackState = "idle" | "not-configured" | "success" | "error" | "copied" | "copy-failed";
+type FeedbackState = "idle" | "not-configured" | "success" | "error" | "too-many" | "copied" | "copy-failed";
 
 export default function ReportProblemButton() {
   const { locale, t } = useT();
@@ -97,7 +97,7 @@ export default function ReportProblemButton() {
         setIssueUrl(result.url);
         setState("success");
       } else {
-        setState("error");
+        setState(response.status === 429 ? "too-many" : "error");
       }
     } catch {
       setState("error");
@@ -210,6 +210,7 @@ export default function ReportProblemButton() {
             </div>
           )}
           {state === "error" && <p className="beta-report-result" role="alert">{t("beta.report.error")}</p>}
+          {state === "too-many" && <p className="beta-report-result" role="alert">{t("beta.report.tooMany")}</p>}
           {state === "copied" && <p className="beta-report-result" role="status">{t("beta.report.copied")}</p>}
           {state === "copy-failed" && <p className="beta-report-result" role="alert">{t("beta.report.copyFailed")}</p>}
         </form>

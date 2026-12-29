@@ -22,7 +22,7 @@ export function wallsOf(step: ResolvedStep): { key: string; mm: number }[] {
     case "tank": return [{ key: "wall", mm: v.wall }];
     case "cap": case "nozzle": return [{ key: "thick", mm: v.thick }, { key: "wall", mm: v.wall }];
     case "plate": case "bracket": return [{ key: "thick", mm: v.thick }];
-    case "bar": return [{ key: "height", mm: Math.min(v.height, v.width) }];
+    case "bar": return [v.width < v.height ? { key: "width", mm: v.width } : { key: "height", mm: v.height }];
     case "box": return [{ key: "wall", mm: v.wall }, { key: "floor", mm: v.floor }];
     case "lid": return [{ key: "thick", mm: v.thick }];
     case "ring": return [{ key: "wall", mm: (v.outside - v.inside) / 2 }];

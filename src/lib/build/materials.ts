@@ -1,7 +1,7 @@
 import type { Making } from "./types";
 
 export type MaterialId =
-  | "pla" | "petg" | "abs" | "nylon" | "pc" | "tpu" | "acrylic"
+  | "pla" | "petg" | "abs" | "nylon" | "pc" | "tpu" | "acrylic" | "fr4"
   | "aluminium" | "steel" | "stainless" | "brass" | "titanium" | "pine" | "plywood";
 
 export type Family = "plastic" | "rubbery" | "metal" | "wood";
@@ -52,6 +52,8 @@ const POLY_TPU = "https://cdn.shopify.com/s/files/1/1339/4265/files/Polymaker_Po
 const NYLON = "https://www.protolabs.com/media/slyigq1s/2026-026-cnc-material-data-sheet_nylon-6-6.pdf";
 const LEXAN = "https://www.boedeker.com/Product/Lexan-9034";
 const ACRYLIC = "https://plaskolite.com/docs/default-source/bro/bro068_psk_guide_us.pdf";
+const FR4 = "https://www.boedeker.com/Product/G-10-FR-4-Natural";
+const FR4_TDS = "https://www.electro-tech-online.com/custompdfs/2010/08/Phenolic_G10_FR4.pdf";
 const AL6061 = "https://quickparts.com/wp-content/uploads/2024/05/Aluminum-6061.pdf";
 const A356 = "https://batesvilleproducts.com/resource/comparing-casting-alloys/";
 const A36 = "https://www.azom.com/article.aspx?ArticleID=6117";
@@ -95,6 +97,8 @@ export const MATERIALS: Record<MaterialId, Material> = {
     makings: { printed: printed(26, null, null, POLY_TPU), moulded: moulded(26, null, 0.08 * IN, 0.75 * IN, POLY_TPU) } },
   acrylic: { id: "acrylic", family: "plastic", density: 1.19, softC: 80, costPerKg: 15, longTerm: 10.4 / 76, longTermGuess: false, atoms: "build:acrylic", colour: "#cfe8ef",
     makings: { cut: cut(76, 3.38, 1.5, ACRYLIC, "https://www.interstateplastics.com/materialspecs/cast-acrylic-product-info-062718.pdf"), moulded: moulded(76, 3.38, 0.025 * IN, 0.5 * IN, ACRYLIC) } },
+  fr4: { id: "fr4", family: "plastic", density: 1.8, softC: 120, costPerKg: 25, longTerm: 0.25, longTermGuess: true, atoms: "silica", colour: "#3f8f6b",
+    makings: { cut: cut(241, 16.5, 0.2, FR4, FR4_TDS) } },
   aluminium: { id: "aluminium", family: "metal", density: 2.7, softC: 170, costPerKg: 8, longTerm: 1, longTermGuess: false, atoms: "el:Al", colour: "#c7ccd1",
     makings: { cut: cut(276, 68.9, 0.8, AL6061), moulded: { ...moulded(180, 68.9, 2, 12, A356), swap: "a356" } } },
   steel: { id: "steel", family: "metal", density: 7.85, softC: 400, costPerKg: 2.5, longTerm: 1, longTermGuess: false, atoms: "el:Fe", colour: "#8c959c",

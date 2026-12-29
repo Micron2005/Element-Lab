@@ -6,6 +6,7 @@ import { PROGRESS_KEY, loadProgress, recordStars, type PlayProgress } from "@/li
 import { DAILY_PROGRESS_KEY, loadDailyProgress, recordDaily, type DailyProgress } from "@/lib/play/daily";
 import { WEEKLY_CHANGE_EVENT, WEEKLY_PROGRESS_KEY, loadWeeklyProgress, recordWeekly, type WeeklyProgress } from "@/lib/play/rewards";
 import { PACKS_CHANGE_EVENT, PACKS_KEY } from "@/lib/play/packs";
+import { peek } from "@/lib/keep";
 import type { Stars } from "@/lib/play/quests";
 
 const CHANGE_EVENT = "elementlab-play-change";
@@ -43,7 +44,7 @@ function subscribeWeekly(onChange: () => void) {
 export function usePlayProgress(): PlayProgress {
   const raw = useSyncExternalStore(
     subscribe,
-    () => `${localStorage.getItem(PROGRESS_KEY) ?? ""}|${localStorage.getItem(PACKS_KEY) ?? ""}`,
+    () => `${peek(PROGRESS_KEY) ?? ""}|${peek(PACKS_KEY) ?? ""}`,
     () => "",
   );
   return useMemo(() => (raw ? loadProgress() : { stars: {} }), [raw]);
@@ -52,7 +53,7 @@ export function usePlayProgress(): PlayProgress {
 export function useDailyProgress(): DailyProgress {
   const raw = useSyncExternalStore(
     subscribeDaily,
-    () => localStorage.getItem(DAILY_PROGRESS_KEY) ?? "",
+    () => peek(DAILY_PROGRESS_KEY) ?? "",
     () => "",
   );
   return useMemo(() => (raw ? loadDailyProgress() : { done: {} }), [raw]);
@@ -61,7 +62,7 @@ export function useDailyProgress(): DailyProgress {
 export function useWeeklyProgress(): WeeklyProgress {
   const raw = useSyncExternalStore(
     subscribeWeekly,
-    () => localStorage.getItem(WEEKLY_PROGRESS_KEY) ?? "",
+    () => peek(WEEKLY_PROGRESS_KEY) ?? "",
     () => "",
   );
   return useMemo(() => (raw ? loadWeeklyProgress() : { done: {} }), [raw]);

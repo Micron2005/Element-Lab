@@ -1,6 +1,6 @@
 # Electronics and motors: virtual parts you can wire, power, code and test
 
-Status: approved by the owner on 2026-12-27, in the order given. Stage 1 (Circuits) is built, and so is the Arduino half of stage 2 (Your code). The rest of stage 2 and stages 3 and 4 are not, and each needs its own plan first.
+Status: approved by the owner on 2026-12-27, in the order given. Stages 1 to 4 are built: Circuits, your code (Arduino and MicroPython), coils and motors, circuit boards. Of stage 5, circuit, code and motor move together on the Robots page; housings and fluids are not part of that yet. No stage has been compared with a real board or motor on the bench.
 
 ## Why
 

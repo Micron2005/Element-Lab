@@ -1,0 +1,145 @@
+x = Pin(15
+#####
+print "hello"
+#####
+x = 5 +
+#####
+if x = 5:
+    pass
+#####
+if x == 5
+    pass
+#####
+if x == 5:
+pass
+#####
+for i in range(5)
+    print(i)
+#####
+for i range(5):
+    pass
+#####
+x++
+#####
+void setup() {
+#####
+function f():
+    pass
+#####
+def f():
+    x = 1
+   y = 2
+#####
+x = 1)
+#####
+x = [1, 2)
+#####
+led.on();;
+#####
+x = 5 ? 1 : 2
+#####
+x = “hi”
+#####
+2x = 5
+#####
+print(2x)
+#####
+x = 'abc
+#####
+import
+#####
+from machine import
+#####
+else:
+    pass
+#####
+if x:
+    pass
+else if y:
+    pass
+#####
+while (True) {
+}
+#####
+return 5
+#####
+break
+#####
+def f(a=1, b):
+    pass
+#####
+def f(a, /, b):
+    pass
+#####
+x = [*a, 1]
+#####
+if True:
+    x = 1
+	y = 2
+#####
+f(a=1, 2)
+#####
+x = "a" b"b"
+#####
+x = 5 6
+#####
+led.value(1 0)
+#####
+led = Pin(15, Pin.OUT
+led.on()
+#####
+x = {1: 2, 3}
+#####
+x = f"{a"
+#####
+class = 5
+#####
+def f()
+    pass
+#####
+x == 5 = 3
+#####
+x = $5
+#####
+x: = 5
+#####
+  x = 5
+#####
+let x = 5
+#####
+int x = 5
+#####
+try:
+    x = 1
+y = 2
+#####
+def f():
+#####
+lambda x = 5
+#####
+x = !y
+#####
+if x && y:
+    pass
+#####
+while True
+    pass
+#####
+delay(500)
+#####
+print("a" + )
+#####
+f(x y)
+#####
+x = not
+#####
+import machine as
+#####
+global x = 5
+#####
+elif x:
+    pass
+#####
+True = 5
+#####
+f() = 5

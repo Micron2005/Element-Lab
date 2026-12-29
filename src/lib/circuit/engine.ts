@@ -7,7 +7,8 @@ import type { Circuit, CircuitPart } from "./types";
  *
  * Each part describes itself, at the present guess, as conductances and current sources between its own terminals.
  * Those are added into one set of equations and solved again until the guess stops moving (Newton's method).
- * Steps are backward Euler: they never ring, and shrink wherever voltages bend.
+ * Steps look back twice where all goes smoothly, so that a swing keeps its size, and once right after something switched.
+ * Either way they never ring by themselves, and they shrink wherever voltages bend.
  */
 
 const [G, I, GM] = [0, 1, 2];
@@ -60,6 +61,8 @@ export interface View {
   joined: (terminal: number) => boolean;
   t: number;
   dt: number;
+  /** The step before this one. 0 when something has just changed, so that what came before says nothing about what comes next. */
+  before: number;
 }
 export type Readings = Record<string, number>;
 
@@ -75,17 +78,52 @@ export interface Limit {
   wise?: number;
 }
 
+/** A motor with three wires, for a driver that is joined to it and to nothing else. Its pairs of wires then need not be followed one by one. */
+export interface Mate {
+  /** Volts it makes against the driver, ohms of two wires in line with what speeding up adds to them, as they are over this step. */
+  against: (dt: number) => [volts: number, ohms: number];
+  /** Gives it these amps, through two of its wires at a time, for this step. */
+  turn: (amps: number, volts: number, view: View) => void;
+}
+/** The same for a motor that moves in steps: each of its two coils by itself. */
+export interface StepMate {
+  against: (coil: number, dt: number) => [volts: number, ohms: number, henry: number, amps: number];
+  turn: (amps: [number, number], view: View) => void;
+}
+/** The turning end of a motor, for something fixed to it that follows laws of its own, such as a robot on its wheels. */
+export interface Shaft {
+  /** Radians a second after its own gears. Whatever is fixed to it may change this. */
+  speed: number;
+  /** Radians turned since the start. It moves on by itself, and whatever is fixed to it corrects it. */
+  at: number;
+  /** What turns inside, as it is felt after the gears, in kg·m². */
+  readonly inertia: number;
+  /** The share its gears pass on. */
+  readonly keeps: number;
+}
 /** A part while it runs. */
 export interface Running {
+  /** Asking for it takes the place of the load that is set by hand. */
+  shaft?: () => Shaft;
+  mate?: Mate;
+  stepMate?: StepMate;
+  /** Told once, before it starts, what each of its pins is joined to. */
+  meet?: (near: (pin: number) => { run: Running; pin: number }[]) => void;
   /** Terminals beyond the pins, used only inside the part. */
   inner?: number;
   stamp: (s: Stamps, view: View) => void;
+  /** One of many alike whose output leads to the next one's input. When two would switch in the same instant, one is always a little sooner. */
+  alone?: boolean;
   /** Would a switch inside the part change over at these voltages? The step is then cut short to find the moment. */
   flips?: (view: View, amps: ArrayLike<number>) => boolean;
   /** Keeps what the next step needs. */
   settle?: (view: View, amps: ArrayLike<number>) => void;
+  /** Was this step too long for what went on inside the part? Above 1 it was longer than it should be. */
+  rough?: (view: View) => number;
   /** The next moment something happens by the clock. */
   next?: (t: number) => number;
+  /** The longest step, in seconds, in which what goes on inside can still be followed. */
+  stride?: () => number;
   /** Heat made inside, in watts. Without this, all the power going in. */
   heat?: (view: View, amps: ArrayLike<number>) => number;
   limits?: (view: View, amps: ArrayLike<number>) => Limit[];
@@ -171,6 +209,8 @@ interface Held {
   /** Volts, amps and watts times time since the last look: a pulse too fast to see shows as its average. */
   seen: Float64Array;
   seenFor: number;
+  /** Seconds since its limits were last looked at. */
+  unjudged: number;
 }
 
 export interface PartState {
@@ -185,6 +225,8 @@ export interface PartState {
 
 export class Unsettled extends Error {}
 /** More work than was allowed. */
+/** Steps a program may go over before even that is too much. */
+const FAR_OVER = 20000;
 class Exhausted extends Error {}
 
 export class Sim {
@@ -196,9 +238,12 @@ export class Sim {
   private size = 0;
   private volts = new Float64Array(0);
   private before = new Float64Array(0);
+  private start = new Float64Array(0);
+  private guess = new Float64Array(0);
   private lastDt = 0;
   private dt = 1e-6;
   private fresh = true;
+  private heading = new Float64Array(0);
   private A = new Float64Array(0);
   private B = new Float64Array(0);
   private X = new Float64Array(0);
@@ -208,7 +253,7 @@ export class Sim {
   private end = Infinity;
   private each?: (switched: boolean) => void;
 
-  constructor(circuit: Circuit, private readonly most = 0.02, brains: ReadonlyMap<string, Brain> = new Map()) {
+  constructor(circuit: Circuit, private readonly most = 0.02, brains: ReadonlyMap<string, Brain> = new Map(), private readonly judges = 0) {
     this.load(circuit);
     for (const [id, brain] of brains) this.employ(id, brain, circuit);
   }
@@ -259,8 +304,8 @@ export class Sim {
       const base = names.findIndex((pin) => pin.id === def.minus);
       this.held.push({
         part, run, felt: 0, feltMost: 0, nodes, pins: names.length, stamps: new Stamps(), amps: new Float64Array(nodes.length), temp: ROOM_C, thermal: def.thermal?.(part), broken: false, watts: 0,
-        peaks: new Map(), slow: new Map(), joules: 0, charge: 0, seconds: 0, seen: new Float64Array(names.length * 2 + 1), seenFor: 0,
-        view: { t: 0, dt: this.dt, v: (k) => {
+        peaks: new Map(), slow: new Map(), joules: 0, charge: 0, seconds: 0, seen: new Float64Array(names.length * 2 + 1), seenFor: 0, unjudged: 0,
+        view: { t: 0, dt: this.dt, before: 0, v: (k) => {
           const node = nodes[k];
           if (node >= 0) return this.volts[node];
           // A pin of a chip that is joined to nothing sits at the chip's own minus, wherever that is.
@@ -268,9 +313,13 @@ export class Sim {
         }, joined: (k) => nodes[k] !== OPEN },
       });
     }
+    for (const { run, nodes } of this.held) run.meet?.((pin) => this.held.flatMap((other) => other.nodes.flatMap((node, k) => (node === nodes[pin] && other.run !== run ? [{ run: other.run, pin: k }] : []))));
     this.order();
     this.volts = new Float64Array(this.size);
     this.before = new Float64Array(this.size);
+    this.start = new Float64Array(this.size);
+    this.guess = new Float64Array(this.size);
+    this.heading = new Float64Array(this.size);
     this.A = new Float64Array(this.size * this.size);
     this.B = new Float64Array(this.size);
     this.X = new Float64Array(this.size);
@@ -308,18 +357,68 @@ export class Sim {
     this.dt = 1e-6;
   }
 
-  /** One round of Newton's method after another until nothing moves. Leaves the answer in `volts`. */
-  private solve(dt: number): boolean {
+  shaft(id: string): Shaft | undefined { return this.held.find((item) => item.part.id === id)?.run.shaft?.(); }
+  /** What a sensor sees now. Unlike `update` this is for many times a second, as things around it move. */
+  sense(id: string, values: Record<string, number>, options: Record<string, string> = {}) {
+    const item = this.held.find((entry) => entry.part.id === id);
+    if (!item) return;
+    Object.assign(item.part.values, values);
+    if (!Object.entries(options).some(([key, value]) => item.part.options[key] !== value)) return;
+    Object.assign(item.part.options, options);
+    item.run.change?.();
+    this.fresh = true;
+    this.dt = 1e-6;
+  }
+
+  /**
+   * Some circuits, such as two transistors that switch each other off, tip over from one state to another so fast that no step can follow.
+   * What sets the pace then is the little charge that every wire and leg holds. So with the clock stopped, each net is given
+   * such a charge, and the circuit slides from where it was to where it comes to rest.
+   */
+  private edge: -1 | 0 | 1 = 1;
+  private creep(dt: number, begin: Float64Array): boolean {
+    const { volts } = this;
+    const from = new Float64Array(begin);
+    // A nudge, as noise gives, for one that stands balanced on the edge.
+    for (let i = 0; i < this.size; i += 1) from[i] += 1e-3 * (((i * 7) % 5) - 2);
+    volts.set(from);
+    let hold = 0.1;
+    for (let round = 0; round < 600; round += 1) {
+      // Held less firmly than it tips, it would only be balanced once more.
+      if (!this.solve(dt, hold, from) || this.edge < 0) {
+        hold *= 4;
+        if (hold > 1e6) return false;
+        volts.set(from);
+        continue;
+      }
+      let moved = 0;
+      for (let i = 0; i < this.size; i += 1) moved = Math.max(moved, Math.abs(volts[i] - from[i]));
+      from.set(volts);
+      if (moved < 0.3) hold /= moved < 0.05 ? 3 : 1.5;
+      if (hold > 1e-7) continue;
+      if (this.solve(dt)) return true;
+      volts.set(from);
+      return false;
+    }
+    return false;
+  }
+
+  /** One round of Newton's method after another until nothing moves. Leaves the answer in `volts`. `hold` ties every net to where it was. */
+  private solve(dt: number, hold = 0, from?: Float64Array): boolean {
     const { size: n, A, B, X, volts } = this;
-    for (let round = 0; round < 80; round += 1) {
+    const { heading } = this;
+    for (let round = 0; round < 120; round += 1) {
       A.fill(0);
       B.fill(0);
       for (let i = 0; i < n; i += 1) A[i * n + i] = LEAK;
+      // Never all alike: otherwise two equal halves would stay balanced on the edge for ever.
+      if (from) for (let i = 0; i < n; i += 1) { const tie = hold * (1 + 0.1 * (i % 7)); A[i * n + i] += tie; B[i] += tie * from[i]; }
       let moving = false;
       for (const item of this.held) {
         if (item.broken) continue;
         item.view.t = this.t + dt;
         item.view.dt = dt;
+        item.view.before = this.fresh ? 0 : this.lastDt;
         item.stamps.clear();
         item.run.stamp(item.stamps, item.view);
         moving ||= item.stamps.moving;
@@ -344,17 +443,22 @@ export class Sim {
           }
         }
       }
-      if (!eliminate(A, B, X, n)) return false;
+      this.edge = eliminate(A, B, X, n);
+      if (!this.edge) return false;
       let worst = 0;
       let moved = 0;
+      let same = 0;
       for (let i = 0; i < n; i += 1) {
         const change = Math.abs(X[i] - volts[i]);
+        same += (X[i] - volts[i]) * heading[i];
+        heading[i] = X[i] - volts[i];
         if (!Number.isFinite(change)) return false;
         worst = Math.max(worst, change / (5e-5 + 2e-5 * Math.abs(X[i])));
         moved = Math.max(moved, change);
       }
       // Late rounds take smaller strides, which settles pairs of parts that push each other back and forth.
-      const stride = round < 15 ? 1 : round < 40 ? 0.5 : 0.2;
+      // Unless it goes the same way every time: then it is only a long way off, and small strides would keep it from ever getting there.
+      const stride = round < 15 || (same > 0 && moved < 1) ? 1 : round < 40 ? 0.5 : 0.2;
       for (let i = 0; i < n; i += 1) volts[i] += stride * (X[i] - volts[i]);
       // The guess carried on from the last step: when the first round already agrees with it, it is the answer.
       if (worst < 1 && !moving) {
@@ -394,18 +498,29 @@ export class Sim {
         event = true;
       }
     }
-    const start = this.volts.slice();
+    for (const item of this.held) if (!item.broken && item.run.stride) dt = Math.min(dt, Math.max(MIN_STEP, item.run.stride()));
+    const { start, guess } = this;
+    start.set(this.volts);
     for (;;) {
       // The first guess carries on in a straight line.
       const slope = this.fresh || !this.lastDt ? 0 : dt / this.lastDt;
       for (let i = 0; i < this.size; i += 1) this.volts[i] = start[i] + slope * (start[i] - this.before[i]);
-      const guess = this.volts.slice();
+      guess.set(this.volts);
       let good = this.solve(dt);
       if (!good) {
         this.volts.set(start);
         good = this.solve(dt);
       }
       const small = dt <= MIN_STEP * 1.01;
+      if (!good && small) good = this.creep(dt, start);
+      else if (good && this.edge < 0) {
+        // The equations are met, but the least noise would tip it over.
+        const found = new Float64Array(this.volts);
+        if (!this.creep(dt, found)) {
+          this.volts.set(found);
+          this.solve(dt);
+        }
+      }
       if (!good) {
         if (small) throw new Unsettled("no answer");
         dt = Math.max(MIN_STEP, dt / 8);
@@ -418,6 +533,9 @@ export class Sim {
       }
       let off = 0;
       if (!this.fresh) for (let i = 0; i < this.size; i += 1) off = Math.max(off, Math.abs(this.volts[i] - guess[i]) / (0.02 + 0.01 * Math.abs(this.volts[i])));
+      let rough = 0;
+      for (const item of this.held) if (!item.broken && item.run.rough) rough = Math.max(rough, item.run.rough(item.view));
+      off = Math.max(off, rough);
       if (off > 2 && !small) {
         dt = Math.max(MIN_STEP, dt / (off > 20 ? 6 : 2));
         continue;
@@ -426,6 +544,8 @@ export class Sim {
       this.lastDt = dt;
       // Nearly still: the next step can be much longer. It is checked against its guess all the same.
       this.dt = Math.min(this.most, dt * (!this.fresh && off < 0.02 ? 10 : off < 0.1 ? 3 : off < 0.3 ? 2 : off < 1 ? 1.3 : 0.8));
+      // More than about twice as long, and the next step could not look back.
+      if (rough > 0.05) this.dt = Math.min(this.dt, 2 * dt);
       break;
     }
     // Something switches by the clock now: what came before says nothing about what comes next.
@@ -433,19 +553,24 @@ export class Sim {
     if (event) this.dt = Math.min(this.dt, 2e-5);
     this.t += dt;
     this.steps += 1;
+    this.switched = false;
     for (const item of this.held) this.finish(item, dt);
   }
 
+  private switched = false;
   private finish(item: Held, dt: number) {
     if (item.broken) {
       item.temp += (ROOM_C - item.temp) * (1 - Math.exp(-dt / (item.thermal?.seconds ?? 5)));
       return;
     }
     const { run, view, amps } = item;
-    if (run.flips?.(view, amps)) {
+    const flips = run.flips?.(view, amps) ?? false;
+    if (flips) {
       this.fresh = true;
       this.dt = 1e-6;
     }
+    const waits = flips && run.alone && this.switched;
+    if (flips && run.alone) this.switched = true;
     item.watts = run.heat ? run.heat(view, amps) : power(item);
     item.joules += item.watts * dt;
     item.seconds += dt;
@@ -466,14 +591,26 @@ export class Sim {
       const goal = ROOM_C + Math.max(0, item.watts) * item.thermal.perWatt;
       item.temp += (goal - item.temp) * (1 - Math.exp(-dt / item.thermal.seconds));
     }
+    // For something that runs for long, what each part can take is only looked at every so often and at every change.
+    item.unjudged += dt;
+    if (item.unjudged < this.judges && !this.fresh) {
+      run.settle?.(view, amps);
+      return;
+    }
+    const faded = 1 - Math.exp(-item.unjudged / 0.1);
+    const soon = 1 - Math.exp(-item.unjudged / 0.01);
+    // Every pulse of too many volts does its harm, so what was seen on a pin hardly fades while the pin is low again.
+    const lasts = 1 - Math.exp(-item.unjudged / 1);
+    const onPin = (id: string) => /^pin(Volts|Below)/.test(id);
+    item.unjudged = 0;
     const judged = new Set<string>();
     for (const limit of run.limits?.(view, amps) ?? []) {
       const id = limit.pin === undefined ? limit.id : `${limit.id}:${limit.pin}`;
-      // Current is judged over a tenth of a second: a pulse is not a load. Volts count at once.
+      // Current is judged over a tenth of a second: a pulse is not a load. Volts count at once, and on a chip's pin after a hundredth.
       let now = limit.now;
       if (!limit.breaks) {
         const old = item.slow.get(id) ?? 0;
-        now = old + (limit.now - old) * fade;
+        now = old + (limit.now - old) * (onPin(limit.id) ? (limit.now > old ? soon : lasts) : faded);
         item.slow.set(id, now);
         judged.add(id);
       }
@@ -483,9 +620,9 @@ export class Sim {
       if (limit.breaks && used > 1.0001) this.destroy(item, limit.id, limit.now, limit.max);
     }
     // What is over for now counts for less and less.
-    for (const [id, old] of item.slow) if (!judged.has(id)) item.slow.set(id, old * (1 - fade));
+    for (const [id, old] of item.slow) if (!judged.has(id)) item.slow.set(id, old * (1 - (onPin(id) ? lasts : faded)));
     if (item.thermal && item.temp > item.thermal.max) this.destroy(item, "heat", item.temp, item.thermal.max);
-    if (!item.broken) run.settle?.(view, amps);
+    if (!item.broken && !waits) run.settle?.(view, amps);
   }
 
   private destroy(item: Held, limit: string, now: number, max: number) {
@@ -507,7 +644,10 @@ export class Sim {
       while (this.t < until - 1e-12) {
         let goal = until;
         for (const brain of this.brains) goal = Math.min(goal, this.t + (this.brains.length > 1 ? Math.min(1e-4, brain.look) : brain.look));
+        // A program is never cut off in the middle of what it does with a pin: it would do half of it twice.
+        this.inside = true;
         for (const brain of this.brains) brain.run(goal);
+        this.inside = false;
         const stopped = this.brains.find((brain) => brain.stopped);
         if (stopped) {
           if (stopped.time > this.t) this.advance(stopped.time);
@@ -518,23 +658,25 @@ export class Sim {
       }
       return true;
     } catch (error) {
+      this.inside = false;
       if (error instanceof Exhausted) return false;
       throw error;
     }
   }
+  private inside = false;
   private advance(until: number) {
     while (this.t < until - 1e-12) {
-      if (this.left <= 0 || (this.steps % 64 === 0 && Date.now() > this.end)) throw new Exhausted();
+      if (this.left <= (this.inside ? -FAR_OVER : 0) || (this.steps % 64 === 0 && Date.now() > this.end + (this.inside ? 1500 : 0))) throw new Exhausted();
       this.step(until);
       this.each?.(this.fresh);
       this.left -= 1;
     }
   }
 
-  /** Forgets the peaks and averages so far, so a new stretch can be measured. */
+  /** Forgets the peaks and averages so far, so a new stretch can be measured. Too many volts on a chip's pin do harm at any moment, so those stay. */
   measure() {
     for (const item of this.held) {
-      item.peaks.clear();
+      for (const id of item.peaks.keys()) if (!/^pin(Volts|Below)/.test(id)) item.peaks.delete(id);
       item.joules = 0;
       item.charge = 0;
       item.seconds = 0;
@@ -616,7 +758,9 @@ function zeroNet(circuit: Circuit, of: Map<string, number>): number {
  * everything that is zero, which is most of it. False when there is no single answer.
  */
 let filled = new Int32Array(64);
-function eliminate(A: Float64Array, B: Float64Array, X: Float64Array, n: number): boolean {
+/** Gives 0 when there is no answer. Otherwise the sign tells whether the answer is one it would stay at (1) or a balance on the edge (-1). */
+function eliminate(A: Float64Array, B: Float64Array, X: Float64Array, n: number): -1 | 0 | 1 {
+  let sign: -1 | 1 = 1;
   if (filled.length < n) filled = new Int32Array(n * 2);
   const columns = filled;
   for (let p = 0; p < n; p += 1) {
@@ -630,10 +774,11 @@ function eliminate(A: Float64Array, B: Float64Array, X: Float64Array, n: number)
         best = r;
       }
     }
-    if (!(most >= 1e-14)) return false;
+    if (!(most >= 1e-14)) return 0;
     if (own >= most * 0.1) best = p;
     const row = p * n;
     if (best !== p) {
+      sign = sign > 0 ? -1 : 1;
       for (let c = p, from = best * n; c < n; c += 1) {
         const held = A[row + c];
         A[row + c] = A[from + c];
@@ -644,6 +789,7 @@ function eliminate(A: Float64Array, B: Float64Array, X: Float64Array, n: number)
       B[best] = held;
     }
     const pivot = A[row + p];
+    if (pivot < 0) sign = sign > 0 ? -1 : 1;
     let count = 0;
     for (let c = p + 1; c < n; c += 1) if (A[row + c] !== 0) columns[count++] = c;
     for (let r = p + 1; r < n; r += 1) {
@@ -659,5 +805,5 @@ function eliminate(A: Float64Array, B: Float64Array, X: Float64Array, n: number)
     for (let c = r + 1, row = r * n; c < n; c += 1) sum -= A[row + c] * X[c];
     X[r] = sum / A[r * n + r];
   }
-  return true;
+  return sign;
 }

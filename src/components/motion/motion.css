@@ -36,6 +36,7 @@
 .motion-tip { position: absolute; top: 6px; display: grid; gap: 2px; padding: 7px 10px; border: 1px solid #35555a; border-radius: 8px; background: #101c1f; color: #c2d0ce; font-size: .82rem; pointer-events: none; }
 .motion-tip span { display: flex; align-items: center; gap: 6px; }
 .motion-tip strong { color: #f0f5f4; }
+.motion-table { min-width: 0; }
 .motion-table summary { display: flex; min-height: 44px; align-items: center; color: var(--accent); cursor: pointer; }
 .motion-table > div { overflow-x: auto; }
 .motion-table table { width: 100%; border-collapse: collapse; font-size: .9rem; font-variant-numeric: tabular-nums; }

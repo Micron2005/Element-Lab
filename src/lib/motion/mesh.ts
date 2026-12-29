@@ -4,11 +4,11 @@ import { lineAt, type Point } from "./flat";
 import type { EngineDesign, MotorDesign } from "./types";
 
 /** Everything here is in millimetres. */
-export interface Piece { id: string; part: string; mesh: MeshData; colour: string; /** What moves it, and how. */ moves?: "spin" | "piston" | "rod" | "crank"; phase?: number; at?: number }
-type P = [number, number];
+export interface Piece { id: string; part: string; mesh: MeshData; colour: string; /** What moves it, and how. */ moves?: "spin" | "piston" | "rod" | "crank" | "slide" | "swing"; phase?: number; at?: number }
+export type P = [number, number];
 type V = [number, number, number];
 
-class Shape {
+export class Shape {
   private points: number[] = [];
   private triangles: number[] = [];
   /** A flat face with four corners, seen from the side where they go anticlockwise. */
@@ -49,6 +49,15 @@ class Shape {
   box(x: P, y: P, z: P) {
     return this.band([[x[1], y[0]], [x[1], y[1]]], [[x[0], y[0]], [x[0], y[1]]], z[0], z[1], false);
   }
+  /** Turned on a lathe: a closed outline of distances from the axis and heights, going up on the outside. */
+  lathe(outline: P[], steps = 48) {
+    for (let k = 0; k < steps; k += 1) {
+      const [u, w] = [(2 * Math.PI * k) / steps, (2 * Math.PI * (k + 1)) / steps];
+      const at = ([r, z]: P, by: number): V => [r * Math.cos(by), r * Math.sin(by), z];
+      outline.forEach((p, i) => { const q = outline[(i + 1) % outline.length]; if (p[0] > 1e-9 || q[0] > 1e-9) this.face(at(p, u), at(p, w), at(q, w), at(q, u)); });
+    }
+    return this;
+  }
   done(): MeshData { return { points: new Float32Array(this.points), triangles: new Uint32Array(this.triangles) }; }
   /** Lays what stands along z down along x or y. */
   laid(axis: "x" | "y", by = 0): MeshData {
@@ -61,8 +70,8 @@ class Shape {
     return { points, triangles };
   }
 }
-const turned = (points: P[], by: number): P[] => points.map(([x, y]) => [x * Math.cos(by) - y * Math.sin(by), x * Math.sin(by) + y * Math.cos(by)]);
-const PHASES = ["#d08a45", "#4fa79a", "#9a86d6"];
+export const turned = (points: P[], by: number): P[] => points.map(([x, y]) => [x * Math.cos(by) - y * Math.sin(by), x * Math.sin(by) + y * Math.cos(by)]);
+export const PHASES = ["#d08a45", "#4fa79a", "#9a86d6"];
 
 /** `apart` pulls the layers away from each other, to see between them. */
 export function motorPieces(motor: MotorDesign, apart: number): Piece[] {
@@ -119,6 +128,7 @@ export function motorPieces(motor: MotorDesign, apart: number): Piece[] {
   return out;
 }
 
+export type Pose = { r: [V, V, V]; t: V };
 export interface EngineShape { pieces: Piece[]; /** Half the stroke, and the length of the rod. */ throws: number; rod: number; axis: "x" | "y"; /** Where to cut it open, as a share from front to back, so that the rods stay whole. */ cut: number }
 export function enginePieces(engine: EngineDesign): EngineShape {
   const { bore, stroke, wall, cylinders } = engine;
@@ -155,7 +165,6 @@ export function enginePieces(engine: EngineDesign): EngineShape {
   return { pieces: out, throws, rod, axis, cut: (at - front) / (back - front) };
 }
 
-type Pose = { r: [V, V, V]; t: V };
 export const STILL: Pose = { r: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], t: [0, 0, 0] };
 export const spun = (angle: number): Pose => ({ r: [[Math.cos(angle), -Math.sin(angle), 0], [Math.sin(angle), Math.cos(angle), 0], [0, 0, 1]], t: [0, 0, 0] });
 /** Where a moving piece of an engine is when the crank has turned this far from the top. */

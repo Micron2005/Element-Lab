@@ -3,10 +3,12 @@ import type { Programs } from "@/lib/circuit/live";
 import type { CircuitPart } from "@/lib/circuit/types";
 import type { Compiled } from "@/lib/code/compile";
 import { startCompiler, type Compiler } from "@/lib/code/compiler";
+import { langOf } from "@/lib/code/boards";
 import type { Program } from "@/lib/code/program";
 
 /** What the compiler said about some code, and what became of it. */
-export interface Answer extends Compiled {
+export interface Answer extends Omit<Compiled, "program"> {
+  program?: Program;
   code: string;
   /** The compiler itself could not be fetched or started. */
   fault?: string;
@@ -31,7 +33,7 @@ export function useCode(onReady: () => void): Code {
   const [made, setMade] = useState<ReadonlyMap<string, { code: string; program: Program }>>(() => new Map());
   const [answers, setAnswers] = useState<ReadonlyMap<string, Answer>>(() => new Map());
   const [waiting, setWaiting] = useState<string[]>([]);
-  const queue = useRef<{ id: string; code: string }[]>([]);
+  const queue = useRef<{ id: string; code: string; python: boolean }[]>([]);
   const [got, setGot] = useState<number | null>(null);
   const ready = useRef(onReady);
   useEffect(() => { ready.current = onReady; }, [onReady]);
@@ -46,11 +48,11 @@ export function useCode(onReady: () => void): Code {
   /** Takes the first in line, and when that is done the next. */
   const work = useCallback(async () => {
     for (let item = queue.current[0]; item; item = queue.current[0]) {
-      const { id, code } = item;
-      compiler.current ??= startCompiler(setGot);
+      const { id, code, python } = item;
       let answer: Answer | null;
       try {
-        const made = await compiler.current.compile(code);
+        // A board that runs Python reads the code itself, so only the Uno needs a compiler.
+        const made = python ? (await import("@/lib/python/check")).check(code) : await (compiler.current ??= startCompiler(setGot)).compile(code);
         answer = made && { ...made, code };
       } catch (error) {
         answer = { code, mistakes: [], said: "", fault: error instanceof Error ? error.message : String(error) };
@@ -78,7 +80,7 @@ export function useCode(onReady: () => void): Code {
   const upload = useCallback((part: CircuitPart) => {
     const first = drop(part.id);
     const idle = first || !queue.current.length;
-    queue.current = [...queue.current, { id: part.id, code: part.code ?? "" }];
+    queue.current = [...queue.current, { id: part.id, code: part.code ?? "", python: langOf(part.kind) === "python" }];
     tell();
     if (idle) void work();
   }, [drop, tell, work]);

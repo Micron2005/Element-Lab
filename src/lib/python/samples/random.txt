@@ -1,0 +1,3509 @@
+class MyE(Exception): pass
+class B0:
+    k = 3
+    def twice(self): return self.v * 2
+    def __repr__(self): return 'B0'
+class C(B0):
+    def __init__(self, v): self.v = v
+    def __enter__(self): print('in', self.v); return self
+    def __exit__(self, t, e, tb): print('out', t is None); return self.v == 1
+    def m(self, n): self.v += n; return self.v
+    @property
+    def p(self): return self.v + self.k
+    @staticmethod
+    def s(x): return x * 3
+    def twice(self): return super().twice() + 1
+a, b, c, d = 1, 2, 3, 4
+L = [3, 1, 2]
+D = {1: 2, 'q': 3}
+def g0(a, b=2):
+    c = d = 0
+    L = [1, 2]
+    for y in tuple(list(range(4))):
+        yield y
+    a = (b := len([x*a for x in L[:2]])) + 1
+    print(3, str(L))
+    a = 255
+    c = (sum([z+a for z in range(1) if z % 2]) - sum([z+a for z in range(6) if z % 2]))
+    yield b
+try: print(list(g0(1)))
+except Exception as e: print(type(e).__name__, e)
+G = g0((abs(b) ^ (1000 | c)))
+try:
+    print(next(G))
+    print(next(G))
+    print(G.throw(MyE(3)))
+    print(next(G))
+    print(G.throw(MyE(3)))
+except BaseException as e: print(type(e).__name__, e)
+print(len([1, sum([z+a for z in range(0) if z % 2]), -1]), repr(D))
+raise MyE
+L.insert(1, 255)
+print((b // (2 if (c > 2 or 1 <= 1000) else (0 ^ 1))), 'x'*((abs(1000) % (b if 7 <= 3 else -1))%4))
+print(a, b, c, d, L, D)
+#####
+class MyE(Exception): pass
+class B0:
+    k = 3
+    def twice(self): return self.v * 2
+    def __repr__(self): return 'B0'
+class C(B0):
+    def __init__(self, v): self.v = v
+    def __enter__(self): print('in', self.v); return self
+    def __exit__(self, t, e, tb): print('out', t is None); return self.v == 1
+    def m(self, n): self.v += n; return self.v
+    @property
+    def p(self): return self.v + self.k
+    @staticmethod
+    def s(x): return x * 3
+    def twice(self): return super().twice() + 1
+a, b, c, d = 1, 2, 3, 4
+L = [3, 1, 2]
+D = {1: 2, 'q': 3}
+def g0(a, b=2):
+    c = d = 0
+    L = [1, 2]
+    for y in tuple([2, c, a]):
+        yield y
+    c = (((1000 if 3 < 0 else 10) if 0 in [10, 2] else 0) & 2)
+    L[0] = (((d if -1 < 10 else -1) - (2 + 1000)) * d)
+    print((-1 ^ sum([z for z in range(5) if z % 2])), '%d-%s' % (a, abs(10)))
+    (a, b), c = (1, 2), 3
+    yield b
+try: print(list(g0(abs((255 & 10)))))
+except Exception as e: print(type(e).__name__, e)
+G = g0(a)
+try:
+    print(next(G))
+    print(G.close())
+    print(next(G))
+    print(G.send(4))
+    print(G.throw(ValueError))
+except BaseException as e: print(type(e).__name__, e)
+if ((0 // 7) | (a ^ 3)) != 1000:
+    a += ((10 | (d // 2)) if (c * 2) < d else c)
+    c = abs(7)
+else:
+    c = (((7 * -1) - 1) if 1000 <= b else 7)
+    print(abs(((a * 10) | [-1, 3, 3, 1000][b])), '%x' % abs(len(L)))
+    print(a, f'{b:>5}|{d!r}')
+d = (3 & (255 % len([255, 255])))
+d = ((len([10]) + [7, 2, 10][d]) ^ ((a ^ 7) * abs(0)))
+b = (((d if 3 == 2 else 7) if b > -1 else (a ^ 1000)) + (c ^ (a | -1)))
+print(a, b, c, d, L, D)
+#####
+class MyE(Exception): pass
+class B0:
+    k = 3
+    def twice(self): return self.v * 2
+    def __repr__(self): return 'B0'
+class C(B0):
+    def __init__(self, v): self.v = v
+    def __enter__(self): print('in', self.v); return self
+    def __exit__(self, t, e, tb): print('out', t is None); return self.v == 1
+    def m(self, n): self.v += n; return self.v
+    @property
+    def p(self): return self.v + self.k
+    @staticmethod
+    def s(x): return x * 3
+    def twice(self): return super().twice() + 1
+a, b, c, d = 1, 2, 3, 4
+L = [3, 1, 2]
+D = {1: 2, 'q': 3}
+def g0(a, b=2):
+    c = d = 0
+    L = [1, 2]
+    for y in tuple(L[1:9]):
+        yield y + a
+    L.sort()
+    c = 7
+    w1 = 0
+    while w1 < 2:
+        w1 += 1
+        d = b
+        a = abs(3)
+    c = 2
+    yield b
+try: print(list(g0((3 & b))))
+except Exception as e: print(type(e).__name__, e)
+G = g0((abs(c) if 3 == 1 else 1000))
+try:
+    print(next(G))
+    print(G.send(4))
+    print(G.throw(MyE(3)))
+    print(next(G))
+    print(next(G))
+except BaseException as e: print(type(e).__name__, e)
+for i2 in range(2):
+    a ^= b
+    if abs([a][d]) not in list(range(2)): break
+    raise MyE(len([x*2 for x in [x*a for x in [-1]]]))
+else:
+    d = (0 & (b, 7)[sum([z for z in range(1) if z % 2])])
+    for i3 in tuple(sorted([x*a for x in L] , reverse=True)):
+        for i4 in tuple((10, ((255 * 10) % 7))):
+            L.insert(1, 2)
+            def h5(x, y=(len([10]) ^ (255 ^ 3)), *, z=1): return x + y * z
+            print(h5((10 * len(L)), z=2), h5(1, 2))
+    else:
+        a = ((abs(0) ^ (10 ^ 1000)) | 1)
+        for i6 in reversed(list([1000])):
+            w7 = 0
+            while w7 < 2:
+                w7 += 1
+                c = (-1 if 2 != (c - 7) else abs(a))
+c = 1000
+L.extend([(((255 & 7) // abs(255)) | L[1:-1][c]), 5])
+L.extend([7, 5])
+print(a, b, c, d, L, D)
+#####
+class MyE(Exception): pass
+class B0:
+    k = 3
+    def twice(self): return self.v * 2
+    def __repr__(self): return 'B0'
+class C(B0):
+    def __init__(self, v): self.v = v
+    def __enter__(self): print('in', self.v); return self
+    def __exit__(self, t, e, tb): print('out', t is None); return self.v == 1
+    def m(self, n): self.v += n; return self.v
+    @property
+    def p(self): return self.v + self.k
+    @staticmethod
+    def s(x): return x * 3
+    def twice(self): return super().twice() + 1
+a, b, c, d = 1, 2, 3, 4
+L = [3, 1, 2]
+D = {1: 2, 'q': 3}
+def f0(a, b=2):
+    c = d = 0
+    L = [1, 2]
+    try:
+        a = ([2, c, 10, d][[0, 10, 1000][10]] + (len([b]) * 10))
+        b = 1000
+        (a, b), c = (1, 2), 3
+    except Exception as e:
+        print(type(e).__name__, e)
+        print(any(x > 2 for x in L))
+    return (abs(2) // (10 + 0))
+try: print(f0(((255 % 0) ^ [2, 10, 1000, 3][c])))
+except Exception as e: print(type(e).__name__, e)
+def g1(a, b=2):
+    c = d = 0
+    L = [1, 2]
+    for y in tuple((1, (7 * a))):
+        yield y
+    if 2 <= ((-1 ^ d) ^ [-1, 7, 1000][b]):
+        c = 1000
+        raise MyE((((7 % 255) // 1) - len(L[0:2])))
+    a = abs(((1000 * a) & (7 * 255)))
+    try:
+        print({k: v for k, v in zip('abc', [sum([z*z for z in range(3) if z % 2]), 255])}, {x % 3 for x in L})
+    except Exception as e:
+        print(type(e).__name__, e)
+        d = 255
+    a, *L = [1, 2, 3]
+    yield b
+try: print(list(g1([10, 2][1])))
+except Exception as e: print(type(e).__name__, e)
+G = g1(255)
+try:
+    print(next(G))
+    print(G.throw(ValueError))
+    print(G.send(4))
+    print(G.throw(ValueError))
+    print(G.throw(ValueError))
+except BaseException as e: print(type(e).__name__, e)
+def h1(x, y=((c | b) // abs(1000)), *, z=c): return x + y * z
+print(h1(c, z=2), h1(1, 2))
+a = b = c
+c = (f0(3, (1 if 2 <= -1 else -1)) - d)
+a, *L = [1, 2, 3]
+L[1:2] = [9, 8]
+print(abs(sum([z+a for z in range(1) if z % 2])), f'{d:>5}|{d!r}')
+print(a, b, c, d, L, D)
+#####
+class MyE(Exception): pass
+class B0:
+    k = 3
+    def twice(self): return self.v * 2
+    def __repr__(self): return 'B0'
+class C(B0):
+    def __init__(self, v): self.v = v
+    def __enter__(self): print('in', self.v); return self
+    def __exit__(self, t, e, tb): print('out', t is None); return self.v == 1
+    def m(self, n): self.v += n; return self.v
+    @property
+    def p(self): return self.v + self.k
+    @staticmethod
+    def s(x): return x * 3
+    def twice(self): return super().twice() + 1
+a, b, c, d = 1, 2, 3, 4
+L = [3, 1, 2]
+D = {1: 2, 'q': 3}
+def g0(a, b=2):
+    c = d = 0
+    L = [1, 2]
+    for y in tuple([(b | 255), a, abs(10)]):
+        yield (y, b)
+    fs = [(lambda q, k=k: q + k + a) for k in L[:2]]
+    print([f(1) for f in fs])
+    print(((abs(d) * (10 ^ 1)) if 255 == (2 & 7) else 3), repr(D))
+    if (10 <= (255 ^ b) or not 0 not in [-1, 3, d, 7]):
+        if -1 < 3:
+            return abs(2)
+        elif sum([z for z in range(5) if z % 2]) < 10 <= abs((-1 // c)):
+            d = abs(((b - d) % 1))
+            a = 10
+        c = (len([c, 255, 255]) // ((-1 if 1000 != 10 else c) if 3 not in [d] else (10 % 1)))
+        d = (3 ^ ([255, 7][-1] + d))
+    b = c
+    yield b
+try: print(list(g0(10)))
+except Exception as e: print(type(e).__name__, e)
+G = g0([a, c, c][(1000 // 10)])
+try:
+    print(next(G))
+    print(G.close())
+    print(G.throw(MyE(3)))
+    print(G.throw(ValueError))
+    print(G.throw(ValueError))
+except BaseException as e: print(type(e).__name__, e)
+def f1(a, b=2 , **kw):
+    c = d = 0
+    L = [1, 2]
+    c |= a
+    b = b
+    z = [a]
+    def inner(q):
+        nonlocal a, c
+        a += 1; c = q
+        return a + q
+    b = inner(b) + inner(1)
+    return a
+try: print(f1(1000))
+except Exception as e: print(type(e).__name__, e)
+def f2(a, b=2 , **kw):
+    c = d = 0
+    L = [1, 2]
+    a = 3
+    raise MyE
+    d = -1
+    return L[(1 | c)]
+try: print(f2(((1 ^ a) if (b > 1 or 10 <= 1000) else (0 * 0))))
+except Exception as e: print(type(e).__name__, e)
+d = (0 ^ ((3 * 255) - (10 | c)))
+for i2 in enumerate(list(sorted([abs(255), 1000, (c ^ 1), 2] , reverse=True))):
+    a = C(abs(255)).p
+    d = 7
+print(a, b, c, d, L, D)
+#####
+class MyE(Exception): pass
+class B0:
+    k = 3
+    def twice(self): return self.v * 2
+    def __repr__(self): return 'B0'
+class C(B0):
+    def __init__(self, v): self.v = v
+    def __enter__(self): print('in', self.v); return self
+    def __exit__(self, t, e, tb): print('out', t is None); return self.v == 1
+    def m(self, n): self.v += n; return self.v
+    @property
+    def p(self): return self.v + self.k
+    @staticmethod
+    def s(x): return x * 3
+    def twice(self): return super().twice() + 1
+a, b, c, d = 1, 2, 3, 4
+L = [3, 1, 2]
+D = {1: 2, 'q': 3}
+def g0(a, b=2):
+    c = d = 0
+    L = [1, 2]
+    for y in tuple(list(range(3))):
+        yield y + a
+    w1 = 0
+    while w1 < 4:
+        w1 += 1
+        a = (len(L[-2:2]) if [-1][a] not in L[0:9] else 10)
+        for i2 in tuple(list(range(5))):
+            w3 = 0
+            while w3 < 2:
+                w3 += 1
+                w4 = 0
+                while w4 < 4:
+                    w4 += 1
+                    c = ((7 & (c * b)) % 10)
+            print(((b * (b & a)) * d), '%d-%s' % (len(L), d))
+            if a <= (3 if not 1 < c else d): break
+            for i5 in range(2):
+                a = ((0 | [2, 255, 1000][b]) if (10 - 255) <= (2 & a) else -1)
+    d = ((255 if a > 255 else (a + c)) % (2 + (1 ^ -1)))
+    for i6 in enumerate(list(sorted([x*a for x in L] , reverse=True))):
+        try:
+            a = C(list(range(5))[abs(-1)]).twice()
+            w7 = 0
+            while w7 < 3:
+                w7 += 1
+                raise MyE
+            c = (c ^ 0)
+        except ValueError as e:
+            print(type(e).__name__, e)
+            b = (sum([z+a for z in range(3) if z % 2]) if (d not in [0, 255, a, b] or a > 1) else d)
+        else:
+            b |= ((3 ^ 7) ^ ((10 % 0) ^ (-1 if 255 < c else 10)))
+        if ((1 & 255) * (255 ^ 255)) not in L: break
+        b = c
+    global_ = 1
+    yield b
+try: print(list(g0(2)))
+except Exception as e: print(type(e).__name__, e)
+G = g0(7)
+try:
+    print(next(G))
+    print(G.throw(ValueError))
+    print(G.throw(MyE(3)))
+    print(G.throw(ValueError))
+    print(G.throw(ValueError))
+except BaseException as e: print(type(e).__name__, e)
+d = ((3 ^ -1) + ((-1 & 0) | 1))
+print(abs((b & (1000 if -1 < d else 255))), f'{c:>5}|{d!r}')
+d = (-1 * abs(len([2, 1])))
+print(a, b, c, d, L, D)
+#####
+class MyE(Exception): pass
+class B0:
+    k = 3
+    def twice(self): return self.v * 2
+    def __repr__(self): return 'B0'
+class C(B0):
+    def __init__(self, v): self.v = v
+    def __enter__(self): print('in', self.v); return self
+    def __exit__(self, t, e, tb): print('out', t is None); return self.v == 1
+    def m(self, n): self.v += n; return self.v
+    @property
+    def p(self): return self.v + self.k
+    @staticmethod
+    def s(x): return x * 3
+    def twice(self): return super().twice() + 1
+a, b, c, d = 1, 2, 3, 4
+L = [3, 1, 2]
+D = {1: 2, 'q': 3}
+def g0(a, b=2):
+    c = d = 0
+    L = [1, 2]
+    for y in tuple(((3 // 3), [b][3])):
+        yield y + a
+    w1 = 0
+    while w1 < 3:
+        w1 += 1
+        b = (L[1:2][(255 ^ 1000)] + abs(abs(3)))
+        a ^= abs((c + 0))
+    d = 1
+    b = b
+    if ([a][0] // c) >= (7 if d < -1 else 3):
+        b = 7
+        c = 0
+    elif (7 & (c % -1)) == (-1 + c):
+        try:
+            c = (255 ^ (sum([z+a for z in range(1) if z % 2]) // 255))
+            w2 = 0
+            while w2 < 1:
+                w2 += 1
+                print(7, str(L[-2:9]))
+                with C(sum([z*z for z in range(0) if z % 2])) as cc:
+                    a = ((abs(a) // d) ^ (c // (d if 3 >= 0 else 2)))
+            a *= (abs([-1][0]) // (d | 3))
+        except ZeroDivisionError as e:
+            print(type(e).__name__, e)
+            raise MyE
+        finally:
+            with C(10) as cc:
+                a = 1
+                L.insert(1, 1000)
+        w3 = 0
+        while w3 < 1:
+            w3 += 1
+            if (10 == abs(1000) and (-1 if c == 255 else c) < abs(10) <= 255):
+                a = len([sum([z for z in range(6) if z % 2]), abs(1000)])
+                if ((c - a) if c <= a else (10 if a >= d else 0)) < 1:
+                    a = (10 & 10)
+                    a = a
+                else:
+                    d = (((a - 2) if b == 2 else (10 % 7)) - abs((7 if a == a else a)))
+                L.extend([sum([z for z in range(5) if z % 2]), 5])
+        c = sum([z for z in range(6) if z % 2])
+    yield b
+try: print(list(g0((d // len([-1, 1, 0])))))
+except Exception as e: print(type(e).__name__, e)
+G = g0((c if 1000 in [0, 7] else 1000))
+try:
+    print(next(G))
+    print(G.close())
+    print(next(G, 'end'))
+    print(next(G, 'end'))
+    print(G.throw(MyE(3)))
+except BaseException as e: print(type(e).__name__, e)
+raise ValueError('v', (((2 // 0) - (c * 10)) | abs((7 + 10))))
+a ^= 3
+print(a, b, c, d, L, D)
+#####
+class MyE(Exception): pass
+class B0:
+    k = 3
+    def twice(self): return self.v * 2
+    def __repr__(self): return 'B0'
+class C(B0):
+    def __init__(self, v): self.v = v
+    def __enter__(self): print('in', self.v); return self
+    def __exit__(self, t, e, tb): print('out', t is None); return self.v == 1
+    def m(self, n): self.v += n; return self.v
+    @property
+    def p(self): return self.v + self.k
+    @staticmethod
+    def s(x): return x * 3
+    def twice(self): return super().twice() + 1
+a, b, c, d = 1, 2, 3, 4
+L = [3, 1, 2]
+D = {1: 2, 'q': 3}
+def f0(a, b=2):
+    c = d = 0
+    L = [1, 2]
+    d = (len(L) ^ (abs(3) % 2))
+    if 10 < d:
+        c = (len((255, 7)) ^ 255)
+        w1 = 0
+        while w1 < 3:
+            w1 += 1
+            if 10 in [2, (255 ^ 1000), -1]:
+                raise MyE(sum([z for z in range(6) if z % 2]))
+                try:
+                    a = (list(range(1))[(-1 if 3 == -1 else 255)] ^ L[:9][[7, c, 1, 10][7]])
+                    d = 1000
+                finally:
+                    b = abs((2 * (-1 + d)))
+                if not 0 < (c % 10) <= len([-1, 7]):
+                    d = ((b * (c - 7)) ^ abs((b * 0)))
+                elif (sum([z*z for z in range(2) if z % 2]) | -1) > ((7 ^ a) & c):
+                    a = ((10 * d) - 255)
+                    b = 1000
+                    a = 0
+            a = sum([z for z in range(5) if z % 2])
+    elif ((0 if 7 > 1000 else 2) // (255 * 1)) not in sorted((b, c)):
+        D['k'] = abs(b)
+    else:
+        with C((([10, d][1] * (2 + 10)) + ((c * 10) * b))) as cc:
+            a = 1000
+        c = b
+    b = 7
+    z = [a]
+    def inner(q):
+        nonlocal a, c
+        a += 1; c = q
+        return a + q
+    b = inner(b) + inner(1)
+    return (-1 if b not in [1000] else -1)
+try: print(f0(d))
+except Exception as e: print(type(e).__name__, e)
+def g1(a, b=2):
+    c = d = 0
+    L = [1, 2]
+    for y in tuple(L):
+        yield y + a
+    d = f0(((2 | c) // (0 & 255)), 10)
+    c = ((len([2, 255, 3, 1]) // 7) + (a if 255 in [a] else 10))
+    w2 = 0
+    while w2 < 1:
+        w2 += 1
+        c = 2
+        print(L[(sum([z+a for z in range(3) if z % 2]) % 1000)], ','.join(str(q) for q in [x*2 for x in (c, 2)]))
+    c += 1000
+    yield b
+try: print(list(g1(0)))
+except Exception as e: print(type(e).__name__, e)
+G = g1((len([7, d, 10]) | 0))
+try:
+    print(next(G))
+    print(G.close())
+    print(G.throw(MyE(3)))
+    print(G.send(4))
+    print(G.close())
+except BaseException as e: print(type(e).__name__, e)
+c = b
+if abs((3 % 1)) not in L:
+    raise MyE
+print(a, b, c, d, L, D)
+#####
+class MyE(Exception): pass
+class B0:
+    k = 3
+    def twice(self): return self.v * 2
+    def __repr__(self): return 'B0'
+class C(B0):
+    def __init__(self, v): self.v = v
+    def __enter__(self): print('in', self.v); return self
+    def __exit__(self, t, e, tb): print('out', t is None); return self.v == 1
+    def m(self, n): self.v += n; return self.v
+    @property
+    def p(self): return self.v + self.k
+    @staticmethod
+    def s(x): return x * 3
+    def twice(self): return super().twice() + 1
+a, b, c, d = 1, 2, 3, 4
+L = [3, 1, 2]
+D = {1: 2, 'q': 3}
+def f0(a, b=2):
+    c = d = 0
+    L = [1, 2]
+    if abs((d & 255)) not in L:
+        L.extend([2, 5])
+        for i1 in range(1):
+            a = d
+            raise ValueError('v', (2 if (d >= b or 3 != 1000) else 1))
+        w2 = 0
+        while w2 < 1:
+            w2 += 1
+            L.extend([-1, 5])
+            if (not 3 != 7 and len([1]) in [a]):
+                raise MyE((1000 & d))
+    d = ((10 * (3 * 1000)) % 7)
+    z = [a]
+    def inner(q):
+        nonlocal a, c
+        a += 1; c = q
+        return a + q
+    b = inner(b) + inner(1)
+    return (sum([z+a for z in range(2) if z % 2]) * 7)
+try: print(f0(3))
+except Exception as e: print(type(e).__name__, e)
+def g1(a, b=2):
+    c = d = 0
+    L = [1, 2]
+    for y in tuple(L):
+        yield y + a
+    print(any(x > 2 for x in [((0 // -1) % a)]))
+    try:
+        c = (3 * (len([a, 10, 1000, 1000]) & len([-1, 10])))
+    except Exception as e:
+        print(type(e).__name__, e)
+        print(d, str([len([d]), len([0, 2, 1000, 10]), 2]))
+    print(c, 'x'*(255%4))
+    fs = [(lambda q, k=k: q + k + a) for k in [abs([7, 1000][c]), ((c + 255) ^ len([10, 2, 3])), (f0(2, c) - (7 if d <= 0 else c))]]
+    print([f(1) for f in fs])
+    yield b
+try: print(list(g1((len([1000, 3]) * (2 // 7)))))
+except Exception as e: print(type(e).__name__, e)
+G = g1(7)
+try:
+    print(next(G))
+    print(G.send(4))
+    print(G.send(4))
+    print(next(G))
+    print(next(G))
+except BaseException as e: print(type(e).__name__, e)
+if (0 ^ (-1 // 3)) == (255 if not 1 <= 3 else (7 % a)):
+    b = (d % f0((c // 2), sum([z+a for z in range(5) if z % 2])))
+elif ((0 // 255) ^ b) < 2 <= (sum([z for z in range(5) if z % 2]) if not 2 <= 1 else d):
+    b //= c
+try:
+    for i4 in reversed(list(sorted(L))):
+        L[1:2] = [9, 8]
+        a = (abs(255) if (1 & 10) != f0(7, b) else ([2, 7][0] % 7))
+        for i5 in enumerate(list([10, 3, len(sorted([a] , reverse=True))])):
+            b = ((1000 * (b % 7)) & -1)
+            with C(len([(3 * a), len([7, a, 3]), (b if -1 > 2 else 10), (1000 + 1000)])) as cc:
+                c = (((0 ^ 10) & 2) // (abs(2) ^ (c & a)))
+finally:
+    d = a
+c *= (2 ^ ((255 % a) ^ [1000, c][255]))
+c = b
+print(a, b, c, d, L, D)
+#####
+class MyE(Exception): pass
+class B0:
+    k = 3
+    def twice(self): return self.v * 2
+    def __repr__(self): return 'B0'
+class C(B0):
+    def __init__(self, v): self.v = v
+    def __enter__(self): print('in', self.v); return self
+    def __exit__(self, t, e, tb): print('out', t is None); return self.v == 1
+    def m(self, n): self.v += n; return self.v
+    @property
+    def p(self): return self.v + self.k
+    @staticmethod
+    def s(x): return x * 3
+    def twice(self): return super().twice() + 1
+a, b, c, d = 1, 2, 3, 4
+L = [3, 1, 2]
+D = {1: 2, 'q': 3}
+def f0(a, b=2):
+    c = d = 0
+    L = [1, 2]
+    b = 0
+    print(abs((a * abs(255))), str(L))
+    try:
+        w1 = 0
+        while w1 < 3:
+            w1 += 1
+            b %= a
+    except MyE as e:
+        print(type(e).__name__, e)
+        d = len(sorted(sorted([b])))
+    return (a - (7 | 1000))
+try: print(f0(a))
+except Exception as e: print(type(e).__name__, e)
+def g1(a, b=2):
+    c = d = 0
+    L = [1, 2]
+    for y in tuple([c, (b ^ a)]):
+        yield y + a
+    if ((0 // 10) * len([255])) == len(list(range(4))):
+        d = 255
+        if ((d * 3) > 3 and len([c]) in L):
+            if not (7 < -1 or 3 < 7 <= -1):
+                c *= (((10 // 10) - 255) if 3 < (d & c) <= [7, 2][-1] else ((10 // d) + (7 - 1000)))
+        a -= sum([z+a for z in range(2) if z % 2])
+    elif (0 < f0(3, 1) or (b if 2 >= d else -1) != abs(1)):
+        for i2 in tuple([abs(1)]):
+            try:
+                a = ((2 * -1), (1 + 7))[c]
+                raise MyE((2 ^ abs((a ^ 7))))
+            finally:
+                a, *L = [1, 2, 3]
+            try:
+                a = ((3 * (-1 - 1000)) & [x*2 for x in [d, -1, d, 10]][abs(b)])
+                a = sum([z*z for z in range(3) if z % 2])
+            except Exception as e:
+                print(type(e).__name__, e)
+                c = (((1000 if b != 0 else c) if a not in [1000, 255, 0, 2] else (255 if a > d else 10)) & ((d if b > -1 else 10) + len([d, d, a])))
+            else:
+                for i3 in enumerate(list(L)):
+                    b = ((b % 2) * 2)
+                    d = 0
+                    d = ((abs(1) * 1) ^ 7)
+                    if L[(1 % 3)] != a: continue
+                    a = 3
+    print(((2 & f0(10, b)) | ((2 % c) if (0 < 3 and 3 < b) else (255 if 10 <= 7 else b))), '%d-%s' % (((0 | -1) % (1 if 3 != 1000 else a)), ((3 if 7 < 3 else 255) + -1)))
+    c = (([c, 255][b] + [c, 1, a, a][3]) & 3)
+    c = (f0(abs(255), 1) ^ 1)
+    yield b
+try: print(list(g1(([a, 10, 1][7] ^ (10 // a)))))
+except Exception as e: print(type(e).__name__, e)
+G = g1(len([0, 0, c, 3]))
+try:
+    print(next(G))
+    print(G.close())
+    print(next(G, 'end'))
+    print(G.throw(MyE(3)))
+    print(next(G))
+except BaseException as e: print(type(e).__name__, e)
+c -= (2 & (c - (255 * b)))
+print((a // (abs(b) // (255 & c))), repr(D))
+print(a, b, c, d, L, D)
+#####
+class MyE(Exception): pass
+class B0:
+    k = 3
+    def twice(self): return self.v * 2
+    def __repr__(self): return 'B0'
+class C(B0):
+    def __init__(self, v): self.v = v
+    def __enter__(self): print('in', self.v); return self
+    def __exit__(self, t, e, tb): print('out', t is None); return self.v == 1
+    def m(self, n): self.v += n; return self.v
+    @property
+    def p(self): return self.v + self.k
+    @staticmethod
+    def s(x): return x * 3
+    def twice(self): return super().twice() + 1
+a, b, c, d = 1, 2, 3, 4
+L = [3, 1, 2]
+D = {1: 2, 'q': 3}
+def f0(a, b=2 , *r):
+    c = d = 0
+    L = [1, 2]
+    b += d
+    try:
+        for i1 in range(4):
+            a = abs((len([-1]) * (1000 // a)))
+        D[len([(d * a), [b, 255, 1, d][b], -1])] = 4
+    finally:
+        try:
+            if not (c <= c or d >= 3):
+                def h2(x, y=((d - 1000) + (1 ^ 1)), *, z=b): return x + y * z
+                print(h2((((7 // 10) if 2 in [a, 3] else (0 + 10)) + 3), z=2), h2(1, 2))
+        except Exception as e:
+            print(type(e).__name__, e)
+            a = c
+    print(any(x > 2 for x in list(range(5))))
+    return abs(abs(3))
+try: print(f0((1 if (1000 >= 0 and 2 > c) else len([1, 2, 1000, 3]))))
+except Exception as e: print(type(e).__name__, e)
+def g1(a, b=2):
+    c = d = 0
+    L = [1, 2]
+    for y in tuple(list(range(4))):
+        yield y + a
+    raise MyE
+    try:
+        print(([7, 7, a, d][1000] & f0(f0(d, a), abs(3))), repr(D))
+        raise ValueError('v', [b, len([10, 3]), len([7, b]), (-1 // -1)][len(L)])
+        print(a, 'x'*(sum([z for z in range(3) if z % 2])%4))
+    except Exception as e:
+        print(type(e).__name__, e)
+        a = f0((f0(c, 10) | (7 // -1)), 0)
+    print((7 | ([1, 255, 1][3] // (d + c))), 'x'*(0%4))
+    c = yield
+    yield b
+try: print(list(g1([x*a for x in [7]][(10 - d)])))
+except Exception as e: print(type(e).__name__, e)
+G = g1(len([x*2 for x in [7, c]]))
+try:
+    print(next(G))
+    print(G.throw(MyE(3)))
+    print(next(G))
+    print(G.send(4))
+    print(G.throw(MyE(3)))
+except BaseException as e: print(type(e).__name__, e)
+if a < 2:
+    for i3 in reversed(list(L)):
+        b = (((a & 2) | sum([z for z in range(1) if z % 2])) % (-1 - a))
+else:
+    print((-1 & (-1 & 2)), '{:04d}/{}'.format(((-1 % 7) & (d if 1000 < 7 else b)), (7 | abs(a))))
+    print(7, 'x'*(((1000 | 7) & b)%4))
+    if ((2 if 1 <= 2 else 3) ^ (2 ^ 1)) == ((-1 - 10) ^ 0):
+        L.append((f0((7 & 7), (a + -1)) - sum([z+a for z in range(4) if z % 2])))
+    else:
+        a = (2 // 7)
+        c = len(L[0:-1])
+        b = (255 * f0(f0(b, 3), (1 if 1000 != c else b)))
+try:
+    d = ((b * (c * 3)) - 1)
+    try:
+        global_ = 1
+        a = (list(range(3))[(7 | b)] - L[(0 + -1)])
+        if (3 & c) in [(0 ^ 1), 0, (a & a)]:
+            D[7] = 4
+    except Exception as e:
+        print(type(e).__name__, e)
+        d = (0 // 1000)
+    finally:
+        c = (7 % list(range(1))[len([-1, 7, 255])])
+except ZeroDivisionError as e:
+    print(type(e).__name__, e)
+    a %= -1
+print(a, b, c, d, L, D)
+#####
+class MyE(Exception): pass
+class B0:
+    k = 3
+    def twice(self): return self.v * 2
+    def __repr__(self): return 'B0'
+class C(B0):
+    def __init__(self, v): self.v = v
+    def __enter__(self): print('in', self.v); return self
+    def __exit__(self, t, e, tb): print('out', t is None); return self.v == 1
+    def m(self, n): self.v += n; return self.v
+    @property
+    def p(self): return self.v + self.k
+    @staticmethod
+    def s(x): return x * 3
+    def twice(self): return super().twice() + 1
+a, b, c, d = 1, 2, 3, 4
+L = [3, 1, 2]
+D = {1: 2, 'q': 3}
+def f0(a, b=2):
+    c = d = 0
+    L = [1, 2]
+    def h1(x, y=255, *, z=b): return x + y * z
+    print(h1((3 // abs(d)), z=2), h1(1, 2))
+    b = abs(1000)
+    z = [a]
+    def inner(q):
+        nonlocal a, c
+        a += 1; c = q
+        return a + q
+    b = inner(b) + inner(1)
+    return ((c & 10) ^ (-1 if 3 == 3 else c))
+try: print(f0(10))
+except Exception as e: print(type(e).__name__, e)
+def g1(a, b=2):
+    c = d = 0
+    L = [1, 2]
+    for y in tuple([(d + 3), (0 ^ 10), f0(d, 1000), len([255, 3, c])]):
+        yield (y, b)
+    b = abs((abs(1) % 1000))
+    a = (f0(1000, f0(1, c)) % len(L[1:]))
+    if (abs(10) | 7) not in [(0 // b)]:
+        if len(L) < (1 ^ (3 if -1 == 2 else 10)):
+            w2 = 0
+            while w2 < 1:
+                w2 += 1
+                d = 255
+                a = c
+        else:
+            if (0 + (c if 255 == 1 else 3)) < len([7, c]) <= (d // d):
+                d = (len([a]) - ([c][255] - (c | -1)))
+            elif not ((7 <= 2 or 7 == 0) or 1000 not in [-1]):
+                try:
+                    d = (((-1 if d == 2 else 1) // [-1, 1, b, a][2]) if abs(255) != c else a)
+                except ZeroDivisionError as e:
+                    print(type(e).__name__, e)
+                    a = ((1000 & b) ^ ((1 + 2) | (b // 0)))
+                else:
+                    d = (sum([z*z for z in range(4) if z % 2]) // (a - d))
+            c = c
+    d = len([255, abs(a)])
+    yield b
+try: print(list(g1(((b & 10) | (3 // 255)))))
+except Exception as e: print(type(e).__name__, e)
+G = g1(-1)
+try:
+    print(next(G))
+    print(G.throw(ValueError))
+    print(G.send(4))
+    print(next(G))
+    print(G.send(4))
+except BaseException as e: print(type(e).__name__, e)
+def f2(a, b=2 , **kw):
+    c = d = 0
+    L = [1, 2]
+    D['k'] = ((len([-1, b, 2, -1]) | (255 & 10)) if 2 > f0(10, a) else 0)
+    for i3 in reversed(list((-1, (d * 10)))):
+        d = 0
+        a = f0(([7][a] * sum([z for z in range(3) if z % 2])), c)
+    w4 = 0
+    while w4 < 3:
+        w4 += 1
+        a, *L = [1, 2, 3]
+        c = 0
+        for i5 in reversed(list([((255 - 3) ^ a), c])):
+            a, b = b, a
+            if not (3 + 1) > 1000: break
+            print(1000, '{:04d}/{}'.format((f0(1000, d) - (3 % 1)), a))
+    return (a & (d * -1))
+try: print(f2(1000))
+except Exception as e: print(type(e).__name__, e)
+print(3, ','.join(str(q) for q in L[-2:9]))
+c = (1 % -1)
+raise MyE(0)
+c //= 2
+a = (abs((0 | 255)) ^ sum([z*z for z in range(6) if z % 2]))
+print(b, '{:04d}/{}'.format((a if b <= 1 else (2 & 1000)), 1000))
+print(a, b, c, d, L, D)
+#####
+class MyE(Exception): pass
+class B0:
+    k = 3
+    def twice(self): return self.v * 2
+    def __repr__(self): return 'B0'
+class C(B0):
+    def __init__(self, v): self.v = v
+    def __enter__(self): print('in', self.v); return self
+    def __exit__(self, t, e, tb): print('out', t is None); return self.v == 1
+    def m(self, n): self.v += n; return self.v
+    @property
+    def p(self): return self.v + self.k
+    @staticmethod
+    def s(x): return x * 3
+    def twice(self): return super().twice() + 1
+a, b, c, d = 1, 2, 3, 4
+L = [3, 1, 2]
+D = {1: 2, 'q': 3}
+def g0(a, b=2):
+    c = d = 0
+    L = [1, 2]
+    for y in tuple(L[1:]):
+        yield y + a
+    print(1, '{:04d}/{}'.format(d, L[1:-1][1000]))
+    print((7 & ((1 + 1000) if (2 >= 1000 and 10 == 1000) else (2 if d < c else 1000))), '%x' % abs((255 if b in [c, 1, c] else len([-1]))))
+    d = L[((-1 if c == 1000 else 1) + 0)]
+    c |= ((10 | abs(d)) ^ (b + c))
+    yield b
+try: print(list(g0(abs(b))))
+except Exception as e: print(type(e).__name__, e)
+G = g0(7)
+try:
+    print(next(G))
+    print(G.throw(ValueError))
+    print(G.send(4))
+    print(G.throw(MyE(3)))
+    print(G.throw(ValueError))
+except BaseException as e: print(type(e).__name__, e)
+for i1 in range(2):
+    try:
+        for i2 in enumerate(list([7, abs(d), (0 % 7)])):
+            w3 = 0
+            while w3 < 3:
+                w3 += 1
+                b = b
+                c = (((3 | 1000) + abs(2)) ^ a)
+                a = (10 // abs((a if d != 1 else 3)))
+            if (a * abs(a)) < 10:
+                a = (10 if 2 <= 0 else 3)
+                c = c
+                c = len(((c | c), abs(d)))
+            else:
+                d = (255 * ((-1 & -1) ^ (7 // d)))
+                b = 10
+            with C(c) as cc:
+                a = sum([z+a for z in range(0) if z % 2])
+                c = (sum([z+a for z in range(5) if z % 2]) ^ (0 - 1000))
+            if 2 != (3 & 10): break
+            if (abs(2) - (10 ^ 1)) == (1 + (2 & 255)):
+                a = (sum([z*z for z in range(2) if z % 2]) & (2 - (10 + 10)))
+                d = (abs((7 & 3)) & abs(1))
+                a = abs(c)
+            else:
+                d = len(L)
+                d = 255
+                d = (len((2, 10)) & 1000)
+        else:
+            if (not 2 >= a and not 255 <= 2):
+                a = 7
+            elif (-1 % len([b])) < d <= abs(abs(a)):
+                b = 0
+            print(L[7], '%x' % abs(sum([z for z in range(3) if z % 2])))
+        d = ((abs(7) if c < 2 <= 7 else (c if 10 >= 3 else c)) % b)
+        for i4 in reversed(list(L[:9])):
+            c *= (((7 - 7) if 3 >= c else len([c, a])) // abs(abs(c)))
+            try:
+                b = 1000
+            except MyE as e:
+                print(type(e).__name__, e)
+                a = len([abs(10), (10 // 2), (1000 - 2), (b ^ 3)])
+    except Exception as e:
+        print(type(e).__name__, e)
+        c = 255
+    else:
+        L.append(((abs(2) & (10 ^ 7)) | ((7 if d == 10 else d) - abs(3))))
+    d += ((255 - (d | -1)) - 255)
+print((b * abs((2 + -1))), f'{a:>5}|{b!r}')
+a = 0
+def h5(x, y=(sum([z for z in range(1) if z % 2]) - (d ^ 10)), *, z=3): return x + y * z
+print(h5(3, z=2), h5(1, 2))
+d = (abs((1 ^ 10)) & (b + abs(1000)))
+print(a, b, c, d, L, D)
+#####
+class MyE(Exception): pass
+class B0:
+    k = 3
+    def twice(self): return self.v * 2
+    def __repr__(self): return 'B0'
+class C(B0):
+    def __init__(self, v): self.v = v
+    def __enter__(self): print('in', self.v); return self
+    def __exit__(self, t, e, tb): print('out', t is None); return self.v == 1
+    def m(self, n): self.v += n; return self.v
+    @property
+    def p(self): return self.v + self.k
+    @staticmethod
+    def s(x): return x * 3
+    def twice(self): return super().twice() + 1
+a, b, c, d = 1, 2, 3, 4
+L = [3, 1, 2]
+D = {1: 2, 'q': 3}
+def f0(a, b=2 , **kw):
+    c = d = 0
+    L = [1, 2]
+    d = sum([z+a for z in range(3) if z % 2])
+    z = [a]
+    def inner(q):
+        nonlocal a, c
+        a += 1; c = q
+        return a + q
+    b = inner(b) + inner(1)
+    return [3, 7, a][2]
+try: print(f0(0))
+except Exception as e: print(type(e).__name__, e)
+def f1(a, b=2 , *r):
+    c = d = 0
+    L = [1, 2]
+    c = -1
+    z = [a]
+    def inner(q):
+        nonlocal a, c
+        a += 1; c = q
+        return a + q
+    b = inner(b) + inner(1)
+    return (1 | sum([z*z for z in range(3) if z % 2]))
+try: print(f1((c * f0(7, 255))))
+except Exception as e: print(type(e).__name__, e)
+def g2(a, b=2):
+    c = d = 0
+    L = [1, 2]
+    for y in tuple(list(range(2))):
+        yield y + a
+    print(b, '%x' % abs(c))
+    print((((d - 7) & (d | 2)) // 1), 'x'*(((b | 2) & 7)%4))
+    c = f1(3, sum([z for z in range(3) if z % 2]))
+    L.append((d + 0))
+    yield b
+try: print(list(g2(f1((d // b), (c + a)))))
+except Exception as e: print(type(e).__name__, e)
+G = g2(10)
+try:
+    print(next(G))
+    print(G.close())
+    print(next(G))
+    print(next(G))
+    print(G.send(4))
+except BaseException as e: print(type(e).__name__, e)
+d = (7 | (255 | 10))
+with C((((3 - a) // f0(2, 1000)) // (255 % (a & 10)))) as cc:
+    for i1 in tuple([d, 2, (f1(2, -1) + 1)]):
+        if (len([255, 7, a, 255]) ^ abs(10)) == 2:
+            c = (abs(b) // (sum([z*z for z in range(0) if z % 2]) + 3))
+            c = (1, (1000 // 2))[0]
+            for i2 in enumerate(list(L[-2:2])):
+                d = (d | (1 if 10 >= b else (7 - 2)))
+                d = (len([1000, a]) ^ ((2 + 10) + (2 * b)))
+        else:
+            print(7, f'{a:>5}|{a!r}')
+        fs = [(lambda q, k=k: q + k + a) for k in [L[(1 + c)]]]
+        print([f(1) for f in fs])
+        if (abs(0) + (10 if 10 != 2 else 3)) != d: break
+        try:
+            for i4 in reversed(list([x*2 for x in L])):
+                a = b
+                c = a
+                c = 7
+                if not (255 if 1 < 255 else b) in [0, a, c, 0]: continue
+                b = ((sum([z for z in range(4) if z % 2]) // a) + f1(10, (2 - c)))
+            b = 3
+        finally:
+            for i5 in enumerate(list([d, 1000, (2 | (10 if 1 == b else 0)), (0 % (d // 10))])):
+                d = (abs((10 * 10)) % 7)
+                a = 7
+                c = 10
+w6 = 0
+while w6 < 3:
+    w6 += 1
+    print(L[1:9][abs(len([0, 10, 7, c]))], 'x'*(((1000 % c) & 3)%4))
+    for i7 in enumerate(list(((sum([z+a for z in range(4) if z % 2]) ^ (1 | 2)), c))):
+        def h8(x, y=0, *, z=d): return x + y * z
+        print(h8(((1000, -1)[len([2, 1000, 1000])] % abs(0)), z=2), h8(1, 2))
+        a = abs(10)
+b = (7 - 2)
+c = (((3 * b) % (3 - 7)) | (a | c))
+b %= ((2 if 0 not in [3, c] else (7 % 1)) & ((10 % 1) & (1 ^ 1)))
+print(a, b, c, d, L, D)
+#####
+class MyE(Exception): pass
+class B0:
+    k = 3
+    def twice(self): return self.v * 2
+    def __repr__(self): return 'B0'
+class C(B0):
+    def __init__(self, v): self.v = v
+    def __enter__(self): print('in', self.v); return self
+    def __exit__(self, t, e, tb): print('out', t is None); return self.v == 1
+    def m(self, n): self.v += n; return self.v
+    @property
+    def p(self): return self.v + self.k
+    @staticmethod
+    def s(x): return x * 3
+    def twice(self): return super().twice() + 1
+a, b, c, d = 1, 2, 3, 4
+L = [3, 1, 2]
+D = {1: 2, 'q': 3}
+def f0(a, b=2 , *r):
+    c = d = 0
+    L = [1, 2]
+    b = ((c ^ 10) | ((b % 3) % (7 & 255)))
+    L.insert(1, (L[0:9][1] + ((b * 2) * c)))
+    raise ValueError('v', (len(L) * len(list(range(2)))))
+    return (d ^ abs(1))
+try: print(f0(a))
+except Exception as e: print(type(e).__name__, e)
+def f1(a, b=2 , *r):
+    c = d = 0
+    L = [1, 2]
+    with C((d - f0((2 % 1), (-1 + 0)))) as cc:
+        raise MyE
+        try:
+            a = (c ^ d)
+            if c > L[f0(7, d)]:
+                for i1 in range(1):
+                    a = b
+                    b = 3
+                    c = (([0, 2, d, 1000][a] % (7 - c)) ^ ((2 - 2) ^ 1000))
+            elif 255 < (sum([z for z in range(5) if z % 2]) + a):
+                print((10 * (3 + (3 | 2))), repr(D))
+        except (IndexError, TypeError) as e:
+            print(type(e).__name__, e)
+            if ((0 * 1000) if not a <= 7 else (10 - 7)) == (0 // f0(255, d)):
+                d %= (-1 & (2 | d))
+                a = 7
+        else:
+            d = 1000
+    return sum([z*z for z in range(4) if z % 2])
+try: print(f1((-1 - d)))
+except Exception as e: print(type(e).__name__, e)
+def g2(a, b=2):
+    c = d = 0
+    L = [1, 2]
+    for y in tuple([7, (3 - 2), (1 - 255)]):
+        yield y + a
+    print(1, str(sorted([3, 3] , reverse=True)))
+    w2 = 0
+    while w2 < 3:
+        w2 += 1
+        d = f0(sorted([-1, 2, 2, c] , reverse=True)[sum([z for z in range(1) if z % 2])], (1000 % c))
+        if (abs(0) * (10 % 0)) != (-1 | 3):
+            try:
+                a = 7
+                for i3 in enumerate(list(L)):
+                    b = 3
+                    if 2 < c <= (abs(a) % (c * 2)): continue
+                    d = ((abs(d) ^ (10 * 255)) & ((255 // 10) if 7 != 0 else f1(d, 2)))
+            finally:
+                print(sum([z*z for z in range(4) if z % 2]), f'{d:>5}|{c!r}')
+            fs = [(lambda q, k=k: q + k + a) for k in ((len([d, 7, 7, d]) ^ (7 * 1)), (1 // 3))]
+            print([f(1) for f in fs])
+        elif d < len(L) <= (f1(-1, a) - len([a, 3, 0, 255])):
+            print(2, ','.join(str(q) for q in [x*2 for x in list(range(4))]))
+        else:
+            L[0] = abs((0 ^ 0))
+            L.extend([255, 5])
+    b = (7 % c)
+    d %= sum([z*z for z in range(6) if z % 2])
+    yield b
+try: print(list(g2(((b // 7) // 7))))
+except Exception as e: print(type(e).__name__, e)
+G = g2((255 * (7 // 10)))
+try:
+    print(next(G))
+    print(G.send(4))
+    print(G.throw(ValueError))
+    print(G.throw(MyE(3)))
+    print(next(G, 'end'))
+except BaseException as e: print(type(e).__name__, e)
+if sum([z+a for z in range(5) if z % 2]) not in L:
+    if ((1000 ^ 7) * 10) < (-1 % len([1000, 3, 2])):
+        a //= f0(((c - a) if 1000 <= 2 else (1000 ^ 2)), sum([z for z in range(5) if z % 2]))
+print((a & (255 * 2)), repr(D))
+d = (f1((b if 255 == 0 else 10), abs(10)) // (f1(10, a) // (-1 // b)))
+print(a, b, c, d, L, D)
+#####
+class MyE(Exception): pass
+class B0:
+    k = 3
+    def twice(self): return self.v * 2
+    def __repr__(self): return 'B0'
+class C(B0):
+    def __init__(self, v): self.v = v
+    def __enter__(self): print('in', self.v); return self
+    def __exit__(self, t, e, tb): print('out', t is None); return self.v == 1
+    def m(self, n): self.v += n; return self.v
+    @property
+    def p(self): return self.v + self.k
+    @staticmethod
+    def s(x): return x * 3
+    def twice(self): return super().twice() + 1
+a, b, c, d = 1, 2, 3, 4
+L = [3, 1, 2]
+D = {1: 2, 'q': 3}
+def f0(a, b=2):
+    c = d = 0
+    L = [1, 2]
+    try:
+        if 10 >= (c | (-1 + 1)):
+            if 3 < 7:
+                if abs(a) in L:
+                    b = a
+                    d = (7 * 7)
+                    d = 2
+                else:
+                    b = ((a if (d > -1 and d != 3) else -1) + abs(a))
+                    b = ((1 ^ (3 | c)) + (abs(255) ^ len([3, 7])))
+                    b = ((0 + (2 ^ 3)) + (b % c))
+                raise ValueError('v', (sorted([255])[a] & d))
+                a = 2
+            L.insert(1, 0)
+        a = (a if not -1 != d else (0 & 0))
+    except (IndexError, TypeError) as e:
+        print(type(e).__name__, e)
+        if (len([d, -1]) ^ 0) != abs(b):
+            print(([1000, 2, c, a][(1000 if c == 10 else 7)] & 255), str(L[1:9]))
+            b = b
+            d = (0 if 1000 == (10 - 0) else 1000)
+        else:
+            with C(len([(2 & 3), (1 | 2)])) as cc:
+                d %= abs(len([x*2 for x in [7]]))
+                d = 1000
+                def h1(x, y=sum([z for z in range(1) if z % 2]), *, z=3): return x + y * z
+                print(h1(0, z=2), h1(1, 2))
+            D[[0][d]] = 4
+            print(len([a, len([255])]), ','.join(str(q) for q in L))
+    L.insert(1, -1)
+    return (c % a)
+try: print(f0(((7 % 2) // sum([z*z for z in range(3) if z % 2]))))
+except Exception as e: print(type(e).__name__, e)
+def g1(a, b=2):
+    c = d = 0
+    L = [1, 2]
+    for y in tuple(sorted(L[0:])):
+        yield y + a
+    a = C((len(list(range(3))) * (1 - 1))).twice()
+    d = (((255 // b) if b != b else (c % 10)) - (b - 7))
+    print((1000 ^ (a // d)), '%x' % abs(255))
+    d = ((d // (7 & c)) | c)
+    yield b
+try: print(list(g1((-1 // 1000))))
+except Exception as e: print(type(e).__name__, e)
+G = g1(0)
+try:
+    print(next(G))
+    print(G.throw(MyE(3)))
+    print(G.throw(MyE(3)))
+    print(G.throw(MyE(3)))
+    print(G.throw(MyE(3)))
+except BaseException as e: print(type(e).__name__, e)
+def f2(a, b=2 , **kw):
+    c = d = 0
+    L = [1, 2]
+    c //= (a ^ ((2 - c) | (a * c)))
+    global_ = 1
+    return sum([z*z for z in range(3) if z % 2])
+try: print(f2(sum([z*z for z in range(0) if z % 2])))
+except Exception as e: print(type(e).__name__, e)
+if abs(c) <= d:
+    with C(2) as cc:
+        b += b
+elif f0((b - d), 7) != b:
+    a = L[:2][((7 ^ 2) // (7 | 2))]
+    d = f0(((c if 1 >= 2 else 7) * a), (d ^ len([10, 10])))
+    try:
+        c |= (sum([z*z for z in range(6) if z % 2]) & ((2 & a) // f2(7, 7)))
+    except ValueError as e:
+        print(type(e).__name__, e)
+        a += (((-1 // c) & (a + 10)) - ((d + c) + c))
+def h2(x, y=(0 + f0(0, d)), *, z=1): return x + y * z
+print(h2(1000, z=2), h2(1, 2))
+d = 1
+d //= (abs((255 + b)) - (sum([z*z for z in range(5) if z % 2]) // (b - 1000)))
+for i3 in enumerate(list([b, 10, ((10 + 10) // 0)])):
+    d = (3 - len(L))
+    for i4 in range(1):
+        c = b
+    a = C((((1000 % d) & (c % 1000)) ^ 3)).s(3)
+a, b = b, a
+print(a, b, c, d, L, D)
+#####
+class MyE(Exception): pass
+class B0:
+    k = 3
+    def twice(self): return self.v * 2
+    def __repr__(self): return 'B0'
+class C(B0):
+    def __init__(self, v): self.v = v
+    def __enter__(self): print('in', self.v); return self
+    def __exit__(self, t, e, tb): print('out', t is None); return self.v == 1
+    def m(self, n): self.v += n; return self.v
+    @property
+    def p(self): return self.v + self.k
+    @staticmethod
+    def s(x): return x * 3
+    def twice(self): return super().twice() + 1
+a, b, c, d = 1, 2, 3, 4
+L = [3, 1, 2]
+D = {1: 2, 'q': 3}
+def g0(a, b=2):
+    c = d = 0
+    L = [1, 2]
+    for y in tuple(list(range(3))):
+        yield y
+    for i1 in enumerate(list((((b - c) // 0), 2))):
+        if b < (2 % (b + c)) <= (abs(3) * d):
+            raise ValueError('v', abs(1000))
+            with C((((0 % a) & (1000 % d)) + 1)) as cc:
+                for i2 in reversed(list(list(range(1)))):
+                    c = -1
+                    d = ((b, -1)[(0 ^ d)] - ((1000 + 1) % abs(2)))
+                else:
+                    a = (((1 if a < 3 else 255) - (3 // c)) * len([x*a for x in [2]]))
+                d -= 10
+            for i3 in enumerate(list(L)):
+                L.insert(1, sum([z+a for z in range(4) if z % 2]))
+                with C(abs(sum([z for z in range(0) if z % 2]))) as cc:
+                    a = (0 + [10, d, 2, 10][(1000 - 0)])
+                    c = (len([b]) if (2 in [1000, -1] and (1000 > -1 or 1000 >= d)) else list(range(5))[1000])
+        else:
+            b = (2 | len(L))
+            D['k'] = (sum([z for z in range(3) if z % 2]) // ((a if 7 > d else 255) * a))
+        fs = [(lambda q, k=k: q + k + a) for k in sorted([abs(2), (c + 3), (a // 3)] , reverse=True)]
+        print([f(1) for f in fs])
+        c = (7 & (abs(-1) + (255 if 3 != 7 else 2)))
+    raise MyE(1000)
+    d = sum([z for z in range(5) if z % 2])
+    w5 = 0
+    while w5 < 1:
+        w5 += 1
+        a = len(L)
+        d = abs(1)
+    yield b
+try: print(list(g0(((3 % 2) if (a < 7 and 1000 != 2) else len([2])))))
+except Exception as e: print(type(e).__name__, e)
+G = g0(7)
+try:
+    print(next(G))
+    print(next(G, 'end'))
+    print(G.close())
+    print(next(G))
+    print(next(G))
+except BaseException as e: print(type(e).__name__, e)
+try:
+    d = abs(abs((7 if 1000 == -1 else 7)))
+except ValueError as e:
+    print(type(e).__name__, e)
+    w6 = 0
+    while w6 < 2:
+        w6 += 1
+        for i7 in tuple(L[:]):
+            w8 = 0
+            while w8 < 3:
+                w8 += 1
+                b = -1
+else:
+    print(((255 & c) & 0), 'x'*(len([2, -1, c, 3])%4))
+for i9 in enumerate(list([7, (len([c, 0, a, 255]) - len([1000, 0, a, a])), sum([z for z in range(1) if z % 2]), -1])):
+    b = 1
+else:
+    w10 = 0
+    while w10 < 4:
+        w10 += 1
+        for i11 in enumerate(list([2])):
+            a = ((b % [2, 255][1]) - ((2 * 10) % d))
+            D['k'] = len(L[-2:])
+        else:
+            a = abs(3)
+            print(len([255, 2]), f'{b:>5}|{c!r}')
+            with C(abs(a)) as cc:
+                d = a
+                c = abs(c)
+        a = 10
+    a = (((1 * 10) & b) if 2 in [2, 10, d] else 0)
+    with C((-1 % (len([0, -1, 10]) + (1000 if a <= a else 255)))) as cc:
+        def h12(x, y=((d - 0) % (b + 2)), *, z=10): return x + y * z
+        print(h12(d, z=2), h12(1, 2))
+        with C(-1) as cc:
+            b %= 2
+            a = len(L)
+        with C(255) as cc:
+            c = -1
+            for i13 in range(2):
+                a = b
+                if (3 ^ 1000) == (abs(a) + (7 if d == -1 else 1)): break
+                d = ((2 + c) if 10 not in L else 10)
+c = d
+print(a, b, c, d, L, D)
+#####
+class MyE(Exception): pass
+class B0:
+    k = 3
+    def twice(self): return self.v * 2
+    def __repr__(self): return 'B0'
+class C(B0):
+    def __init__(self, v): self.v = v
+    def __enter__(self): print('in', self.v); return self
+    def __exit__(self, t, e, tb): print('out', t is None); return self.v == 1
+    def m(self, n): self.v += n; return self.v
+    @property
+    def p(self): return self.v + self.k
+    @staticmethod
+    def s(x): return x * 3
+    def twice(self): return super().twice() + 1
+a, b, c, d = 1, 2, 3, 4
+L = [3, 1, 2]
+D = {1: 2, 'q': 3}
+def g0(a, b=2):
+    c = d = 0
+    L = [1, 2]
+    for y in tuple([(c - 255), (1 + b)]):
+        yield y + a
+    d ^= 7
+    try:
+        c = yield
+        try:
+            for i1 in tuple((len((1, 3)), (a - (a & c)))):
+                try:
+                    c = abs((-1 % (a + d)))
+                    d = (([-1][2] & (10 - 255)) & 1000)
+                except ZeroDivisionError as e:
+                    print(type(e).__name__, e)
+                    c = (1000 // b)
+                else:
+                    d = L[([255][10] * 1)]
+            D[(abs(10) // sum([z for z in range(1) if z % 2]))] = 4
+            for i2 in enumerate(list((d, 2))):
+                if (abs(b) <= 1000 or len([1000, 3, 7]) > (7 // 0)):
+                    b = abs(((255 + b) ^ (c & d)))
+                elif 0 not in [(1000 & 2), (255 + 255), (d + 0), 1000]:
+                    a = c
+                else:
+                    a = (7 % (0 % 7))
+                    c = (abs([a, c][0]) + 1000)
+                    a = a
+                if (d in list(range(1)) or not a > c): break
+                b = abs(abs(abs(10)))
+        except ValueError as e:
+            print(type(e).__name__, e)
+            c ^= 7
+        else:
+            d = (d - len(list(range(2))))
+        finally:
+            with C(0) as cc:
+                try:
+                    b = (1000 - (-1 // 255))
+                    a = d
+                    a = c
+                except ValueError as e:
+                    print(type(e).__name__, e)
+                    d = (0 - -1)
+                finally:
+                    a = d
+                a -= ((10 if (0 != 1000 and 1 <= 3) else (10 * c)) % 10)
+                for i3 in enumerate(list(sorted(L))):
+                    c = len([abs(7), (0 | b), len([10])])
+                    if sum([z*z for z in range(2) if z % 2]) not in list(range(1)): continue
+                    a = 2
+    except Exception as e:
+        print(type(e).__name__, e)
+        a = b = c
+    print(d, repr(D))
+    c = (len((1, 3)) // len([d, b, 3]))
+    yield b
+try: print(list(g0(len(L[1:2]))))
+except Exception as e: print(type(e).__name__, e)
+G = g0((abs(7) - -1))
+try:
+    print(next(G))
+    print(G.throw(MyE(3)))
+    print(G.throw(ValueError))
+    print(next(G))
+    print(G.close())
+except BaseException as e: print(type(e).__name__, e)
+def f1(a, b=2 , **kw):
+    c = d = 0
+    L = [1, 2]
+    b = c
+    L.insert(1, abs(([1][-1] if 3 < 3 else 255)))
+    print(1000, 'x'*(1000%4))
+    return 10
+try: print(f1(d))
+except Exception as e: print(type(e).__name__, e)
+def f2(a, b=2 , *r):
+    c = d = 0
+    L = [1, 2]
+    w4 = 0
+    while w4 < 3:
+        w4 += 1
+        b %= a
+        raise MyE
+    b = (len([a, b, b, b]) ^ abs((d ^ c)))
+    return 10
+try: print(f2(d))
+except Exception as e: print(type(e).__name__, e)
+b = (c & 1)
+with C(c) as cc:
+    print(((7 + len([1000, c, c, a])) * (sum([z*z for z in range(1) if z % 2]) & -1)), repr(D))
+    a = sum([z for z in range(6) if z % 2])
+if not not 1000 != c:
+    if (255 // a) <= f1(sum([z*z for z in range(3) if z % 2]), (1000 ^ 3)):
+        L[0] = d
+c = ((abs(255) * (1 ^ 1000)) & (d % (d * 255)))
+a = c
+with C(((b + f1(10, 10)) + abs(c))) as cc:
+    raise MyE
+print(a, b, c, d, L, D)
+#####
+class MyE(Exception): pass
+class B0:
+    k = 3
+    def twice(self): return self.v * 2
+    def __repr__(self): return 'B0'
+class C(B0):
+    def __init__(self, v): self.v = v
+    def __enter__(self): print('in', self.v); return self
+    def __exit__(self, t, e, tb): print('out', t is None); return self.v == 1
+    def m(self, n): self.v += n; return self.v
+    @property
+    def p(self): return self.v + self.k
+    @staticmethod
+    def s(x): return x * 3
+    def twice(self): return super().twice() + 1
+a, b, c, d = 1, 2, 3, 4
+L = [3, 1, 2]
+D = {1: 2, 'q': 3}
+def g0(a, b=2):
+    c = d = 0
+    L = [1, 2]
+    for y in tuple(L[:]):
+        yield (y, b)
+    with C(a) as cc:
+        a = (a - ((1000 ^ 1) - a))
+        a = C(7).twice()
+        d = -1
+    b = d
+    if (1000 // (3 // a)) in [(7 & 0), 3, a]:
+        for i1 in range(4):
+            raise ValueError('v', (sum([z+a for z in range(1) if z % 2]) if (not 3 < 1 and d < 1) else sum([z for z in range(2) if z % 2])))
+            d = c
+            L.pop()
+        d //= 1
+    else:
+        d ^= abs(((a & c) | abs(10)))
+        try:
+            if 10 >= abs(255):
+                c = 1000
+                c = 1000
+                for i2 in tuple(L[0:]):
+                    b = -1
+                    c = [(3 if b == 0 else b), (10 if -1 >= b else 10), (1 - 10)][((1000 if d != d else 255) if d == 10 else (255 & -1))]
+                    d = len(L[0:])
+            elif (not c > 1000 or 10 == (2 if 1 != 0 else 3)):
+                c = len([x*2 for x in sorted([3, 255])])
+                if sorted([c, a, 1] , reverse=True)[d] > len([x*2 for x in [1, 3]]):
+                    b = -1
+            else:
+                L.extend([(2 + 10), 5])
+                print(abs(((7 | b) | 2)), '%d-%s' % (3, 1))
+                for i3 in range(4):
+                    c = 255
+                    b = abs((len([3]) & (2 * 0)))
+                    d = b
+                    if len(L[:9]) == 10: break
+                    c = ((0 % (7 * 0)) // ([10, 2][1000] ^ c))
+                else:
+                    c = -1
+                    c = a
+                    a = 255
+            if (abs(0) | abs(0)) != (-1 if a <= a else c):
+                try:
+                    b = (((b * 2) ^ 1) // sum([z*z for z in range(6) if z % 2]))
+                except MyE as e:
+                    print(type(e).__name__, e)
+                    b = b
+                else:
+                    c = 0
+                finally:
+                    d = (255 - (1 if not 255 > c else 7))
+                D['k'] = 3
+            b = (-1 ^ 10)
+        except Exception as e:
+            print(type(e).__name__, e)
+            if (abs(2) <= 0 and (1000 if a == a else d) >= 255):
+                c = 255
+                try:
+                    b = 2
+                    d = abs((abs(255) - abs(2)))
+                except Exception as e:
+                    print(type(e).__name__, e)
+                    d = (10 & ((255 - 0) | (2 // b)))
+            else:
+                d = d
+                def h4(x, y=(abs(d) | [a, 3, -1][255]), *, z=-1): return x + y * z
+                print(h4(1, z=2), h4(1, 2))
+                c = sum([z*z for z in range(1) if z % 2])
+    print(d, '%d-%s' % (7, ([0, 255, 255, 1000][d] + abs(-1))))
+    yield b
+try: print(list(g0(len(list(range(4))))))
+except Exception as e: print(type(e).__name__, e)
+G = g0(1)
+try:
+    print(next(G))
+    print(next(G))
+    print(G.close())
+    print(G.throw(ValueError))
+    print(G.throw(ValueError))
+except BaseException as e: print(type(e).__name__, e)
+d = (abs((c % b)) ^ (7 // 255))
+c = (((c & c) % (0 * -1)) | ((d % b) & abs(3)))
+d = (len(sorted([1000, 0, b, 2])) | sorted([7] , reverse=True)[abs(2)])
+print({k: v for k, v in zip('abc', [1000, ((7 & 1000) | 0)])}, {x % 3 for x in L})
+D[(sum([z*z for z in range(0) if z % 2]) ^ (abs(d) ^ (2 * 255)))] = 4
+a = C(1000).p
+print(a, b, c, d, L, D)
+#####
+class MyE(Exception): pass
+class B0:
+    k = 3
+    def twice(self): return self.v * 2
+    def __repr__(self): return 'B0'
+class C(B0):
+    def __init__(self, v): self.v = v
+    def __enter__(self): print('in', self.v); return self
+    def __exit__(self, t, e, tb): print('out', t is None); return self.v == 1
+    def m(self, n): self.v += n; return self.v
+    @property
+    def p(self): return self.v + self.k
+    @staticmethod
+    def s(x): return x * 3
+    def twice(self): return super().twice() + 1
+a, b, c, d = 1, 2, 3, 4
+L = [3, 1, 2]
+D = {1: 2, 'q': 3}
+def g0(a, b=2):
+    c = d = 0
+    L = [1, 2]
+    for y in tuple([(1000 - 1000)]):
+        yield y + a
+    c = (((d & d) * len([255, 255])) + (d & a))
+    L.extend([(255 ^ d), 5])
+    a = C((b % (1 & (1000 if 10 < -1 else 7)))).v
+    d = ([2, -1, b, 1][(d // -1)] % ((3 * 10) // (1 & 1)))
+    yield b
+try: print(list(g0(0)))
+except Exception as e: print(type(e).__name__, e)
+G = g0(b)
+try:
+    print(next(G))
+    print(next(G, 'end'))
+    print(G.throw(ValueError))
+    print(G.throw(ValueError))
+    print(next(G, 'end'))
+except BaseException as e: print(type(e).__name__, e)
+def f1(a, b=2):
+    c = d = 0
+    L = [1, 2]
+    print((d // abs(10)), '%d-%s' % (1, 2))
+    z = [a]
+    def inner(q):
+        nonlocal a, c
+        a += 1; c = q
+        return a + q
+    b = inner(b) + inner(1)
+    return 7
+try: print(f1((1 // (-1 & c))))
+except Exception as e: print(type(e).__name__, e)
+def g2(a, b=2):
+    c = d = 0
+    L = [1, 2]
+    for y in tuple([c]):
+        yield (y, b)
+    if a >= (2 - 1000):
+        print(f1(((1000 - d) + (2 - 3)), (10 // sum([z for z in range(2) if z % 2]))), str(L))
+        print(((7 & (3 - d)) * f1((a * 3), (10 % d))), repr(D))
+    print(len([x*a for x in [0, 3]]), ','.join(str(q) for q in sorted(L)))
+    b = f1([1, 255, 1000, 10][(b if 0 > -1 else 7)], ((-1 | d) - (1000 if 7 >= a else 1000)))
+    yield from [0, 3]
+    yield b
+try: print(list(g2([1000, 10, -1][-1])))
+except Exception as e: print(type(e).__name__, e)
+G = g2(1000)
+try:
+    print(next(G))
+    print(next(G, 'end'))
+    print(G.throw(MyE(3)))
+    print(G.throw(ValueError))
+    print(next(G, 'end'))
+except BaseException as e: print(type(e).__name__, e)
+for i1 in tuple(L):
+    if not (a - b) not in [x*a for x in [c, 0]]:
+        if not (1000 % 10) == -1:
+            b *= abs(f1((3 if d < c else 2), (1000 | 255)))
+            D['k'] = (sum([z*z for z in range(3) if z % 2]) * 1000)
+            b = (255 // b)
+        else:
+            print(f1(7, ((7 if b > 1000 else 7) ^ (7 ^ 10))), 'x'*((c % 7)%4))
+            try:
+                c = f1(d, abs(10))
+                c = ((c - len([255, 255, 1000, 1])) if len([a, -1]) < len([255]) <= [-1][a] else 1)
+                a = (((-1 | d) - [a, 0, 1, 7][10]) + ((c if b <= 7 else 0) // 1))
+            except ZeroDivisionError as e:
+                print(type(e).__name__, e)
+                c = (abs((a ^ d)) | (len([1000, 1000, 2]) // 10))
+            L.append(10)
+        if ((1 % 1000) + (1000 & d)) < (len([10, 3]) // (-1 - 255)) <= f1(abs(a), [-1, b][2]):
+            b %= (len([x*a for x in [7, a, 1000]]) | 1)
+            c = (3 + len([x*a for x in [d, 255]]))
+            with C(1000) as cc:
+                a = (7 * b)
+                c = L[0]
+                c = abs((len([b, 10, 2]) & (a - 0)))
+        d //= 1
+    elif not (2 - 10) >= 2:
+        c ^= (((10 // 255) * abs(255)) | f1(0, (c ^ c)))
+        with C(f1(0, (f1(1000, 2) + (1 ^ b)))) as cc:
+            c //= len(L)
+            a = (b := abs(1)) + 1
+        print(f1(f1(sum([z for z in range(4) if z % 2]), len([a])), 0), str((len([7]), 7)))
+    a %= (f1(len([c, a, 255, 2]), (a + 255)) * ((b if c >= 10 else 0) + b))
+a, *L = [1, 2, 3]
+d = (sum([z*z for z in range(1) if z % 2]) // 1000)
+a = ((-1 - a), (a ^ b))[len(L)]
+print(len(list(range(5))), 'x'*(len(list(range(4)))%4))
+c = ((0 * (c - -1)) % (c + sum([z*z for z in range(0) if z % 2])))
+print(a, b, c, d, L, D)
+#####
+class MyE(Exception): pass
+class B0:
+    k = 3
+    def twice(self): return self.v * 2
+    def __repr__(self): return 'B0'
+class C(B0):
+    def __init__(self, v): self.v = v
+    def __enter__(self): print('in', self.v); return self
+    def __exit__(self, t, e, tb): print('out', t is None); return self.v == 1
+    def m(self, n): self.v += n; return self.v
+    @property
+    def p(self): return self.v + self.k
+    @staticmethod
+    def s(x): return x * 3
+    def twice(self): return super().twice() + 1
+a, b, c, d = 1, 2, 3, 4
+L = [3, 1, 2]
+D = {1: 2, 'q': 3}
+def g0(a, b=2):
+    c = d = 0
+    L = [1, 2]
+    for y in tuple(sorted([0] , reverse=True)):
+        yield y
+    a = (sum([z for z in range(3) if z % 2]) & (abs(c) + (0 & 1)))
+    raise ValueError('v', (b if (0 in [3] and 3 < 3 <= 0) else 1))
+    b = abs(255)
+    raise MyE((b & ((0 % 3) % (7 if 10 >= -1 else b))))
+    yield b
+try: print(list(g0(sum([z for z in range(2) if z % 2]))))
+except Exception as e: print(type(e).__name__, e)
+G = g0(([b, 0, 2, d][b] | 0))
+try:
+    print(next(G))
+    print(next(G))
+    print(G.close())
+    print(G.throw(MyE(3)))
+    print(G.send(4))
+except BaseException as e: print(type(e).__name__, e)
+def f1(a, b=2):
+    c = d = 0
+    L = [1, 2]
+    b = (abs((2 & 0)) if (1 ^ a) in L[1:] else b)
+    c = (7 if len([d, b]) == abs(7) else 1000)
+    z = [a]
+    def inner(q):
+        nonlocal a, c
+        a += 1; c = q
+        return a + q
+    b = inner(b) + inner(1)
+    return c
+try: print(f1((3 ^ 2)))
+except Exception as e: print(type(e).__name__, e)
+def g2(a, b=2):
+    c = d = 0
+    L = [1, 2]
+    for y in tuple([(0 | a), (0 // 255)]):
+        yield y
+    for i1 in enumerate(list(list(range(1)))):
+        try:
+            a = (sum([z+a for z in range(2) if z % 2]) & ((a ^ 0) * (0 & b)))
+        except (IndexError, TypeError) as e:
+            print(type(e).__name__, e)
+            try:
+                if ((1000 + a) + (d % 10)) not in [x*a for x in sorted([d] , reverse=True)]:
+                    c = len(((c ^ 7), (7 ^ 255)))
+                    b = (f1(10, (d % d)) + -1)
+                    a = 0
+                a |= -1
+                b = len(sorted([-1]))
+            except Exception as e:
+                print(type(e).__name__, e)
+                if (f1(-1, 7) <= (1 // 0) or not 3 in [b, 3]):
+                    b = 7
+        b *= b
+    a = -1
+    d = b
+    for i2 in tuple(sorted([c, f1(c, 7), abs(c), (b * 0)] , reverse=True)):
+        L[0] = [sum([z*z for z in range(3) if z % 2]), f1(2, d)][d]
+        d = b
+    yield b
+try: print(list(g2(1000)))
+except Exception as e: print(type(e).__name__, e)
+G = g2(abs(0))
+try:
+    print(next(G))
+    print(next(G, 'end'))
+    print(next(G, 'end'))
+    print(next(G, 'end'))
+    print(next(G))
+except BaseException as e: print(type(e).__name__, e)
+c |= (255 | ((10 // 2) * (7 & 10)))
+print((c % (c % (255 if a >= 7 else a))), str([x*a for x in [x*2 for x in [2, d, 1000]]]))
+if (abs(1000) <= (b % 0) and len([3, 255, 7, 255]) in L):
+    a = 1000
+    D[sum([z for z in range(4) if z % 2])] = 4
+elif (7 < sum([z for z in range(0) if z % 2]) and 7 >= c):
+    d = ((255, 0)[(c if b == 10 else 0)] * sum([z for z in range(0) if z % 2]))
+    print(1, ','.join(str(q) for q in L))
+    for i3 in range(1):
+        w4 = 0
+        while w4 < 4:
+            w4 += 1
+            if ((3 < 0 or 10 < 7 <= 1) and 0 != 3):
+                d = (a | d)
+            elif not abs(0) < 10 <= len([a, 255]):
+                c = sum([z+a for z in range(6) if z % 2])
+            else:
+                c = (((2 + 7) // 1000) * ((d if a <= 1000 else -1) & (-1 if 0 > 255 else a)))
+                c = abs(c)
+                d = 10
+            w5 = 0
+            while w5 < 1:
+                w5 += 1
+                d = abs(255)
+                d = (((c & 2) if b <= 7 else (0 | 255)) // f1(0, 1))
+                a = b
+        raise MyE
+        c |= (0 | ((c * d) & (1 * 10)))
+c ^= (len(sorted([255, c, 0, -1] , reverse=True)) & abs((-1 // d)))
+print(a, b, c, d, L, D)
+#####
+class MyE(Exception): pass
+class B0:
+    k = 3
+    def twice(self): return self.v * 2
+    def __repr__(self): return 'B0'
+class C(B0):
+    def __init__(self, v): self.v = v
+    def __enter__(self): print('in', self.v); return self
+    def __exit__(self, t, e, tb): print('out', t is None); return self.v == 1
+    def m(self, n): self.v += n; return self.v
+    @property
+    def p(self): return self.v + self.k
+    @staticmethod
+    def s(x): return x * 3
+    def twice(self): return super().twice() + 1
+a, b, c, d = 1, 2, 3, 4
+L = [3, 1, 2]
+D = {1: 2, 'q': 3}
+def g0(a, b=2):
+    c = d = 0
+    L = [1, 2]
+    for y in tuple(list(range(4))):
+        yield (y, b)
+    c = (2 * 7)
+    if not a != (a * d):
+        return 1000
+    elif ((2 - 10) & abs(1)) not in [3, (2 + 255), (255 | 255)]:
+        a = (b, 1)[((0 | d) | (7 - 255))]
+    (a, b), c = (1, 2), 3
+    c |= abs(abs(1))
+    yield b
+try: print(list(g0(b)))
+except Exception as e: print(type(e).__name__, e)
+G = g0(abs(1000))
+try:
+    print(next(G))
+    print(G.close())
+    print(G.send(4))
+    print(G.throw(ValueError))
+    print(G.throw(ValueError))
+except BaseException as e: print(type(e).__name__, e)
+def f1(a, b=2 , **kw):
+    c = d = 0
+    L = [1, 2]
+    b = (d * (a & (10 % d)))
+    for i1 in range(4):
+        d = abs((b if a not in [1000, 255] else (d % 1000)))
+        print((2 * ((a if 255 <= c else c) + abs(255))), f'{d:>5}|{a!r}')
+        c = (abs(255) | sum([z for z in range(5) if z % 2]))
+    for i2 in range(2):
+        for k in D: print(k, D[k])
+        if 2 not in list(range(5)): continue
+        try:
+            if a < sum([z*z for z in range(4) if z % 2]) <= 2:
+                b %= (abs(-1) | ((0 + -1) | (1 ^ 3)))
+            elif (1 if b > 1 else c) < abs((1000 | 1000)):
+                L.insert(1, a)
+                if not (d < 255 <= -1 or 0 in [1, 255]):
+                    a = 255
+                    a = 3
+                    b = abs(255)
+                elif (len([b, 1000]) != (0 // a) and not a > a):
+                    d = c
+                    b = (1 ^ 0)
+                for i3 in range(2):
+                    c = c
+                    a = list(range(1))[L[1:][(b if a < 10 else 10)]]
+            with C(((255 - abs(c)) - len((1, 0)))) as cc:
+                raise MyE(sum([z*z for z in range(2) if z % 2]))
+                raise ValueError('v', 1)
+        except MyE as e:
+            print(type(e).__name__, e)
+            for i4 in tuple(L[:]):
+                if ((7 % 0) - abs(10)) == ((255 * b) // 10):
+                    b = ((3 & (c if 7 > d else 255)) | abs(len([1])))
+                    c = 0
+                elif 1000 > ((a * 10) & sum([z+a for z in range(5) if z % 2])):
+                    b = ((len([255, 1, -1, 7]) * d) if (2 < 3 or 7 == 3) else d)
+                print(len(L), f'{d:>5}|{a!r}')
+                if (len([d, c, 0]) ^ abs(c)) == len([1]): break
+                d = (d | ((3 & 2) % 1000))
+    return 1
+try: print(f1(abs((a - a))))
+except Exception as e: print(type(e).__name__, e)
+def g2(a, b=2):
+    c = d = 0
+    L = [1, 2]
+    for y in tuple(list(range(2))):
+        yield y
+    b = len([(10 - 1)])
+    try:
+        try:
+            c = len([(-1 + 7), 1000, (b + 7), [0, 7, 3, d][0]])
+            c = c
+        except ValueError as e:
+            print(type(e).__name__, e)
+            for i5 in tuple([x*a for x in (f1(3, 255), (c & c))]):
+                c = [x*a for x in [x*a for x in [d, 2]]][f1((3 // 2), abs(1000))]
+                raise MyE(((f1(1000, a) if 10 not in [10] else (b | a)) // f1(1, (7 | 0))))
+    except MyE as e:
+        print(type(e).__name__, e)
+        b |= 1000
+    else:
+        L.extend([-1, 5])
+    c = 3
+    b = (L[:-1][255] + f1((3 * c), (3 // -1)))
+    yield b
+try: print(list(g2(((a % 255) if 1000 not in [10] else (a - 255)))))
+except Exception as e: print(type(e).__name__, e)
+G = g2(7)
+try:
+    print(next(G))
+    print(G.send(4))
+    print(G.send(4))
+    print(G.throw(ValueError))
+    print(G.send(4))
+except BaseException as e: print(type(e).__name__, e)
+def h6(x, y=((a + 10) | 0), *, z=1): return x + y * z
+print(h6(d, z=2), h6(1, 2))
+a = C(d).p
+print(a, b, c, d, L, D)
+#####
+class MyE(Exception): pass
+class B0:
+    k = 3
+    def twice(self): return self.v * 2
+    def __repr__(self): return 'B0'
+class C(B0):
+    def __init__(self, v): self.v = v
+    def __enter__(self): print('in', self.v); return self
+    def __exit__(self, t, e, tb): print('out', t is None); return self.v == 1
+    def m(self, n): self.v += n; return self.v
+    @property
+    def p(self): return self.v + self.k
+    @staticmethod
+    def s(x): return x * 3
+    def twice(self): return super().twice() + 1
+a, b, c, d = 1, 2, 3, 4
+L = [3, 1, 2]
+D = {1: 2, 'q': 3}
+def g0(a, b=2):
+    c = d = 0
+    L = [1, 2]
+    for y in tuple(sorted([3, b, -1] , reverse=True)):
+        yield y + a
+    a = ((abs(0) * (10 & 3)) ^ 7)
+    b = 255
+    try:
+        try:
+            w1 = 0
+            while w1 < 1:
+                w1 += 1
+                a -= (1000 - 7)
+                if 1000 < a <= len([10]):
+                    d = len([(255 // 255), abs(1), sum([z+a for z in range(0) if z % 2])])
+                d = (b if (-1 - 1000) < b <= (255 + b) else d)
+            d -= (len([d, 7, b, c]) if (not d == c or d > 1000) else 3)
+            with C(1000) as cc:
+                try:
+                    c = ((1 - len([10])) ^ (len([2, 10]) - len([-1])))
+                    c = (0 % (1 & [3][a]))
+                except (IndexError, TypeError) as e:
+                    print(type(e).__name__, e)
+                    a = (3 - abs(abs(0)))
+                else:
+                    d = len(list(range(2)))
+        except Exception as e:
+            print(type(e).__name__, e)
+            c = 7
+        finally:
+            a %= abs(abs(2))
+        if (0 - len([1000, 1, 1000])) not in L[1:-1]:
+            for i2 in tuple([0, (len([d, 3]) * (255 | c)), sum([z+a for z in range(5) if z % 2])]):
+                d = abs(c)
+                try:
+                    c = ((sum([z*z for z in range(5) if z % 2]) if -1 <= d else c) - (-1 + (3 & c)))
+                    a = len(L[0:-1])
+                    c = ((7 ^ abs(10)) * 2)
+                except (IndexError, TypeError) as e:
+                    print(type(e).__name__, e)
+                    a = (sum([z for z in range(1) if z % 2]) ^ len(L[-2:2]))
+                finally:
+                    a = sum([z*z for z in range(6) if z % 2])
+                d *= 3
+            b = 10
+            w3 = 0
+            while w3 < 2:
+                w3 += 1
+                c = abs(abs(0))
+                c = abs(abs(len([c, 255, a, -1])))
+                a |= abs((len([1]) ^ (7 | c)))
+        try:
+            return (1000 // 255)
+            c = (L[-2:9][2] & (3 | (d - b)))
+        finally:
+            w4 = 0
+            while w4 < 4:
+                w4 += 1
+                try:
+                    b = d
+                finally:
+                    b = sum([z for z in range(2) if z % 2])
+                if ((d - 3) if 7 >= 255 else (b + c)) < 0:
+                    c = (a ^ ((b // 0) * c))
+                    d = sum([z for z in range(1) if z % 2])
+                    d = abs(((b if 255 <= -1 else 1000) // (0 - 0)))
+                else:
+                    b = 1
+                    a = abs(abs((-1 | 1000)))
+    finally:
+        yield from [(3 ^ a), 3]
+    print(abs(sum([z*z for z in range(1) if z % 2])), '%x' % abs(len([x*2 for x in [-1, 10, b]])))
+    yield b
+try: print(list(g0(255)))
+except Exception as e: print(type(e).__name__, e)
+G = g0((7 * abs(1)))
+try:
+    print(next(G))
+    print(G.throw(MyE(3)))
+    print(G.throw(ValueError))
+    print(G.close())
+    print(G.close())
+except BaseException as e: print(type(e).__name__, e)
+for i5 in tuple([7, L[1000]]):
+    print(1000, repr(D))
+    for i6 in enumerate(list(L)):
+        d *= c
+        a = (b + 255)
+        for i7 in reversed(list([((7 * 1) * 2), ((d & 0) if 3 not in [b, 0, c, 3] else 2), -1])):
+            for i8 in range(1):
+                b = (sum([z*z for z in range(1) if z % 2]) % sum([z+a for z in range(4) if z % 2]))
+                c = sum([z*z for z in range(2) if z % 2])
+                c = 7
+        if abs([b, b][1000]) < 255 <= (1000 // (b // 255)): break
+        del L[0]
+print({k: v for k, v in zip('abc', L)}, {x % 3 for x in [x*2 for x in list(range(3))]})
+print(a, b, c, d, L, D)
+#####
+class MyE(Exception): pass
+class B0:
+    k = 3
+    def twice(self): return self.v * 2
+    def __repr__(self): return 'B0'
+class C(B0):
+    def __init__(self, v): self.v = v
+    def __enter__(self): print('in', self.v); return self
+    def __exit__(self, t, e, tb): print('out', t is None); return self.v == 1
+    def m(self, n): self.v += n; return self.v
+    @property
+    def p(self): return self.v + self.k
+    @staticmethod
+    def s(x): return x * 3
+    def twice(self): return super().twice() + 1
+a, b, c, d = 1, 2, 3, 4
+L = [3, 1, 2]
+D = {1: 2, 'q': 3}
+def g0(a, b=2):
+    c = d = 0
+    L = [1, 2]
+    for y in tuple([abs(c)]):
+        yield y
+    w1 = 0
+    while w1 < 4:
+        w1 += 1
+        w2 = 0
+        while w2 < 3:
+            w2 += 1
+            a = (sum([z for z in range(5) if z % 2]) + (-1 // (7 ^ d)))
+    print(c, '{:04d}/{}'.format((abs(a) // (10 * d)), d))
+    if ((c ^ 1000) + (a + 1)) < (-1 // (7 - 1)):
+        try:
+            try:
+                for i3 in enumerate(list([([3, 1][1000] & 7)])):
+                    b = abs((abs(b) & 3))
+                    c = (c if 2 < (-1 + b) <= (255 % 1000) else ((1 % 1000) if b not in [1, 3, c, c] else (-1 | 7)))
+                    b = (a if (not 0 <= 1 and 0 < 1 <= a) else ((2 - c) % (-1 % 7)))
+                else:
+                    b = (c | 7)
+                    a = abs(10)
+                    a = a
+                c = ((255 | (-1 | 2)) | abs((b + 1000)))
+                with C((d | -1)) as cc:
+                    a = (abs((a + 10)) * abs(c))
+                    d = ((len([1, 7, 2]) // (255 ^ a)) & ((-1 + 2) ^ 255))
+                    c = (((255 + 3) & 0) // 1000)
+            finally:
+                c = abs(((3 | d) % (b + 3)))
+        except ValueError as e:
+            print(type(e).__name__, e)
+            c = abs(0)
+        b %= b
+    else:
+        b = (abs(len([7])) & len(sorted([-1])))
+    try:
+        a = ((1000 // (3 | 0)) | d)
+        for i4 in range(3):
+            a = (((c * b) | c) & len([-1, 0, 1]))
+            b = (((0 - 255) | c) if (d <= b and 10 in [1000, c]) else (3 if 10 not in [1000, 1, 3] else 10))
+        else:
+            L[0] = (2 - 7)
+            print(abs(sum([z+a for z in range(4) if z % 2])), '%d-%s' % (abs(len([10, a, 1, -1])), (a + 3)))
+    except ValueError as e:
+        print(type(e).__name__, e)
+        if abs(255) < ((a - 10) | (0 // 7)) <= d:
+            print(((abs(1) ^ b) + 0), 'x'*(((7 + d) if -1 < 10 <= c else (a - 10))%4))
+            d = ((a & 1000) if ((-1 >= c and b == a) or d != 255) else [b, b, 3][a])
+            if (sum([z for z in range(0) if z % 2]) ^ [1, 1, 10][a]) in sorted([-1, 7] , reverse=True):
+                if (len([7, 0]) + [-1, 3][c]) < abs([3][a]):
+                    d = ((0 | 1) - (d // -1))
+                    c = 7
+                    b = abs((c * abs(2)))
+                else:
+                    c = (abs((0 - 3)) if (1 * d) == len([-1]) else abs(255))
+            else:
+                b = abs(((2 // -1) % (3 & -1)))
+                with C(3) as cc:
+                    c = ((len([a]) | [255][b]) // 10)
+                    b = len([abs(1000), [3, 2, 1000, 255][c], len([b, 255]), d])
+                    d = abs(((d // 2) + len([255, 3, 7, -1])))
+                d *= ([x*a for x in [a, 10]][(-1 // 0)] + ((c - 1000) * sum([z for z in range(4) if z % 2])))
+        elif b < 0:
+            a, b = b, a
+    finally:
+        fs = [(lambda q, k=k: q + k + a) for k in (-1, (sum([z for z in range(2) if z % 2]) // d))]
+        print([f(1) for f in fs])
+    yield b
+try: print(list(g0(((b ^ b) | sum([z+a for z in range(3) if z % 2])))))
+except Exception as e: print(type(e).__name__, e)
+G = g0(a)
+try:
+    print(next(G))
+    print(next(G))
+    print(G.close())
+    print(G.throw(MyE(3)))
+    print(next(G, 'end'))
+except BaseException as e: print(type(e).__name__, e)
+def f1(a, b=2 , **kw):
+    c = d = 0
+    L = [1, 2]
+    with C(((7 if not d < b else 0) | (2 % 7))) as cc:
+        global_ = 1
+    raise MyE(sum([z*z for z in range(6) if z % 2]))
+    return sum([z*z for z in range(0) if z % 2])
+try: print(f1(abs(7)))
+except Exception as e: print(type(e).__name__, e)
+c = ((a - (1 if 255 < d else 0)) // b)
+b = (1000 * (sum([z+a for z in range(2) if z % 2]) ^ 0))
+print(a, b, c, d, L, D)
+#####
+class MyE(Exception): pass
+class B0:
+    k = 3
+    def twice(self): return self.v * 2
+    def __repr__(self): return 'B0'
+class C(B0):
+    def __init__(self, v): self.v = v
+    def __enter__(self): print('in', self.v); return self
+    def __exit__(self, t, e, tb): print('out', t is None); return self.v == 1
+    def m(self, n): self.v += n; return self.v
+    @property
+    def p(self): return self.v + self.k
+    @staticmethod
+    def s(x): return x * 3
+    def twice(self): return super().twice() + 1
+a, b, c, d = 1, 2, 3, 4
+L = [3, 1, 2]
+D = {1: 2, 'q': 3}
+def f0(a, b=2):
+    c = d = 0
+    L = [1, 2]
+    a += ((abs(a) ^ [3, 1, c, 10][10]) | ((a if 1000 == 3 else -1) & (2 // d)))
+    L.insert(1, a)
+    a = C(10).v
+    z = [a]
+    def inner(q):
+        nonlocal a, c
+        a += 1; c = q
+        return a + q
+    b = inner(b) + inner(1)
+    return a
+try: print(f0(((b | -1) * (0 - c))))
+except Exception as e: print(type(e).__name__, e)
+def g1(a, b=2):
+    c = d = 0
+    L = [1, 2]
+    for y in tuple([x*2 for x in [7]]):
+        yield (y, b)
+    if 7 <= 0:
+        a = len([x*a for x in L])
+        yield a
+    elif ((-1 | 7) | (a ^ 7)) < a <= ((7 // -1) - (7 if 7 >= 255 else 3)):
+        try:
+            a %= 255
+        except ValueError as e:
+            print(type(e).__name__, e)
+            L.insert(1, abs(((0 if a >= 7 else 1) * (255 | 2))))
+        finally:
+            L.extend([(-1 if (7 != 2 and 255 < 1 <= 1000) else d), 5])
+    else:
+        c = d
+        if c >= (d + (7 + 1)):
+            a = (7 - (-1 * [d][b]))
+            a = abs(len((d, 1000)))
+        elif 7 != 10:
+            a += (len(L[-2:-1]) ^ 1)
+        else:
+            b = (abs((2 * 3)) % (b if not 1000 == c else (2 // d)))
+            b = ((abs(c) % sum([z for z in range(6) if z % 2])) & d)
+    if c >= b:
+        b = 255
+        raise ValueError('v', a)
+        try:
+            a = (((0 + 1) ^ (1 % 7)) - 10)
+            a, *L = [1, 2, 3]
+        finally:
+            a = (255 // ((d - b) // (3 if d != 1 else d)))
+    else:
+        b = list(range(2))[((10 - 2) | sum([z+a for z in range(4) if z % 2]))]
+        a = C(3).s(3)
+        w1 = 0
+        while w1 < 2:
+            w1 += 1
+            if ((0 + 0) - (-1 | c)) == (0 ^ c):
+                a = ((sum([z+a for z in range(5) if z % 2]) // sum([z+a for z in range(1) if z % 2])) - ((c & c) - f0(255, c)))
+                a = 10
+    c = 1000
+    print((list(range(5))[abs(0)] - (f0(c, 10) + a)), f'{b:>5}|{b!r}')
+    yield b
+try: print(list(g1(((-1 - -1) ^ f0(1, 3)))))
+except Exception as e: print(type(e).__name__, e)
+G = g1(sum([z+a for z in range(2) if z % 2]))
+try:
+    print(next(G))
+    print(next(G, 'end'))
+    print(next(G, 'end'))
+    print(G.send(4))
+    print(next(G))
+except BaseException as e: print(type(e).__name__, e)
+def f2(a, b=2 , *r):
+    c = d = 0
+    L = [1, 2]
+    if (-1 ^ f0(255, 7)) < f0(sum([z for z in range(5) if z % 2]), c) <= 10:
+        a = 1000
+        b = f0(((3 // 255) ^ 1), 7)
+    elif sum([z for z in range(5) if z % 2]) >= -1:
+        for i2 in tuple([x*a for x in L[:2]]):
+            try:
+                for i3 in tuple([1000, (d & 255), (1 & (10 ^ 10))]):
+                    c = f0((-1 | (-1 - 1000)), a)
+                    b = abs(((2 | c) + f0(0, d)))
+                    d = -1
+                try:
+                    c = len([(10 | 10)])
+                    c = (((3 | b) | abs(255)) & -1)
+                    c = 7
+                except ValueError as e:
+                    print(type(e).__name__, e)
+                    a = (c ^ 1)
+            finally:
+                with C((1 % (len([255, 2]) + b))) as cc:
+                    c = -1
+            for i4 in reversed(list(L[0:])):
+                raise MyE((0 | sum([z+a for z in range(6) if z % 2])))
+                b = (-1 ^ L[(d * 3)])
+                if (1 * 10) not in [c, (7 + c)]: continue
+                d //= 3
+            c *= L[abs(1000)]
+        d = (((d + 0) ^ 10) // ((7 | 2) % len([2, a, c])))
+    return len(L)
+try: print(f2((a // c)))
+except Exception as e: print(type(e).__name__, e)
+print(((d ^ 1) | 7), '%d-%s' % (((7 ^ 3) + 0), c))
+a = (((255 if 1000 > 3 else a) * (10 if 1000 <= 1000 else 0)) // [7, a][(b + 255)])
+w5 = 0
+while w5 < 3:
+    w5 += 1
+    b = (d if not 2 < a else sum([z for z in range(5) if z % 2]))
+c = 1000
+print(a, b, c, d, L, D)
+#####
+class MyE(Exception): pass
+class B0:
+    k = 3
+    def twice(self): return self.v * 2
+    def __repr__(self): return 'B0'
+class C(B0):
+    def __init__(self, v): self.v = v
+    def __enter__(self): print('in', self.v); return self
+    def __exit__(self, t, e, tb): print('out', t is None); return self.v == 1
+    def m(self, n): self.v += n; return self.v
+    @property
+    def p(self): return self.v + self.k
+    @staticmethod
+    def s(x): return x * 3
+    def twice(self): return super().twice() + 1
+a, b, c, d = 1, 2, 3, 4
+L = [3, 1, 2]
+D = {1: 2, 'q': 3}
+def f0(a, b=2):
+    c = d = 0
+    L = [1, 2]
+    b = 2
+    return abs(abs(2))
+try: print(f0(255))
+except Exception as e: print(type(e).__name__, e)
+def g1(a, b=2):
+    c = d = 0
+    L = [1, 2]
+    for y in tuple((b, (7 - 0))):
+        yield (y, b)
+    b = (((10 if 3 < 0 else d) ^ (a + 0)) % 255)
+    b = c
+    L.insert(1, (2 + (len([255, 255]) * (7 ^ 255))))
+    for i1 in range(3):
+        if (f0(b, 10) * len([1000, 10])) in L[1:-1]:
+            try:
+                if sum([z for z in range(1) if z % 2]) < 10 <= ([1, 2][2] * d):
+                    d = (a | 2)
+                else:
+                    b = b
+                    b = ((f0(c, 1) | [255, d, -1][3]) // ([d, 255, a, 255][1] - b))
+            except ValueError as e:
+                print(type(e).__name__, e)
+                d //= abs(sum([z+a for z in range(0) if z % 2]))
+        elif len([x*2 for x in [3]]) >= (abs(-1) & 0):
+            d = (a - abs(len([3, 255])))
+        else:
+            a *= 3
+            w2 = 0
+            while w2 < 3:
+                w2 += 1
+                if ((d | 1) * (d | 255)) >= ((-1 * d) % abs(2)):
+                    a = (((2 * 2) if 255 < 255 else 2) if (1 ^ 0) != (a % 10) else ((b if d == 0 else a) % 0))
+                    c = 1000
+                    a = len(L)
+                else:
+                    b = d
+                    c = f0(((a if 7 >= c else -1) - len([10])), (-1 if 7 < -1 <= 10 else b))
+                    c = f0((len([c, a, 3, 10]) // (d ^ 2)), 10)
+                try:
+                    a = sum([z for z in range(1) if z % 2])
+                    d = d
+                    d = (f0(1, a), c)[c]
+                except Exception as e:
+                    print(type(e).__name__, e)
+                    b = len(L)
+                else:
+                    d = 1000
+                a = C(len([len([a])])).m(2)
+        w3 = 0
+        while w3 < 4:
+            w3 += 1
+            print(2, 'x'*(f0(7, (1 // b))%4))
+            try:
+                with C(abs(2)) as cc:
+                    b = len([(-1 // 3)])
+            except ZeroDivisionError as e:
+                print(type(e).__name__, e)
+                print(((sum([z+a for z in range(2) if z % 2]) * 255) if (1000 ^ b) <= (255 if b >= 0 else d) else (abs(1) & (3 * b))), '%d-%s' % (f0(c, 3), ((0 * b) - 1000)))
+        d = 2
+        if c not in L[:9]: break
+        for i4 in reversed(list(L[-2:2])):
+            with C(d) as cc:
+                a, b = b, a
+                if (-1 // (d + 2)) >= f0((10 + 1000), a):
+                    d = f0(abs(abs(0)), ((3 // 3) & d))
+                elif -1 < (b - b) <= ((1 if 0 == c else -1) | (c | 1)):
+                    a = 3
+                    b = (abs(b), (d // a))[2]
+                c = (sum([z for z in range(1) if z % 2]) | abs(-1))
+    yield b
+try: print(list(g1(((d // 255) - f0(1, a)))))
+except Exception as e: print(type(e).__name__, e)
+G = g1((len([0, a, 255, -1]) * d))
+try:
+    print(next(G))
+    print(G.send(4))
+    print(G.throw(ValueError))
+    print(G.close())
+    print(G.throw(MyE(3)))
+except BaseException as e: print(type(e).__name__, e)
+for i5 in range(1):
+    for i6 in tuple(L):
+        raise MyE
+    print(1, '%d-%s' % (sorted([d, c])[2], abs(3)))
+a, b = b, a
+for i7 in range(3):
+    def h8(x, y=sum([z*z for z in range(5) if z % 2]), *, z=2): return x + y * z
+    print(h8(c, z=2), h8(1, 2))
+    if (sum([z for z in range(4) if z % 2]) | len([2, 0, 7, 7])) != d: break
+    try:
+        b = (f0(abs(1000), (a | 2)) | (255 // (3 | 0)))
+        b = d
+        a %= f0((1000 & len([-1, 1, -1])), (abs(255) | f0(7, d)))
+    except (IndexError, TypeError) as e:
+        print(type(e).__name__, e)
+        print(1000, repr(D))
+    else:
+        a = C((abs(f0(10, 1)) + (d + (1000 ^ -1)))).v
+D[(f0(255, (10 & b)) - sum([z for z in range(4) if z % 2]))] = 4
+print(a, b, c, d, L, D)
+#####
+class MyE(Exception): pass
+class B0:
+    k = 3
+    def twice(self): return self.v * 2
+    def __repr__(self): return 'B0'
+class C(B0):
+    def __init__(self, v): self.v = v
+    def __enter__(self): print('in', self.v); return self
+    def __exit__(self, t, e, tb): print('out', t is None); return self.v == 1
+    def m(self, n): self.v += n; return self.v
+    @property
+    def p(self): return self.v + self.k
+    @staticmethod
+    def s(x): return x * 3
+    def twice(self): return super().twice() + 1
+a, b, c, d = 1, 2, 3, 4
+L = [3, 1, 2]
+D = {1: 2, 'q': 3}
+def f0(a, b=2 , **kw):
+    c = d = 0
+    L = [1, 2]
+    raise MyE
+    return -1
+try: print(f0((2 | sum([z*z for z in range(1) if z % 2]))))
+except Exception as e: print(type(e).__name__, e)
+def g1(a, b=2):
+    c = d = 0
+    L = [1, 2]
+    for y in tuple([2, 10, (10 * 7), (0 if d == 1 else -1)]):
+        yield y + a
+    d = abs(((a // 1000) // [1][3]))
+    b = ((255 & (2 + 0)) ^ [x*a for x in [1, c, -1]][abs(a)])
+    d ^= 255
+    a += ((2 - a) // sorted([c, a])[sum([z for z in range(4) if z % 2])])
+    yield b
+try: print(list(g1(1)))
+except Exception as e: print(type(e).__name__, e)
+G = g1((255 if (b > 2 and a > 10) else 1000))
+try:
+    print(next(G))
+    print(G.throw(MyE(3)))
+    print(next(G, 'end'))
+    print(next(G, 'end'))
+    print(next(G))
+except BaseException as e: print(type(e).__name__, e)
+for i1 in range(1):
+    if 10 in L[0:9]:
+        a = [x*a for x in [2, 7]][(d | sum([z*z for z in range(3) if z % 2]))]
+    else:
+        print(abs((1000 % d)), str(sorted([1, c] , reverse=True)))
+        a = (2 ^ 3)
+        w2 = 0
+        while w2 < 3:
+            w2 += 1
+            for i3 in enumerate(list((((0 if 10 != 255 else c) if not a == 0 else d), ((b if a != d else a) | (d ^ d))))):
+                b = (len(L[1:-1]) if (a < 7 <= b or 0 >= b) else a)
+                b = d
+                if ((1 - 1000) ^ c) != 255: break
+                c = (len(sorted([1000, 0, 3, a] , reverse=True)) | (255 - (255 * b)))
+    def h4(x, y=d, *, z=((1 // 3) * 3)): return x + y * z
+    print(h4((f0(2, c) ^ (len([0, d, b]) // (-1 * b))), z=2), h4(1, 2))
+try:
+    d = abs(255)
+    with C((b * 7)) as cc:
+        L.pop()
+        b = (([c][1] * (10 if 0 <= c else 0)) % 10)
+    d = b
+except ValueError as e:
+    print(type(e).__name__, e)
+    d |= c
+try:
+    a = len(L)
+finally:
+    w5 = 0
+    while w5 < 4:
+        w5 += 1
+        with C(a) as cc:
+            print((((0 + 0) // b) if (1 // -1) >= (2 - a) else len([2])), f'{b:>5}|{d!r}')
+            with C(10) as cc:
+                d = sum([z+a for z in range(2) if z % 2])
+                c = (L[(d + 2)] ^ (-1 - f0(0, -1)))
+                d = [(1000 if a != -1 else b), 3, (7 - b)][(c + 3)]
+        if ((7 if 2 != -1 else 255) | (255 * 0)) <= (10, d)[(c & -1)]:
+            if not 10 > (0 ^ 3):
+                d = 255
+                d = ((255 * 1) - sum([z+a for z in range(4) if z % 2]))
+            elif f0((d if 1000 == 2 else 1000), 7) < ((-1 % 1) % (1 ^ 0)) <= (1 + (1000 // 10)):
+                d = 255
+        else:
+            print({k: v for k, v in zip('abc', L)}, {x % 3 for x in L})
+            b = (((a // 0) if (1000 > c or c != b) else len([d])) + ([1][b] if 0 == 0 else sum([z+a for z in range(5) if z % 2])))
+        d -= 2
+def h6(x, y=a, *, z=1000): return x + y * z
+print(h6(list(range(5))[(len([10, b]) + (1 + 7))], z=2), h6(1, 2))
+b = ((b if 1000 <= a else (c * 0)) if (1 // -1) not in [1000, 7] else d)
+try:
+    if ((c + d) < 0 <= f0(10, d) or not -1 < c):
+        a = 1
+        a = len((d, sum([z+a for z in range(5) if z % 2])))
+        d = c
+except (IndexError, TypeError) as e:
+    print(type(e).__name__, e)
+    try:
+        for i7 in tuple(sorted([(10 ^ 3)] , reverse=True)):
+            a ^= 1000
+            try:
+                c = 1000
+                a = ((c if 10 <= 2 else (7 % 1)) // ((3 + 1) | abs(10)))
+            except ZeroDivisionError as e:
+                print(type(e).__name__, e)
+                d = (((10 - 255) | a) - 7)
+            if 7 in [(1000 if 10 != 2 else -1)]: continue
+            a = sum([z*z for z in range(6) if z % 2])
+    except (IndexError, TypeError) as e:
+        print(type(e).__name__, e)
+        D[10] = 4
+finally:
+    if (c if (2 != c and a >= c) else (255 % 3)) not in [(b ^ 1000), abs(c)]:
+        a = (abs((a - 1)) % 7)
+        print(sum([z+a for z in range(6) if z % 2]), '{:04d}/{}'.format((len([255, 0, 255]) & len([b, 7, -1, 2])), 3))
+print(a, b, c, d, L, D)
+#####
+class MyE(Exception): pass
+class B0:
+    k = 3
+    def twice(self): return self.v * 2
+    def __repr__(self): return 'B0'
+class C(B0):
+    def __init__(self, v): self.v = v
+    def __enter__(self): print('in', self.v); return self
+    def __exit__(self, t, e, tb): print('out', t is None); return self.v == 1
+    def m(self, n): self.v += n; return self.v
+    @property
+    def p(self): return self.v + self.k
+    @staticmethod
+    def s(x): return x * 3
+    def twice(self): return super().twice() + 1
+a, b, c, d = 1, 2, 3, 4
+L = [3, 1, 2]
+D = {1: 2, 'q': 3}
+def g0(a, b=2):
+    c = d = 0
+    L = [1, 2]
+    for y in tuple([(-1 if 1000 < d else c)]):
+        yield y + a
+    (a, b), c = (1, 2), 3
+    if abs(10) not in L:
+        for i1 in tuple((a, (0 // (255 ^ b)))):
+            c = list(range(1))[(-1 // b)]
+            d = (255 * (sum([z*z for z in range(6) if z % 2]) ^ 10))
+        else:
+            for i2 in range(2):
+                for i3 in enumerate(list(L)):
+                    c = (abs((255 | -1)) ^ 1000)
+                if (2 // 7) in [(255 ^ 1000), (1000 ^ c)]: break
+                a = (c * ((1 % 2) & [255, -1, 1, 7][b]))
+            try:
+                c = ((abs(10) + [10, 2][10]) // c)
+                print((((0 + 10) * (1 | 0)) if (1 in [2] and 7 != -1) else 7), ','.join(str(q) for q in [(b - -1), (0 - a), a]))
+            except (IndexError, TypeError) as e:
+                print(type(e).__name__, e)
+                try:
+                    d = ((1 & abs(10)) * (7 + abs(10)))
+                    a = 7
+                    b = len(L[0:2])
+                except ZeroDivisionError as e:
+                    print(type(e).__name__, e)
+                    c = (7 if 1 >= 10 else abs(a))
+        a = -1
+        try:
+            if ((a - -1) & (d | 7)) == abs(1000):
+                print([x*a for x in (1000, 0)][b], '{:04d}/{}'.format(d, ((0 ^ 2) + a)))
+                D['k'] = 1000
+            with C(((10 | 2) - (-1 + (d // 1)))) as cc:
+                a = L[(7 - (1 // 3))]
+                d = (b // 7)
+                a = abs(-1)
+        except ValueError as e:
+            print(type(e).__name__, e)
+            if abs(d) == abs(len([-1])):
+                return (d & ((0 - a) if not 7 != 0 else -1))
+            elif sum([z for z in range(6) if z % 2]) > ((0 if a != d else b) if -1 >= 1 else b):
+                d = abs(((-1 - 1) ^ (10 // c)))
+    elif [10, 2, 2, a][abs(10)] not in list(range(2)):
+        yield from [(abs((d - 2)) if (2 & 7) in [1] else (7 | 3)), 3]
+    else:
+        print(7, '%d-%s' % (sum([z+a for z in range(6) if z % 2]), 0))
+        try:
+            print((((a % 7) + (2 % c)) if (1000 <= d or a < 3) else len((10, 255))), f'{b:>5}|{b!r}')
+            b = (abs(abs(1)) ^ abs(0))
+        except MyE as e:
+            print(type(e).__name__, e)
+            w4 = 0
+            while w4 < 1:
+                w4 += 1
+                if len((d, c)) in L:
+                    b = (abs((c % a)) - ((255 * a) * 0))
+                    a = 0
+                else:
+                    a = (len(list(range(3))) ^ abs((c % 3)))
+                    c = c
+                    b = 2
+                if 7 != ((b | d) // sum([z*z for z in range(6) if z % 2])):
+                    d = b
+                    d = abs(abs((c ^ 255)))
+                    c = 0
+                elif b != len((a, 1000)):
+                    c = abs(a)
+                    c = sum([z+a for z in range(3) if z % 2])
+                    b = a
+                else:
+                    b = (abs((2 // 7)) * (d | [7, d, 2, 10][a]))
+                    a = (10 & 0)
+                    a = (sorted([d, -1])[(c if 7 != c else c)] % sorted([d, -1])[(c % 255)])
+        return (0 + len([2]))
+    if a >= (2 if a not in [c] else sum([z*z for z in range(2) if z % 2])):
+        raise ValueError('v', (b // 1))
+        c = len(L)
+    elif (b // (-1 // 1000)) in [(1000 + 10)]:
+        c = 7
+        return abs((c ^ len([b])))
+    else:
+        raise ValueError('v', abs(0))
+        print((len(L) // b), ','.join(str(q) for q in L))
+        D['k'] = sorted([x*a for x in [10]] , reverse=True)[c]
+    b = (((7 & 10) if 1 < 10 else [c][10]) if not 255 <= 3 else (-1 & 1))
+    yield b
+try: print(list(g0(((d * b) & c))))
+except Exception as e: print(type(e).__name__, e)
+G = g0(((2 ^ b) * b))
+try:
+    print(next(G))
+    print(next(G))
+    print(G.throw(MyE(3)))
+    print(G.throw(ValueError))
+    print(G.close())
+except BaseException as e: print(type(e).__name__, e)
+print(sum([z for z in range(1) if z % 2]), 'x'*(((b & 0) if -1 != 10 else (1 + c))%4))
+b = 10
+print(a, b, c, d, L, D)
+#####
+class MyE(Exception): pass
+class B0:
+    k = 3
+    def twice(self): return self.v * 2
+    def __repr__(self): return 'B0'
+class C(B0):
+    def __init__(self, v): self.v = v
+    def __enter__(self): print('in', self.v); return self
+    def __exit__(self, t, e, tb): print('out', t is None); return self.v == 1
+    def m(self, n): self.v += n; return self.v
+    @property
+    def p(self): return self.v + self.k
+    @staticmethod
+    def s(x): return x * 3
+    def twice(self): return super().twice() + 1
+a, b, c, d = 1, 2, 3, 4
+L = [3, 1, 2]
+D = {1: 2, 'q': 3}
+def f0(a, b=2):
+    c = d = 0
+    L = [1, 2]
+    try:
+        print((b - ((7 ^ 255) + 0)), f'{d:>5}|{d!r}')
+        a %= 10
+    finally:
+        c //= (abs(b) | (0 ^ 2))
+    print(c, ','.join(str(q) for q in L))
+    z = [a]
+    def inner(q):
+        nonlocal a, c
+        a += 1; c = q
+        return a + q
+    b = inner(b) + inner(1)
+    return 7
+try: print(f0(len(list(range(3)))))
+except Exception as e: print(type(e).__name__, e)
+def g1(a, b=2):
+    c = d = 0
+    L = [1, 2]
+    for y in tuple(list(range(2))):
+        yield y
+    if ((2 if 10 >= 3 else -1) if not 3 > 3 else (d ^ -1)) < 3:
+        c = (1000 * len((d, -1)))
+    c = 0
+    w1 = 0
+    while w1 < 1:
+        w1 += 1
+        b = ((d // 10) % -1)
+        print(sum([z for z in range(0) if z % 2]), f'{d:>5}|{b!r}')
+        c = (len((1, c)) + (f0(a, 3) - (-1 + 2)))
+    with C(-1) as cc:
+        w2 = 0
+        while w2 < 2:
+            w2 += 1
+            D[7] = 4
+        if ((b ^ 0) ^ [3][1000]) < c <= sum([z+a for z in range(5) if z % 2]):
+            a += 10
+            for i3 in tuple([-1, d]):
+                w4 = 0
+                while w4 < 2:
+                    w4 += 1
+                    a = sum([z+a for z in range(2) if z % 2])
+                    a = len(((a ^ b), a))
+                    a = ((a if d != 0 else 1), c)[(1000 if (255 != 255 or -1 == 0) else 2)]
+                if ((1 if 3 <= 1000 else -1) % abs(1000)) <= f0(255, 0):
+                    a = f0(len([1000]), 255)
+                    b = len(L)
+                    d = (-1 | ((3 * 1000) + 10))
+            else:
+                b = len(((1000 ^ 1000), (10 & 1)))
+                w5 = 0
+                while w5 < 1:
+                    w5 += 1
+                    c = f0((3 if 2 > a else 7), ((0 + 255) + len([1000, d, b, c])))
+                for i6 in range(1):
+                    b = (((b * 3) - len([7, d])) if ((0 != 255 and 0 <= 1) or b > 3) else (a + abs(7)))
+                    a = abs(abs((255 // 0)))
+                    b = b
+                    if not (7 if 1000 >= c else d) <= (2 if 1 != 2 else 255): continue
+                    b = d
+            a, *L = [1, 2, 3]
+    yield b
+try: print(list(g1(((2 * d) if d < d else (7 | 10)))))
+except Exception as e: print(type(e).__name__, e)
+G = g1(b)
+try:
+    print(next(G))
+    print(next(G, 'end'))
+    print(G.throw(ValueError))
+    print(G.throw(MyE(3)))
+    print(G.close())
+except BaseException as e: print(type(e).__name__, e)
+def g2(a, b=2):
+    c = d = 0
+    L = [1, 2]
+    for y in tuple([f0(c, 255)]):
+        yield y
+    b = (c - f0((7 if 1000 <= 7 else 1000), (c * 0)))
+    c = ((f0(1, 3) | 10) | (len([b, -1, 7]) if a >= 0 else 0))
+    a |= abs(len([255, 3, 10]))
+    for i7 in enumerate(list(L)):
+        a = C(len((abs(0), 1))).m(2)
+    else:
+        print(d, '%x' % abs(len([1000, 2, b])))
+    yield b
+try: print(list(g2(1)))
+except Exception as e: print(type(e).__name__, e)
+G = g2(255)
+try:
+    print(next(G))
+    print(G.throw(MyE(3)))
+    print(G.send(4))
+    print(G.throw(ValueError))
+    print(next(G, 'end'))
+except BaseException as e: print(type(e).__name__, e)
+d += 10
+a = abs(0)
+try:
+    try:
+        a -= (sum([z*z for z in range(2) if z % 2]) if abs(255) > a else f0((0 if b != 3 else 7), f0(1000, 10)))
+        try:
+            c = len(list(range(1)))
+            a -= (255 ^ ((2 + 1) & (-1 | a)))
+        except ZeroDivisionError as e:
+            print(type(e).__name__, e)
+            L.extend([((len([255, 1000, b]) if d not in [d, 255, 1] else (2 - 2)) if 1 >= (1 * 0) else (len([-1, c, 10, d]) | (1000 & 7))), 5])
+        else:
+            c ^= 2
+        c %= ((255 - (1000 // 10)) - 3)
+    finally:
+        d -= (255 & sum([z+a for z in range(6) if z % 2]))
+finally:
+    raise MyE((2 - (f0(2, 1000) // a)))
+w8 = 0
+while w8 < 3:
+    w8 += 1
+    print((10 * (1000 ^ 1)), repr(D))
+    d = a
+    w9 = 0
+    while w9 < 1:
+        w9 += 1
+        def h10(x, y=abs(7), *, z=b): return x + y * z
+        print(h10(3, z=2), h10(1, 2))
+d = f0(((a ^ -1) if (255 != 2 or 3 == 10) else (2 % 10)), sum([z+a for z in range(5) if z % 2]))
+print(a, b, c, d, L, D)
+#####
+class MyE(Exception): pass
+class B0:
+    k = 3
+    def twice(self): return self.v * 2
+    def __repr__(self): return 'B0'
+class C(B0):
+    def __init__(self, v): self.v = v
+    def __enter__(self): print('in', self.v); return self
+    def __exit__(self, t, e, tb): print('out', t is None); return self.v == 1
+    def m(self, n): self.v += n; return self.v
+    @property
+    def p(self): return self.v + self.k
+    @staticmethod
+    def s(x): return x * 3
+    def twice(self): return super().twice() + 1
+a, b, c, d = 1, 2, 3, 4
+L = [3, 1, 2]
+D = {1: 2, 'q': 3}
+def g0(a, b=2):
+    c = d = 0
+    L = [1, 2]
+    for y in tuple(list(range(4))):
+        yield y
+    b = 3
+    print((1000, 7) < [(sum([z*z for z in range(2) if z % 2]) - (3 // 1000))])
+    d = (((-1 * -1) + (c * 10)) | sum([z+a for z in range(0) if z % 2]))
+    for i1 in range(1):
+        a //= abs(((0 & 0) + len([3, c])))
+    yield b
+try: print(list(g0(10)))
+except Exception as e: print(type(e).__name__, e)
+G = g0((3 | len([a, 3])))
+try:
+    print(next(G))
+    print(next(G))
+    print(G.throw(ValueError))
+    print(next(G, 'end'))
+    print(G.close())
+except BaseException as e: print(type(e).__name__, e)
+def f1(a, b=2 , *r):
+    c = d = 0
+    L = [1, 2]
+    def h2(x, y=len([10, 1, 10]), *, z=len(L)): return x + y * z
+    print(h2(7, z=2), h2(1, 2))
+    a += (0 ^ ((2 + 3) - (10 ^ 7)))
+    z = [a]
+    def inner(q):
+        nonlocal a, c
+        a += 1; c = q
+        return a + q
+    b = inner(b) + inner(1)
+    return c
+try: print(f1((c % 0)))
+except Exception as e: print(type(e).__name__, e)
+if f1(a, 10) < (a - c) <= ((0 - -1) & 1000):
+    w3 = 0
+    while w3 < 2:
+        w3 += 1
+        if 1 < abs(len([0, b, a])) <= (len([3, 10, 1000]) - sum([z for z in range(0) if z % 2])):
+            c = 0
+            if d <= ((7 | -1) + (3 % 3)):
+                b = f1(((0 * 3) - (10 | 3)), ((b + 255) // f1(3, a)))
+            elif b != b:
+                d = 3
+                c = ((f1(2, 10) // 2) - 255)
+            else:
+                d = f1((10 * 10), (abs(b) | len([c])))
+                c = ((a | (3 if d <= 3 else 1000)) & ((0 - a) - 7))
+        elif (not a == c or (-1 // 0) <= 2):
+            def h4(x, y=f1((c // a), (10 if b < 2 else 10)), *, z=(-1 + (7 * 2))): return x + y * z
+            print(h4(7, z=2), h4(1, 2))
+        else:
+            with C(((3 % (1000 if b <= 7 else c)) & ((10 + 255) % c))) as cc:
+                a = 255
+                c = 1000
+            d = len([10, [2, 2][255], abs(b)])
+        print((abs(d) | 3), 'x'*((1 + sum([z+a for z in range(2) if z % 2]))%4))
+        d = 7
+    with C(1000) as cc:
+        a = f1(0, 2)
+        if a >= ((d + 1000) // 10):
+            try:
+                a = (b // sum([z for z in range(4) if z % 2]))
+                a = 3
+            finally:
+                d = abs(c)
+        else:
+            try:
+                a = (sum([z+a for z in range(4) if z % 2]) + (a // (2 % 1)))
+                c = a
+                a = [abs(7), abs(10), (c * 1000), len([10, b, a])][(abs(-1) | -1)]
+            finally:
+                b = c
+            try:
+                b = (abs(3) + (d, a)[c])
+                c = abs(sum([z*z for z in range(5) if z % 2]))
+            except ValueError as e:
+                print(type(e).__name__, e)
+                b = (((1000 - c) * 10) if abs(7) < 2 else (255 - (7 | 3)))
+            else:
+                a = abs((f1(0, 1) | 3))
+    def h5(x, y=-1, *, z=-1): return x + y * z
+    print(h5(f1(len(list(range(5))), ((2 - 1000) // c)), z=2), h5(1, 2))
+try:
+    d = ((abs(b) | (d if 10 == 1000 else c)) - ((a // 1) | (3 if 255 >= 10 else b)))
+finally:
+    d = (((a | c) % (2 if a != 1000 else -1)) * ((7 * c) if (3 < 3 and 255 >= 2) else (1 * 7)))
+print(b, '%d-%s' % (10, (sum([z*z for z in range(6) if z % 2]) ^ c)))
+for i6 in enumerate(list(L)):
+    with C(d) as cc:
+        if len([1, a]) == ((-1 | b) if b > 7 else 7):
+            a = C(sum([z+a for z in range(2) if z % 2])).v
+            print(((3 & f1(1000, -1)) + ((-1 % 3) | (10 & d))), 'x'*(abs(sum([z*z for z in range(2) if z % 2]))%4))
+        elif (abs(a) // abs(3)) == f1((c ^ 255), 255):
+            for i7 in reversed(list([a, (abs(3) // abs(0)), 255])):
+                c = f1((-1 + (7 | 3)), d)
+            else:
+                a = a
+                b = L[(c if 1000 in [b] else len([7, 0]))]
+            a ^= (c ^ (10 % (3 * 255)))
+            d = f1((f1(-1, 1000) // (2 | 10)), abs((c % 1000)))
+    def h8(x, y=len((a, 3)), *, z=0): return x + y * z
+    print(h8(255, z=2), h8(1, 2))
+    fs = [(lambda q, k=k: q + k + a) for k in [x*2 for x in [(a + -1)]]]
+    print([f(1) for f in fs])
+print(1000, 'x'*(sum([z+a for z in range(1) if z % 2])%4))
+print(a, b, c, d, L, D)
+#####
+class MyE(Exception): pass
+class B0:
+    k = 3
+    def twice(self): return self.v * 2
+    def __repr__(self): return 'B0'
+class C(B0):
+    def __init__(self, v): self.v = v
+    def __enter__(self): print('in', self.v); return self
+    def __exit__(self, t, e, tb): print('out', t is None); return self.v == 1
+    def m(self, n): self.v += n; return self.v
+    @property
+    def p(self): return self.v + self.k
+    @staticmethod
+    def s(x): return x * 3
+    def twice(self): return super().twice() + 1
+a, b, c, d = 1, 2, 3, 4
+L = [3, 1, 2]
+D = {1: 2, 'q': 3}
+def g0(a, b=2):
+    c = d = 0
+    L = [1, 2]
+    for y in tuple(L):
+        yield y
+    d = ((1 if (255 >= c and d >= b) else 1) & (1 if 255 == 1000 else abs(2)))
+    return ((0 | 1) ^ ((1 % c) + (7 // 2)))
+    w1 = 0
+    while w1 < 1:
+        w1 += 1
+        c = (c * 255)
+        w2 = 0
+        while w2 < 4:
+            w2 += 1
+            w3 = 0
+            while w3 < 3:
+                w3 += 1
+                b = (([d][10] if a == 255 else (3 * 7)) // abs((7 if 2 < 7 else a)))
+                for i4 in tuple((sum([z+a for z in range(4) if z % 2]), 0)):
+                    d = len([10, (10 & 10), (1000 | c), (2 ^ 0)])
+                else:
+                    a = d
+                    d = 1000
+            a, *L = [1, 2, 3]
+        if (1000 * (d if 3 > 2 else -1)) < ((3 - 0) % d):
+            for i5 in enumerate(list(sorted([abs(2), 3, 7, (1 * -1)] , reverse=True))):
+                b = L[((0 + d) + (1000 * a))]
+                if (c - 255) in L:
+                    d = (c // abs(255))
+                    b = abs(2)
+                elif -1 >= abs(len([a, 2])):
+                    a = ((-1 // (2 if d < d else a)) // (abs(-1) + abs(255)))
+                    c = (7 if (c * b) not in [b, 10] else b)
+            L.append(abs(sum([z+a for z in range(0) if z % 2])))
+        elif 255 != L[(255 % a)]:
+            try:
+                d = (len(L[0:9]) - 1000)
+            except Exception as e:
+                print(type(e).__name__, e)
+                d = abs(((1 // c) if 2 != c else (1000 % -1)))
+        else:
+            a = c
+            b += (((a | 0) ^ c) | ((c // c) // 10))
+            print(0, repr(D))
+    print(((3 + (a * d)) | (2 ^ 0)), '{:04d}/{}'.format(([a, 2, 10, 10][3] * abs(1)), (2 - 3)))
+    yield b
+try: print(list(g0(abs([c, 1000][3]))))
+except Exception as e: print(type(e).__name__, e)
+G = g0((len([1000, 7, -1, 255]) if 7 < 2 <= d else (b & 10)))
+try:
+    print(next(G))
+    print(G.close())
+    print(G.send(4))
+    print(G.close())
+    print(G.throw(MyE(3)))
+except BaseException as e: print(type(e).__name__, e)
+def f1(a, b=2):
+    c = d = 0
+    L = [1, 2]
+    c = (10 + (b + 3))
+    c *= abs((3 + (c | 2)))
+    if (len([1000]) in L or not a in [0, b, -1]):
+        for i6 in range(3):
+            b ^= 3
+            if sum([z for z in range(1) if z % 2]) in L: continue
+            c = ((d & b) - 0)
+        else:
+            d = (a if abs(c) != (c + 0) else ((d * 1000) ^ abs(7)))
+            c = (10 ^ (abs(-1) // (c * d)))
+            if abs(abs(2)) <= sum([z for z in range(1) if z % 2]):
+                try:
+                    a = (abs([a][0]) * 1)
+                    d = 0
+                except MyE as e:
+                    print(type(e).__name__, e)
+                    c = len(list(range(3)))
+                else:
+                    b = c
+            elif L[(2 | 255)] < ((255 // -1) * (255 // c)):
+                d = (sum([z+a for z in range(3) if z % 2]) * len([0, 2]))
+            else:
+                try:
+                    b = (c & 2)
+                    a = 255
+                except Exception as e:
+                    print(type(e).__name__, e)
+                    d = abs(((0 // b) // (2 + 255)))
+                else:
+                    d = c
+                with C(1000) as cc:
+                    d = 0
+                    a = sum([z+a for z in range(1) if z % 2])
+                    d = (0 if abs(2) <= (1000 | c) else ([255, b, 3][1] % 255))
+                try:
+                    d = 3
+                    d = a
+                    b = (sum([z for z in range(6) if z % 2]) ^ abs((d | b)))
+                except Exception as e:
+                    print(type(e).__name__, e)
+                    b = abs(((2 + 7) - 1))
+                else:
+                    d = (((1 - 7) if 1 < 2 else (b ^ c)) if (0 - 0) != abs(d) else abs((255 - -1)))
+    return 7
+try: print(f1((1 + (255 * 3))))
+except Exception as e: print(type(e).__name__, e)
+try:
+    b = (1 + ((d + 255) | (d | b)))
+except Exception as e:
+    print(type(e).__name__, e)
+    w7 = 0
+    while w7 < 3:
+        w7 += 1
+        L[0] = (d if (255 | -1) != [2, 1, 255][2] else a)
+c = (sum([z+a for z in range(3) if z % 2]) // L[:9][c])
+c *= ((f1(255, d) - (1000 - d)) // 1)
+print(a, b, c, d, L, D)
+#####
+class MyE(Exception): pass
+class B0:
+    k = 3
+    def twice(self): return self.v * 2
+    def __repr__(self): return 'B0'
+class C(B0):
+    def __init__(self, v): self.v = v
+    def __enter__(self): print('in', self.v); return self
+    def __exit__(self, t, e, tb): print('out', t is None); return self.v == 1
+    def m(self, n): self.v += n; return self.v
+    @property
+    def p(self): return self.v + self.k
+    @staticmethod
+    def s(x): return x * 3
+    def twice(self): return super().twice() + 1
+a, b, c, d = 1, 2, 3, 4
+L = [3, 1, 2]
+D = {1: 2, 'q': 3}
+def g0(a, b=2):
+    c = d = 0
+    L = [1, 2]
+    for y in tuple(sorted([255, 2, -1, 1000])):
+        yield y
+    if ((1000 ^ -1) < (a | b) <= -1 or 2 <= (c ^ 7)):
+        for i1 in reversed(list(list(range(4)))):
+            D['k'] = -1
+            d = 7
+    else:
+        d = abs(len([c, 1000, 1000, a]))
+        try:
+            c = c
+        except Exception as e:
+            print(type(e).__name__, e)
+            D['k'] = 10
+        else:
+            print(d, 'x'*((len([a, c]) & abs(1000))%4))
+    c = ((3 | [0, 10][2]) if abs(7) < 2 <= (c // a) else (2 if 255 < 0 else len([c, a, -1, 3])))
+    print((abs(abs(2)) + len([2, c])), '{:04d}/{}'.format(abs(-1), 7))
+    w2 = 0
+    while w2 < 4:
+        w2 += 1
+        print(b, '%x' % abs(1))
+        if ((a ^ 255) - [1000][d]) in [(1000 - 255), 0, (3 * 7), abs(1)]:
+            L[0] = 10
+            print(sum([z+a for z in range(0) if z % 2]), f'{c:>5}|{a!r}')
+        else:
+            print(len(((7 | a), a)), repr(D))
+            try:
+                w3 = 0
+                while w3 < 3:
+                    w3 += 1
+                    b = ((abs(c) if 2 in [1000, 2, a] else abs(3)) & (7 | len([b])))
+                    d = ((len([7, a, c]) if 2 < 7 <= 10 else (b if b > c else 3)) & (len([d, a, c]) if 1000 <= 3 else b))
+                    a = (3 if (d if 3 != 255 else 1) >= 1 else (abs(255) | abs(1)))
+                c = sum([z for z in range(6) if z % 2])
+                L.insert(1, a)
+            except MyE as e:
+                print(type(e).__name__, e)
+                c = d
+            else:
+                b -= sum([z+a for z in range(6) if z % 2])
+        for i4 in range(1):
+            try:
+                if ((7 + 2) % 255) < (7 - 255):
+                    a = (((1 & 1000) & (2 if 10 != -1 else 1)) * (10 % d))
+                    d = ((len([2, 10, 0]) // 0) & (abs(a) ^ abs(-1)))
+                    a = c
+                elif 1 not in [x*2 for x in L]:
+                    b = (((-1 * 1) - abs(0)) - len(list(range(3))))
+                with C(abs((10 + (a if 2 >= 1 else 1000)))) as cc:
+                    a = 1
+                    d = len(L)
+                    c = (abs(abs(d)) % 255)
+            except Exception as e:
+                print(type(e).__name__, e)
+                if abs((7 // c)) <= d:
+                    d = 1
+                    b = (len([d, 2]) | (sum([z+a for z in range(4) if z % 2]) | 255))
+                    a = d
+                elif not len([-1, 10]) != 3:
+                    c = -1
+                    b = 1000
+                    b = (a ^ 3)
+            else:
+                b = -1
+            d = b
+            print(abs(d), '%x' % abs(0))
+    yield b
+try: print(list(g0(abs([b, 7, b][7]))))
+except Exception as e: print(type(e).__name__, e)
+G = g0(abs(abs(1)))
+try:
+    print(next(G))
+    print(G.close())
+    print(G.close())
+    print(G.throw(MyE(3)))
+    print(G.close())
+except BaseException as e: print(type(e).__name__, e)
+for i5 in enumerate(list([((3 ^ a) ^ c)])):
+    with C([len([b, 1000, -1, 255]), (1 * 0)][b]) as cc:
+        with C((((10 % 7) if d != 1 else -1) if 0 < c <= abs(a) else b)) as cc:
+            for i6 in range(2):
+                a = (d * abs((1000 // -1)))
+                b = abs([1000, c][(b // d)])
+                if 3 >= 7: continue
+                d = (10 ^ ([255, 0, 255, 1000][d] * 7))
+            else:
+                c = 1
+            c //= ((255 - 255) ^ 3)
+        if ((a - -1) ^ d) < abs(0) <= ((10 * -1) * (7 + 7)):
+            w7 = 0
+            while w7 < 4:
+                w7 += 1
+                a = c
+        elif (abs(255) * a) == (1000 % 255):
+            w8 = 0
+            while w8 < 4:
+                w8 += 1
+                d = abs(c)
+                c = (abs((-1 ^ 1000)) + 0)
+                d = abs(((c & 2) & (3 * 0)))
+            with C(abs(abs(1000))) as cc:
+                b = (7 - 10)
+                b = (((2 * 3) & (2 % b)) // 0)
+                d = 1000
+        a = abs((d - c))
+    b = abs(len([d, 10, 255, 2]))
+    if abs((255 ^ 0)) != ((0 | a) * (1 * 2)): continue
+    if abs(c) in list(range(4)):
+        a = a
+        print({k: v for k, v in zip('abc', L[1:9])}, {x % 3 for x in [sum([z+a for z in range(3) if z % 2]), (abs(10) - (3 ^ 10))]})
+else:
+    c = sum([z for z in range(6) if z % 2])
+a -= 0
+print(a, b, c, d, L, D)
+#####
+class MyE(Exception): pass
+class B0:
+    k = 3
+    def twice(self): return self.v * 2
+    def __repr__(self): return 'B0'
+class C(B0):
+    def __init__(self, v): self.v = v
+    def __enter__(self): print('in', self.v); return self
+    def __exit__(self, t, e, tb): print('out', t is None); return self.v == 1
+    def m(self, n): self.v += n; return self.v
+    @property
+    def p(self): return self.v + self.k
+    @staticmethod
+    def s(x): return x * 3
+    def twice(self): return super().twice() + 1
+a, b, c, d = 1, 2, 3, 4
+L = [3, 1, 2]
+D = {1: 2, 'q': 3}
+def f0(a, b=2 , *r):
+    c = d = 0
+    L = [1, 2]
+    print((([1, b][1000] * 1) - (-1 // (0 & 255))), '{:04d}/{}'.format(c, c))
+    c = 7
+    print(((abs(255) if (0 >= d and 0 < 3) else (a - -1)) + a), '%d-%s' % (abs(abs(b)), (len([1, 1, -1]) * (d | 1000))))
+    return ([a][1000] % 3)
+try: print(f0(((7 ^ a) * 3)))
+except Exception as e: print(type(e).__name__, e)
+def f1(a, b=2):
+    c = d = 0
+    L = [1, 2]
+    global_ = 1
+    for i1 in enumerate(list(list(range(2)))):
+        a = (0 + sum([z for z in range(4) if z % 2]))
+        if ((2 | b) * -1) in [7, (1000 + b), b, -1]:
+            for i2 in enumerate(list(L[:9])):
+                d = 1000
+                try:
+                    a = len([(2 - b), (b % 2)])
+                    b = c
+                except ValueError as e:
+                    print(type(e).__name__, e)
+                    d = ((f0(7, 2) // (2 if 0 != a else 255)) ^ ((b // 2) - 3))
+                raise MyE((b if abs(a) <= len([0, c, 3]) else (a % (7 & d))))
+                if not not a >= 0: break
+                print(((255 & 1000) // list(range(5))[(b // 10)]), '%x' % abs((2 if -1 != 0 else 1)))
+            else:
+                d = ((len([0]) % len([2, 1, 0])) // sum([z+a for z in range(1) if z % 2]))
+        else:
+            if ((c | 1) & [c][3]) != (10 - f0(1, 1)):
+                try:
+                    b = 0
+                    b = a
+                except Exception as e:
+                    print(type(e).__name__, e)
+                    c = (2 * b)
+                print(abs((10 | -1)), f'{b:>5}|{c!r}')
+            (a, b), c = (1, 2), 3
+            with C(3) as cc:
+                return (255 // len(L))
+    else:
+        c = abs(255)
+    return abs((-1 ^ b))
+try: print(f1(((a // 255) if 255 not in [1] else f1(1000, a))))
+except Exception as e: print(type(e).__name__, e)
+def g2(a, b=2):
+    c = d = 0
+    L = [1, 2]
+    for y in tuple((d, (0 - 1))):
+        yield y
+    w3 = 0
+    while w3 < 2:
+        w3 += 1
+        d = (a - (0 if not 1 != 1000 else f0(-1, -1)))
+    d = (len([x*2 for x in [c]]) if 0 < (255 & 3) else a)
+    w4 = 0
+    while w4 < 2:
+        w4 += 1
+        print((f1((-1 ^ 1000), 0) // [10, 3][f0(1000, 2)]), '{:04d}/{}'.format(((1000 + b) if 7 not in [d, -1, d, 255] else (10 ^ 7)), [a, 10, 255][10]))
+        if d >= ((c % 255) // 1000):
+            with C([(1 % 2), c, f0(b, 1), (d % b)][(sum([z for z in range(0) if z % 2]) if a == d else abs(c))]) as cc:
+                for i5 in enumerate(list(L[1:9])):
+                    d = (((3 - c) - len([255, 7, -1, 3])) if (c in [1000, -1, a] and b not in [-1, 1000]) else ([c, 7, d, a][10] & (2 ^ 10)))
+                print(0, ','.join(str(q) for q in [255, (1000 ^ a)]))
+            b //= (len([-1, 1000, 2, 0]) | d)
+        elif -1 > 0:
+            for i6 in tuple((((255 if 1000 > 3 else d) * (1000 * 1)), list(range(5))[10])):
+                for i7 in tuple(L[:9]):
+                    b = ((sum([z for z in range(5) if z % 2]) + 2) * (f0(a, 10) ^ 10))
+                    a = 7
+                    b = 2
+                if ((-1 <= 1 and not b == 3) or (a % -1) < (2 - 255) <= 10):
+                    d = 10
+                elif abs((c if 1 <= 7 else b)) < (b + sum([z+a for z in range(0) if z % 2])):
+                    b = 1
+                    d = c
+                    d = a
+                if ((10 + -1) // (2 + 2)) < (abs(2) | sum([z for z in range(3) if z % 2])): break
+                if (3 // d) != (3 % 10):
+                    a = [d, (3 // 0), a][0]
+                elif (c + len([10])) >= ((3 + c) % 1000):
+                    b = d
+                    d = abs(10)
+        else:
+            b = -1
+        return 0
+    a = (len([x*2 for x in [7]]) + abs(7))
+    yield b
+try: print(list(g2(((b % 2) // (3 - 10)))))
+except Exception as e: print(type(e).__name__, e)
+G = g2((abs(a) & 7))
+try:
+    print(next(G))
+    print(G.throw(MyE(3)))
+    print(G.throw(ValueError))
+    print(G.close())
+    print(next(G, 'end'))
+except BaseException as e: print(type(e).__name__, e)
+D[1000] = 4
+a = 10
+for i8 in reversed(list(L)):
+    a = (b + (1 + (b & c)))
+    def h9(x, y=f0(7, (b + -1)), *, z=abs(sum([z+a for z in range(5) if z % 2]))): return x + y * z
+    print(h9((b - -1), z=2), h9(1, 2))
+print(7, f'{d:>5}|{d!r}')
+L[0] = sum([z for z in range(1) if z % 2])
+b = f1(d, (2 + sum([z+a for z in range(3) if z % 2])))
+print(a, b, c, d, L, D)
+#####
+class MyE(Exception): pass
+class B0:
+    k = 3
+    def twice(self): return self.v * 2
+    def __repr__(self): return 'B0'
+class C(B0):
+    def __init__(self, v): self.v = v
+    def __enter__(self): print('in', self.v); return self
+    def __exit__(self, t, e, tb): print('out', t is None); return self.v == 1
+    def m(self, n): self.v += n; return self.v
+    @property
+    def p(self): return self.v + self.k
+    @staticmethod
+    def s(x): return x * 3
+    def twice(self): return super().twice() + 1
+a, b, c, d = 1, 2, 3, 4
+L = [3, 1, 2]
+D = {1: 2, 'q': 3}
+def g0(a, b=2):
+    c = d = 0
+    L = [1, 2]
+    for y in tuple(sorted([c, 0, 7] , reverse=True)):
+        yield (y, b)
+    try:
+        L.reverse()
+        try:
+            b = ((0 | -1) * (0 + (255 if 0 <= 3 else 1)))
+            b = 1
+        except (IndexError, TypeError) as e:
+            print(type(e).__name__, e)
+            if len([x*2 for x in [10]]) < ((3 % -1) + abs(1000)):
+                try:
+                    d = (7 | ((-1 if 255 != 3 else 1) if 1 in [0, 1, c] else (10 * d)))
+                    b = len(list(range(2)))
+                except ZeroDivisionError as e:
+                    print(type(e).__name__, e)
+                    d = (L[-2:2][[10, b, 255, 1000][7]] - abs([3, 255][1000]))
+                else:
+                    d = 7
+                for i1 in range(4):
+                    a = b
+                    d = (((3 ^ 1000) + (2 * 7)) - sum([z*z for z in range(2) if z % 2]))
+                    a = (-1 & ([255, a][c] % 10))
+                try:
+                    b = abs((0 % (10 & 1)))
+                    a = (len([0, 255]) ^ sum([z for z in range(4) if z % 2]))
+                except (IndexError, TypeError) as e:
+                    print(type(e).__name__, e)
+                    c = 2
+                finally:
+                    b = len(sorted(L))
+            else:
+                a ^= abs(c)
+        finally:
+            b = b
+    except MyE as e:
+        print(type(e).__name__, e)
+        b |= (255 * (1000 ^ 10))
+    def h2(x, y=(7 | (3 ^ a)), *, z=(3 * (a - 255))): return x + y * z
+    print(h2(((len([d]) - (7 % 0)) if abs(2) in [b, 255] else abs(len([7, b, 3, d]))), z=2), h2(1, 2))
+    for i3 in enumerate(list([((a * a) // (a & 1000)), (255 + (7 & 7)), -1])):
+        d = (a % (255 // 0))
+    print(sum([z+a for z in range(6) if z % 2]), '%d-%s' % (a, (255 | abs(c))))
+    yield b
+try: print(list(g0(list(range(3))[b])))
+except Exception as e: print(type(e).__name__, e)
+G = g0(abs((a - 7)))
+try:
+    print(next(G))
+    print(G.throw(MyE(3)))
+    print(G.send(4))
+    print(G.send(4))
+    print(G.send(4))
+except BaseException as e: print(type(e).__name__, e)
+a |= c
+for i4 in reversed(list(L)):
+    d = ((len([-1, 255]) * abs(d)) | (2 ^ 7))
+    for i5 in reversed(list(L)):
+        def h6(x, y=len((255, 255)), *, z=(10 if (a == d or 0 > d) else [-1, 1, 255, 1][3])): return x + y * z
+        print(h6(2, z=2), h6(1, 2))
+        if (not (1 < 1 and 1 > 1) or 10 in sorted([3, 2, d])): break
+        for i7 in tuple([abs((3 & 255))]):
+            w8 = 0
+            while w8 < 1:
+                w8 += 1
+                b = (((b | d) % [2][1]) ^ ((10 & 10) * sum([z+a for z in range(0) if z % 2])))
+                d = c
+                c = len([(-1 - -1), (-1 & -1), (a + 10), (b & 1)])
+            try:
+                d = (0 * (abs(0) - (1 & a)))
+                b = ((sum([z+a for z in range(5) if z % 2]) - (1 | 2)) - b)
+            finally:
+                d = a
+else:
+    for i9 in reversed(list(L[-2:])):
+        raise MyE((((3 | c) ^ d) - a))
+        d *= 1
+        if (1 // (0 | 0)) not in (abs(c), (a - 3)): continue
+        w10 = 0
+        while w10 < 1:
+            w10 += 1
+            raise ValueError('v', ((1 if 10 != -1 else abs(1)) | ((a % 2) & 10)))
+            for i11 in tuple([((1 // d) % (255 if b != 3 else c)), 2, (len([2, -1]) | (3 // 1))]):
+                a = abs(3)
+                b = sum([z+a for z in range(4) if z % 2])
+    b = 7
+    if (len([a]) >= 1 and (a < c <= 3 or not -1 == b)):
+        with C(d) as cc:
+            b -= (3 + ((c // 1000) | [10][10]))
+        try:
+            if b not in ((7 | 7), 3):
+                c = ((len([1000]) + (7 | b)) if (d + c) < 10 <= a else (len([1000]) if b > 1 else [255, a][3]))
+            for i12 in reversed(list(L[0:9])):
+                c = 7
+                if ((7 | 3) >= (-1 % 7) or (d + 1) >= [0][0]): break
+                d = sum([z+a for z in range(6) if z % 2])
+            else:
+                d = (L[:2][(0 - 2)] % c)
+                c = ((c | a) if 1 in L else (len([1000, 255]) - len([7, 10])))
+                c = (-1 + (len([1, 10, b]) // a))
+        except ZeroDivisionError as e:
+            print(type(e).__name__, e)
+            a = C(d).s(3)
+        else:
+            b = a
+    else:
+        fs = [(lambda q, k=k: q + k + a) for k in list(range(3))]
+        print([f(1) for f in fs])
+        c = 1
+for i14 in tuple(L):
+    a, *L = [1, 2, 3]
+    b = ((3 if -1 >= 10 else (3 - 7)) - a)
+print(a, b, c, d, L, D)

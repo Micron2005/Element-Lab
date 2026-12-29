@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { fixed } from "@/lib/i18n";
 import { angleAt, embed3D } from "@/lib/play/geometry3d";
 import type { Atom3D } from "@/lib/play/geometry3d";
 import type { AtomSymbol } from "@/lib/play/atoms";
@@ -269,7 +270,7 @@ export default function Molecule3D({ graph, label }: { graph: MolGraph; label: s
         </button>
       </div>
       {measuredAngle !== null && (
-        <p className="molecule3d-angle">{t("ui.measuredBondAngle", { term: t("ui.bondAngle"), angle: measuredAngle.toFixed(1) })}</p>
+        <p className="molecule3d-angle">{t("ui.measuredBondAngle", { term: t("ui.bondAngle"), angle: fixed(measuredAngle, 1, locale) })}</p>
       )}
     </div>
   );

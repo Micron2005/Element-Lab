@@ -211,6 +211,7 @@ export const benchLibrary: BenchIngredient[] = [
     biodegradable: true,
     notes: "A zinc source for the simplified alginate crosslinking rule.",
     bonding: "Zinc ions form weaker ionic junctions with alginate.",
+    acidBase: { molPerPct: 0.0734, pKas: [9] },
   }),
   added("cuso4", "Copper(II) sulfate", "salt", "CuSO₄", ["cation-2plus"], {
     density: 2.3,
@@ -221,6 +222,7 @@ export const benchLibrary: BenchIngredient[] = [
     biodegradable: true,
     notes: "Its interaction with most proteins is not modeled.",
     bonding: "No interaction is assumed unless a listed rule applies.",
+    acidBase: { molPerPct: 0.0627, pKas: [8] },
   }),
   added("nacl", "Sodium chloride", "salt", "NaCl", ["inert"], {
     density: 2.16,
@@ -243,6 +245,7 @@ export const benchLibrary: BenchIngredient[] = [
     biodegradable: true,
     notes: "Can bind calcium and reduce alginate-calcium crosslink activity.",
     bonding: "Chelates calcium; also serves as the modeled ionic bath for chitosan.",
+    acidBase: { molPerPct: 0.0387, pKas: [3.13, 4.76, 6.4], cations: 3 },
   }),
   added("kcl", "Potassium chloride", "salt", "KCl", ["inert"], {
     density: 1.98,
@@ -466,7 +469,7 @@ export const benchLibrary: BenchIngredient[] = [
     skin: 1,
     water: "dissolves",
     biodegradable: true,
-    enzyme: { optT: 65, minT: 45, denatureT: 80, optPH: 6.5, pHRange: [5, 8] },
+    enzyme: { optT: 65, minT: 10, denatureT: 80, optPH: 6.5, pHRange: [5, 8] },
     notes: "Protease; high activity reduces modeled protein strength.",
     bonding: "Cuts protein chains rather than joining them.",
   }),
@@ -477,7 +480,7 @@ export const benchLibrary: BenchIngredient[] = [
     skin: 1,
     water: "dissolves",
     biodegradable: true,
-    enzyme: { optT: 55, minT: 35, denatureT: 70, optPH: 8, pHRange: [4, 12] },
+    enzyme: { optT: 55, minT: 20, denatureT: 70, optPH: 8, pHRange: [4, 12] },
     notes: "Protease; high activity reduces modeled protein strength.",
     bonding: "Cuts protein chains rather than joining them.",
   }),
@@ -527,7 +530,7 @@ export const benchLibrary: BenchIngredient[] = [
   }),
   legacy("genipin", "additive", ["inert"]),
   legacy("glutaraldehyde", "additive", ["inert"]),
-  legacy("dopamine", "additive", ["amine", "phenol", "catechol"]),
+  legacy("dopamine", "additive", ["amine", "phenol", "catechol"], { water: "dissolves" }),
   added("hydrogen-peroxide", "Hydrogen peroxide", "additive", "H₂O₂", ["oxidizer"], {
     density: 1.45,
     costPerKg: 1,

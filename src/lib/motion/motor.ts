@@ -1,3 +1,5 @@
+import { lapsThatFit, spaceAsDrawn } from "../board/coil";
+import { lineOf } from "../board/makers";
 import type { Block, Ring } from "./field";
 import { drawn, factorOf, lineAt, lengthOf, ohmsPerMetre, type Outline, solveFlat, type Turn, wound } from "./flat";
 import type { Grade, MotorDesign } from "./types";
@@ -6,6 +8,7 @@ import type { Grade, MotorDesign } from "./types";
 export const GRADES: Record<Grade, { br: number; fades: number; hot: number; density: number }> = {
   N35: { br: 1.19, fades: 0.0012, hot: 80, density: 7500 },
   N42: { br: 1.3, fades: 0.0012, hot: 80, density: 7500 },
+  N42SH: { br: 1.3, fades: 0.0012, hot: 150, density: 7500 },
   N52: { br: 1.45, fades: 0.0012, hot: 70, density: 7500 },
   SmCo: { br: 1.05, fades: 0.0004, hot: 300, density: 8300 },
   ferrite: { br: 0.39, fades: 0.002, hot: 250, density: 4900 },
@@ -69,16 +72,24 @@ export function problemOf(motor: MotorDesign): string | null {
   if (motor.coils === "board" && !turnsOnLayer(motor)) return "motion.cannot.track";
   return null;
 }
-/** Laps of track on one layer, leaving room in the middle for the hole that joins the layers. */
-export function turnsOnLayer({ track, space, ...motor }: MotorDesign): number {
-  const outline = coilOutline({ track, space, ...motor });
-  for (let n = 0; ; n += 1) if (n > 400 || !lineAt(outline, ((n + 1) * (track + space) + 0.25) / 1000)) return n;
+/** Laps of track on one layer, leaving room in the middle for the holes that join the layers. */
+/** The thinnest track and gap that board makers etch, by how thick the copper is. */
+export const finest = (copper: number): number => lineOf("pcbway", copper);
+/** Tracks thin enough for a few laps in each coil, that can still be made. The first way that does it, or else the one with the most laps. */
+export function fitTracks(motor: MotorDesign): Pick<MotorDesign, "track" | "space" | "copper"> {
+  const ways = [...new Set([motor.copper, Math.min(motor.copper, 35)])].flatMap((copper) => {
+    const least = finest(copper);
+    return [...new Set([Math.max(least, motor.track), ...[0.3, 0.2, 0.15, 0.127].filter((n) => n < motor.track && n > least), least])].map((track) => { const space = Math.max(least, Math.min(motor.space, track)); return { track, space, copper, laps: lapsThatFit({ ...motor, track, space }) }; });
+  });
+  const { track, space, copper } = ways.find((way) => way.laps >= 4) ?? ways.reduce((best, way) => (way.laps > best.laps ? way : best));
+  return { track, space, copper };
 }
+export const turnsOnLayer = (motor: MotorDesign): number => lapsThatFit(motor);
 export function coilTurns(motor: MotorDesign): { turns: Turn[]; each: number } {
   const low = motor.gap / 1000;
   if (motor.coils === "wire") return wound(coilOutline(motor), { turns: motor.turns, width: bundleWide(motor), thick: motor.tall / 1000, middle: low + motor.tall / 2000 });
   const heights = Array.from({ length: motor.layers }, (_, k) => low + ((motor.layers === 1 ? 1 : k / (motor.layers - 1)) * motor.board) / 1000);
-  return { turns: drawn(coilOutline(motor), { track: motor.track / 1000, gap: motor.space / 1000, most: turnsOnLayer(motor), heights }), each: 1 };
+  return { turns: drawn(coilOutline(motor), { track: motor.track / 1000, gap: spaceAsDrawn(motor) / 1000, most: turnsOnLayer(motor), heights }), each: 1 };
 }
 export function ringsOf(motor: MotorDesign): Ring[] {
   const ring: Ring = { magnet: blockOf(motor), poles: motor.poles, br: GRADES[motor.grade].br, thick: motor.thick / 1000, face: 0, towards: 1, steel: motor.steel };

@@ -14,14 +14,17 @@ import { HOME, resolveDesign, withFaults } from "@/lib/build/resolve";
 import { STARTERS, starter } from "@/lib/build/starters";
 import { makeStl, printPose } from "@/lib/build/stl";
 import {
-  BUILD_KEY, BUILD_MIX_KEY, BUILD_OPEN_KEY, change, clearMix, deleteDesign, designIn, deviceShelf, listDesigns, loadDesign, peekMix, redo, saveDesign, startHistory, undo,
+  BUILD_KEY, BUILD_OPEN_KEY, change, clearMix, deleteDesign, designIn, deviceShelf, listDesigns, loadDesign, peekMix, redo, saveDesign, startHistory, undo,
   type History, type SaveResult,
 } from "@/lib/build/store";
 import { runTest } from "@/lib/build/tests";
 import type { Design, Msg, QuickKind, SavedMix, TestId, Vec } from "@/lib/build/types";
 import { download, fileName } from "@/lib/download";
 import { decodeShare, encodeShare, MAX_ENCODED_LENGTH, readShareHash, type SharePayload } from "@/lib/share";
+import { takeOver } from "@/lib/handover";
+import { insideOf, replaced } from "@/lib/replaced";
 import { useT } from "../LocaleProvider";
+import { useMeanwhile } from "../useMeanwhile";
 import ShareButton from "../ShareButton";
 import BuildView from "./BuildView";
 import type { ScenePart } from "./scene";
@@ -41,7 +44,15 @@ const first = (design: Design, id?: string): Chosen => {
   const part = design.parts.find((item) => item.id === id) ?? design.parts[0];
   return { part: part?.id ?? "", step: part?.steps[0]?.id ?? "" };
 };
-const openingTest = (design: Design): TestId => (design.parts.some((part) => ["bar", "plate", "bracket"].includes(part.steps[0]?.kind)) || !design.parts.length ? "load" : design.parts.some((part) => part.steps[0]?.kind === "nozzle" || part.steps[0]?.kind === "tank") ? "pressure" : "make");
+/** Starts with a test that has something to say: a part that stands on end cannot be loaded, but it can be checked for fit. */
+function openingTest({ parts, joins, tests }: Design): TestId {
+  if (!parts.length) return "load";
+  const kinds = parts.map((part) => part.steps[0]?.kind);
+  const upright = parts.find((part) => part.id === tests.load.part)?.turn.some((turn) => Number(turn) % 180 !== 0);
+  if (upright && joins.length) return "fit";
+  if (kinds.some((kind) => ["bar", "plate", "bracket"].includes(kind))) return "load";
+  return kinds.some((kind) => kind === "nozzle" || kind === "tank") ? "pressure" : "make";
+}
 
 /** Puts a Bench mix into a design, starting a fitting one when there is nothing to put it in. */
 function withMix(design: Design, mix: SavedMix, say: (key: string) => string): Opening {
@@ -117,8 +128,14 @@ export default function BuildDesk() {
     else setWaiting({ design: next, why });
   }, [design, saved, show]);
 
-  const latest = useRef({ design, saved: saved.design });
-  useEffect(() => { latest.current = { design, saved: saved.design }; }, [design, saved]);
+  const latest = useRef({ design, saved: saved.design, openDesign });
+  useEffect(() => { latest.current = { design, saved: saved.design, openDesign }; }, [design, saved, openDesign]);
+  // Another page made a design while this one was out of sight.
+  useEffect(() => {
+    const id = takeOver("build");
+    const sent = id && id !== latest.current.design.id ? loadDesign(deviceShelf(), id) : null;
+    if (sent) latest.current.openDesign(sent);
+  }, []);
 
   // A mix or a link is taken once: a reload must not add it again.
   useEffect(() => {
@@ -137,11 +154,20 @@ export default function BuildDesk() {
     take();
     if (readShareHash(window.location.hash) !== null) window.history.replaceState(null, "", window.location.pathname + window.location.search);
     const other = (event: StorageEvent) => {
-      if (event.key === BUILD_MIX_KEY && event.newValue) take();
       if (event.key === BUILD_KEY) setTheirs(designIn(event.newValue, design.id));
     };
+    // A link opened while this page is already here only changes the address.
+    const address = () => {
+      const link = readShareHash(window.location.hash);
+      if (link === null) return;
+      window.history.replaceState(null, "", window.location.pathname + window.location.search);
+      const payload = decodeShare(link)?.payload;
+      setNotice(payload?.kind === "build" ? { key: "build.opened.link" } : { key: "build.opened.badLink", bad: true });
+      if (payload?.kind === "build") latest.current.openDesign({ ...payload.design, id: newId() });
+    };
     window.addEventListener("storage", other);
-    return () => window.removeEventListener("storage", other);
+    window.addEventListener("hashchange", address);
+    return () => { window.removeEventListener("storage", other); window.removeEventListener("hashchange", address); };
   }, [t, design.id]);
 
   useEffect(() => {
@@ -161,8 +187,9 @@ export default function BuildDesk() {
   // Nor must going to another tool, which closes no page. What was thrown away on purpose is no longer `design` by then.
   useEffect(() => () => {
     const last = latest.current;
-    if (last.saved !== last.design && last.design.parts.length) safeSave(last.design);
+    if (last.saved !== last.design && last.design.parts.length) setSaved({ design: last.design, how: safeSave(last.design) });
   }, []);
+  useMeanwhile(design.id, (key) => loadDesign(deviceShelf(), key), setTheirs);
 
   useEffect(() => {
     let made: Engine | null = null;
@@ -339,6 +366,7 @@ function safeSave(design: Design): SaveResult {
 function Files({ design, shapes, onWhole, onOpen, onNew, saved, children }: { design: Design; shapes: Shapes | null; onWhole: () => void; onOpen: (design: Design) => void; onNew: () => void; saved: Design | null; children: React.ReactNode }) {
   const { t } = useT();
   const [problem, setProblem] = useState(false);
+  const [lost, setLost] = useState<string[]>([]);
   const [sure, setSure] = useState("");
   const [gone, setGone] = useState(0);
   // Read again after each save or delete.
@@ -360,8 +388,10 @@ function Files({ design, shapes, onWhole, onOpen, onNew, saved, children }: { de
 
   async function upload(file: File | undefined) {
     if (!file) return;
-    const found = file.size > 2_000_000 ? null : fromFile(await file.text().catch(() => ""));
+    const text = file.size > 2_000_000 ? "" : await file.text().catch(() => "");
+    const found = fromFile(text);
     setProblem(!found);
+    setLost(found ? replaced(insideOf(text), found) : []);
     // Always a copy: another tab may hold a newer save of the same one.
     if (found) onOpen({ ...found, id: newId() });
   }
@@ -375,6 +405,7 @@ function Files({ design, shapes, onWhole, onOpen, onNew, saved, children }: { de
         <label className="button button-secondary build-upload"><input type="file" accept=".json,application/json" onChange={(event) => { void upload(event.target.files?.[0]); event.target.value = ""; }} />{t("build.files.upload")}</label>
         {children}
       </div>
+      {lost.length > 0 && <p className="build-problem" role="alert">{t("build.files.replaced", { count: lost.length, list: lost.slice(0, 8).join(", ") + (lost.length > 8 ? "…" : "") })}</p>}
       {problem && <p className="build-problem" role="alert">{t("build.files.bad")}</p>}
       {design.parts.length > 0 && (
         <>

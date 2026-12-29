@@ -1,8 +1,8 @@
 import { analyzeNucleus } from "../nuclear";
-import { benchById } from "../bench/library";
+import { benchById, localizeBenchIngredient } from "../bench/library";
 import { DEFAULT_CONDITIONS } from "../bench/conditions";
 import type { Experiment, Hazard, Product, RunResult } from "../bench/types";
-import { REACTIONS } from "../bench/reactions";
+import { localizeReaction, REACTIONS } from "../bench/reactions";
 import { KNOWN_MOLECULES, localizeMolecule } from "./molecule";
 import type { AtomQuest, Grade, MoleculeQuest, MixQuest, Quest, Stars } from "./quests";
 import { DEFAULT_LOCALE, tr, type Locale, type MessageKey } from "../i18n";
@@ -62,6 +62,12 @@ function productLabel(product: Product, locale: Locale): string {
   return tr(locale, PRODUCT_LABEL_KEYS[product]);
 }
 
+const reactionName = (id: string, locale: Locale) => {
+  const reaction = REACTIONS.find((event) => event.id === id);
+  return reaction ? localizeReaction(reaction, locale).name : id;
+};
+const ingredientName = (id: string, locale: Locale) => (benchById[id] ? localizeBenchIngredient(benchById[id], locale).name : id);
+
 function eventLabel(id: string, fallback: string, locale: Locale): string {
   const key = EVENT_KEYS[id];
   return key ? tr(locale, key) : fallback;
@@ -98,7 +104,7 @@ function targetLines(t: QuestTemplate, locale: Locale = DEFAULT_LOCALE): string[
   const targets = t.targets;
   return [
     ...(targets.product?.length
-      ? [tr(locale, "play.template.product", { products: targets.product.map((product) => productLabel(product, locale)).join(" or ") })]
+      ? [tr(locale, "play.template.product", { products: targets.product.map((product) => productLabel(product, locale)).join(tr(locale, "play.template.or")) })]
       : []),
     ...(targets.minStrengthMPa !== undefined ? [tr(locale, "play.template.strength", { value: targets.minStrengthMPa })] : []),
     ...(targets.minStretchPct !== undefined ? [tr(locale, "play.template.stretch", { value: targets.minStretchPct })] : []),
@@ -106,10 +112,10 @@ function targetLines(t: QuestTemplate, locale: Locale = DEFAULT_LOCALE): string[
     ...(targets.maxCostPerKg !== undefined ? [tr(locale, "play.template.cost", { value: targets.maxCostPerKg })] : []),
     ...(targets.maxHazard !== undefined ? [tr(locale, "play.template.hazard", { value: targets.maxHazard })] : []),
     ...(targets.mustHappen ?? []).map((id) => tr(locale, "play.template.eventHappens", {
-      event: eventLabel(id, REACTIONS.find((event) => event.id === id)?.name ?? id, locale),
+      event: eventLabel(id, reactionName(id, locale), locale),
     })),
     ...(targets.mustInclude ?? []).map((id) => tr(locale, "play.template.include", {
-      ingredient: ingredientLabel(id, benchById[id]?.name ?? id, locale),
+      ingredient: ingredientLabel(id, ingredientName(id, locale), locale),
     })),
   ];
 }
@@ -144,7 +150,7 @@ function mixChecks(targets: MixTargets, experiment: Experiment, result: RunResul
     const labels = targets.product.map((product) => productLabel(product, locale));
     add(targets.product.includes(result.product), tr(locale, "play.template.productResult", {
       result: productLabel(result.product, locale),
-      needed: labels.join(" or "),
+      needed: labels.join(tr(locale, "play.template.or")),
     }));
   }
   if (targets.minStrengthMPa !== undefined) {
@@ -183,14 +189,14 @@ function mixChecks(targets: MixTargets, experiment: Experiment, result: RunResul
         ? tr(locale, "play.ui.status.partial")
         : tr(locale, "play.ui.status.inactive");
     add(happened, tr(locale, "play.template.eventResult", {
-      event: eventLabel(id, event?.name ?? REACTIONS.find((item) => item.id === id)?.name ?? id, locale),
+      event: eventLabel(id, event?.name ?? reactionName(id, locale), locale),
       status,
     }));
   }
   for (const id of targets.mustInclude ?? []) {
     const included = experiment.parts.some((part) => part.id === id && part.pct > 0);
     add(included, tr(locale, "play.template.includedResult", {
-      ingredient: ingredientLabel(id, benchById[id]?.name ?? id, locale),
+      ingredient: ingredientLabel(id, ingredientName(id, locale), locale),
       status: tr(locale, included ? "play.ui.status.included" : "play.ui.status.notIncluded"),
     }));
   }
@@ -248,9 +254,9 @@ export function compileTemplate(id: string, t: QuestTemplate, locale: Locale = D
     hint: t.hint?.trim() || tr(locale, "play.template.hintFallback"),
     learn: tr(locale, "play.template.learnFallback", { goals: goal }),
     starGoals: [
-      tr(locale, "play.template.meetAll"),
-      tr(locale, "play.template.meetMost"),
       tr(locale, "play.template.meetOne"),
+      tr(locale, "play.template.meetMost"),
+      tr(locale, "play.template.meetAll"),
     ] as [string, string, string],
     template: t,
   };

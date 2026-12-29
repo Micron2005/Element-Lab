@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { fixed } from "@/lib/i18n";
 import {
   beamForBarrier,
   fmtCrossSection,
@@ -8,10 +9,12 @@ import {
   fuse,
   FUSION_RECIPES,
   measuredHalfLife,
+  recipeBeam,
   PROJECTILES,
   type FusionRecipe,
   type Projectile,
 } from "@/lib/nuclearFusion";
+import NumberInput from "./NumberInput";
 import { analyzeNucleus, elementName, localizeElementName } from "@/lib/nuclear";
 import NucleusViewer from "./NucleusViewer";
 import { Panel } from "./shared";
@@ -29,12 +32,6 @@ function projectileFromId(id: string): Projectile {
 function projectileName(projectile: Projectile, locale: "en" | "es"): string {
   const element = elementName(projectile.z);
   return `${localizeElementName(projectile.z, locale)}-${projectile.z + projectile.n} (${element.symbol}-${projectile.z + projectile.n})`;
-}
-
-function recipeBeam(recipe: FusionRecipe, projectile: Projectile): number {
-  return "labMeV" in recipe.beam
-    ? recipe.beam.labMeV
-    : beamForBarrier(projectile, recipe.target, recipe.beam.barrierFactor);
 }
 
 function particleSummary(emitted: { type: string; count: number }[], noneLabel: string): string {
@@ -208,16 +205,7 @@ export default function FusionPanel({
             <label className="field-label" htmlFor="fusion-beam-number">
               {t("fusion.beamEnergy")}
             </label>
-            <input
-              className="input fusion-control"
-              id="fusion-beam-number"
-              type="number"
-              min={MIN_BEAM_MEV}
-              max={MAX_BEAM_MEV}
-              step="any"
-              value={beamLabMeV}
-              onChange={(event) => changeBeam(Number(event.target.value) || MIN_BEAM_MEV)}
-            />
+            <NumberInput className="input fusion-control" id="fusion-beam-number" min={MIN_BEAM_MEV} max={MAX_BEAM_MEV} step="any" value={beamLabMeV} onChange={changeBeam} />
           </div>
           <div className="fusion-slider-field">
             <label className="field-label" htmlFor="fusion-beam-slider">
@@ -233,7 +221,7 @@ export default function FusionPanel({
               value={beamSliderValue}
               onChange={(event) => {
                 const fraction = Number(event.target.value) / 1000;
-                changeBeam(MIN_BEAM_MEV * Math.exp(BEAM_RANGE_LOG * fraction));
+                changeBeam(Number((MIN_BEAM_MEV * Math.exp(BEAM_RANGE_LOG * fraction)).toPrecision(4)));
               }}
             />
           </div>
@@ -252,19 +240,19 @@ export default function FusionPanel({
           <div className="fusion-metrics">
             <div className="metric-card">
               <span className="metric-label"><Term id="coulomb-barrier">{t("elements.metric.coulombBarrier")}</Term> (CM)</span>
-              <p className="metric-value">{report.barrierMeV.toFixed(2)} MeV</p>
+              <p className="metric-value">{fixed(report.barrierMeV, 2, locale)} MeV</p>
             </div>
             <div className="metric-card">
               <span className="metric-label">{t("fusion.collisionEnergy")}</span>
-              <p className="metric-value">{report.ecmMeV.toFixed(2)} MeV</p>
+              <p className="metric-value">{fixed(report.ecmMeV, 2, locale)} MeV</p>
             </div>
             <div className="metric-card">
               <span className="metric-label">{t("fusion.qValue")}</span>
-              <p className="metric-value">{report.qMeV.toFixed(2)} MeV</p>
+              <p className="metric-value">{fixed(report.qMeV, 2, locale)} MeV</p>
             </div>
             <div className="metric-card">
               <span className="metric-label">{t("fusion.excitation")}</span>
-              <p className="metric-value">{report.excitationMeV.toFixed(2)} MeV</p>
+              <p className="metric-value">{fixed(report.excitationMeV, 2, locale)} MeV</p>
             </div>
             <div className="metric-card">
               <span className="metric-label">{t("fusion.particlesOff")}</span>
@@ -281,7 +269,7 @@ export default function FusionPanel({
               <p className="metric-value">
                 {report.residue.length === 0
                   ? "—"
-                  : `${Math.abs(report.energyReleasedMeV).toFixed(2)} MeV`}
+                  : `${fixed(Math.abs(report.energyReleasedMeV), 2, locale)} MeV`}
               </p>
             </div>
             <div className="metric-card">
@@ -291,7 +279,7 @@ export default function FusionPanel({
             {report.light ? (
               <div className="metric-card">
                 <span className="metric-label">{t("fusion.plasmaTemperature")}</span>
-                <p className="metric-value">{report.plasmaMillionC?.toFixed(2)} {t("elements.metric.millionCelsius")}</p>
+                <p className="metric-value">{report.plasmaMillionC === undefined ? "" : fixed(report.plasmaMillionC, 2, locale)} {t("elements.metric.millionCelsius")}</p>
               </div>
             ) : (
               <>

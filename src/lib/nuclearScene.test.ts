@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { decayChain, neutronHit } from "./nuclearScene";
+import { kindsOf } from "./nuclides";
 import type { NuclearStep } from "./nuclearScene";
 
 function emittedNucleons(step: NuclearStep): number {
@@ -79,5 +80,43 @@ describe("nuclear scene data", () => {
     }
     expectConserved(neutronHit(92, 143), 1);
     expectConserved(neutronHit(26, 30), 1);
+  });
+
+  it("follows the real uranium and thorium series to lead", () => {
+    const end = (z: number, n: number) => { const last = decayChain(z, n, 32).at(-1)!; return [last.kind, last.from.name]; };
+    expect(end(92, 146)).toEqual(["stable", "Lead-206"]);
+    expect(end(92, 143)).toEqual(["stable", "Lead-207"]);
+    expect(end(90, 142)).toEqual(["stable", "Lead-208"]);
+  });
+
+  it("a slow neutron splits uranium-235 and plutonium-239, and is swallowed by uranium-238", () => {
+    expect([neutronHit(92, 143), neutronHit(94, 145), neutronHit(92, 141)].map((step) => step.kind)).toEqual(["fission", "fission", "fission"]);
+    expect([neutronHit(92, 146), neutronHit(90, 142)].map((step) => step.kind)).toEqual(["neutron-capture", "neutron-capture"]);
+  });
+
+  it("does not shoot out a positron there is no energy for", () => {
+    const [step] = decayChain(4, 3);
+    expect(step.emitted).toEqual([{ type: "neutrino", count: 1 }]);
+    expect(step.energyMeV).toBeCloseTo(0.86, 1);
+  });
+  it("never calls a nucleus stable that has a half-life", () => {
+    for (let z = 1; z <= 118; z += 1) for (const [n, real] of kindsOf(z)) {
+      if (real.seconds === undefined || real.seconds === Infinity) continue;
+      const [step] = decayChain(z, n, 1);
+      expect(step.kind, step.from.name).not.toBe("stable");
+    }
+    expect([[78, 104], [71, 80], [107, 158], [100, 141], [11, 7]].map(([z, n]) => decayChain(z, n, 1)[0].kind)).toEqual(["beta-plus", "proton-drip", "alpha", "fission", "proton-drip"]);
+  });
+  it("a slow neutron breaks a piece off boron-10, lithium-6, helium-3 and nitrogen-14, and bounces off helium-4", () => {
+    const energies: [number, number, string, number][] = [[5, 5, "alpha", 2.79], [3, 3, "alpha", 4.78], [2, 1, "p", 0.764], [7, 7, "p", 0.626]];
+    for (const [z, n, out, mev] of energies) {
+      const step = neutronHit(z, n);
+      expect([step.kind, step.emitted[0].type]).toEqual(["knock-out", out]);
+      expect(step.energyMeV, step.from.name).toBeCloseTo(mev, 1);
+      expectConserved(step, 1);
+    }
+    expect(neutronHit(2, 2).kind).toBe("bounce");
+    expect(neutronHit(1, 0).kind).toBe("neutron-capture");
+    expect(neutronHit(5, 6).kind).toBe("neutron-capture");
   });
 });

@@ -1,6 +1,7 @@
 import type { Fix } from "./fix";
 import type { Break, PartState } from "./engine";
 import type { Program } from "../code/program";
+import type { Use } from "../code/use";
 import type { Circuit, TestId, TestReport } from "./types";
 
 /** What the page asks of the worker. `wiring` starts the circuit afresh; `settings` only turns knobs and presses buttons. */
@@ -28,6 +29,12 @@ export interface BoardNow {
   dips: number;
   full: boolean;
   crashed: boolean;
+  fault: Use["fault"];
+  absent: Use["absent"];
+  /** Python: the program got to its end. */
+  ended: boolean;
+  /** The board never started, because of what is joined to one of its pins. */
+  strapped: boolean;
   /** Some pins switch too fast to follow by eye. */
   pulses: boolean;
 }
@@ -35,7 +42,7 @@ export type Ran =
   | { t: number; parts: Record<string, PartState>; breaks: Break[]; pace: number; boards: Record<string, BoardNow> }
   | { stuck: true; fault?: string };
 export type TestAsk = { run: number; circuit: Circuit; test: TestId; programs: Programs };
-export type TestReply = { run: number; report: TestReport } | { run: number; fixes: Fix[]; ranOut: boolean };
+export type TestReply = { run: number; report: TestReport } | { run: number; fixes: Fix[]; ranOut: boolean; /** There may be more to come. */ looking?: boolean };
 
 export interface Live {
   ask: (ask: Ask) => void;
@@ -56,7 +63,7 @@ export interface Tester {
   test: (circuit: Circuit, test: TestId, programs: Programs) => void;
   stop: () => void;
 }
-export function startTester(on: { report: (circuit: Circuit, test: TestId, report: TestReport) => void; fixes: (circuit: Circuit, fixes: Fix[], ranOut: boolean) => void; fault: (why: string) => void }): Tester {
+export function startTester(on: { report: (circuit: Circuit, test: TestId, report: TestReport) => void; fixes: (circuit: Circuit, fixes: Fix[], ranOut: boolean, looking: boolean) => void; fault: (why: string) => void }): Tester {
   let worker: Worker | null = null;
   let busy: (TestAsk & { answered: boolean }) | null = null;
   let run = 0;
@@ -66,8 +73,8 @@ export function startTester(on: { report: (circuit: Circuit, test: TestId, repor
       if (!busy || data.run !== busy.run) return;
       if ("report" in data) on.report(busy.circuit, busy.test, data.report);
       else {
-        on.fixes(busy.circuit, data.fixes, data.ranOut);
-        busy = null;
+        on.fixes(busy.circuit, data.fixes, data.ranOut, data.looking ?? false);
+        if (!data.looking) busy = null;
       }
     };
     worker.onerror = (event) => {
