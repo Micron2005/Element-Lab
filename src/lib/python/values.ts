@@ -35,7 +35,7 @@ export class Obj {
   base: Value = undefined;
   /** For mistakes: what they were raised with, and where they came by. */
   args: Value[] = [];
-  trace: { line: number; name: string; file: string }[] = [];
+  trace: { line: number; name: string; file: string; frame?: object }[] = [];
   constructor(readonly cls: Cls) {}
 }
 export class Func { owner: Cls | null = null; constructor(readonly code: Code, readonly globals: Map<string, Value>, readonly defaults: Value[], readonly only: Map<string, Value>, readonly cells: Cell[]) {} }

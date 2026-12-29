@@ -1772,3 +1772,91 @@ print(d)
 print(d.popitem())
 d['w']=5
 print(d, d.copy(), list(d.items()), dict(d))
+#####
+class C:
+    def __enter__(self): return self
+    def __exit__(self, *a): return False
+def f():
+    for i in range(2):
+        for j in range(2):
+            with C() as c:
+                d = 2
+            return 5
+print(f())
+#####
+class C:
+    def __enter__(self): return self
+    def __exit__(self, *a): return True
+def f():
+    for i in range(2):
+        with C() as c:
+            raise ValueError
+        return 5
+print(f())
+#####
+def f():
+    for i in range(2):
+        try:
+            pass
+        finally:
+            d = 1
+        return 5
+print(f())
+#####
+def f():
+    for i in range(2):
+        for j in range(3):
+            try:
+                break
+            finally:
+                d = 1
+        return 5
+print(f())
+#####
+def f():
+    for i in range(2):
+        for j in range(3):
+            return j + 6
+print(f())
+#####
+class C:
+    def __enter__(self): return self
+    def __exit__(self, *a): return False
+def f():
+    for i in range(3):
+        with C() as c:
+            if i == 1: break
+            continue
+    for i in range(3):
+        with C():
+            return i
+print(f())
+#####
+class C:
+    def __init__(self, n): self.n = n
+    def __enter__(self): print('in', self.n); return self
+    def __exit__(self, t, e, tb): print('out', t is None); return self.n == 1
+def f(k):
+    for i in range(3):
+        for j in (1, 2):
+            with C(k) as c, C(i):
+                if j == 1: raise ValueError(i)
+                print(i, j)
+    else: return 'all'
+print(f(1))
+try: f(2)
+except ValueError as e: print(e)
+L = []
+try: del L[0]
+except IndexError as e: print(e)
+#####
+def g():
+    yield from [1, 2]
+G = g(); print(next(G))
+try: G.send(4)
+except AttributeError as e: print(e)
+G = g(); print(list(G))
+for f in (lambda: G.throw(ValueError), lambda: next(G)):
+    try: f()
+    except BaseException as e: print(type(e).__name__, e)
+print(G.close(), next(G, 'end'))

@@ -17,7 +17,8 @@ beforeAll(async () => { ({ loadMicroPython: load } = await import("@micropython/
 
 describe("Python as on the board", () => {
   it("prints what MicroPython prints", async () => {
-    for (const code of samples("programs")) {
+    // The last lot was put together at random, to try combinations nobody would think of.
+    for (const code of [...samples("programs"), ...samples("random")]) {
       let said = "";
       const real = await load({ stdout: (line) => { said += `${line}\n`; }, linebuffer: true });
       try { real.runPython(code); } catch (error) { said += (error as Error).message; }

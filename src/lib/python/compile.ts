@@ -217,7 +217,7 @@ class Maker {
       this.blocks.length = k;
       if (block.t === "try") this.put(TRY_END);
       else if (block.t === "finally") { this.put(TRY_END); this.body(block.body); } else if (block.t === "with") { this.put(TRY_END); this.exit(block.later); } else if (block.t === "caught") { this.put(CAUGHT_END); if (block.name) this.clear(block.name); }
-      else if (k > from && block.pops) this.put(POP);
+      // What a loop still holds goes away with its function: nothing can lie between a break and its own loop.
     }
     this.blocks.push(...kept);
   }
@@ -390,6 +390,8 @@ class Maker {
     this.exit(s.async);
     this.jump(JUMP, end);
     this.here(bad);
+    // The place of what was entered, which was still to be stored when the block began.
+    this.put(POP);
     this.put(LEAVE_BAD, s.async);
     if (s.async) this.wait();
     this.jump(IF, fine);

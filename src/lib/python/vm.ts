@@ -479,7 +479,7 @@ export class Vm {
   delItem(v: Value, key: Value): void {
     if (v instanceof Obj) { const f = v.cls.find("__delitem__"); if (f instanceof Func) { this.call(new Bound(v, f), [key]); return; } v = this.raw(v); }
     if (v instanceof Dict) { if (!v.delete(key)) throw this.error("KeyError", key); return; }
-    if (v instanceof List) { if (key instanceof Slice) { if (key.c !== null && key.c !== 1) throw this.error("NotImplementedError"); const gone = new Set(this.cut(v.a.length, key)); v.a = v.a.filter((_, k) => !gone.has(k)); } else v.a.splice(this.place(v.a.length, key, "list"), 1); return; }
+    if (v instanceof List) { if (key instanceof Slice) { if (key.c !== null && key.c !== 1) throw this.error("NotImplementedError"); const gone = new Set(this.cut(v.a.length, key)); v.a = v.a.filter((_, k) => !gone.has(k)); } else if (!v.a.length) throw this.error("IndexError", "pop from empty list"); else v.a.splice(this.place(v.a.length, key, "list"), 1); return; }
     throw this.error("TypeError", `'${this.name(v)}' object doesn't support item deletion`);
   }
 
@@ -685,7 +685,8 @@ export class Vm {
   }
   /** Raises a mistake at the place where a generator waits. */
   hurt(gen: Gen, error: Obj, how: "next" | "for" | "from" = "next"): Value {
-    if (gen.state === "done" || gen.state === "new") { gen.state = "done"; throw new PyError(error); }
+    if (gen.state === "done") throw this.error("StopIteration");
+    if (gen.state === "new") { gen.state = "done"; throw new PyError(error); }
     const { frame } = gen;
     this.push(frame);
     gen.state = "running";
@@ -763,8 +764,7 @@ export class Vm {
       if (!frame || this.frames.length <= base) throw new PyError(error);
       const { line } = frame;
       // Passed on from the same function, it keeps the line where it came up.
-      if (frame !== this.lastBad || !error.trace.length) error.trace.push({ line, name: frame.code.name, file: frame.code.file });
-      this.lastBad = frame;
+      if (error.trace.at(-1)?.frame !== frame) error.trace.push({ line, name: frame.code.name, file: frame.code.file, frame });
       const handler = frame.tries.pop();
       if (handler) {
         frame.s.length = handler.s;
@@ -793,7 +793,6 @@ export class Vm {
       }
     }
   }
-  private lastBad: Frame | null = null;
   onCallback: (error: Obj) => void = () => undefined;
   report(error: Obj): string { return `Traceback (most recent call last):\n${error.trace.slice().reverse().map(({ line, name, file }) => `  File "${file || "main.py"}", line ${line}, in ${name}\n`).join("")}${this.words(error)}\n`; }
   words(error: Obj): string { const text = this.str(error); return `${error.cls.name}: ${text}`; }
@@ -978,6 +977,7 @@ export class Vm {
           this.resume(it, it.state === "new" ? null : sent, "from");
           return false;
         }
+        if (sent !== null) throw this.error("AttributeError", `'${this.name(it)}' object has no attribute 'send'`);
         const v = this.next(it);
         if (v === STOP) { s[s.length - 1] = null; break; }
         return this.hand(f, v);
