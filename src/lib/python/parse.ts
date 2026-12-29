@@ -70,6 +70,13 @@ function tokens(code: string, from = { line: 1, col: 1 }, flat = false): Token[]
       if (at >= code.length || (!three && code[at] === "\n")) throw new Wrong(three ? "openText3" : "openText", line0, col0, "SyntaxError: invalid syntax");
       if (code.startsWith(quote, at)) break;
       if (code[at] === "\\") { if (code[at + 1] === "\n") { line += 1; start = at + 2; } at += 2; continue; }
+      if (f && code[at] === "{") {
+        // What is in the brackets may have quotes of its own, even the same ones.
+        const end = code[at + 1] === "{" ? at + 2 : hole(code, at, three);
+        for (let k = at; k < end; k += 1) if (code[k] === "\n") { line += 1; start = k + 1; }
+        at = end;
+        continue;
+      }
       if (code[at] === "\n") { line += 1; start = at + 1; }
       at += 1;
     }
@@ -144,6 +151,23 @@ function tokens(code: string, from = { line: 1, col: 1 }, flat = false): Token[]
   return out;
 }
 /** Cuts an f"…" into texts and the code between { and }. */
+/** Where a {…} in an f-string ends. Just past the bracket when that cannot be made out, and then the mistake shows up later. */
+function hole(code: string, from: number, lines: boolean): number {
+  let deep = 0;
+  let quote = "";
+  for (let k = from + 1; k < code.length; k += 1) {
+    const c = code[k];
+    if (c === "\n" && !lines) break;
+    if (quote) { if (c === "\\") k += 1; else if (c === quote) quote = ""; continue; }
+    if (c === '"' || c === "'") quote = c;
+    else if ("([{".includes(c)) deep += 1;
+    else if (c === "}" && !deep) return k + 1;
+    else if (")]}".includes(c)) deep -= 1;
+    // How to write it: from here on a quote mark can only be the end.
+    else if (c === ":" && !deep) { const close = /^[^"'\n]*?\}/.exec(code.slice(k)); const nested = /^(?:[^"'\n{}]|\{[^"'\n{}]*\})*\}/.exec(code.slice(k)); return nested ? k + nested[0].length : close ? k + close[0].length : from + 1; }
+  }
+  return from + 1;
+}
 function pieces(body: string, clean: (part: string) => string, line: number, col: number, inner = false): Part[] {
   const out: Part[] = [];
   let text = "";
@@ -176,7 +200,7 @@ function pieces(body: string, clean: (part: string) => string, line: number, col
     let conv = "";
     if (rest[0] === "!") { conv = rest[1] ?? ""; if (conv !== "r" && conv !== "s") throw new Wrong("fText", line, col, "SyntaxError: invalid syntax"); rest = rest.slice(2); }
     let eq = "";
-    const equals = /^([\s\S]*[^=!<>])(=\s*)$/.exec(code);
+    const equals = /^([\s\S]*[^=!<>])(=)$/.exec(code);
     if (equals) { eq = code; code = equals[1]; }
     if (!code.trim()) throw new Wrong("fText", line, col, "SyntaxError: malformed f-string");
     out.push({ code, line, col: col + (body.lastIndexOf("\n", from) < 0 ? from : 0), conv, eq, spec: rest[0] === ":" ? pieces(rest.slice(1), clean, line, col, true) : [] });
@@ -369,6 +393,7 @@ class Reader {
     const excepts: Extract<Stmt, { t: "try" }>["excepts"] = [];
     while (this.is("except")) {
       const { line } = this.now;
+      if (excepts.length && !excepts[excepts.length - 1].type) this.fail("exceptLast");
       this.at += 1;
       const type = this.is(":") ? null : this.test();
       const as = type && this.take("as") ? this.name() : "";
@@ -441,7 +466,11 @@ class Reader {
     return { t: "assign", ...at, to: list, e };
   }
   private settable(e: Expr): void {
-    if (e.t === "tuple" || e.t === "list") e.list.forEach((item) => this.settable(item));
+    if (e.t === "tuple" || e.t === "list") {
+      const stars = e.list.filter((item) => item.t === "star");
+      if (stars.length > 1) throw new Wrong("stars", stars[1].line, stars[1].col, "SyntaxError: multiple *x in assignment");
+      e.list.forEach((item) => this.settable(item));
+    }
     else if (e.t === "star") this.settable(e.e);
     else if (!["name", "attr", "item"].includes(e.t)) throw new Wrong("cannotSet", e.line, e.col, "SyntaxError: can't assign to expression");
   }

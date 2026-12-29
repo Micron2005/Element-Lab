@@ -1,9 +1,11 @@
-import { Bound, Builtin, Bytes, Cls, Dict, Flt, Func, Gen, idOf, Iter, List, Mod, Obj, PySet, Range, Slice, Thing, Tuple, type Value } from "./values";
+import { Arr, Bound, Builtin, Bytes, Cls, Dict, Flt, Func, Gen, idOf, Iter, List, Mod, Obj, PySet, Range, Slice, Thing, Tuple, type Value } from "./values";
 import { ELLIPSIS } from "./compile";
 import type { Vm } from "./vm";
 
 /** Numbers and values as text, the way MicroPython writes them. */
 
+/** One letter by its number. A number that belongs to no letter gives the sign for that. */
+const letter = (n: number) => (n >= 0 && n <= 0x10ffff ? String.fromCodePoint(n) : "\ufffd");
 const exponent = (text: string) => text.replace(/e([+-])(\d)$/, "e$10$2");
 /** The shortest text that still means this number. */
 export function floatText(v: number, single: boolean): string {
@@ -49,6 +51,7 @@ export function reprOf(vm: Vm) {
     if (v instanceof Flt) return floatText(v.v, vm.board.single);
     if ((deep += 1) > 40) { deep = 0; throw vm.error("RuntimeError", "maximum recursion depth exceeded"); }
     try {
+      if (v instanceof Arr) return `array('${v.kind}'${v.a.length ? `, [${v.a.map(repr).join(", ")}]` : ""})`;
       if (v instanceof List) return `[${v.a.map(repr).join(", ")}]`;
       if (v instanceof Tuple) return v.names ? `${v.cls!.name}(${v.names.map((name, k) => `${name}=${repr(v.a[k])}`).join(", ")})` : `(${v.a.map(repr).join(", ")}${v.a.length === 1 ? "," : ""})`;
       if (v instanceof Dict) { const text = `{${v.pairs().map(([k, item]) => `${repr(k)}: ${repr(item)}`).join(", ")}}`; return v.cls ? `${v.cls.name}(${text})` : text; }
@@ -65,8 +68,8 @@ export function reprOf(vm: Vm) {
       if (v instanceof Iter) return `<${v.kind}>`;
       if (v === ELLIPSIS) return "Ellipsis";
       if (v instanceof Obj) {
-        const own = v.cls.find("__repr__") ?? (v.cls.is(vm.kinds.BaseException) ? undefined : v.cls.find("__str__"));
-        if (own instanceof Func) { const text = vm.call(new Bound(v, own), []); if (typeof text !== "string") throw vm.error("TypeError", `can't convert '${vm.name(text)}' object to str implicitly`); return text; }
+        const own = v.cls.find("__repr__");
+        if (own instanceof Func) { const text = vm.call(new Bound(v, own), []); return typeof text === "string" ? text : repr(text); }
         if (v.cls.is(vm.kinds.BaseException)) return `${v.cls.name}(${v.args.map(repr).join(", ")}${v.args.length === 1 ? "," : ""})`;
         return v.base !== undefined ? repr(v.base) : `<${v.cls.name} object at ${idOf(v).toString(16)}>`;
       }
@@ -95,12 +98,12 @@ export function formatOf(vm: Vm) {
     let head = "";
     let text: string;
     const number = vm.isNum(v);
-    if (number && kind !== "s" && !(typeof v === "boolean" && !kind)) {
+    if (number && kind !== "s") {
       const plus = (minus: boolean) => (minus ? "-" : sign === "+" ? "+" : sign === " " ? " " : "");
       if (!(v instanceof Flt) && !/[eEfFgG%]/.test(kind)) {
-        if (kind === "c") text = String.fromCodePoint(Number(v));
+        if (kind === "c") text = letter(Number(v));
         else {
-          const big = BigInt(v as number);
+          const big = BigInt(typeof v === "boolean" ? Number(v) : (v as number));
           const minus = big < BigInt(0);
           const base = { b: 2, o: 8, x: 16, X: 16 }[kind] ?? 10;
           text = (minus ? -big : big).toString(base);
@@ -120,6 +123,8 @@ export function formatOf(vm: Vm) {
         head = plus(minus && !Number.isNaN(size));
       }
     } else {
+      if (typeof v !== "string" && (!kind || (kind === "s" && !number))) throw vm.error("TypeError", `can't convert '${vm.name(v)}' object to str implicitly`);
+      if (typeof v !== "string") throw vm.error("ValueError", `unknown format code '${kind}' for object of type '${vm.name(v)}'`);
       if (kind && kind !== "s") throw vm.error("ValueError", `unknown format code '${kind}' for object of type '${vm.name(v)}'`);
       if (sign) throw vm.error("ValueError", "sign not allowed in string format specifier");
       if (put === "=") throw vm.error("ValueError", "'=' alignment not allowed in string format specifier");
@@ -127,7 +132,7 @@ export function formatOf(vm: Vm) {
       if (point >= 0) text = text.slice(0, point);
     }
     const room = Math.max(0, width - head.length - text.length);
-    const how = put ?? (number && kind !== "s" && !(typeof v === "boolean" && !kind) ? (zero ? "=" : ">") : "<");
+    const how = put ?? (number && kind !== "s" ? (zero ? "=" : ">") : "<");
     if (how === "=") return head + fill.repeat(room) + text;
     if (how === ">") return fill.repeat(room) + head + text;
     if (how === "^") return fill.repeat(Math.floor(room / 2)) + head + text + fill.repeat(Math.ceil(room / 2));
@@ -156,10 +161,15 @@ export function arrange(vm: Vm, text: string, values: Value): string {
     width = Math.abs(width);
     const pad = (item: string) => (left ? item.padEnd(width) : item.padStart(width));
     if (kind === "s" || kind === "r") { const item = kind === "s" ? vm.str(v) : vm.repr(v); return pad(point === undefined ? item : item.slice(0, point)); }
-    if (kind === "c") return pad(typeof v === "string" ? v : String.fromCodePoint(vm.int(v)));
+    if (kind === "c") {
+      if (typeof v === "string") { if (Array.from(v).length !== 1) throw vm.error("TypeError", "%c needs int or char"); return pad(v); }
+      if (!vm.isNum(v) || v instanceof Flt) throw vm.error("TypeError", "integer needed");
+      return pad(letter(vm.int(v)));
+    }
     const sign = flags.includes("+") ? "+" : flags.includes(" ") ? " " : "";
     if (/[diouxX]/.test(kind)) {
       if (!vm.isNum(v)) throw vm.error("TypeError", `can't convert ${vm.name(v)} to int`);
+      if (v instanceof Flt && /[oxX]/.test(kind)) throw vm.error("TypeError", "can't convert float to int");
       const whole = v instanceof Flt ? Math.trunc(v.v) : v;
       let item = vm.format(whole, `${sign}${flags.includes("#") ? "#" : ""}${/[iu]/.test(kind) ? "d" : kind}`);
       if (flags.includes("0") && !left) { const lead = /^[+\- ]?(?:0[xXo])?/.exec(item)![0]; item = lead + item.slice(lead.length).padStart(width - lead.length, "0"); }

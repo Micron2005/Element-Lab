@@ -140,3 +140,55 @@ describe("one line at a time", () => {
     expect(lines("for k in range(2):\n    x = k\nprint(x)\n", 6)).toEqual([1, 2, 1, 2, 1, 3]);
   });
 });
+
+describe("the board itself, as its own source says", () => {
+  const run = (code: string, kind: "pico" | "esp32" = "pico", seconds = 1) => said(onBoard(code, { kind }), seconds).trim().split(/\r?\n/);
+  it("why it started over", () => {
+    const tell = (go: string) => `import machine, time\nprint(machine.reset_cause())\ntime.sleep(0.2)\n${go}\n`;
+    expect(run(tell("machine.reset()"), "esp32", 2).slice(0, 2)).toEqual(["1", "2"]);
+    expect(run(tell("machine.deepsleep(100)"), "esp32", 2).slice(0, 2)).toEqual(["1", "4"]);
+    expect(run(tell("machine.soft_reset()"), "esp32", 2).slice(0, 2)).toEqual(["1", "5"]);
+    expect(run(tell("machine.reset()"), "pico", 2).slice(0, 2)).toEqual(["1", "3"]);
+    expect(run(tell("machine.soft_reset()"), "pico", 2).slice(0, 2)).toEqual(["1", "1"]);
+  });
+  it("what an ESP32 remembers while it sleeps", () => {
+    const code = "import machine\nr = machine.RTC()\nn = r.memory()\nprint(n)\nr.memory(n + b'x')\nmachine.deepsleep(50)\n";
+    expect(run(code, "esp32", 2).slice(0, 3)).toEqual(["b''", "b'x'", "b'xx'"]);
+  });
+  it("timers", () => {
+    const start = "from machine import Timer\nimport time\ndef go(f):\n    try: print(f())\n    except Exception as e: print(repr(e))\n";
+    expect(run(`${start}go(lambda: Timer())\ngo(lambda: Timer(period=100))\ngo(lambda: Timer(0, period=0))\ngo(lambda: Timer(0, period=5, hard=True))\nt = Timer(1, period=500)\ntime.sleep_ms(120)\nprint(110 < t.value() < 130)\n`, "esp32")).toEqual([
+      "Timer(-1, mode=ONE_SHOT, period=0)", "Timer(-1, mode=PERIODIC, period=100)", "ValueError('Timer period is too short for this timer',)", "ValueError('hard Timers are not implemented',)", "True",
+    ]);
+  });
+  it("how PWM may be asked for", () => {
+    const start = "from machine import Pin, PWM\ndef go(f):\n    try: f(); print('ok')\n    except Exception as e: print(type(e).__name__)\n";
+    expect(run(`${start}go(lambda: PWM(Pin(15), 1000))\ngo(lambda: PWM(Pin(15), 1000, 512))\ngo(lambda: PWM(Pin(15), freq=1000, duty_u16=9))`)).toEqual(["ok", "TypeError", "ok"]);
+    expect(run(`${start}go(lambda: PWM(Pin(18), 1000))\ngo(lambda: PWM(Pin(18), 1000, 512))\ngo(lambda: PWM(Pin(18), 1000, duty=512))`, "esp32")).toEqual(["ok", "TypeError", "ok"]);
+  });
+  it("two pins of a Pico that are one output", () => {
+    const report = look(onBoard("from machine import Pin, PWM\na = PWM(Pin(0), freq=1000, duty_u16=60000)\nb = PWM(Pin(16), freq=1000, duty_u16=100)\nprint(a.duty_u16() == b.duty_u16())\n"));
+    expect(report.ids).toContain("code.twins:u.gp16");
+    expect(run("from machine import Pin, PWM\na = PWM(Pin(0), freq=1000, duty_u16=60000)\nb = PWM(Pin(16))\nprint(b.duty_u16() == a.duty_u16())\nb.duty_u16(100)\nprint(a.duty_u16() < 200)")).toEqual(["True", "True"]);
+  });
+  it("a Pico PWM pin without a speed does nothing, and that is said", () => {
+    expect(look(onBoard(`${PIN}from machine import PWM\np = PWM(Pin(15))\np.duty_u16(30000)\n`)).ids).toContain("code.noFreq:u.gp15");
+    expect(look(onBoard(`${PIN}from machine import PWM\np = PWM(Pin(15))\np.duty_u16(30000)\np.freq(500)\n`)).ids).not.toContain("code.noFreq:u.gp15");
+  });
+  it("a Pico pin that only pulls low starts let go", () => {
+    expect(run("from machine import Pin\nprint(Pin(3, Pin.OPEN_DRAIN, Pin.PULL_UP).value(), Pin(4, Pin.OPEN_DRAIN, Pin.PULL_UP, value=0).value())")).toEqual(["1 0"]);
+  });
+  it("wrong kinds of values are mistakes in the program, not in the app", () => {
+    const start = "import machine, sys\nfrom machine import Pin, PWM, ADC, Timer\ndef go(f):\n    try: f(); print('ok')\n    except Exception as e: print(type(e).__name__)\n";
+    const calls = ["machine.time_pulse_us(99, 1)", "Pin.on(5)", "ADC.read_u16(5)", "PWM.freq(5)", "Timer.deinit(5)", "ADC(-1)", "Pin('x')", "Pin(None)"];
+    for (const kind of ["pico", "esp32"] as const) expect(run(start + calls.map((call) => `go(lambda: ${call})`).join("\n"), kind)).toEqual(["ValueError", "TypeError", "TypeError", "TypeError", "TypeError", "ValueError", "ValueError", "ValueError"]);
+  });
+  it("only a Pico has groups() for a found text", () => {
+    const code = "import re\ntry: print(re.match('(a)(b)?', 'ax').groups())\nexcept AttributeError as e: print(e)";
+    expect(run(code)).toEqual(["('a', None)"]);
+    expect(run(code, "esp32")).toEqual(["'match' object has no attribute 'groups'"]);
+  });
+  it("what cannot be run yet says so", () => {
+    for (const code of ["import cmath", "import platform", "x = (-8) ** 0.5", "import os\nos.stat('a')", "import itertools"]) expect(look(onBoard(`${LED}${code}\n`)).findings.map((item) => item.level), code).toContain("unknown");
+  });
+});

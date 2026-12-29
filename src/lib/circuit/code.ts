@@ -112,6 +112,10 @@ export function codeTrouble(graph: Graph, all: Board[], idle: boolean): Finding[
     if (fault) add(!fault.stopped ? "faultBetween" : FAULTS.has(fault.kind) ? `fault.${fault.kind}` : "fault", "fail", { line: line(fault.line), words: fault.words });
     const shared = uses.find((use) => use.shares)?.shares;
     if (shared) add("shares", "warn", { pin: ref(part, shared.a), to: ref(part, shared.b), now: amount(shared.hz, "Hz"), line: line(shared.line) }, { pin: pinName(shared.b) });
+    const twins = uses.find((use) => use.twins)?.twins;
+    if (twins) add("twins", "warn", { pin: ref(part, twins.a), to: ref(part, twins.b), line: line(twins.line) }, { pin: pinName(twins.b) });
+    const noFreq = uses.find((use) => use.noFreq)?.noFreq;
+    if (noFreq) add("noFreq", hard, { pin: ref(part, noFreq.n), line: line(noFreq.line) }, { pin: pinName(noFreq.n) });
     if (any((use) => use.full) && !["MemoryError", "RuntimeError"].includes(fault?.kind ?? "")) add("full", "fail");
     else if (any((use) => use.crashes > 0)) add("crashed", "fail");
     if (any((use) => use.bites > 0)) add("watchdog", "warn");

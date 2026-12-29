@@ -8,6 +8,8 @@ export type Fn = (vm: Vm, args: Value[], kw: Map<string, Value>) => Value;
 export class Flt { constructor(readonly v: number) {} }
 export class Bytes { constructor(public d: number[], readonly mut = false) {} }
 export class List { constructor(public a: Value[]) {} }
+/** A list of numbers of one size each, as the array module makes it. */
+export class Arr extends List { constructor(a: Value[], readonly kind: string, readonly cls: Cls, /** Makes a number fit. */ readonly one: (v: Value) => Value) { super(a); } }
 export class Tuple { names?: string[]; cls?: Cls; constructor(readonly a: Value[]) {} }
 export class Range { constructor(readonly from: number, readonly to: number, readonly by: number) {} get size() { return Math.max(0, Math.ceil((this.to - this.from) / this.by)); } }
 export class Slice { constructor(readonly a: Value, readonly b: Value, readonly c: Value) {} }
@@ -45,7 +47,7 @@ export class ClassM { constructor(readonly f: Value) {} }
 /** Something about a built-in value that reads like x.y. */
 export class Field { constructor(readonly get: (vm: Vm, self: Value) => Value, readonly set?: (vm: Vm, self: Value, value: Value) => void) {} }
 export class Super { constructor(readonly cls: Cls, readonly obj: Value) {} }
-export class Mod { d = new Map<string, Value>(); constructor(readonly name: string) {} }
+export class Mod { d = new Map<string, Value>(); /** What it has on a real board and not here. */ lacks = new Set<string>(); constructor(readonly name: string) {} }
 export class Iter { constructor(readonly next: () => Value, readonly kind = "iterator") {} }
 /** A value of a kind that is made elsewhere, such as a pin. */
 export class Thing<T = unknown> { constructor(readonly cls: Cls, readonly data: T) {} }
@@ -58,26 +60,75 @@ const ids = new WeakMap<object, number>();
 let last = 0x20000000;
 export const idOf = (v: object): number => { let id = ids.get(v); if (!id) ids.set(v, (id = last += 16)); return id; };
 
-export class Dict {
-  private readonly m = new Map<unknown, [Value, Value]>();
-  constructor(private readonly vm: Vm, readonly cls?: Cls) {}
+interface Held { key: unknown; k: Value; v: Value; hash: number }
+const GONE = Symbol("gone");
+const ROOMS = [0, 2, 4, 6, 8, 10, 12, 17, 23, 29, 37, 47, 59, 73, 97, 127, 167, 223, 293, 389, 521, 691, 919, 1223, 1627, 2161, 3229, 4831, 7243, 10861, 16273, 24407, 36607, 54907];
+/**
+ * What dicts and sets keep their things in. MicroPython does not remember which came first: each has a place that follows
+ * from what it is, or the next free one. So going through a dict on a board gives another order than Python on a computer.
+ */
+class Places {
+  private readonly m = new Map<unknown, Held>();
+  private t: (Held | typeof GONE | null)[];
+  constructor(protected readonly vm: Vm, room: number, private readonly ordered = false) { this.t = new Array(ordered ? 0 : room).fill(null); }
   get size() { return this.m.size; }
-  get(k: Value): Value { return this.m.get(this.vm.key(k))?.[1]; }
-  set(k: Value, v: Value) { const key = this.vm.key(k); const old = this.m.get(key); if (old) old[1] = v; else this.m.set(key, [k, v]); }
+  protected held(k: Value) { return this.m.get(this.vm.key(k)); }
+  protected put(k: Value, v: Value, fresh = true) {
+    const key = this.vm.key(k);
+    const old = this.m.get(key);
+    if (old) { if (fresh) old.v = v; return; }
+    const made = { key, k, v, hash: this.ordered ? 0 : this.vm.hash(k) };
+    this.m.set(key, made);
+    if (!this.ordered) this.place(made);
+  }
+  private place(made: Held) {
+    for (;;) {
+      const { t } = this;
+      const start = t.length ? made.hash % t.length : 0;
+      let free = -1;
+      for (let n = 0; n < t.length; n += 1) {
+        const at = (start + n) % t.length;
+        if (t[at] === GONE) { if (free < 0) free = at; } else if (t[at] === null) { t[free < 0 ? at : free] = made; return; }
+      }
+      if (free >= 0) { t[free] = made; return; }
+      const want = t.length + 1;
+      this.t = new Array(ROOMS.find((room) => room >= want) ?? Math.floor(want * 1.5) | 1).fill(null);
+      for (const one of t) if (one && one !== GONE) this.place(one);
+    }
+  }
   has(k: Value) { return this.m.has(this.vm.key(k)); }
-  delete(k: Value) { return this.m.delete(this.vm.key(k)); }
-  clear() { this.m.clear(); }
-  pairs(): [Value, Value][] { return [...this.m.values()]; }
+  delete(k: Value, mark = false) {
+    const old = this.held(k);
+    if (!old) return false;
+    this.m.delete(old.key);
+    if (this.ordered) return true;
+    const at = this.t.indexOf(old);
+    this.t[at] = !mark && this.t[(at + 1) % this.t.length] === null ? null : GONE;
+    return true;
+  }
+  clear() { this.m.clear(); this.t = []; }
+  protected all(): Held[] { return this.ordered ? [...this.m.values()] : (this.t.filter((one) => one && one !== GONE) as Held[]); }
+  /** The same things in the same places. */
+  protected take(from: Places) {
+    const twins = new Map<Held, Held>();
+    this.m.clear();
+    for (const [key, one] of from.m) { const twin = { ...one }; twins.set(one, twin); this.m.set(key, twin); }
+    this.t = from.t.map((one) => (one && one !== GONE ? twins.get(one)! : one));
+  }
 }
-export class PySet {
-  private readonly m = new Map<unknown, Value>();
-  constructor(private readonly vm: Vm, list: Value[] = [], readonly frozen = false) { list.forEach((v) => this.add(v)); }
-  get size() { return this.m.size; }
-  add(v: Value) { const key = this.vm.key(v); if (!this.m.has(key)) this.m.set(key, v); }
-  has(v: Value) { return this.m.has(this.vm.key(v)); }
-  delete(v: Value) { return this.m.delete(this.vm.key(v)); }
-  clear() { this.m.clear(); }
-  list() { return [...this.m.values()]; }
+export class Dict extends Places {
+  constructor(vm: Vm, readonly cls?: Cls, room = 0) { super(vm, room, Boolean(cls)); }
+  get(k: Value): Value { return this.held(k)?.v; }
+  set(k: Value, v: Value) { this.put(k, v); }
+  pairs(): [Value, Value][] { return this.all().map(({ k, v }) => [k, v]); }
+  copy() { const out = new Dict(this.vm, this.cls); out.take(this); return out; }
+}
+export class PySet extends Places {
+  constructor(vm: Vm, list: Value[] = [], readonly frozen = false, room = 0) { super(vm, room); list.forEach((v) => this.add(v)); }
+  add(v: Value) { this.put(v, v, false); }
+  list() { return this.all().map(({ k }) => k); }
+  copy(frozen = this.frozen) { const out = new PySet(this.vm, [], frozen); out.take(this); return out; }
+  become(other: PySet) { this.take(other); }
 }
 export class Frame {
   pc = 0;

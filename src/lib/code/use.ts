@@ -82,5 +82,9 @@ export interface Use {
   strapped: number;
   /** Python: two pins that share a timer were given different speeds. Their numbers, the speed both have now, and the line. */
   shares: { a: number; b: number; hz: number; line: number } | null;
+  /** Python: two pins that are the same output of a timer were told different things. */
+  twins: { a: number; b: number; line: number } | null;
+  /** Python: a pin was told how much of the time to be on, but never how fast. */
+  noFreq: { n: number; line: number } | null;
 }
-export const newUse = (pins: number, places: number): Use => ({ pins: Array.from({ length: pins }, pinUse), loops: 0, lastLoop: 0, line: 0, since: 0, dips: 0, lowest: Infinity, crashes: 0, restarts: 0, bites: 0, ran: new Uint8Array(places), hears: false, full: false, serial: false, unsent: 0, sleeps: false, endless: false, said: 0, ended: false, fault: null, absent: null, strapped: -1, shares: null });
+export const newUse = (pins: number, places: number): Use => ({ pins: Array.from({ length: pins }, pinUse), loops: 0, lastLoop: 0, line: 0, since: 0, dips: 0, lowest: Infinity, crashes: 0, restarts: 0, bites: 0, ran: new Uint8Array(places), hears: false, full: false, serial: false, unsent: 0, sleeps: false, endless: false, said: 0, ended: false, fault: null, absent: null, strapped: -1, shares: null, twins: null, noFreq: null });

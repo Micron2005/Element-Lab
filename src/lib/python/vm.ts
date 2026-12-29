@@ -1,7 +1,7 @@
 import * as O from "./compile";
 import type { CallShape, Code, MakeFunction } from "./compile";
 import { arrange } from "./format";
-import { Bound, Builtin, Bytes, ClassM, Cls, Dict, Field, Flt, type Fn, Frame, Func, Gen, idOf, Iter, LATER, List, MISSING, Mod, Obj, Prop, PyError, PySet, Range, Slice, Static, STOP, Super, Thing, Tuple, type Value, type Wait } from "./values";
+import { Arr, Bound, Builtin, Bytes, ClassM, Cls, Dict, Field, Flt, type Fn, Frame, Func, Gen, idOf, Iter, LATER, List, MISSING, Mod, Obj, Prop, PyError, PySet, Range, Slice, Static, STOP, Super, Thing, Tuple, type Value, type Wait } from "./values";
 
 /** Runs a compiled program one small step at a time, and keeps count of the time that takes on the board. */
 
@@ -83,6 +83,7 @@ export class Vm {
     if (v === null || v === undefined) return k.NoneType;
     if (v instanceof Obj || v instanceof Thing) return v.cls;
     if (v instanceof Flt) return k.float;
+    if (v instanceof Arr) return v.cls;
     if (v instanceof List) return k.list;
     if (v instanceof Tuple) return v.cls ?? k.tuple;
     if (v instanceof Dict) return v.cls ?? k.dict;
@@ -130,7 +131,7 @@ export class Vm {
       }
     }
     if (typeof a === "boolean") a = Number(a);
-    if (typeof b === "boolean") b = Number(b);
+    if (typeof b === "boolean" && (op !== "%" || this.isNum(a))) b = Number(b);
     const whole = (v: Value): v is number | bigint => typeof v === "number" || typeof v === "bigint";
     if (whole(a) && whole(b)) return this.big(op, a, b);
     if (this.isNum(a) && this.isNum(b)) {
@@ -145,7 +146,7 @@ export class Vm {
           if (op === "/") return this.f(x / y);
           if (op === "//") return this.f(Math.floor(x / y));
           { const r = x % y; return this.f(r !== 0 && r < 0 !== y < 0 ? r + y : r); }
-        case "**": if (x === 0 && y < 0) throw this.error("ZeroDivisionError", "divide by zero"); if (x < 0 && !Number.isInteger(y)) throw this.error("ValueError", "complex values not supported"); return this.f(x ** y);
+        case "**": if (x === 0 && y < 0) throw this.error("ZeroDivisionError", "divide by zero"); if (x < 0 && Number.isFinite(x) && Number.isFinite(y) && !Number.isInteger(y)) throw this.lacks("complex numbers"); return this.f(x ** y);
       }
       throw this.unfit(op, a, b);
     }
@@ -154,9 +155,12 @@ export class Vm {
     const [x, y] = [this.raw(a), this.raw(b)];
     if (op === "+") {
       if (typeof x === "string" && typeof y === "string") { this.room(x.length + y.length); return x + y; }
+      if (x instanceof Arr !== y instanceof Arr) throw this.unfit(op, a, b);
+      if (x instanceof Arr && y instanceof Arr) return new Arr([...x.a, ...y.a.map(x.one)], x.kind, x.cls, x.one);
       if (x instanceof List && y instanceof List) { this.room(4 * (x.a.length + y.a.length)); return new List([...x.a, ...y.a]); }
       if (x instanceof Tuple && y instanceof Tuple) return new Tuple([...x.a, ...y.a]);
       if (x instanceof Bytes && y instanceof Bytes) return new Bytes([...x.d, ...y.d], x.mut);
+      if (x instanceof Bytes && typeof y === "string") return new Bytes([...x.d, ...new TextEncoder().encode(y)], x.mut);
     }
     if (op === "*") {
       const [many, by] = whole(y) ? [x, Number(y)] : [y, whole(x) ? Number(x) : NaN];
@@ -171,14 +175,14 @@ export class Vm {
     }
     if (op === "%" && typeof x === "string") return arrange(this, x, b);
     if (x instanceof PySet && y instanceof PySet) {
-      if (op === "|") return new PySet(this, [...x.list(), ...y.list()]);
-      if (op === "&") return new PySet(this, x.list().filter((v) => y.has(v)));
-      if (op === "-") return new PySet(this, x.list().filter((v) => !y.has(v)));
-      if (op === "^") return new PySet(this, [...x.list().filter((v) => !y.has(v)), ...y.list().filter((v) => !x.has(v))]);
+      if (op === "&") return x === y ? x.copy() : new PySet(this, y.list().filter((v) => x.has(v)));
+      if (["|", "-", "^"].includes(op)) { const out = x.copy(); for (const v of y.list()) if (op === "|" || (op === "^" && !out.has(v))) out.add(v); else out.delete(v); return out; }
     }
-    if (op === "|" && x instanceof Dict && y instanceof Dict) { const out = new Dict(this); for (const [k, v] of [...x.pairs(), ...y.pairs()]) out.set(k, v); return out; }
+    if (op === "|" && x instanceof Dict && y instanceof Dict) { const out = x.copy(); for (const [k, v] of y.pairs()) out.set(k, v); return out; }
     throw this.unfit(op, a, b);
   }
+  /** Something that works on a real board and not here. It says so, so nobody looks for a mistake in their own code. */
+  lacks(what: string) { this.missing ??= what; return this.error("NotImplementedError", `Science Lab cannot run ${what} yet. On a real board this may work.`); }
   private unfit(op: string, a: Value, b: Value) { return this.error("TypeError", `unsupported types for ${DUNDER[op] ?? op}: '${this.name(a)}', '${this.name(b)}'`); }
   private big(op: string, a: number | bigint, b: number | bigint): Value {
     const [x, y] = [BigInt(a), BigInt(b)];
@@ -237,19 +241,20 @@ export class Vm {
       return p === a && q === b ? false : this.eq(p, q);
     }
     if (typeof a !== "object" || typeof b !== "object" || !a || !b) return false;
+    if (a instanceof Arr !== b instanceof Arr) return false;
     if ((a instanceof List && b instanceof List) || (a instanceof Tuple && b instanceof Tuple)) return a.a.length === b.a.length && a.a.every((v, k) => this.eq(v, b.a[k]));
     if (a instanceof Bytes && b instanceof Bytes) return a.d.length === b.d.length && a.d.every((v, k) => v === b.d[k]);
     if (a instanceof Dict && b instanceof Dict) return a.size === b.size && a.pairs().every(([k, v]) => { const other = b.get(k); return other !== undefined && this.eq(v, other); });
     if (a instanceof PySet && b instanceof PySet) return a.size === b.size && a.list().every((v) => b.has(v));
-    if (a instanceof Range && b instanceof Range) return a.size === b.size && (!a.size || (a.from === b.from && (a.size === 1 || a.by === b.by)));
     if (a instanceof Bound && b instanceof Bound) return a.self === b.self && a.f === b.f;
-    if (a instanceof Thing && b instanceof Thing) return a.data === b.data;
+    if (a instanceof Thing && b instanceof Thing) return a.data === b.data && (a.data !== null || a === b);
     return false;
   }
   /** Negative, zero or positive, or NaN when neither comes first. */
   private order(a: Value, b: Value, op: string): number {
     if (this.isNum(a) && this.isNum(b)) return typeof a === "bigint" || typeof b === "bigint" ? Number(a instanceof Flt || b instanceof Flt ? this.num(a) - this.num(b) : BigInt(a as number) - BigInt(b as number)) : this.num(a) - this.num(b);
     if (typeof a === "string" && typeof b === "string") return a < b ? -1 : a > b ? 1 : 0;
+    if (a instanceof Bytes && typeof b === "string") b = new Bytes([...new TextEncoder().encode(b)]);
     const [x, y] = a instanceof Bytes && b instanceof Bytes ? [a.d, b.d] : (a instanceof List && b instanceof List) || (a instanceof Tuple && b instanceof Tuple) ? [a.a, b.a] : [null, null];
     if (x && y) {
       for (let k = 0; k < Math.min(x.length, y.length); k += 1) if (!this.eq(x[k], y[k])) return this.order(x[k], y[k], op);
@@ -280,8 +285,10 @@ export class Vm {
   private dunderOrder(op: string, a: Value, b: Value): Value {
     const f = a instanceof Obj ? a.cls.find(DUNDER[op]) : undefined;
     if (f instanceof Func) return this.call(new Bound(a, f), [b]);
-    const back = b instanceof Obj ? b.cls.find(DUNDER[{ "<": ">", ">": "<", "<=": ">=", ">=": "<=" }[op]!]) : undefined;
-    return back instanceof Func ? this.call(new Bound(b, back), [a]) : MISSING;
+    // The boards do not try it the other way round, so a > b needs a __gt__ of its own.
+    const [x, y] = [this.raw(a), this.raw(b)];
+    if (x instanceof Obj || y instanceof Obj) throw this.unfit(op, a, b);
+    return MISSING;
   }
   contains(all: Value, v: Value): boolean {
     const f = all instanceof Obj ? all.cls.find("__contains__") : undefined;
@@ -291,6 +298,7 @@ export class Vm {
     if (all instanceof Dict || all instanceof PySet) return all.has(v);
     if (all instanceof List || all instanceof Tuple) { this.time += all.a.length * 0.3e-6; return all.a.some((item) => this.eq(item, v)); }
     if (all instanceof Range) { if (!this.isNum(v)) return false; const k = (this.num(v) - all.from) / all.by; return Number.isInteger(k) && k >= 0 && k < all.size; }
+    if (all instanceof Bytes && typeof v === "string") v = new Bytes([...new TextEncoder().encode(v)]);
     if (all instanceof Bytes) return typeof v === "number" ? all.d.includes(v) : v instanceof Bytes && String.fromCharCode(...all.d).includes(String.fromCharCode(...v.d));
     const it = this.iter(all);
     for (let item = this.next(it); item !== STOP; item = this.next(it)) if (this.eq(item, v)) return true;
@@ -327,7 +335,7 @@ export class Vm {
     if (v instanceof Flt) return v.v;
     if (v instanceof Tuple) return `\0t${v.a.map((item) => { const key = this.key(item); return typeof key === "object" && key ? `#${idOf(key)}` : typeof key === "function" || typeof key === "symbol" ? String(key) : `${typeof key}:${String(key).length}:${String(key)}`; }).join(",")}`;
     if (v instanceof Bytes && !v.mut) return `\0b${v.d.join(",")}`;
-    if (v instanceof List || v instanceof Dict || (v instanceof PySet && !v.frozen) || v instanceof Bytes || v instanceof Slice) throw this.error("TypeError", `unsupported type for __hash__: '${this.name(v)}'`);
+    if (v instanceof List || v instanceof Dict || (v instanceof PySet && !v.frozen) || v instanceof Bytes || v instanceof Slice || v instanceof Range) throw this.error("TypeError", `unsupported type for __hash__: '${this.name(v)}'`);
     if (v instanceof PySet) return `\0s${v.list().map((item) => String(this.key(item))).sort().join(",")}`;
     if (v instanceof Obj) {
       const f = v.cls.find("__hash__");
@@ -335,6 +343,38 @@ export class Vm {
       if (v.cls.find("__eq__") instanceof Func) throw this.error("TypeError", `unsupported type for __hash__: '${this.name(v)}'`);
     }
     return v instanceof Thing && typeof v.data === "object" ? v.data : v;
+  }
+
+  /** The number that decides where it goes in a dict or set, as MicroPython works it out. Values that go by where they are in memory get one that stays the same. */
+  hash(v: Value): number {
+    if (typeof v === "number") return v >>> 0;
+    if (typeof v === "boolean") return Number(v);
+    if (typeof v === "bigint") return Number(BigInt.asUintN(32, v));
+    if (typeof v === "string" || v instanceof Bytes) {
+      let h = 5381;
+      for (const c of typeof v === "string" ? new TextEncoder().encode(v) : v.d) h = (Math.imul(h, 33) ^ c) >>> 0;
+      return h & 0xffff || 1;
+    }
+    if (v instanceof Flt) return this.floatHash(v.v);
+    if (v instanceof Tuple) return v.a.reduce((sum: number, item) => (sum + this.hash(item)) >>> 0, 0x3ffc);
+    if (v instanceof PySet) return v.list().reduce((sum: number, item) => (sum + this.hash(item)) >>> 0, 0x7ffc);
+    if (v instanceof Obj) { const f = v.cls.find("__hash__"); if (f instanceof Func) return this.int(this.call(new Bound(v, f), [])) >>> 0; if (v.base !== undefined) return this.hash(v.base); }
+    return typeof v === "object" && v ? idOf(v instanceof Thing && typeof v.data === "object" && v.data ? v.data : v) : 0;
+  }
+  private floatHash(v: number): number {
+    const view = new DataView(new ArrayBuffer(8));
+    const { single } = this.board;
+    if (single) view.setFloat32(0, v); else view.setFloat64(0, v);
+    const bits = single ? BigInt(view.getUint32(0)) : view.getBigUint64(0);
+    const [wide, frac, bias] = single ? [32, 23, 127] : [64, 52, 1023];
+    const part = bits & ((BigInt(1) << BigInt(frac)) - BigInt(1));
+    const power = Number((bits >> BigInt(frac)) & BigInt(single ? 255 : 2047)) - bias;
+    const whole = part | (BigInt(1) << BigInt(frac));
+    const rest = BigInt(frac - Math.min(frac, Math.max(0, power)));
+    let out = power < 0 ? bits : power <= frac ? (whole >> rest) ^ (whole & ((BigInt(1) << rest) - BigInt(1))) : power < 31 ? whole << BigInt(power - frac) : whole;
+    if (bits >> BigInt(wide - 1)) out = -out;
+    // It has to fit in a small whole number.
+    return Number(BigInt.asUintN(32, BigInt.asIntN(31, out)));
   }
 
   // ---- Going through things ----
@@ -405,6 +445,7 @@ export class Vm {
     // Texts can only be cut in steps of 1 on these boards.
     if (key instanceof Slice && key.c !== null && key.c !== 1 && (typeof v === "string" || v instanceof Bytes || v instanceof Tuple)) throw this.error("NotImplementedError", "only slices with step=1 (aka None) are supported");
     if (typeof v === "string") { const list: ArrayLike<string> = /[\ud800-\udfff]/.test(v) ? Array.from(v) : v; return key instanceof Slice ? this.cut(list.length, key).map((k) => list[k]).join("") : list[this.place(list.length, key, "string")]; }
+    if (v instanceof Arr) return key instanceof Slice ? new Arr(this.cut(v.a.length, key).map((k) => v.a[k]), v.kind, v.cls, v.one) : v.a[this.place(v.a.length, key, "array")];
     if (v instanceof List) return key instanceof Slice ? new List(this.cut(v.a.length, key).map((k) => v.a[k])) : v.a[this.place(v.a.length, key, "list")];
     if (v instanceof Tuple) return key instanceof Slice ? new Tuple(this.cut(v.a.length, key).map((k) => v.a[k])) : v.a[this.place(v.a.length, key, "tuple")];
     if (v instanceof Bytes) return key instanceof Slice ? new Bytes(this.cut(v.d.length, key).map((k) => v.d[k]), v.mut) : v.d[this.place(v.d.length, key, v.mut ? "bytearray" : "bytes")];
@@ -423,9 +464,10 @@ export class Vm {
     if (v instanceof Dict) { v.set(key, value); if ((v.size & 255) === 0) this.room(v.size * 12); return; }
     if (v instanceof List || (v instanceof Bytes && v.mut)) {
       const all: Value[] = v instanceof List ? v.a : v.d;
-      const [what, one] = v instanceof List ? ["list", (item: Value) => item] : ["bytearray", (item: Value) => this.int(item) & 255];
+      const [what, one] = v instanceof Arr ? ["array", v.one] : v instanceof List ? ["list", (item: Value) => item] : ["bytearray", (item: Value) => this.int(item) & 255];
       if (!(key instanceof Slice)) { all[this.place(all.length, key, what)] = one(value); return; }
       const places = this.cut(all.length, key);
+      if (value === null || (typeof value !== "object" && typeof value !== "string")) throw this.error("TypeError", `object '${this.name(value)}' isn't a tuple or list`);
       const fresh = this.list(value).map(one);
       if (key.c === null || key.c === 1) all.splice(places[0] ?? this.cut(all.length + 1, new Slice(key.a, null, null))[0] ?? all.length, places.length, ...fresh);
       else throw this.error("NotImplementedError");
@@ -443,7 +485,11 @@ export class Vm {
 
   // ---- x.y ----
   find(v: Value, name: string): Value {
-    if (v instanceof Mod) return v.d.get(name) ?? (name === "__name__" ? v.name : MISSING);
+    if (v instanceof Mod) {
+      const found = v.d.get(name);
+      if (found === undefined && v.lacks.has(name)) throw this.lacks(`${v.name}.${name}`);
+      return found ?? (v.d.has(name) ? null : name === "__name__" ? v.name : MISSING);
+    }
     if (v instanceof Super) {
       const mro = v.obj instanceof Cls ? v.obj.mro : (v.obj as Obj).cls.mro;
       for (const cls of mro.slice(mro.indexOf(v.cls) + 1)) { const found = cls.d.get(name); if (found !== undefined) return this.tie(v.obj, found, cls); }
@@ -454,6 +500,13 @@ export class Vm {
       if (name === "__name__") return v.name;
       const found = v.find(name);
       if (found === undefined) return name === "__bases__" ? new Tuple(v.bases) : MISSING;
+      if (found instanceof Builtin && v.native && v !== this.kinds.object) {
+        // Taken from the class, it still needs a value of that kind to work on.
+        return new Builtin(found.name, (vm, args, kw) => {
+          if (args.length && !vm.type(args[0]).is(v)) throw vm.error("TypeError", `argument should be a '${v.name}' not a '${vm.name(args[0])}'`);
+          return found.fn(vm, args, kw);
+        }, found.cost);
+      }
       return found instanceof ClassM ? new Bound(v, found.f) : found instanceof Static ? found.f : found;
     }
     if (v instanceof Obj) {
@@ -519,7 +572,7 @@ export class Vm {
     const places = plain === params.length ? null : params.flatMap((item, k) => (item.star || item.only ? [] : [k]));
     for (let k = 0; k < Math.min(plain, args.length); k += 1) locals[places ? places[k] : k] = args[k];
     if (rest >= 0) locals[rest] = new Tuple(args.slice(plain));
-    if (named >= 0) locals[named] = new Dict(this);
+    if (named >= 0) locals[named] = new Dict(this, undefined, [...kw.keys()].filter((name) => !params.some((item) => item.name === name && !item.star)).length);
     for (const [name, value] of kw) {
       const k = params.findIndex((item) => item.name === name && !item.star);
       if (k < 0) { if (named < 0) throw this.error("TypeError", `unexpected keyword argument '${name}'`); (locals[named] as Dict).set(name, value); continue; }
@@ -700,6 +753,8 @@ export class Vm {
   private known(error: unknown): Obj {
     if (error instanceof PyError) return error.value;
     if (error instanceof RangeError && /call stack|array length|string length|BigInt/i.test(error.message)) return this.error(/call stack/i.test(error.message) ? "RuntimeError" : "MemoryError", /call stack/i.test(error.message) ? "maximum recursion depth exceeded" : "memory allocation failed").value;
+    // A value of the wrong kind that a built-in function choked on. MicroPython calls that a TypeError as well.
+    if (error instanceof TypeError || error instanceof SyntaxError) return this.error("TypeError", "argument has wrong type").value;
     throw error;
   }
   private unwind(error: Obj, base: number) {
@@ -835,8 +890,8 @@ export class Vm {
       }
       case O.LIST: s.push(new List(arg ? s.splice(s.length - (arg as number)) : [])); break;
       case O.TUPLE: s.push(new Tuple((arg as number) < 0 ? (s.pop() as List).a : arg ? s.splice(s.length - (arg as number)) : [])); break;
-      case O.SET: s.push(new PySet(this, (arg as number) < 0 ? (s.pop() as List).a : arg ? s.splice(s.length - (arg as number)) : [])); break;
-      case O.DICT: { const all = arg ? s.splice(s.length - 2 * (arg as number)) : []; const d = new Dict(this); for (let k = 0; k < all.length; k += 2) d.set(all[k], all[k + 1]); s.push(d); break; }
+      case O.SET: s.push(new PySet(this, (arg as number) < 0 ? (s.pop() as List).a : arg ? s.splice(s.length - (arg as number)) : [], false, Math.max(0, arg as number))); break;
+      case O.DICT: { const all = arg ? s.splice(s.length - 2 * (arg as number)) : []; const d = new Dict(this, undefined, all.length / 2); for (let k = 0; k < all.length; k += 2) d.set(all[k], all[k + 1]); s.push(d); break; }
       case O.SLICE: { const c = s.pop(); const b = s.pop(); s.push(new Slice(s.pop(), b, c)); break; }
       case O.ADD_LIST: { const v = s.pop(); const { a } = s[s.length - (arg as number)] as List; a.push(v); if ((a.length & 1023) === 0) this.room(a.length * 4); break; }
       case O.ADD_SET: { const v = s.pop(); (s[s.length - (arg as number)] as PySet).add(v); break; }
@@ -991,7 +1046,7 @@ export class Vm {
   }
   private aug(op: string, a: Value, b: Value): Value {
     if (typeof a === "number" && typeof b === "number") return this.bin(op, a, b);
-    if (a instanceof List && op === "+") { a.a.push(...this.list(b)); this.room(a.a.length * 4); return a; }
+    if (a instanceof List && op === "+") { a.a.push(...(a instanceof Arr ? this.list(b).map(a.one) : this.list(b))); this.room(a.a.length * 4); return a; }
     if (a instanceof Bytes && a.mut && op === "+") { a.d.push(...(b instanceof Bytes ? b.d : this.list(b).map((v) => this.int(v)))); this.room(a.d.length); return a; }
     if (a instanceof PySet && b instanceof PySet && op === "|") { b.list().forEach((v) => a.add(v)); return a; }
     if (a instanceof Obj) { const own = a.cls.find(`__i${DUNDER[op].slice(2)}`); if (own instanceof Func) return this.call(new Bound(a, own), [b]); }
@@ -1018,7 +1073,7 @@ export class Vm {
     if (typeof v === "string") return v;
     if (v instanceof Obj) {
       const own = v.cls.find("__str__");
-      if (own instanceof Func) { const text = this.call(new Bound(v, own), []); if (typeof text !== "string") throw this.error("TypeError", `can't convert '${this.name(text)}' object to str implicitly`); return text; }
+      if (own instanceof Func) { const text = this.call(new Bound(v, own), []); return typeof text === "string" ? text : this.str(text); }
       if (v.cls.is(this.kinds.BaseException) && !(v.cls.find("__repr__") instanceof Func)) {
         if (v.cls.is(this.kinds.OSError) && typeof v.args[0] === "number" && v.args.length === 1) { const word = ERRNO[v.args[0]]; return word ? `[Errno ${v.args[0]}] ${word}` : String(v.args[0]); }
         return v.args.length === 0 ? "" : v.args.length === 1 ? this.str(v.args[0]) : this.repr(new Tuple(v.args));

@@ -64,6 +64,8 @@ export class Uno implements Brain {
   private readonly eeprom = new EEPROMMemoryBackend(1024);
   /** Text sent since it was last taken. */
   private said = "";
+  /** Letters beyond plain English are sent as more than one byte. */
+  private readonly letters = new TextDecoder();
   lost = false;
   look = 0.005;
   readonly start = START_SECONDS;
@@ -187,7 +189,7 @@ export class Uno implements Brain {
       if (!this.usart.txEnable) return;
       this.use.serial = true;
       this.use.said += 1;
-      if (this.said.length < 4000) this.said += String.fromCharCode(byte);
+      if (this.said.length < 4000) this.said += this.letters.decode(Uint8Array.of(byte), { stream: true });
       else this.lost = true;
       this.send(byte);
     };
