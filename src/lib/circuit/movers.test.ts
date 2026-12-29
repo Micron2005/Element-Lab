@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { build } from "../code/testing";
 import { fromItem } from "../motion/bought";
-import { emptyDesign } from "../motion/doc";
+import { make, run } from "../motion/better";
+import { emptyDesign, startOf } from "../motion/doc";
 import { easyJob } from "../motion/size";
 import { brainsFor } from "../code/brains";
 import { partDef } from "./catalog";
@@ -64,5 +65,29 @@ describe("steppers reach the speed they were made for, without a jolt", { timeou
       }
       expect(Math.abs(before / goal - 1)).toBeLessThan(0.06);
     }
+  });
+  it("a part that has to rest is given that rest by its program", async () => {
+    const { circuit } = await wired("progressive-pa-01-6-112");
+    for (const test of ["work", "burn"] as const) expect(runTest(circuit, test).verdict, test).toBe("pass");
+  });
+  it("a solenoid that only has to go part of its way", async () => {
+    const item = ELECTRIC_ITEMS.find((entry) => entry.id === "sol-zho-0420s-5v")!;
+    const from = easyJob({ ...emptyDesign("x", "bought"), bought: fromItem(item) });
+    const made = fromMotion({ ...from, job: { ...from.job, travel: from.job.travel / 2 } });
+    if ("why" in made) throw new Error(made.why);
+    const { circuit } = wireUp(made, "x")!;
+    await build(circuit.parts.find((part) => part.kind === "uno")!.code!);
+    expect(runTest(circuit, "work").verdict).toBe("pass");
+  });
+  it.each([[6, 0.02, 3000], [12, 0.05, 4000], [12, 0.2, 1500], [24, 0.5, 1500]])("an own motor with brushes on %d V that does its job on the Motors page does it in a circuit too", async (volts, torque, rpm) => {
+    const job = { ...emptyDesign("x", "round").job, kind: "spin" as const, torque, rpm, minutes: 60 };
+    const design = make({ ...startOf("x", "brushed", job), job }, "brushed", volts);
+    expect(run(design, "job").verdict).toBe("pass");
+    const made = fromMotion(design);
+    if ("why" in made) throw new Error(made.why);
+    const { circuit } = wireUp(made, "x")!;
+    await build(circuit.parts.find((part) => part.kind === "uno")!.code!);
+    const report = runTest(circuit, "work");
+    expect(report.verdict, JSON.stringify(report.headline)).toBe("pass");
   });
 });

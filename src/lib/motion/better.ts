@@ -61,10 +61,12 @@ export function suggestMotor(design: Design, volts: number): Design {
     const report = problemOf(plan.motor) ? null : tryMotor(plan, "job");
     return { plan, used: report ? worst(report) : Infinity, good: report?.verdict === "pass" && worst(report) < 0.8 };
   };
-  let best = tried(1);
-  let last = 0.1;
-  for (let size = 0.1; size < 14; size *= 1.3) {
-    const now = tried(size);
+  // Those that do it are about as big as half the cube root of the watts says. A third of that is surely too small.
+  const least = Math.min(5, Math.max(0.1, 0.15 * Math.cbrt(watts)));
+  let best = tried(least);
+  let last = least;
+  for (let size = least; size < 14; size *= 1.3) {
+    const now = size === least ? best : tried(size);
     if (now.good) {
       best = now;
       for (let [low, high, k] = [last, size, 0]; k < 2; k += 1) { const half = tried(Math.sqrt(low * high)); if (half.good) { best = half; high = Math.sqrt(low * high); } else low = Math.sqrt(low * high); }
@@ -226,6 +228,8 @@ export function* better(design: Design, test: Test): Generator<null, Change[], v
     // A fan takes power of its own, which is not counted, so it is no saving.
     if (idea.id === "cool" && !failing) continue;
     const report = run(idea.design, test);
+    // Where the outcome cannot be told, neither can that it is better.
+    if (report.verdict === "unknown") { yield null; continue; }
     const now = rate(idea.design, report);
     const passes = report.verdict === "pass";
     const close = report.verdict === "warn" && first.verdict === "fail";
@@ -243,7 +247,7 @@ export function* better(design: Design, test: Test): Generator<null, Change[], v
       for (const idea of ideas(at.design)) {
         const report = run(idea.design, test);
         const now = rate(idea.design, report);
-        if (now < (next?.rate ?? at.rate) - 0.01 && keeps(idea.design)) next = { ...idea, before: worst(first), after: worst(report), passes: report.verdict === "pass", close: report.verdict === "warn", rate: now };
+        if (report.verdict !== "unknown" && now < (next?.rate ?? at.rate) - 0.01 && keeps(idea.design)) next = { ...idea, before: worst(first), after: worst(report), passes: report.verdict === "pass", close: report.verdict === "warn", rate: now };
         yield null;
       }
       if (!next) break;

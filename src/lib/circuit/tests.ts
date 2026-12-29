@@ -5,7 +5,7 @@ import { programOf } from "../code/brains";
 import { boards, codeDid, codeTrouble, usesOf, whyCode, type Board } from "./code";
 import { graphOf, inputsOf, reach, runsCode, supplies, type Graph } from "./graph";
 import { brokeText, limitAmount } from "./limits";
-import { between, combinations, everyWay, runTrial, type Seen, type Trial } from "./trial";
+import { between, combinations, everyWay, followRest, runTrial, type Seen, type Trial } from "./trial";
 import { wayToWork } from "./whatIf";
 import { amount, msg, type Blame, type Circuit, type CircuitPart, type Finding, type Msg, type TestId, type TestReport } from "./types";
 
@@ -237,6 +237,7 @@ function testWork(circuit: Circuit, end: number, patient: boolean): TestReport {
   const missing = noProgram(circuit);
   if (missing) return missing;
   let runs = trials(circuit, end, 1.5, patient ? undefined : budgetOf(circuit) / 6);
+  if (patient) followRest(circuit, runs, Math.min(end, Date.now() + 7000));
   const stillIn = (all: Trial[]) => list.filter(({ part }) => !all.some((run) => acts(part, run.parts.get(part.id)!)));
   let idle = stillIn(runs);
   if (idle.length && runs.every((run) => run.finished)) {
@@ -351,6 +352,7 @@ function testBurn(circuit: Circuit, end: number): TestReport {
   const missing = noProgram(circuit);
   if (missing) return missing;
   const asBuilt = trials(circuit, end);
+  followRest(circuit, asBuilt, Math.min(end, Date.now() + 7000));
   if (!hasCode(circuit) && asBuilt.every((run) => run.finished)) asBuilt.push(...trials(circuit, end, 1.5, undefined, { sets: between(circuit) }));
   const worst = trials(worstCase(circuit), end, 12);
   const runs = [...asBuilt, ...worst];

@@ -87,6 +87,15 @@ export function jobsFor(design: Pick<Design, "kind" | "pull" | "bought">): reado
 }
 export const spins = (kind: Kind) => kind === "motor" || kind === "round" || kind === "step";
 
+/** Grams from the size of its body, for a motor of the library whose maker does not tell them: about 3.5 for each cm³. Nought when that is not known either. */
+export function gramsBySize({ item, family, n }: Pick<BoughtDesign, "item" | "family" | "n">): number {
+  if (n.grams > 0) return n.grams;
+  const size = LIBRARY.find((one) => one.id === item && one.family === family)?.size;
+  return size && FAMILIES[family].acts === "turn" ? Number(((Math.PI / 4) * size[0] * size[1] * size[2] * 0.0035).toPrecision(2)) : 0;
+}
+/** The same, or else as its sort usually weighs. */
+export const gramsOf = (bought: Pick<BoughtDesign, "item" | "family" | "n">): number => gramsBySize(bought) || (needsOf(bought.family).grams?.[2] ?? 5);
+
 // ---- From data sheet to behaviour --------------------------------------------------------------------------------------------
 const SHEET_OFF = 0.1;
 /** A brushed motor, with or without gears, from its four corners: idle speed and current, stall force and current. */
@@ -98,6 +107,11 @@ function cools(grams: number, contAmps: number, ohms: number): Pick<SpinSheet, "
   const out = contAmps > 0 ? (contAmps ** 2 * ohms * hotter(110)) / 90 : 12 * 6 * (kg / 5000) ** (2 / 3);
   return { heat: contAmps > 0 ? "sheet" : grams > 0 ? "guess" : "none", coil: { heat: kg * 0.12 * 385, loses: out * 4 }, body: { heat: kg * 0.75 * 460, loses: (out * 4) / 3 } };
 }
+/** What more volts than it is made for do: from some point on it wears quickly, and past the most it burns or flies apart. */
+const overVolts = (supply: number, made: number, from: number, most: number): Finding[] => {
+  const used = supply / made / most;
+  return supply <= made * from ? [] : [{ id: "over", used, level: used > 1 ? "fail" : "warn", text: m(used > 1 ? "find.overNo" : "find.over", { n: a(made, "V") }) }];
+};
 export function spinSheet(n: Record<string, number>): SpinSheet {
   const omega = n.idleRpm * TURN;
   const ohms = n.volts / n.stallAmps;
@@ -145,11 +159,12 @@ function spinTurner(sheet: SpinSheet, supply: number, limit: number, teeth: numb
       const hot = ohms * hotter(stands);
       return { amps: first, torque: Math.max(0, first * e - rub) * keeps, takes: first ** 2 * ohms, hot: stall(hot) ** 2 * hot, warm: warmBoth(coil, body, (now) => { const r = ohms * hotter(now); return [stall(r) ** 2 * r, 0]; }, FOR_GOOD, stands), safe: Number((always * 0.84).toPrecision(2)) };
     },
-    flies: Infinity, inertia, magnets: null, teeth: teeth > 0 ? teeth : undefined, extra: supply > sheet.volts * 1.5 ? [{ id: "over", level: "warn", text: m("find.over", { n: a(sheet.volts, "V") }) }] : [], notes: [...notes, ...(sheet.heat === "guess" ? [m("note.guessHeat")] : sheet.heat === "none" ? [m("note.noHeat")] : [])], size, knows: { heat: sheet.heat !== "none" },
+    flies: Infinity, inertia, magnets: null, teeth: teeth > 0 ? teeth : undefined, extra: overVolts(supply, sheet.volts, 1.25, 2), notes: [...notes, ...(sheet.heat === "guess" ? [m("note.guessHeat")] : sheet.heat === "none" ? [m("note.noHeat")] : [])], size, knows: { heat: sheet.heat !== "none" },
   };
 }
-export function boughtTurner({ family, n, supply, limit }: BoughtDesign): Turner | null {
-  const weight = n.grams ? [row("weightAll", n.grams, "g")] : [];
+export function boughtTurner({ item, family, n: given, supply, limit }: BoughtDesign): Turner | null {
+  const weight = given.grams ? [row("weightAll", given.grams, "g")] : [];
+  const n: Record<string, number> = { ...given, grams: gramsBySize({ item, family, n: given }) };
   const notes = [m("note.sheet")];
   if (family === "brushed" || family === "geared") {
     const sheet = spinSheet(n);
@@ -209,14 +224,13 @@ export function boughtMover({ family, n, supply, limit }: BoughtDesign): Mover |
     case "servo": {
       const share = supply / n.volts;
       const [force, top] = [n.stallNm * share, (60 / n.sec60) * share];
-      const over = supply > n.volts * 1.35;
       return {
         ...base, unit: "N·m", far: n.angle, force: () => force, back: "itself",
         // Its own motor slows down in step with the load.
         go: ({ load, mass, way }) => { const speed = top * Math.max(0.02, 1 - load / force); const t = seconds(force, load, mass, (way * Math.PI) / 180, (speed * Math.PI) / 180); return { there: t, home: t }; },
         electric: n.stallAmps > 0 ? { volts: supply, amps: n.stallAmps * share, takes: supply * n.stallAmps * share, holds: supply * n.stallAmps * share * 0.35 } : null,
         heat: null, jam: "unknown", notes: [m("note.sheet"), m("note.servo")], size: [row("speed60", n.sec60 / share, "s"), ...weight],
-        extra: ({ load }) => [...(load > 0 ? [{ id: "strain", used: load / force / 0.4, level: level(load / force / 0.4, 0.25) === "ok" ? "ok" as const : "warn" as const, text: m(load / force > 0.4 ? "find.servoStrain" : "find.servoSteady") }] : []), ...(over ? [{ id: "over", level: "warn" as const, text: m("find.over", { n: a(n.volts, "V") }) }] : [])],
+        extra: ({ load }) => [...(load > 0 ? [{ id: "strain", used: load / force / 0.4, level: level(load / force / 0.4, 0.25) === "ok" ? "ok" as const : "warn" as const, text: m(load / force > 0.4 ? "find.servoStrain" : "find.servoSteady") }] : []), ...overVolts(supply, n.volts, 1.2, 1.5)],
       };
     }
     case "screw": {
@@ -228,7 +242,7 @@ export function boughtMover({ family, n, supply, limit }: BoughtDesign): Mover |
         go: ({ load, way }) => { if (load > force * 1.0001) return { there: null, home: null }; const t = way / (idle + ((loaded - idle) * load) / force); return { there: t, home: way / idle }; },
         electric: n.ampsLoad > 0 ? { volts: supply, amps: n.ampsLoad, takes: supply * n.ampsLoad, holds: 0 } : null, heat: null, jam: "unknown",
         notes: [m("note.sheet"), m("note.screwDrive")],
-        extra: (stroke, job) => { if (!n.duty || job.kind !== "push") return []; const t = stroke.way / (idle + ((loaded - idle) * Math.min(stroke.load, force)) / force) + stroke.way / idle; const used = ((t * job.often) / 60) * (100 / n.duty); return [{ id: "duty", used, level: level(used, 0.1), text: m(used > 1 ? "find.dutyNo" : "find.duty", { n: a(n.duty, "%") }) }]; },
+        extra: (stroke, job) => { const over = overVolts(supply, n.volts, 1.25, 2); if (!n.duty || job.kind !== "push") return over; const t = stroke.way / (idle + ((loaded - idle) * Math.min(stroke.load, force)) / force) + stroke.way / idle; const used = ((t * job.often) / 60) * (100 / n.duty); return [...over, { id: "duty", used, level: level(used, 0.1), text: m(used > 1 ? "find.dutyNo" : "find.duty", { n: a(n.duty, "%") }) }]; },
       };
     }
     case "solenoid": case "rotary": {
@@ -252,9 +266,9 @@ export function boughtMover({ family, n, supply, limit }: BoughtDesign): Mover |
         },
         electric: side.electric, heat: side.heat, jam: "burns", safe: side.safe, size: [row("ohmsAll", n.ohms, "Ω"), ...weight], notes: [m("note.sheet"), ...(locked ? [m("note.latch")] : [])],
         // The maker's word on how much of the time it may be on, at the current its sheet has.
-        extra: (_, job) => {
+        extra: (_, job, spent) => {
           if (!(n.duty < 100)) return [];
-          const on = (Math.min(60, job.often * (job.within + (locked ? 0 : job.keep))) / 60) * (side.electric.amps / (n.volts / n.ohms)) ** 2;
+          const on = (Math.min(60, job.often * (spent + (locked ? 0 : job.keep))) / 60) * (side.electric.amps / (n.volts / n.ohms)) ** 2;
           const used = on / (n.duty / 100);
           return used > 0.5 ? [{ id: "duty", used, level: level(used, 0.1), text: m(used > 1 ? "find.dutyNo" : "find.duty", { n: a(n.duty, "%") }) }] : [];
         },

@@ -1,4 +1,4 @@
-import { boughtMover, boughtTurner, ELECTRIC, FAMILIES, needsOf } from "./bought";
+import { boughtMover, boughtTurner, ELECTRIC, FAMILIES, gramsOf } from "./bought";
 import { problemOfPull, type PullDesign, pullFacts, type SwingDesign, swingFacts, swingWide } from "./pull";
 import { problemOfRound, type RoundDesign, slotOf } from "./round";
 import { biggerPull, biggerRound, biggerSwing, neat, suits, tryLibrary, woundPull, woundRound } from "./size";
@@ -111,7 +111,8 @@ export function boughtIdeas(design: Design, failing: boolean): Idea[] {
   if (ELECTRIC(family)) {
     const rated = n.volts;
     if (supply !== rated) add("rated", m("volts", { n: a(rated, "V") }), { supply: rated });
-    else for (const by of family === "step" ? [2] : [1.25]) add("volts", m("volts", { n: a(neat(rated * by), "V") }), { supply: neat(rated * by) });
+    // More than it is made for is no advice, but the coils of a stepper have a driver that holds the current.
+    else if (family === "step") add("volts", m("volts", { n: a(neat(rated * 2), "V") }), { supply: neat(rated * 2) });
     const safe = (boughtTurner(bought)?.jam() ?? boughtMover(bought))?.safe;
     if (safe && Number.isFinite(safe) && safe > 0 && family !== "step" && (limit === 0 || safe < limit)) add("limitTo", m("limitTo", { n: a(safe, "A") }), { limit: safe });
     if (limit > 0) add("limit", m("limit", { n: a(neat(limit * 1.5), "A") }), { limit: neat(limit * 1.5) });
@@ -119,8 +120,8 @@ export function boughtIdeas(design: Design, failing: boolean): Idea[] {
   // Another real part is the most useful answer when this one is wrong for the job.
   if (failing) {
     const burns = (one: string) => one === "engine";
-    const heavy = 20 * Math.max(50, n.grams || needsOf(family).grams?.[2] || 0);
-    const others = [...tryLibrary(design)].filter((other) => other.design.bought.item !== bought.item && other.report.verdict === "pass" && burns(other.design.bought.family) === burns(family) && (other.design.bought.n.grams || 0) <= heavy)
+    const heavy = 20 * Math.max(50, gramsOf(bought));
+    const others = [...tryLibrary(design)].filter((other) => other.design.bought.item !== bought.item && other.report.verdict === "pass" && burns(other.design.bought.family) === burns(family) && gramsOf(other.design.bought) <= heavy)
       // First those that run on the supply that is there.
       .sort((x, y) => Number(suits(y.design.bought, supply)) - Number(suits(x.design.bought, supply)) || x.grams - y.grams);
     // The lightest of the same sort, and the lightest of two other sorts.

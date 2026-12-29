@@ -1,4 +1,4 @@
-import { boughtMover, boughtTurner, cleanBought, ELECTRIC, FAMILIES, fromItem, jobsFor, needsOf } from "./bought";
+import { boughtMover, boughtTurner, cleanBought, ELECTRIC, FAMILIES, fromItem, gramsOf, jobsFor } from "./bought";
 import { BRUSHED, ENGINE_LIMITS, HOLD, MOTOR_LIMITS, PULL, PULL_LIMITS, ROUND, ROUND_LIMITS, STEP, STEP_LIMITS, SWING, SWING_LIMITS, VOICE } from "./doc";
 import { ohmsPerMetre } from "./flat";
 import { gearKeeps, needOf } from "./job";
@@ -234,7 +234,7 @@ export function* tryLibrary(design: Design): Generator<{ design: Design; report:
     }
     // A part that does the whole job by itself beats one that still needs a screw or a tall gearbox built around it.
     const extra = (acts === "turn" && ["push", "turn"].includes(job.kind) ? 6 : 1) * (job.gear > 12 ? job.gear / 6 : job.gear < 1 ? 3 : 1);
-    yield { design: { ...plan, job }, report: tryBought({ ...plan, job }, "job"), name: item.name, grams: extra * (item.n.grams || (needsOf(item.family).grams ? needsOf(item.family).grams[2] : 5)) };
+    yield { design: { ...plan, job }, report: tryBought({ ...plan, job }, "job"), name: item.name, grams: extra * gramsOf(plan.bought) };
   }
 }
 /** Runs on about these volts. */
@@ -272,7 +272,9 @@ export function easyJob(design: Design): Design {
   if (!(force > 0)) return design;
   const rests = { often: 2, keep: 0, minutes: 30 };
   const start = acts === "swing" ? at({ ...rests, kind: "turn", angle: neat(way), armKg: neat(force / 9.81 / 0.05), arm: 50, upright: true, rub: 0, within: 30 }) : at({ ...rests, kind: "push", travel: neat(way), force: neat(force), moveKg: neat(force / 20), within: 30 });
-  const spent = mover.go(strokeOf(start.job, mover.unit)).there;
+  const { there: spent, home } = mover.go(strokeOf(start.job, mover.unit));
+  // A part that has to rest most of the time is not asked to work more often than that allows, with plenty to spare.
+  if (spent && n.duty > 0 && n.duty < 100) start.job.often = Math.min(start.job.often, Math.max(0.1, Number(((60 * 0.4 * n.duty) / 100 / (spent + (home ?? 0))).toPrecision(1))));
   return spent ? { ...start, job: { ...start.job, within: neat(Math.max(0.0005, spent * 2)) } } : start;
 }
 /** Which ways of making it fit a job. The first is the usual answer. */

@@ -57,6 +57,14 @@ function codeKeeps(circuit: Circuit, trip: Trip, id: string) {
 
 const need = (level: Finding["level"], id: string, text: Msg, more: Partial<Finding> = {}): Finding => ({ id, level, text, ...more });
 
+/** Places that an arm cannot get to whatever its motors do: further away than all its pieces in line, or nearer than its longest one lets it fold. In metres. */
+export function outOfReach({ kind, joints, job }: Robot): { spot: number; way: number; least: number; most: number }[] {
+  if (kind !== "arm" || job.kind !== "spots" || !joints.length) return [];
+  const longs = joints.map((joint) => joint.long / 1000);
+  const most = longs.reduce((sum, long) => sum + long, 0);
+  const least = Math.max(0, 2 * Math.max(...longs) - most);
+  return job.spots.flatMap(([x, y], spot) => { const way = Math.hypot(x, y); return way > most + job.near / 1000 || way < least - job.near / 1000 ? [{ spot, way, least, most }] : []; });
+}
 export function reportOf(robot: Robot, trip: Trip): Report {
   const { job, circuit } = robot;
   const arm = robot.kind === "arm";
@@ -143,6 +151,10 @@ export function reportOf(robot: Robot, trip: Trip): Report {
     if (job.kind === "line" && trip.lost !== null) { findings.push(need("fail", "lost", msg("robot.find.lost", { t: at(trip.lost), way: amount(Math.abs(trip.along), "m") }))); blame("code", "lost", { t: at(trip.lost) }); }
     if (job.kind === "roam" && trip.hits.length && !bumps) blame("code", "hit", { t: at(trip.hits[0].t) });
     if (trip.went < 0.02 && !arm) blame("code", "still");
+    for (const { spot, way, least, most } of outOfReach(robot).slice(0, 3)) {
+      findings.push(need("fail", `reach:${spot}`, msg("robot.find.reach", { n: spot + 1, way: amount(way * 1000, "mm"), least: amount(least * 1000, "mm"), most: amount(most * 1000, "mm") })));
+      if (spot === trip.reached.length) blame("body", way > most ? "reach" : "reachNear", { n: spot + 1 });
+    }
     if (job.kind === "spots") blame("code", trip.reached.length ? "some" : "near", { n: trip.reached.length, all: job.spots.length, off: trip.nearest < 0.1 ? amount(trip.nearest * 1000, "mm") : amount(trip.nearest, "m") });
     if (job.kind === "line") blame("code", "slow", { way: amount(Math.abs(trip.along), "m"), all: amount(trip.whole, "m") });
     blame("code", "stops");
@@ -169,7 +181,8 @@ export function reportOf(robot: Robot, trip: Trip): Report {
 /** `again` tries the robot with one thing changed, to be sure of the cause before it is told. */
 export function ranOf(robot: Robot, trip: Trip, again?: (robot: Robot) => Trip): Ran {
   let report = reportOf(robot, trip);
-  const helps = (other: Robot) => { const out = again!(other); return reportOf(other, out).verdict === "pass" || progress(other, out) > progress(robot, trip) + 0.2; };
+  // One that drives the wrong way gets no nearer with a full battery, but it does get much further.
+  const helps = (other: Robot) => { const out = again!(other); return reportOf(other, out).verdict === "pass" || progress(other, out) > progress(robot, trip) + 0.2 || (robot.kind !== "arm" && out.tipped === null && out.went > 3 * trip.went + 0.1); };
   const low = flatOnes(robot);
   if (again && report.verdict === "fail" && low.length && helps(freshOnes(robot))) {
     // With more than one, a full one in place of each shows which it was. If none of them helps alone, the emptiest is named.

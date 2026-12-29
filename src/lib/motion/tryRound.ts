@@ -20,14 +20,16 @@ export function roundTurner(d: RoundDesign): Turner {
     for (let k = 0; k < 12; k += 1) { const next = torque / (phases * e * Math.max(0.05, facts.full(amps))); if (Math.abs(next - amps) < 1e-4 * next) break; amps = Math.min(1e6, (amps + next) / 2); }
     return amps;
   };
+  const brush = facts.m === 1 ? facts.drop : 0;
   const run: Turner["run"] = (torque, omega, hot) => {
     const magnet = OUT + 0.5 * (hot - OUT);
     const e = facts.e * fade(magnet);
     const ohms = facts.r * hotter(hot);
     const drag = facts.drag(omega);
     const amps = ampsFor(torque + drag, e);
-    const copper = phases * amps ** 2 * ohms;
-    return { amps, volts: amps * ohms + e * facts.full(amps) * omega, has, copper, takes: copper + (torque + drag) * omega + (facts.m === 1 ? facts.drop * amps : 0) };
+    // What is lost in the brushes warms the part that turns as well.
+    const copper = phases * amps ** 2 * ohms + brush * amps;
+    return { amps, volts: amps * ohms + e * facts.full(amps) * omega, has, copper, takes: copper + (torque + drag) * omega };
   };
   const most = (omega: number) => {
     const free = has - facts.e * omega;
@@ -56,11 +58,11 @@ export function roundTurner(d: RoundDesign): Turner {
       const amps = (ohms: number) => (d.limit > 0 ? Math.min(d.limit, has / ohms) : has / ohms);
       const first = amps(facts.r);
       const hot = facts.r * hotter(STANDS);
-      const safe = Math.sqrt((room * 0.7) / (phases * hot));
+      const safe = (Math.sqrt(brush ** 2 + 4 * phases * hot * room * 0.7) - brush) / (2 * phases * hot);
       const step = 10 ** (Math.floor(Math.log10(safe)) - 1);
       return {
-        amps: first, torque: phases * facts.e * facts.full(first) * first, takes: phases * first ** 2 * facts.r + (facts.m === 1 ? facts.drop * first : 0), hot: phases * amps(hot) ** 2 * hot,
-        warm: warmBoth(coil, body, (now) => { const ohms = facts.r * hotter(now); return [phases * amps(ohms) ** 2 * ohms, 0]; }, FOR_GOOD, STANDS), safe: Number((Math.floor(safe / step) * step).toPrecision(2)),
+        amps: first, torque: phases * facts.e * facts.full(first) * first, takes: phases * first ** 2 * facts.r + brush * first, hot: phases * amps(hot) ** 2 * hot + brush * amps(hot),
+        warm: warmBoth(coil, body, (now) => { const ohms = facts.r * hotter(now); return [phases * amps(ohms) ** 2 * ohms + brush * amps(ohms), 0]; }, FOR_GOOD, STANDS), safe: Number((Math.floor(safe / step) * step).toPrecision(2)),
       };
     },
     flies: facts.flies, inertia: facts.inertia, magnets: { hot: grade.hot, at: (warmth) => (d.drive === "brushed" ? OUT + 0.4 * (warmth.body - OUT) : OUT + 0.7 * (warmth.body - OUT)) },

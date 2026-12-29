@@ -78,7 +78,7 @@ export default function MotionTests({ design, test, onTest, report, current, cha
                       <p className="build-hint">{t("motion.test.better.checked")}</p>
                       <ul>{changes.map((change) => (
                         <li key={change.id}>
-                          <div><strong>{say(change.text)}</strong>{change.many && <ul className="build-notes">{differs(design, change.design, t as (key: string) => string, words).map((step) => <li key={step}>{step}</li>)}</ul>}<span className="build-hint">{told(change)}</span></div>
+                          <div><strong>{say(change.text)}</strong>{((steps) => (change.many || steps.length > 1) && <ul className="build-notes">{steps.map((step) => <li key={step}>{step}</li>)}</ul>)(differs(design, change.design, t as (key: string) => string, words))}<span className="build-hint">{told(change)}</span></div>
                           <button type="button" className="button button-primary" aria-label={`${t("motion.test.better.do")}: ${say(change.text)}`} onClick={() => onChange(change.design)}>{t("motion.test.better.do")}</button>
                         </li>
                       ))}</ul>

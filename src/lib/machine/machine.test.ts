@@ -316,11 +316,31 @@ describe("what a second look found", () => {
       const work = { ...machine.work, torque: machine.work.torque * by, force: machine.work.force * by, kg: machine.work.kg * by };
       for (const change of better({ ...machine, work, flow: { ...machine.flow, load: machine.flow.load * by, reach: machine.flow.reach * by } }, test)) {
         expect(cleanMachine(change.machine), `${item.id} ${test} ${change.id}`).toEqual(change.machine);
-        const steps = (change.steps ?? []).map((step) => step.key + JSON.stringify(step.vars?.name ?? ""));
-        expect(new Set(steps).size).toBe(steps.length);
+        const steps = (change.steps ?? []).map((step) => step.key + JSON.stringify([step.vars?.name, step.vars?.what]));
+        expect(new Set(steps).size, steps.join(" ")).toBe(steps.length);
         [change.text, ...(change.steps ?? [])].forEach(check);
       }
     }
+  });
+  it("tells every size that changes along with the one it names, and the number of teeth in the end", () => {
+    let told = 0;
+    for (const item of EXAMPLES) for (const by of [1, 2, 4, 8]) {
+      const from = exampleOf(item, "x");
+      const machine = { ...from, work: { ...from.work, torque: from.work.torque * by, force: from.work.force * by, kg: from.work.kg * by }, flow: { ...from.flow, hole: from.flow.hole / by, long: from.flow.long * by } };
+      for (const change of better(machine, "job")) {
+        const said = JSON.stringify([change.text, ...(change.steps ?? [])]);
+        for (const link of change.machine.links) {
+          const was = machine.links.find((old) => old.id === link.id);
+          if (!was) continue;
+          for (const [key, value] of Object.entries(link)) if (typeof value === "number" && key !== "centre" && value !== (was as unknown as Record<string, unknown>)[key]) {
+            told += 1;
+            expect(said.includes(`${value}`) || said.includes(`${value * 1000}`), `${item.id} ${change.id} ${key} ${value} ${said}`).toBe(true);
+          }
+        }
+        if (machine.kind === "flows" && change.machine.flow.valve !== machine.flow.valve) { told += 1; expect(said, `${item.id} ${change.id}`).toContain(`${change.machine.flow.valve}`); }
+      }
+    }
+    expect(told).toBeGreaterThan(20);
   });
   it("tells exactly what is different on the machine it tried", () => {
     for (const [kind, own] of [["chain", { type: "c25", centre: 200 }], ["belt", { type: "gt2", width: 6, centre: 120 }], ["gears", { module: 1, width: 8, of: "pla" }]] as const) for (const z2 of [20, 40]) for (const rpm of [100, 320]) for (const torque of [0.5, 5]) {

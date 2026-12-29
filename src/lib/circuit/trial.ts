@@ -134,6 +134,41 @@ export function runTrial(circuit: Circuit, set: [Input, boolean][], seconds = 1.
   return { speeding, set, parts, breaks: [...sim.breaks], drawn, finished, reached: sim.t, stuck, changing, boards };
 }
 
+/**
+ * A program that works for two seconds and then rests for ten has not been seen resting in a short look, so it seems to get far too hot.
+ * This follows one whole round of its loop() for those parts and puts right where their temperature is heading.
+ */
+export function followRest(circuit: Circuit, runs: Trial[], end: number): void {
+  const tooHot = (run: Trial) => Math.max(0, ...[...run.parts.values()].map((seen) => (seen.hot - ROOM_C) / (seen.hotMax - ROOM_C)));
+  const slow = runs.filter((run) => run.finished && run.boards.size > 0 && tooHot(run) > 0.8 && [...run.boards.values()].every(({ use }) => !use.ended && use.loops < 6)).sort((a, b) => tooHot(b) - tooHot(a)).slice(0, 2);
+  for (const run of slow) {
+    const brains = brainsFor(circuit);
+    const early = run.set.map(([input, on]): [Input, boolean] => [input, on && there(input)]);
+    const sim = new Sim(withInputs(circuit, early), 0.05, brains);
+    const round = () => Math.min(...[...brains.values()].map((brain) => brain.use.loops));
+    let from: { t: number; loops: number } | null = null;
+    let whole = false;
+    let first: Map<string, number> | null = null;
+    try {
+      while (!whole && Date.now() < end && !sim.breaks.length) {
+        if (!sim.run(sim.t + 0.05, 200000, undefined, end)) break;
+        if (sim.t > PRESS_AT && sim.t < PRESS_AT + 0.06) sim.update(withInputs(circuit, run.set));
+        if (!from) { if (round() > 0) { from = { t: sim.t, loops: round() }; sim.measure(); } }
+        else {
+          whole = round() > from.loops && sim.t - from.t > 1;
+          if (!first && sim.t - from.t > 0.5) first = new Map(sim.ids.map((id) => [id, sim.finalTemp(id)?.temp ?? 0]));
+        }
+      }
+    } catch (error) {
+      if (!(error instanceof Unsettled)) throw error;
+      continue;
+    }
+    if (!from || sim.breaks.length) continue;
+    // Cut short, this only holds for what worked first and rests now: it will rest longer still.
+    for (const [id, seen] of run.parts) { const now = sim.finalTemp(id); if (now && now.temp < seen.hot && (whole || now.temp < 0.9 * (first?.get(id) ?? 0))) seen.hot = now.temp; }
+  }
+}
+
 function keep(sim: Sim, parts: Map<string, Seen>, heat = true) {
   const busy = sim.ids.some((id) => sim.state(id)?.read.speeding === 1);
   for (const [id, seen] of parts) {

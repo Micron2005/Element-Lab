@@ -103,7 +103,7 @@ export function tryTurner(turner: Turner, { job }: Pick<Design, "job">, test: Te
     return {
       ...base, need: null, findings,
       verdict: broken ? "fail" : !knows ? "unknown" : shaky ? "warn" : "pass",
-      headline: over > 1.5 && !(knows && burns && warm.until! < 1) ? m("head.jamTeeth") : !knows ? m("head.jamUnknown") : burns ? m("head.jamBurns", { time: time(warm.until!) }) : m("head.jamHolds"),
+      headline: over > 1.5 && !(knows && burns && warm.until! < 1) ? m("head.jamTeeth") : !knows ? m("head.jamUnknown") : burns ? m("head.jamBurns", { time: time(warm.until!) }) : findings.some((item) => item.id === "heat" && item.level === "warn") ? m("head.close", { why: m("why.heat") }) : m("head.jamHolds"),
       numbers: [row("holding", jam.torque, "N·m"), row("amps", jam.amps, "A"), row("takes", jam.takes, "W"), ...(burns || !knows ? [] : [row("hour", warm.at, "°C")])],
     };
   }

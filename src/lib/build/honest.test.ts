@@ -266,4 +266,14 @@ describe("what gives way first", () => {
       expect(testSpray(design, resolveDesign(design)).notes[0].key).toBe(whole ? "build.spray.note.reach" : "build.spray.note.air");
     }
   });
+  it("never offers a change to a sprayer that cannot be made", () => {
+    let seen = 0;
+    for (const fluid of ["plain:water", "plain:oil", "plain:glycerine"]) for (const mode of ["now", "wanted", "best"] as const) for (const distanceM of [0.5, 3, 12]) for (const strandMm of [0.3, 2]) {
+      const design = bottle((item) => Object.assign(item.tests.spray, { fluid, mode, distanceM, strandMm }));
+      const failing = (item: Design) => runTest(item, "make").findings.filter((entry) => entry.level === "fail").length;
+      const before = failing(design);
+      for (const fix of suggestFixes(design, "spray", runTest(design, "spray"))) { seen += 1; expect(failing(fix.design), `${fluid} ${mode} ${distanceM} ${strandMm} ${fix.id}`).toBeLessThanOrEqual(before); }
+    }
+    expect(seen).toBeGreaterThan(0);
+  });
 });

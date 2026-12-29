@@ -31,7 +31,7 @@ export interface Mover {
   off: number;
   heatOff?: number;
   size: Report["numbers"];
-  extra: (stroke: Stroke, job: Design["job"]) => Finding[];
+  extra: (stroke: Stroke, job: Design["job"], /** Seconds it takes to get there. */ spent: number) => Finding[];
   uses?: (stroke: Stroke, job: Design["job"]) => Report["numbers"];
   notes: Msg[];
 }
@@ -62,11 +62,11 @@ export function tryMover(mover: Mover, { job }: Pick<Design, "job">, test: Test)
     const findings: Finding[] = [{ id: "heat", level: level(used, heatOff), used, text: burns ? m("find.jamBurns", { time: time(warm.until!), most: a(heat.stands, "°C") }) : m("find.jamHolds", { at: a(warm.at, "°C"), most: a(heat.stands, "°C") }) }];
     if (stuck <= 0) findings.push({ id: "force", level: "warn", text: m("find.noPull") });
     if (burns && mover.safe) findings.push({ id: "limit", level: "warn", text: m("find.jamLimit", { n: a(mover.safe, "A") }) });
-    return { ...base, need: null, findings, numbers: [...numbers, ...(burns ? [] : [row("hour", warm.at, "°C")])], verdict: findings[0].level === "fail" ? "fail" : findings[0].level === "warn" ? "warn" : "pass", headline: burns ? m("head.jamBurns", { time: time(warm.until!) }) : m("head.jamHolds") };
+    return { ...base, need: null, findings, numbers: [...numbers, ...(burns ? [] : [row("hour", warm.at, "°C")])], verdict: findings[0].level === "fail" ? "fail" : findings[0].level === "warn" ? "warn" : "pass", headline: burns ? m("head.jamBurns", { time: time(warm.until!) }) : findings[0].level === "warn" ? m("head.close", { why: m("why.heat") }) : m("head.jamHolds") };
   }
   if (test === "most") {
     const free = mover.go({ load: 0, mass: 0, way: far }).there;
-    const findings = mover.extra({ load: Math.max(0, mover.force(0)), mass: 0, way: far }, job).map((item): Finding => (item.level === "fail" ? { ...item, level: "warn" } : item));
+    const findings = mover.extra({ load: Math.max(0, mover.force(0)), mass: 0, way: far }, job, free ?? job.within).map((item): Finding => (item.level === "fail" ? { ...item, level: "warn" } : item));
     const always = heat ? heat.run(1, 0, 3600 * 10) : null;
     return {
       ...base, need: null, findings, verdict: findings.some((item) => item.level !== "ok") ? "warn" : "pass",
@@ -115,7 +115,7 @@ export function tryMover(mover: Mover, { job }: Pick<Design, "job">, test: Test)
     }
   }
   if (mover.locks !== undefined && job.keep > 0 && stroke.load > 0 && !holds) { const used = stroke.load / Math.max(1e-12, mover.locks); findings.push({ id: "locks", used, level: level(used, 0.1), text: m(used > 1 ? "find.locksNo" : "find.locks", { n: a(mover.locks, unit) }) }); }
-  findings.push(...mover.extra(stroke, job));
+  findings.push(...mover.extra(stroke, job, spent));
   const average = electric ? electric.takes * moving + electric.holds * kept : 0;
   return {
     ...base, findings, need: { rpm: mover.fromStart ? last : Math.min(far, stroke.way), torque: stroke.load }, ...sumUp(findings),

@@ -12,7 +12,7 @@ import { cleanRobot, emptyJoint, emptyRobot, emptyThing, emptyWheel, oval, withC
 import { Drive, pressOn } from "./drive";
 import { EXAMPLES, exampleOf } from "./examples";
 import { sensorsOf } from "./parts";
-import { missing, progress, reportOf } from "./report";
+import { missing, progress, ranOf, reportOf } from "./report";
 import { trip } from "./sim";
 import { fromFile, toFile } from "./store";
 import type { Robot } from "./types";
@@ -86,6 +86,20 @@ describe("robots that fail say why, and a change that is offered helps", () => {
     const { report } = run({ ...robot, load: 400 });
     expect([report.headline.key, report.where]).toEqual(["robot.fail.weak", "body"]);
     expect(report.findings.some((item) => item.text.key === "robot.find.loadOver")).toBe(true);
+  }, 60_000);
+  it("a place the arm cannot reach is the body's fault, and a longer piece is offered", async () => {
+    const arm = await load(exampleOf("arm", "arm"));
+    const short = { ...arm, joints: arm.joints.map((joint) => ({ ...joint, long: joint.long * 0.6 })) };
+    const { report } = run(short);
+    expect([report.headline.key, report.where]).toEqual(["robot.fail.reach", "body"]);
+    expect(report.findings.some((item) => item.text.key === "robot.find.reach")).toBe(true);
+    expect(ideas(short, report).some((idea) => idea.text.key === "robot.idea.long")).toBe(true);
+  }, 60_000);
+  it("a flat battery is found even when both motors are the wrong way round too", async () => {
+    const robot = await ramp((now) => ({ ...now, world: { ...now.world, start: { ...now.world.start, x: 1 }, things: [] }, wheels: now.wheels.map((wheel) => ({ ...wheel, flip: Boolean(wheel.motor) })), circuit: { ...now.circuit!, parts: now.circuit!.parts.map((part) => (part.values?.charge !== undefined ? { ...part, values: { ...part.values, charge: 5 } } : part)) } }));
+    const { report } = ranOf(robot, trip(robot), trip);
+    expect(report.verdict).toBe("fail");
+    expect(report.where).not.toBe("code");
   }, 60_000);
   it("knows what is missing before it starts", () => {
     const robot = exampleOf("ramp", "ramp");

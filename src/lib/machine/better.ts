@@ -1,5 +1,6 @@
 import { cleanMachine } from "./doc";
 import { flowTrouble, flowIdeas } from "./flow";
+import { choiceOf, labelOf } from "./labels";
 import { ENDS, holdsStill } from "./links";
 import { BEARING, BEARING_IDS, BELT, CHAIN, STOCK } from "./stock";
 import { giveOf, nameOf, through, trouble, turnsOf, wattsOf } from "./train";
@@ -40,7 +41,7 @@ function linkIdeas(machine: Machine, at: number): Idea[] {
       if (!link.oiled) put("oil", "oil", {}, { oiled: true });
       for (const by of [1.5, 2]) put(`wide${by}`, "width", { to: mm(round(link.width * by)) }, { width: round(link.width * by) });
       { const size = nextOf(MODULES, link.module); if (size) put("module", "module", { to: mm(size) }, { module: size, dia: round((link.dia * size) / link.module) }); }
-      if (link.starts < 4 && link.z2 <= 100) put("starts", "starts", { n: link.starts * 2 }, { starts: link.starts * 2, z2: link.z2 * 2 });
+      if (link.starts < 4 && link.z2 <= 100) put("starts", "starts", { n: link.starts * 2, z: link.z2 * 2 }, { starts: link.starts * 2, z2: link.z2 * 2 });
       stock(link.of, ["pom", "brass", "steel"]);
       break;
     case "belt": {
@@ -186,6 +187,27 @@ function moved(from: Machine, { text, machine, link }: Idea): Msg[] | undefined 
   if (centre === undefined || centre === centreOf(from, link) || text.key === "machine.change.apart") return undefined;
   return [{ key: "machine.change.apart", vars: { name: nameOf(machine, machine.links.findIndex((item) => item.id === link)), to: mm(centre) } }];
 }
+/** Sizes that change along with the one the words name, such as the second wheel or the rod of a crank. */
+function along(from: Machine, to: Machine, texts: Msg[]): Msg[] {
+  const named = new Set(texts.flatMap(({ vars }) => Object.values(vars ?? {}).map((value) => (typeof value === "object" && "n" in value ? value.n : typeof value === "object" ? value.key.split(".").at(-1) : value))));
+  const out: Msg[] = [];
+  const word = (label: (value: string) => string, value: unknown): Msg | string | number => (typeof value === "boolean" ? { key: value ? "ui.yes" : "ui.no" } : typeof value === "string" ? (value in BEARING && value !== "none" && value !== "plain" ? value : { key: label(value) }) : (value as number));
+  const compare = (was: object, now: object, label: (key: string) => string, choice: (key: string, value: string) => string, name?: Msg) => {
+    for (const [key, value] of Object.entries(now)) {
+      const before = (was as Record<string, unknown>)[key];
+      if (key === "id" || key === "kind" || key === "centre" || value === before || (typeof value === "object") || before === undefined) continue;
+      if (named.has(value) || (typeof value === "number" && named.has(value * 1000)) || typeof value === "boolean") continue;
+      out.push({ key: name ? "machine.change.alsoOf" : "machine.change.also", vars: { ...(name ? { name } : {}), what: { key: label(key) }, from: word((one) => choice(key, one), before), to: word((one) => choice(key, one), value) } });
+    }
+  };
+  for (const now of to.links) {
+    const was = from.links.find((item) => item.id === now.id);
+    if (was && was.kind === now.kind) compare(was, now, (key) => labelOf(now.kind, key).label, (key, value) => choiceOf(now.kind, key, value), nameOf(to, to.links.indexOf(now)));
+  }
+  if (from.source.kind === to.source.kind) compare(from.source, to.source, (key) => `machine.s.${key}`, (_, value) => value);
+  if (to.kind === "flows") compare(from.flow, to.flow, (key) => `machine.flow.f.${key}`, (_, value) => value);
+  return out;
+}
 /** Several changes, told as what has to be different in the end: one of them may have changed what another one set. */
 function told(from: Machine, to: Machine, taken: Idea[]): Msg[] {
   const TEETH = ["machine.change.ratio", "machine.change.wheels", "machine.change.teeth"];
@@ -224,7 +246,7 @@ export function better(machine: Machine, test: MachineTest): Better[] {
     const sort = `${idea.text.key}${JSON.stringify(idea.text.vars?.name ?? "")}`;
     if (seen.has(sort)) continue;
     seen.add(sort);
-    out.push({ id: idea.id, text: idea.text, steps: moved(machine, idea), machine: idea.machine, before: start.worst, after: now.worst, passes: now.passes });
+    out.push({ id: idea.id, text: idea.text, ...((steps) => (steps.length ? { steps } : {}))([...(moved(machine, idea) ?? []), ...along(machine, idea.machine, [idea.text])]), machine: idea.machine, before: start.worst, after: now.worst, passes: now.passes });
     if (out.length >= 4) break;
   }
   if (!out.some((item) => item.passes) && !start.passes) {
@@ -235,10 +257,11 @@ export function better(machine: Machine, test: MachineTest): Better[] {
     for (let k = 0; k < 10 && !score.passes; k += 1) {
       const next = ideas(now).filter((idea) => idea.text.key !== "machine.change.balls" || machine.work.kind !== "lift").map((idea) => ({ idea, at: judge(idea.machine) })).reduce<{ idea: Idea; at: ReturnType<Judge> } | null>((best, item) => (!best || item.at.score < best.at.score ? item : best), null);
       if (!next || next.at.score >= score.score * 0.995) break;
-      taken.set(`${next.idea.link ?? ""}${next.idea.text.key}`, next.idea);
+      taken.set(`${next.idea.link ?? (next.idea.machine.links.length > now.links.length ? next.idea.id : "")}${next.idea.text.key}`, next.idea);
       [now, score] = [next.idea.machine, next.at];
     }
-    const steps = told(machine, now, [...taken.values()]);
+    const said = told(machine, now, [...taken.values()]);
+    const steps = [...said, ...along(machine, now, said)];
     if (steps.length > 1) out.unshift({ id: "all", text: { key: score.passes ? "machine.change.all" : "machine.change.some", vars: { n: steps.length } }, steps, machine: now, before: start.worst, after: score.worst, passes: score.passes });
   }
   return out;

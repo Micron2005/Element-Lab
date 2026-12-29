@@ -292,25 +292,25 @@ J14 [x] MED check.ts:112 contact on gate net cancels guards (USB/battery sharing
 J15 [x] MED fix.ts:176 555 RESET loose -> offers minus, should be plus
 J16 [x] MED check.ts:75 comparator open-collector into base needs pull-up, not OUT-to-plus
 J17 [x] MED check.ts:117 coilSplit for TB6612/driver channels, not only steppers
-J18 [ ] MED BJT H-bridge: four diodes to the supply, not one across the motor
+J18 [x] MED BJT H-bridge: four diodes to the supply, not one across the motor
 J19 [x] MED check.ts:138 Uno relay without diode must fail for the transistor; relay COM taken as the switch
 J20 [ ] LOW knob fix bypasses knob; no fix for common overloads; Uno->PMOS needs NPN; gateLow false warn; soft-latch OFF; reg5 GND loose burn unknown; keypad slow
 ## L = motors/machines/robots/build round 4 (scripts r4/B)
-L1 [ ] HIGH circuit/fromMotion.ts:462 bridge driver bench limited to 1.5*steady -> 8/10 passing own brushed designs fail in Circuits; use ~3x up to 60 A as the ESC branch does
-L2 [ ] HIGH robot/report.ts:146 arm place out of reach blamed on code; add reach check (sum of pieces + near, and least reach), blame body, offer a longer piece (robot/better.ts "short")
-L3 [ ] MED motion/tryRound.ts:49 heat/lasting leave out brush drop*amps (12/88 hand-overs fail); add to heat, lasting, jam and sizing
-L4 [ ] MED motion/library.ts:31 EM57 and the two 6374 have no grams -> car motor suggested for FA-130; bought.ts:96 cools takes 100 g; unknown weight -> family's usual
-L5 [ ] MED motion/better.ts:203,219,233 ideas with verdict unknown offered as "closer"
-L6 [ ] MED motion/bought.ts screw (224) no volts check; servo (219) and spinning (148) warn without used -> 100 V passes; never suggest above rated volts
-L7 [ ] MED motion/bought.ts:257 solenoid uses job.within+keep -> more time fails; use real time to get there + keep
-L8 [ ] MED circuit/fromMotion.ts:159 bought solenoid far/farN ignore shorter travel
-L9 [ ] MED circuit/fromMotion.ts:400 rest capped at 10 s, ignores job.often -> bought screws overheat in Circuits
-L10 [ ] MED build/fix.ts:189,192 spray fixes not wrapped in makes() -> 0.21 mm hole, 341 mm printed body
-L11 [ ] MED machine/better.ts:43,238 worm "twice the teeth" is 4x; tell the final tooth number
-L12 [ ] MED machine/better.ts:238 two gear pairs share one Map key; use idea.id for link-less ideas
-L13 [ ] MED robot/better.ts:39,49 heavy should also match "crawl" so gearing is offered
-L14 [ ] LOW suggestions change a second value silently (machine 71,109, hose valve, cylinder flow, worm width; motion stepper/swing/teeth/coil/engine) - show differs whenever >1 value changes
-L15 [ ] LOW motion/better.ts:52 suggestMotor 4.3-5.8 s for a 928 kg drive
-L16 [ ] LOW PA-01 everyday job opens "too close to call"; TMR-060 jam warn vs "can stay jammed" headline
-L17 [ ] LOW robot/report.ts ranOf: flat battery + both motors backwards blamed on code; accept battery when it goes much further
-L18 [ ] LOW motor->Build housing always printed: use cut above printer size; round shaft detail up to 0.5
+L1 [x] HIGH circuit/fromMotion.ts:462 bridge driver bench limited to 1.5*steady -> 8/10 passing own brushed designs fail in Circuits; use ~3x up to 60 A as the ESC branch does
+L2 [x] HIGH robot/report.ts:146 arm place out of reach blamed on code; add reach check (sum of pieces + near, and least reach), blame body, offer a longer piece (robot/better.ts "short")
+L3 [x] MED motion/tryRound.ts:49 heat/lasting leave out brush drop*amps (12/88 hand-overs fail); add to heat, lasting, jam and sizing
+L4 [x] MED motion/library.ts:31 EM57 and the two 6374 have no grams -> car motor suggested for FA-130; bought.ts:96 cools takes 100 g; unknown weight -> family's usual
+L5 [x] MED motion/better.ts:203,219,233 ideas with verdict unknown offered as "closer"
+L6 [x] MED motion/bought.ts screw (224) no volts check; servo (219) and spinning (148) warn without used -> 100 V passes; never suggest above rated volts
+L7 [x] MED motion/bought.ts:257 solenoid uses job.within+keep -> more time fails; use real time to get there + keep
+L8 [x] MED circuit/fromMotion.ts:159 bought solenoid far/farN ignore shorter travel
+L9 [x] MED circuit/fromMotion.ts:400 rest capped at 10 s, ignores job.often -> bought screws overheat in Circuits
+L10 [x] MED build/fix.ts:189,192 spray fixes not wrapped in makes() -> 0.21 mm hole, 341 mm printed body
+L11 [x] MED machine/better.ts:43,238 worm "twice the teeth" is 4x; tell the final tooth number
+L12 [x] MED machine/better.ts:238 two gear pairs share one Map key; use idea.id for link-less ideas
+L13 [x] MED robot/better.ts:39,49 heavy should also match "crawl" so gearing is offered
+L14 [x] LOW suggestions change a second value silently (machine 71,109, hose valve, cylinder flow, worm width; motion stepper/swing/teeth/coil/engine) - show differs whenever >1 value changes
+L15 [x] LOW motion/better.ts:52 suggestMotor 4.3-5.8 s for a 928 kg drive
+L16 [x] LOW PA-01 everyday job opens "too close to call"; TMR-060 jam warn vs "can stay jammed" headline
+L17 [x] LOW robot/report.ts ranOf: flat battery + both motors backwards blamed on code; accept battery when it goes much further
+L18 [x] LOW motor->Build housing always printed: use cut above printer size; round shaft detail up to 0.5

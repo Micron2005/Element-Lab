@@ -175,6 +175,9 @@ export function suggestFixes(design: Design, test: TestId, report: TestReport): 
     return out;
   }
 
+  const wrong = failures(runTest(design, "make"));
+  // A change that leaves something that cannot be made is no help.
+  const makes = (next: Design) => (failures(runTest(next, "make")) <= wrong ? passes(next) : null);
   if (test === "spray") {
     const spray = report as SprayReport;
     if (spray.suggest) {
@@ -186,10 +189,10 @@ export function suggestFixes(design: Design, test: TestId, report: TestReport): 
         if (spray.stopper === "pressure") {
           const wall = runTest(next, "pressure");
           const strong = wall.verdict === "fail" ? strengthen(next, "pressure", wall) : next;
-          if (strong) offer("spray-walls", msg("build.fix.label.stronger"), passes(strong), [...describe(design, strong), msg("build.fix.bar", { bar })]);
+          if (strong) offer("spray-walls", msg("build.fix.label.stronger"), makes(strong), [...describe(design, strong), msg("build.fix.bar", { bar })]);
         } else if (settled(report)) {
           const same = Math.abs(sizeOf(design, vesselNozzle.steps[0].id, "hole") - spray.suggest.hole) < 0.005 && Math.abs(design.tests.pressure.bar - bar) < 0.01;
-          if (!same) offer("spray-use", msg("build.fix.label.use"), passes(next), [...describe(design, next), msg("build.fix.bar", { bar })]);
+          if (!same) offer("spray-use", msg("build.fix.label.use"), makes(next), [...describe(design, next), msg("build.fix.bar", { bar })]);
         }
       }
       return out;
@@ -198,7 +201,7 @@ export function suggestFixes(design: Design, test: TestId, report: TestReport): 
     const walls = runTest(design, "pressure");
     if (walls.verdict === "fail") {
       const strong = strengthen(design, "pressure", walls);
-      if (strong) offer("stronger", msg("build.fix.label.stronger"), passes(strong));
+      if (strong) offer("stronger", msg("build.fix.label.stronger"), makes(strong));
       const safe = safePressure(design, walls);
       if (safe) offer("lower", msg("build.fix.label.lower", { bar: safe.tests.pressure.bar }), passes(safe), [msg("build.fix.bar", { bar: safe.tests.pressure.bar })]);
     }
@@ -243,9 +246,6 @@ export function suggestFixes(design: Design, test: TestId, report: TestReport): 
   }
   if (report.verdict !== "fail") return out;
 
-  const wrong = failures(runTest(design, "make"));
-  // A stronger way of making it that cannot be done is no help.
-  const makes = (next: Design) => (failures(runTest(next, "make")) <= wrong ? passes(next) : null);
   const strong = strengthen(design, test, report);
   if (strong) offer("stronger", msg("build.fix.label.stronger"), makes(strong));
   const culprit = report.findings.find((finding) => finding.level === "fail")?.part;

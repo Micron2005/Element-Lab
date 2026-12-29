@@ -5,6 +5,7 @@ import type { Piece } from "../motion/mesh";
 import { peakOf } from "../motion/tryEngine";
 import type { Design as Motion } from "../motion/types";
 import { newDesign, newPart, newStep, tidy } from "./doc";
+import { PRINTER } from "./making";
 import { NAME_PATTERN } from "./expr";
 import type { Design, Part, Step } from "./types";
 
@@ -61,7 +62,7 @@ export function buildFrom(motion: Motion, say: Say): Design | NotBuilt {
 
   const rods = look.pieces.filter((piece) => RODS.includes(piece.id));
   const rod = rods.length ? boxOf(rods) : null;
-  const wide = rod ? Math.min(rod[1][0] - rod[0][0], 0.6 * Math.min(a, b)) : 0;
+  const wide = rod ? Math.max(0.5, Math.min(rod[1][0] - rod[0][0], 0.6 * Math.min(a, b))) : 0;
   // It has to come out through the lid.
   const above = rod ? Math.max(rod[1][2] - high[2], 2 * thick + lip + 2 * air + Math.max(3, wide)) : 0;
   const body = newPart(say("build.motor.body"), square ? newStep("bar", "mm", { length: size(a), width: size(b), height: size(tall) }) : newStep("ring", "mm", { outside: size(across), inside: size(wide * 1.01 + 0.1), height: size(tall) }), { ...steel, at });
@@ -76,12 +77,15 @@ export function buildFrom(motion: Motion, say: Say): Design | NotBuilt {
 
   // The housing: a floor under it, room around it, and a lid that the shaft comes through.
   const room = `${wall} + 2*${gap} + ${size(tall + lip)}`;
+  // Past what a printer has room for, it is cut from metal.
+  const huge = [a, b].some((n) => n + 2 * (air + thick) > Math.min(PRINTER[0], PRINTER[1])) || thick + 2 * air + tall + lip > PRINTER[2];
+  const made: Partial<Part> = huge ? { material: "aluminium", making: "cut" } : { material: "petg" };
   const [outA, outB] = [a, b].map((n) => `${size(n)} + 2*${gap} + 2*${wall}`);
-  const housing = newPart(say("build.motor.housing"), square ? newStep("box", "mm", { length: outA, width: outB, height: room, wall, floor: wall }) : newStep("tube", "mm", { outside: outA, wall, length: room, floor: wall }), { material: "petg" });
+  const housing = newPart(say("build.motor.housing"), square ? newStep("box", "mm", { length: outA, width: outB, height: room, wall, floor: wall }) : newStep("tube", "mm", { outside: outA, wall, length: room, floor: wall }), made);
   // A way out for its wires, low in the side.
   const cable = round1(Math.min(8, Math.max(1, across * 0.12), 0.5 * tall));
   housing.steps.push({ ...newStep("hole", "mm", { across: size(cable), depth: `4*${wall} + ${gap}` }, { along: "x" }), at: [`${size(a / 2)} + ${gap} + ${wall}/2`, "0", `${wall} + ${gap} + ${size(cable / 2)}`] });
-  const lid = newPart(say("build.motor.lid"), square ? newStep("lid", "mm", { length: outA, width: outB, thick: wall, lip: size(lip), inset: `${wall} + 0.1` }) : newStep("cap", "mm", { fits: `${size(a)} + 2*${gap} - 0.2`, flange: outA, thick: wall, plug: size(lip), wall }), { material: "petg", seat: { on: housing.id, end: "top" } });
+  const lid = newPart(say("build.motor.lid"), square ? newStep("lid", "mm", { length: outA, width: outB, thick: wall, lip: size(lip), inset: `${wall} + 0.1` }) : newStep("cap", "mm", { fits: `${size(a)} + 2*${gap} - 0.2`, flange: outA, thick: wall, plug: size(lip), wall }), { ...made, seat: { on: housing.id, end: "top" } });
   if (wide) lid.steps.push({ ...newStep("hole", "mm", { across: `${size(wide)} + 2*${gap}`, depth: `4*${wall} + ${size(4 * lip)}` }), at: [size(x), size(y), "0"] });
   design.parts.push(housing, lid);
   design.joins = [{ id: `${lid.id}-${housing.id}`, a: housing.id, b: lid.id, kind: square ? "push-fit" : "screwed", glue: "epoxy" }];

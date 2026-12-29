@@ -5,7 +5,7 @@ import { factsOf, coilStands, phaseVolts, turnsOnLayer } from "../motion/motor";
 import { roundFacts } from "../motion/round";
 import { WARM, stepSheet, type StepSheet } from "../motion/step";
 import { pullFacts, swingFacts } from "../motion/pull";
-import { inner, itemOf, spinSheet, stepHenry, stepInner } from "../motion/bought";
+import { boughtMover, gramsBySize, inner, itemOf, spinSheet, stepHenry, stepInner } from "../motion/bought";
 import { LIBRARY } from "../motion/library";
 import { type Store, warmBoth } from "../motion/heat";
 import type { Design } from "../motion/types";
@@ -82,8 +82,9 @@ function convert(design: Design): Given | Extract<Joined, { why: string }> {
       const base = { maxVolts: d.volts, ohms: facts.ohms, amps, maxAmps: 0, ...warmth(facts.coil, facts.body, 140) };
       const moving = (facts.movingKg + job.moveKg) * 1000;
       if (d.works === "hold") return { behaviour: "holds", n: { ...base, henry: facts.linked(job.apart, amps) / amps, farN: facts.force(job.apart, amps), load: job.force } };
+      const far = Math.min(d.stroke, job.travel);
       if (d.works === "voice") return { behaviour: "voice", n: { ...base, henry: facts.ohms * 2e-4, each: facts.force(0, amps) / amps, far: d.stroke, spring: d.spring, moving, load: job.force } };
-      return { behaviour: "slides", n: { ...base, henry: facts.linked(d.stroke, amps) / amps, far: d.stroke, farN: facts.force(d.stroke, amps), midN: facts.force(d.stroke / 2, amps), nearN: facts.force(0, amps), spring: d.spring, moving, load: job.force } };
+      return { behaviour: "slides", n: { ...base, henry: facts.linked(far, amps) / amps, far, farN: facts.force(far, amps), midN: facts.force(far / 2, amps), nearN: facts.force(0, amps), spring: d.spring, moving, load: job.force } };
     }
     case "swing": {
       const d = design.swing;
@@ -110,7 +111,8 @@ function lasting(watts: number, duty: number, grams: number) {
   return warmth({ heat: kg * 0.2 * 385, loses: out * 4 }, { heat: kg * 0.75 * 460, loses: (out * 4) / 3 }, 130);
 }
 function bought(design: Design): ReturnType<typeof convert> {
-  const { family, n, supply } = design.bought;
+  const { family, supply } = design.bought;
+  const n: Record<string, number> = { ...design.bought.n, grams: gramsBySize(design.bought) };
   const { job } = design;
   const spun = (sheet: ReturnType<typeof spinSheet>, own: number) => ({ rub: sheet.rub, inertia: own * KG, ...against(design, own), ...warmth(sheet.coil, sheet.body, sheet.stands, job.minutes) });
   switch (family) {
@@ -155,8 +157,12 @@ function bought(design: Design): ReturnType<typeof convert> {
       const turns = family === "rotary";
       const amps = n.volts / n.ohms;
       const base = { maxVolts: n.volts, ohms: n.ohms, henry: n.ohms * (turns ? 1.5e-3 : 4e-3), amps, maxAmps: 0, ...lasting(amps ** 2 * n.ohms, n.duty, n.grams || 50) };
-      if (turns) return { behaviour: "flips", n: { ...base, far: n.angle, farN: n.startNm, midN: (n.startNm + n.endNm) / 2, nearN: n.endNm, spring: n.startNm * 0.1, moving: inner(n.grams || 80) * KG + armOf(job).inertia * KG, load: armOf(job).weight + armOf(job).rub } };
-      return { behaviour: "slides", n: { ...base, far: n.far, farN: n.farN, midN: n.midN, nearN: n.nearN, spring: n.locksN ? 0 : n.farN * 0.05, moving: (n.grams || 50) * 0.2 + job.moveKg * 1000, load: job.force, locks: n.locksN } };
+      // A job that needs less than its whole way uses the last part of it, where it is strongest.
+      const far = Math.min(turns ? n.angle : n.far, turns ? job.angle : job.travel);
+      const pull = boughtMover({ ...design.bought, supply: n.volts, limit: 0 })!.force;
+      const line = { far, farN: pull(far), midN: pull(far / 2), nearN: pull(0) };
+      if (turns) return { behaviour: "flips", n: { ...base, ...line, spring: n.startNm * 0.1, moving: inner(n.grams || 80) * KG + armOf(job).inertia * KG, load: armOf(job).weight + armOf(job).rub } };
+      return { behaviour: "slides", n: { ...base, ...line, spring: n.locksN ? 0 : n.farN * 0.05, moving: (n.grams || 50) * 0.2 + job.moveKg * 1000, load: job.force, locks: n.locksN } };
     }
     case "voice": case "swing": {
       const turns = family === "swing";
@@ -206,6 +212,8 @@ const slowly = (n: Record<string, number>, spare: number, each: number, notches:
   const seconds = (mass * (n.goal || 1000) * (n.gear || 1)) / 9.55 / Math.max(1e-9, each * Math.max(spare, 0.2 * n.maxVolts / n.ohms * 0.1));
   return Math.min(200, Math.max(2, Math.ceil((2 * seconds * 1000) / Math.max(1, notches))));
 };
+/** The big driver switches off below 5.5 V, and every pulse of current pulls the supply down a little. */
+const LEAST = 7.5;
 /** The nearest value that is sold. */
 const nice = (ohms: number) => { const at = 10 ** Math.floor(Math.log10(ohms)); return [1, 1.2, 1.5, 1.8, 2.2, 2.7, 3.3, 3.9, 4.7, 5.6, 6.8, 8.2, 10].map((x) => x * at).reduce((a, b) => (Math.abs(b - ohms) < Math.abs(a - ohms) ? b : a)); };
 const up = (n: number) => { const at = 10 ** (Math.floor(Math.log10(n)) - 1); return Number((Math.ceil(n / at - 1e-9) * at).toPrecision(3)); };
@@ -397,9 +405,10 @@ void loop() {
     const volts = Math.min(full, 44);
     const start = volts / n.ohms;
     const working = Math.min(start, (n.rub + n.load / (n.keeps / 100)) / n.each);
-    const rest = behaviour === "travels" ? Math.round(Math.min(10000, Math.max(200, 2000 * ((working ** 2 * n.ohms * n.perWatt) / (0.6 * (n.hot - outside)) - 1))) / 100) * 100 : 0;
+    // Each time it starts, all the current there is flows for a moment, which warms it as well.
+    const rest = behaviour === "travels" ? Math.round(Math.min(120000, Math.max(200, 1000 * (((working ** 2 + 0.13 * start ** 2) * n.ohms * n.perWatt) / (0.6 * (n.hot - outside)) - 1))) / 100) * 100 : 0;
     const most = Math.max(steady, turns ? Math.min(start, 2 * steady) : start);
-    const pulls = behaviour === "travels" ? [2000, 2000] : [on, Math.max(200, off - on)];
+    const pulls = behaviour === "travels" ? [1000, 1000] : [on, Math.max(200, off - on)];
     const loop = (a: string, b: string, quiet: string) => `void loop() {
   ${a}
   delay(${pulls[0]});
@@ -426,11 +435,14 @@ void setup() {
     if (volts >= 7 && volts <= 44 && most <= 3.2 && most ** 2 * (turns || behaviour === "travels" ? 1 : share) * 23 < 105) return build("driverLimit", { b: bench(volts, 1.3 * Math.min(3.5, start)), c: cap(volts), r: ["resistor", { ohms: nice(64000 / Math.min(3.2, Math.max(0.3, most * 1.25))) }], d: ["driverLimit"] },
       ["b.plus d.vm c.1", "b.minus d.gnd c.2 r.2 u.gnd", "d.ilim r.1", "u.d9 d.in1", "u.d10 d.in2", "d.out1 m.p1", "d.out2 m.p2"], go);
     // A coil that asks for less than this driver starts at still works from it: its own resistance holds the current back, and short pulses do the rest.
-    if (volts <= 26 && most <= 40 && steady <= 34 && n.maxVolts >= 5.8) return build("bridge", { b: bench(Math.max(volts, 6), 1.3 * start), c: cap(Math.max(volts, 6), 1e-3), c2: ["cap"], d: ["bridge", { cooled: steady > 17 ? "fan" : "none" }] },
-      ["b.plus d.bp c.1", "b.minus d.bm c.2 c2.2 u.gnd", "u.5v d.vcc d.ren d.len c2.1", "u.d9 d.rpwm", "u.d10 d.lpwm", "d.mp m.p1", "d.mm m.p2"], volts >= 6 && !turns ? go : pins(9, 10) + loop(ramp("one", Math.min(1, volts / 6), say), ramp("two", Math.min(1, volts / 6), say), "analogWrite(one, 0);\n  analogWrite(two, 0);"));
+    if (volts <= 26 && most <= 40 && steady <= 34 && n.maxVolts >= 5.8) return build("bridge", { b: bench(Math.max(volts, LEAST), 1.3 * start), c: cap(Math.max(volts, LEAST), 1e-3), c2: ["cap"], d: ["bridge", { cooled: steady > 17 ? "fan" : "none" }] },
+      ["b.plus d.bp c.1", "b.minus d.bm c.2 c2.2 u.gnd", "u.5v d.vcc d.ren d.len c2.1", "u.d9 d.rpwm", "u.d10 d.lpwm", "d.mp m.p1", "d.mm m.p2"], volts >= LEAST && !turns ? go : pins(9, 10) + loop(ramp("one", Math.min(1, volts / LEAST), say), ramp("two", Math.min(1, volts / LEAST), say), "analogWrite(one, 0);\n  analogWrite(two, 0);"));
     return null;
   }
-  const first = turns ? Math.min(255, Math.ceil((255 * (steady * n.ohms * 1.5 + n.drop)) / volts)) : 0;
+  const big = !(volts <= 50 && steady <= 8 && start <= 45);
+  const given = big && volts < LEAST ? LEAST : volts;
+  const last = Math.round((255 * volts) / given);
+  const first = turns ? Math.min(last, Math.ceil((255 * (steady * n.ohms * 1.5 + n.drop)) / given)) : 0;
   const code = turns ? `const int pin = 9;
 int level = ${first};
 
@@ -441,8 +453,8 @@ void setup() {
 void loop() {
   analogWrite(pin, level);
   // ${say("Speeds up gently, so the current stays low.", "Acelera poco a poco para que la corriente no suba.")}
-  if (level < 255) level++;
-  delay(${slowly(n, Math.min(36, 0.8 * start) - steady, n.each, 255 - first)});
+  if (level < ${last}) level++;
+  delay(${slowly(n, Math.min(36, 0.8 * start, 0.8 * (n.maxAmps || Infinity)) - steady, n.each, last - first)});
 }
 ` : `const int pin = 9;
 
@@ -457,9 +469,11 @@ void loop() {
   delay(${off});
 }
 `;
-  if (volts <= 50 && steady <= 8 && start <= 45) return build("nmos", { b: bench(volts, turns ? Math.max(1.3 * steady, 0.6 * start) : 1.3 * start), c: cap(volts), r1: ["resistor", { ohms: 220 }], r2: ["resistor", { ohms: 10000 }], q: ["nmos"], ...(behaviour === "warms" ? {} : { d: ["schottky", { model: steady > 4 ? "MBR1660" : steady > 0.8 || volts > 35 ? "SB560" : "1N5819" }] }) },
+  if (!big) return build("nmos", { b: bench(volts, turns ? Math.max(1.3 * steady, 0.6 * start) : 1.3 * start), c: cap(volts), r1: ["resistor", { ohms: 220 }], r2: ["resistor", { ohms: 10000 }], q: ["nmos"], ...(behaviour === "warms" ? {} : { d: ["schottky", { model: steady > 4 ? "MBR1660" : steady > 0.8 || volts > 35 ? "SB560" : "1N5819" }] }) },
     [`b.plus m.p1 c.1${behaviour === "warms" ? "" : " d.k"}`, "u.d9 r1.1", "r1.2 q.g r2.1", `q.d m.p2${behaviour === "warms" ? "" : " d.a"}`, "b.minus q.s r2.2 c.2 u.gnd"], code);
-  if (volts >= 5.8 && volts <= 26 && steady <= 34) return build("bridge", { b: bench(volts, Math.min(60, Math.max(1.5 * steady, 5))), c: cap(volts, 1e-3), c2: ["cap"], d: ["bridge", { cooled: steady > 17 ? "fan" : "none" }] },
+  // A board dims some 490 times a second. In a coil this small the current jumps up and down so far between two pulses that the driver switches off.
+  const jumps = turns ? (0.25 * given) / 490 / Math.max(1e-9, n.henry) : 0;
+  if (volts >= 5.8 && volts <= 26 && steady <= 34 && steady + jumps / 2 <= 40) return build("bridge", { b: bench(given, Math.min(60, Math.max(3 * steady, 5))), c: cap(given, 1e-3), c2: ["cap"], d: ["bridge", { cooled: steady > 17 ? "fan" : "none" }] },
     ["b.plus d.bp c.1", "b.minus d.bm c.2 c2.2 u.gnd", "u.5v d.vcc d.ren d.len c2.1", "u.d9 d.rpwm", "u.gnd2 d.lpwm", "d.mp m.p1", "d.mm m.p2"], code);
   return null;
 }
