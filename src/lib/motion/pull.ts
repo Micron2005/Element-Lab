@@ -1,3 +1,4 @@
+import type { Fit } from "./fitted";
 import { elliptic, loopField } from "./coil";
 import { ohmsPerMetre } from "./flat";
 import { MU0, push } from "./iron";
@@ -31,6 +32,7 @@ export interface PullDesign {
   volts: number;
   limit: number;
   cooling: "still" | "open" | "fan" | "metal";
+  fit?: Fit;
 }
 /** A coil that turns a magnet to and fro between stops, with no iron near. */
 export interface SwingDesign {
@@ -53,6 +55,7 @@ export interface SwingDesign {
   volts: number;
   limit: number;
   cooling: "still" | "open" | "fan" | "metal";
+  fit?: Fit;
 }
 
 export interface PullFacts {
@@ -108,7 +111,14 @@ export function problemOfPull(d: PullDesign): string | null {
   return null;
 }
 const known = new Map<string, PullFacts>();
-export function pullFacts(d: PullDesign): PullFacts {
+export function pullFacts({ fit, ...d }: PullDesign): PullFacts {
+  const facts = plainPull(d);
+  if (!fit || facts.problem) return facts;
+  const { flux = 1, ohms = 1, cool = 1 } = fit;
+  // Force goes with the square of the field, what the coil links with the field itself. A voice coil has only the one field.
+  return { ...facts, ohms: facts.ohms * ohms, force: (left, amps) => facts.force(left, amps) * flux, linked: (left, amps) => facts.linked(left, amps) * flux, coil: { ...facts.coil, loses: facts.coil.loses * cool }, body: { ...facts.body, loses: facts.body.loses * cool } };
+}
+function plainPull(d: PullDesign): PullFacts {
   const key = JSON.stringify({ ...d, volts: 0, limit: 0, spring: 0 });
   let facts = known.get(key);
   if (!facts) { if (known.size > 300) known.clear(); known.set(key, facts = d.works === "voice" ? voice(d) : iron(d)); }
@@ -291,7 +301,12 @@ export function problemOfSwing(d: SwingDesign): string | null {
   return null;
 }
 const swings = new Map<string, SwingFacts>();
-export function swingFacts(d: SwingDesign): SwingFacts {
+export function swingFacts({ fit, ...d }: SwingDesign): SwingFacts {
+  const facts = plainSwing(d);
+  const { flux = 1, ohms = 1, cool = 1 } = fit ?? {};
+  return fit ? { ...facts, each: facts.each * flux, ohms: facts.ohms * ohms, coil: { ...facts.coil, loses: facts.coil.loses * cool } } : facts;
+}
+function plainSwing(d: SwingDesign): SwingFacts {
   const key = JSON.stringify({ ...d, volts: 0, limit: 0, angle: 0, spring: 0 });
   let facts = swings.get(key);
   if (!facts) { if (swings.size > 300) swings.clear(); swings.set(key, facts = swing(d)); }

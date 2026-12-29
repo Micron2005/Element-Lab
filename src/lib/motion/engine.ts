@@ -13,6 +13,8 @@ export type Breathing = "small" | "simple" | "good" | "tuned";
 
 /** Metres, pascals. */
 export interface Engine {
+  /** How well a real one fills itself, against the sum. */
+  breathes?: number;
   bore: number;
   stroke: number;
   cylinders: number;
@@ -86,6 +88,7 @@ export function runAt(engine: Engine, rpm: number): EngineAt {
     const rush = (bore ** 2 / valveArea(bore, valves)) * (piston / (0.35 * SOUND));
     if (rush > TUNE.free) fill *= Math.max(0.3, 1 - TUNE.rush * (rush - TUNE.free));
   }
+  fill *= engine.breathes ?? 1;
   // Pressed air is warmer, even behind a cooler.
   const pressed = Math.max(1, (1 + boost / OUTSIDE.pascals) * Math.min(1, (engine.holdsTo ?? Infinity) / rpm));
   const warm = 1 + 0.35 * (pressed ** 0.41 - 1);

@@ -1,5 +1,7 @@
 import type { BoughtDesign } from "./bought";
 import type { Breathing, Fuel } from "./engine";
+import type { Fit } from "./fitted";
+import type { Real } from "./measures";
 import type { PullDesign, SwingDesign } from "./pull";
 import type { RoundDesign } from "./round";
 import type { StepDesign } from "./step";
@@ -38,6 +40,8 @@ export interface MotorDesign {
   /** What the driver lets through at the top of the wave, in amps. 0 is no limit. */
   limit: number;
   cooling: "still" | "open" | "fan" | "metal";
+  /** Set by what was measured on a real one. */
+  fit?: Fit;
 }
 export type Grade = "N35" | "N42" | "N42SH" | "N52" | "SmCo" | "ferrite";
 
@@ -61,6 +65,7 @@ export interface EngineDesign {
   cooling: "air" | "water";
   /** Litres. */
   tank: number;
+  fit?: Fit;
 }
 
 export interface Job {
@@ -115,6 +120,8 @@ export interface Design {
   bought: BoughtDesign;
   engine: EngineDesign;
   job: Job;
+  /** What was measured on a real one of this. */
+  real?: Real;
 }
 
 export type Test = "job" | "jam" | "most";
@@ -132,7 +139,7 @@ export interface CurvePoint { rpm: number; torque: number; watts: number; /** Wh
 export interface Report {
   verdict: "pass" | "warn" | "fail" | "unknown";
   headline: Msg;
-  numbers: { label: Msg; value: Msg }[];
+  numbers: { label: Msg; value: Msg; /** Least and most a real one may show, where that is not certain. */ range?: [number, number] }[];
   findings: Finding[];
   notes: Msg[];
   /** The most it gives at each speed, for a short while. Empty when that is not known. */

@@ -43,6 +43,8 @@ export default function MotionTests({ design, test, onTest, report, current, cha
   const real = design.kind === "engine" && test === "most" ? beside(design.engine) : [];
   const hold = report?.curve[0]?.hold !== undefined;
   const show = (n: number, u: string) => showAmount({ n, u }, words);
+  // Both ends in the units of the number itself.
+  const between = ({ value, range }: Report["numbers"][number]) => { const { u } = value.vars!.n as { u: string }; return t("motion.between", { low: show(range![0], u), high: show(range![1], u) }); };
   const told = (change: Change) => !failing ? t(test === "jam" ? "motion.test.better.cooler" : "motion.test.better.saves", { percent: nice(Math.round((1 - change.after / change.before) * 100), locale) }) : t(change.passes ? "motion.test.better.passes" : change.close ? "motion.test.better.maybe" : "motion.test.better.closer");
   return (
     <section className="panel build-tests" aria-labelledby="motion-tests-title">
@@ -62,7 +64,8 @@ export default function MotionTests({ design, test, onTest, report, current, cha
           </div>
           {report && (
             <>
-              {report.numbers.length > 0 && <dl className="build-facts">{report.numbers.map((item) => <div key={item.label.key}><dt>{say(item.label)}</dt><dd>{say(item.value)}</dd></div>)}</dl>}
+              {report.numbers.length > 0 && <dl className="build-facts">{report.numbers.map((item) => <div key={item.label.key}><dt>{say(item.label)}</dt><dd>{say(item.value)}{item.range && <small className="motion-range">{between(item)}</small>}</dd></div>)}</dl>}
+              {report.numbers.some((item) => item.range) && <p className="build-hint">{t("motion.range.about")}</p>}
               {report.findings.length > 0 && (
                 <ul className="build-findings">
                   {[...report.findings].sort((a, b) => RANK[a.level] - RANK[b.level] || (b.used ?? 0) - (a.used ?? 0)).map((item) => (
@@ -93,11 +96,12 @@ export default function MotionTests({ design, test, onTest, report, current, cha
                 <>
                   <div className="motion-curves">
                     <Curve title={t(report.along ? "motion.chart.push" : "motion.chart.torque", { unit: report.unit ?? "N·m" })} unit={report.unit ?? "N·m"} points={report.curve} along={report.along}
-                      lines={hold ? [{ name: t("motion.chart.most"), colour: MOST, of: (point) => point.torque }, { name: t("motion.chart.hold"), colour: HOLD, of: (point) => point.hold ?? 0 }] : [{ name: t("motion.chart.push", { unit: report.unit ?? "N·m" }), colour: MOST, of: (point) => point.torque }]}
+                      band={report.off} lines={hold ? [{ name: t("motion.chart.most"), colour: MOST, of: (point) => point.torque }, { name: t("motion.chart.hold"), colour: HOLD, of: (point) => point.hold ?? 0 }] : [{ name: t("motion.chart.push", { unit: report.unit ?? "N·m" }), colour: MOST, of: (point) => point.torque }]}
                       need={report.need && { rpm: report.need.rpm, value: report.need.torque, name: t("motion.chart.need") }} />
                     {!report.along && <Curve title={t("motion.chart.watts")} unit="W" points={report.curve} lines={[{ name: t("motion.chart.watts"), colour: MOST, of: (point) => point.watts }]}
                       need={report.need && { rpm: report.need.rpm, value: (report.need.torque * report.need.rpm * Math.PI) / 30, name: t("motion.chart.need") }} />}
                   </div>
+                  <p className="build-hint">{t("motion.chart.band")}</p>
                   <details className="motion-table">
                     <summary>{t("motion.chart.table")}</summary>
                     <div tabIndex={0} role="group" aria-label={t("motion.chart.table")}><table>

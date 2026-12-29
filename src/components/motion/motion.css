@@ -42,3 +42,14 @@
 .motion-table table { width: 100%; border-collapse: collapse; font-size: .9rem; font-variant-numeric: tabular-nums; }
 .motion-table th, .motion-table td { padding: 7px 14px 7px 0; border-bottom: 1px solid #22343a; text-align: left; font-weight: 400; }
 .motion-table thead th { color: #9eb1b5; font-size: .84rem; }
+
+/* Between what a real one lands, and what was measured on one. */
+.motion-range { display: block; color: #9eb1b5; font-size: .82rem; }
+.motion-band { opacity: .16; }
+.motion .motion-match { padding: 0; margin-top: 16px; }
+.motion .motion-match h2 { margin: 0; }
+.motion-match h2 button { display: flex; width: 100%; min-height: 52px; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 18px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.motion-match h2 button:hover { color: var(--accent); }
+.motion-measure { min-width: 0; margin: 0 0 16px; padding: 12px 16px 16px; border: 1px solid #263b41; border-radius: 14px; }
+.motion-measure legend { padding: 0 6px; font-weight: 600; }
+.motion-measure p { margin: 0 0 12px; }

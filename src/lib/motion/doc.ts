@@ -1,4 +1,6 @@
 import { blank, cleanBought, jobsFor } from "./bought";
+import { cleanFit } from "./fitted";
+import { MEASURE_LIMITS, MEASURES, type Real } from "./measures";
 import type { PullDesign, SwingDesign } from "./pull";
 import type { RoundDesign } from "./round";
 import type { StepDesign } from "./step";
@@ -82,14 +84,22 @@ function clean<T extends object>(raw: unknown, base: T, limits: Limits<T>): T {
     else if (key === "coils" && typeof was === "number") { if (value === 1 || value === 2) out[key] = value; }
     else if (CHOICES[key]?.includes(value) && !(key === "cooling" && ["air", "water"].includes(String(value)) !== ["air", "water"].includes(String(was)))) out[key] = value;
   }
-  return out as T;
+  const fit = cleanFit(from.fit);
+  return (fit ? { ...out, fit } : out) as T;
+}
+function cleanReal(raw: unknown): Real | undefined {
+  const out: Real = {};
+  for (const key of MEASURES) { const n = (raw as Real | undefined)?.[key]; const [low, high] = MEASURE_LIMITS[key]; if (typeof n === "number" && n >= low && n <= high) out[key] = n; }
+  return Object.keys(out).length ? out : undefined;
 }
 /** Anything from storage, a file or a link, made safe to use. Null when it is not a design at all. */
 export function cleanDesign(raw: unknown): Design | null {
   if (!raw || typeof raw !== "object") return null;
   const from = raw as Record<string, unknown>;
   if (!KINDS.includes(from.kind as Kind)) return null;
+  const real = cleanReal(from.real);
   return fitJob({
+    ...(real ? { real } : {}),
     id: typeof from.id === "string" && /^[\w-]{1,40}$/.test(from.id) ? from.id : newId(), name: String(from.name ?? "").slice(0, 80), kind: from.kind as Kind,
     motor: clean(from.motor, MOTOR, MOTOR_LIMITS), round: clean(from.round, ROUND, ROUND_LIMITS), step: clean(from.step, STEP, STEP_LIMITS), pull: clean(from.pull, PULL, PULL_LIMITS), swing: clean(from.swing, SWING, SWING_LIMITS),
     bought: cleanBought(from.bought), engine: clean(from.engine, ENGINE, ENGINE_LIMITS), job: clean(from.job, JOB, JOB_LIMITS),
@@ -97,6 +107,6 @@ export function cleanDesign(raw: unknown): Design | null {
 }
 /** Without the kinds it is not, so that a link stays short. Opening it fills them in again. */
 export function slim(design: Design): Design {
-  const { id, name, kind, job } = design;
-  return { id, name, kind, job, [kind]: design[kind] } as unknown as Design;
+  const { id, name, kind, job, real } = design;
+  return { id, name, kind, job, ...(real ? { real } : {}), [kind]: design[kind] } as unknown as Design;
 }

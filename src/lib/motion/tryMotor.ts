@@ -1,6 +1,7 @@
+import { forceSure, heatSure } from "./fitted";
 import { FOR_GOOD } from "./heat";
 import { coilStands, factsOf, finest, GRADES, magnetAt, type MotorFacts, mostTorque, outside, phaseVolts, running, safeAmps, topSpeed, warm } from "./motor";
-import { a, m, row, type Turner, tryTurner } from "./turner";
+import { a, HEAT_OFF, m, row, type Turner, tryTurner } from "./turner";
 import type { Design, Finding, MotorDesign, Report, Test } from "./types";
 
 export { HEAT_OFF } from "./turner";
@@ -27,7 +28,7 @@ export function flatTurner(motor: MotorDesign): Turner {
   const facts = factsOf(motor);
   const pull: Finding[] = facts.pull > 0 ? [{ id: "pull", level: "ok", text: m("find.pull", { n: a(facts.pull, "N") }) }] : [];
   return {
-    problem: facts.problem, volts: motor.volts, limit: motor.limit, stands: coilStands(motor), room: (coilStands(motor) - outside) * facts.loses, off: forceOff(motor),
+    problem: facts.problem, volts: motor.volts, limit: motor.limit, stands: coilStands(motor), room: (coilStands(motor) - outside) * facts.loses, off: forceSure(motor, forceOff(motor)), heatOff: heatSure(motor, HEAT_OFF), ohmsSure: motor.fit?.ohms !== undefined,
     most: (omega) => mostTorque(motor, facts, omega),
     lasting: (omega) => lasting(motor, facts, omega),
     top: facts.problem ? 1 : topSpeed(motor, facts),
@@ -44,7 +45,7 @@ export function flatTurner(motor: MotorDesign): Turner {
     inertia: facts.magnetKg * ((motor.magnetOut ** 2 + motor.magnetHole ** 2) / 8e6) + (facts.steelKg * (motor.magnetOut / 2000) ** 2) / 2,
     size: [row("tesla", facts.tesla, "T"), { label: m("num.coil"), value: m("amount", { n: facts.turns }) }, row("ohms", facts.ohms, "Ω"), row("weight", (facts.copperKg + facts.magnetKg + facts.steelKg) * 1000, "g")],
     extra: [...madeOf(motor), ...pull],
-    notes: [m(motor.out < 150 ? "note.small" : "note.checked"), m("note.driver")],
+    notes: [m(motor.fit ? "note.matched" : motor.out < 150 ? "note.small" : "note.checked"), m("note.driver")],
   };
 }
 export const tryMotor = (design: Design, test: Test): Report => tryTurner(flatTurner(design.motor), design, test);

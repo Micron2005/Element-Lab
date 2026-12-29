@@ -16,12 +16,31 @@ export function ticks(most: number, about = 4): number[] {
   return Array.from({ length: Math.floor(most / step + 1e-9) + 1 }, (_, k) => Number((k * step).toPrecision(6)));
 }
 
+/** Between what a real one may be. Weaker magnetism gives less force but more speed, so near the top speed the band goes on past it. */
+export function bandOf(points: CurvePoint[], of: (point: CurvePoint) => number, off: number, turns: boolean): { rpm: number; low: number; high: number }[] {
+  if (!turns) return points.map((point) => ({ rpm: point.rpm, low: of(point) * (1 - off), high: of(point) * (1 + off) }));
+  const last = points[points.length - 1].rpm;
+  const at = (rpm: number) => {
+    if (rpm >= last) return 0;
+    const k = Math.max(0, points.findIndex((point) => point.rpm > rpm) - 1);
+    const [a, b] = [points[k], points[k + 1]];
+    return of(a) + ((of(b) - of(a)) * Math.max(0, rpm - a.rpm)) / (b.rpm - a.rpm);
+  };
+  return Array.from({ length: 61 }, (_, k) => {
+    const rpm = (last * k) / 60 / (1 - off);
+    const ends = [1 - off, 1, 1 + off].map((by) => by * at(rpm * by));
+    return { rpm, low: Math.min(...ends), high: Math.max(...ends) };
+  });
+}
+
 /** One quantity against speed, or against the way still to go. `lines` are drawn in the order given. */
-export default function Curve({ title, unit, points, lines, need, along, x: axis }: {
+export default function Curve({ title, unit, points, lines, need, along, x: axis, band }: {
   title: string;
   unit: string;
   points: CurvePoint[];
   lines: { name: string; colour: string; of: (point: CurvePoint) => number }[];
+  /** How far off the first line can be, as a share. */
+  band?: number;
   need?: { rpm: number; value: number; name: string } | null;
   along?: "mm" | "°";
   /** What goes along the bottom, when it is neither turns nor the way to go. */
@@ -39,9 +58,11 @@ export default function Curve({ title, unit, points, lines, need, along, x: axis
     return () => watcher.disconnect();
   }, []);
   // A job far outside the curve would squash it, so then the job is left out and the words above tell it.
-  const top = Math.max(...points.flatMap((point) => lines.map((line) => line.of(point))));
-  const fits = need && need.value <= top * 3 && need.rpm <= points[points.length - 1].rpm * 1.6 ? need : null;
-  const across = Math.max(points[points.length - 1].rpm, fits?.rpm ?? 0);
+  const spread = band ? bandOf(points, lines[0].of, Math.min(0.6, band), !along) : [];
+  const top = Math.max(...points.flatMap((point) => lines.map((line, k) => line.of(point) * (k ? 1 : 1 + (band ?? 0)))));
+  const end = spread.at(-1)?.rpm ?? points[points.length - 1].rpm;
+  const fits = need && need.value <= top * 3 && need.rpm <= end * 1.6 ? need : null;
+  const across = Math.max(end, fits?.rpm ?? 0);
   const high = Math.max(top, fits?.value ?? 0) * 1.08 || 1;
   const x = (rpm: number) => LEFT + ((width - LEFT - RIGHT) * rpm) / across;
   const y = (value: number) => HEIGHT - BOTTOM - ((HEIGHT - TOP - BOTTOM) * value) / high;
@@ -68,6 +89,7 @@ export default function Curve({ title, unit, points, lines, need, along, x: axis
           {ticks(high).map((n) => <g key={n}><line className="motion-grid" x1={LEFT} x2={width - RIGHT} y1={y(n)} y2={y(n)} /><text x={LEFT - 8} y={y(n) + 4} textAnchor="end">{showAmount({ n, u: unit }, words)}</text></g>)}
           {ticks(across, width < 380 ? 3 : 5).map((n) => <text key={n} x={x(n)} y={HEIGHT - BOTTOM + 18} textAnchor="middle">{n.toLocaleString(words)}</text>)}
           <text x={(LEFT + width - RIGHT) / 2} y={HEIGHT - 5} textAnchor="middle">{axis?.label ?? t(along ? "motion.chart.left" : "motion.chart.rpm", { unit: along ?? "" })}</text>
+          {band ? <path className="motion-band" fill={lines[0].colour} d={`${[...spread.map(({ rpm, high }) => [rpm, high]), ...[...spread].reverse().map(({ rpm, low }) => [rpm, low])].map(([rpm, value], k) => `${k ? "L" : "M"}${x(rpm)} ${y(value)}`).join("")}Z`} /> : null}
           {lines.map((line) => <path key={line.name} fill="none" stroke={line.colour} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" d={points.map((point, k) => `${k ? "L" : "M"}${x(point.rpm).toFixed(1)} ${y(line.of(point)).toFixed(1)}`).join("")} />)}
           {fits && (
             <g>

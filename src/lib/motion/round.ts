@@ -1,3 +1,4 @@
+import type { Fit } from "./fitted";
 import { ohmsPerMetre } from "./flat";
 import { longerGap, MU0, push, sheetLoss, waveAt, windFactor } from "./iron";
 import { airDrag, COOLING, GRADES } from "./motor";
@@ -34,6 +35,7 @@ export interface RoundDesign {
   volts: number;
   limit: number;
   cooling: "still" | "open" | "fan" | "metal";
+  fit?: Fit;
 }
 
 export interface RoundFacts {
@@ -221,14 +223,17 @@ function work(d: RoundDesign): RoundFacts {
   };
 }
 const known = new Map<string, RoundFacts>();
-export function roundFacts(d: RoundDesign): RoundFacts {
+export function roundFacts({ fit, ...d }: RoundDesign): RoundFacts {
   const key = JSON.stringify({ ...d, volts: 0, limit: 0 });
   let facts = known.get(key);
   if (!facts) {
     if (known.size > 300) known.clear();
     known.set(key, facts = work(d));
   }
-  return facts;
+  if (!fit || facts.problem) return facts;
+  const { flux = 1, ohms = 1, drag = 1, cool = 1 } = fit;
+  const { drag: rubs, ironWatts, coil, body } = facts;
+  return { ...facts, e: facts.e * flux, r: facts.r * ohms, drag: (omega) => rubs(omega) * drag, ironWatts: (omega) => ironWatts(omega) * drag, coil: { ...coil, loses: coil.loses * cool }, body: { ...body, loses: body.loses * cool } };
 }
 /** Turns a minute for each volt, the number drone and model motors are sold by. */
 export const kvOf = (facts: RoundFacts) => (facts.m === 1 ? 30 / Math.PI / facts.e : 30 / Math.PI / (Math.sqrt(3) * 0.955 * facts.e));

@@ -1,6 +1,7 @@
+import { type Fit, forceSure, heatSure } from "./fitted";
 import { FOR_GOOD, hotter, OUTSIDE, warmBoth } from "./heat";
 import { COOLING } from "./motor";
-import { a, m, row, TURN, type Turner, tryTurner } from "./turner";
+import { a, HEAT_OFF, m, row, TURN, type Turner, tryTurner } from "./turner";
 import type { Design, Report, Test } from "./types";
 
 /** A stepper: a toothed magnet that is pulled from tooth to tooth. Square outside, sizes in millimetres. */
@@ -14,8 +15,9 @@ export interface StepDesign {
   amps: number;
   volts: number;
   cooling: "still" | "open" | "fan" | "metal";
+  fit?: Fit;
 }
-export interface StepSheet { holdNm: number; ohms: number; henry: number; amps: number; volts: number; steps: number; stands: number; coil: { heat: number; loses: number }; body: { heat: number; loses: number }; gear: number; inertia: number; off: number }
+export interface StepSheet { holdNm: number; ohms: number; henry: number; amps: number; volts: number; steps: number; stands: number; coil: { heat: number; loses: number }; body: { heat: number; loses: number }; gear: number; inertia: number; off: number; heatOff?: number }
 
 /** Makers rate a stepper by how warm it really gets, some 80 degrees above the room, and warm copper takes more than its cold ohms say. */
 export const WARM = hotter(105);
@@ -28,6 +30,7 @@ export const usualWatts = (d: Pick<StepDesign, "frame" | "long">) => 0.0286 * (4
 export const stepKg = (d: Pick<StepDesign, "frame" | "long">) => d.frame ** 2 * d.long * 4.3e-6;
 
 export function stepSheet(d: StepDesign): StepSheet {
+  const { flux = 1, cool = 1 } = d.fit ?? {};
   const watts = 2 * d.amps ** 2 * d.ohms;
   const usual = usualWatts(d);
   // The teeth are nearly full at the rated current: past it, more current gives ever less.
@@ -35,8 +38,8 @@ export function stepSheet(d: StepDesign): StepSheet {
   const root = Math.sqrt(watts) / (1 + (over / 3) ** 2) ** 0.25;
   const kg = stepKg(d);
   return {
-    holdNm: stepStrength(d.frame, d.long) * root * (d.steps === 400 ? 0.92 : 1), ohms: d.ohms, henry: d.ohms * 0.0017 * (d.frame / 42) ** 2, amps: d.amps, volts: d.volts, steps: d.steps, stands: 130,
-    coil: { heat: kg * 0.12 * 385, loses: (WARM * 0.35 * usual) / 4 }, body: { heat: kg * 0.8 * 460, loses: WARM * COOLING[d.cooling] * (4 * d.frame * d.long + 2 * d.frame ** 2) * 1e-6 }, gear: 1, inertia: 0.5 * kg * 0.25 * (d.frame * 0.3e-3) ** 2, off: STEP_OFF,
+    holdNm: flux * stepStrength(d.frame, d.long) * root * (d.steps === 400 ? 0.92 : 1), ohms: d.ohms, henry: d.ohms * 0.0017 * (d.frame / 42) ** 2, amps: d.amps, volts: d.volts, steps: d.steps, stands: 130,
+    coil: { heat: kg * 0.12 * 385, loses: (cool * WARM * 0.35 * usual) / 4 }, body: { heat: kg * 0.8 * 460, loses: cool * WARM * COOLING[d.cooling] * (4 * d.frame * d.long + 2 * d.frame ** 2) * 1e-6 }, gear: 1, inertia: 0.5 * kg * 0.25 * (d.frame * 0.3e-3) ** 2, off: forceSure(d, STEP_OFF), heatOff: heatSure(d, HEAT_OFF),
   };
 }
 export function problemOfStep(d: StepDesign): string | null {
@@ -73,7 +76,7 @@ export function stepTurner(sheet: StepSheet, notes: Turner["notes"], size: Turne
   /** The current it stands for hours: all of it, or less when that is too hot. */
   const always = Math.min(amps, Math.sqrt(room / (2 * ohms * hotter(stands))));
   return {
-    problem, volts, limit: amps, stands, room, off: sheet.off, most: (omega) => most(omega), top: low / TURN, lasting: (omega) => most(omega, always),
+    problem, volts, limit: amps, stands, room, off: sheet.off, heatOff: sheet.heatOff, most: (omega) => most(omega), top: low / TURN, lasting: (omega) => most(omega, always),
     run: (torque, omega) => {
       const inner = omega * gear;
       const need = torque / gear / (gear > 1 ? 0.9 : 1) + drag(inner);
@@ -89,6 +92,6 @@ export function stepTurner(sheet: StepSheet, notes: Turner["notes"], size: Turne
   };
 }
 export function ownStep(d: StepDesign): Turner {
-  return stepTurner(stepSheet(d), [m("note.step", { off: a(STEP_OFF * 100, "%") })], [row("weight", stepKg(d) * 1000, "g")], problemOfStep(d));
+  return stepTurner(stepSheet(d), [m(d.fit ? "note.matched" : "note.step", { off: a(STEP_OFF * 100, "%") })], [row("weight", stepKg(d) * 1000, "g")], problemOfStep(d));
 }
 export const tryStep = (design: Design, test: Test): Report => tryTurner(ownStep(design.step), design, test);
