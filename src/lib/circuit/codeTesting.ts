@@ -1,6 +1,8 @@
 import { expect } from "vitest";
+import { programs } from "../code/brains";
 import { build } from "../code/testing";
 import { circuitEn, circuitEs } from "../i18n/messages/circuit";
+import { check } from "../python/check";
 import { wire } from "./doc";
 import { fixesFor } from "./fix";
 import { makeSay } from "./format";
@@ -34,3 +36,13 @@ export function read(circuit: Circuit, report: TestReport, more: Msg[] = []) {
 }
 export const look = (circuit: Circuit) => { const report = runTest(circuit, "work"); read(circuit, report); return { ...report, ids: report.findings.map((item) => item.id), first: report.findings[0] }; };
 export const repaired = (circuit: Circuit, report: TestReport) => { const fixes = fixesFor(circuit, "work", report); read(circuit, report, fixes.map((fix) => fix.text)); return fixes.some((fix) => runTest(fix.circuit, "work").verdict === "pass"); };
+
+/** The same, for a board that runs Python. */
+export const board = (kind: "pico" | "esp32"): Parts[string] => [kind, { by: "code" }];
+export function onBoard(code: string, { kind = "pico", pin = kind === "pico" ? "gp15" : "io18", parts = {}, nets = [] as string[] }: { kind?: "pico" | "esp32"; pin?: string; parts?: Parts; nets?: string[] } = {}): Circuit {
+  const made = wire("x", { u: board(kind), r: ["resistor", { ohms: 220 }], l: ["led"], ...parts }, [`u.${pin} r.1`, "r.2 l.a", "l.k u.gnd", ...nets]);
+  const { program, mistakes } = check(code);
+  if (!program) throw new Error(JSON.stringify(mistakes));
+  programs.set(code, program);
+  return { ...made, parts: made.parts.map((part) => (part.kind === kind ? { ...part, code } : part)) };
+}

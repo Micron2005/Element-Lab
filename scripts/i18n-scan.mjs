@@ -58,6 +58,9 @@ Circuit test failed
 `.trim().split("\n");
 
 const STATIC_ALLOWLIST = new Set(`
+-gerber.zip
+-parts.csv
+-placement.csv
 N·m/A
 A4988 (Pololu 1182)
 A·t
@@ -319,6 +322,8 @@ function scanI18n({ root = DEFAULT_ROOT } = {}) {
     relativePath !== "src/lib/motion/library.ts" &&
     // Arduino code, and words that only the compiler and the chip read. The examples carry both languages themselves.
     !/^src\/lib\/code\/(?:compile|compiler|elf|examples|link|program|sketch)\.ts$/.test(relativePath) &&
+    // Python code, and MicroPython's own words. The page explains each mistake in its own language.
+    !relativePath.startsWith("src/lib/python/") &&
     // The Arduino code written for a motor. Its comments come in both languages from the same place.
     relativePath !== "src/lib/circuit/fromMotion.ts" &&
     // Names from shops and the language of machines.

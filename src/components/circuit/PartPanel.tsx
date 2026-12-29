@@ -75,7 +75,7 @@ function OnePart({ circuit, names, readings, edit, onJoin, onDelete, onCopy, onO
   const [inside, setInside] = useState(false);
   const pins = pinsOf(circuit, part, t);
   const value = (key: string, next: number) => edit((now) => patch(now, part.id, (item) => ({ ...item, values: { ...item.values, [key]: next } })), `${part.id}:${key}`);
-  const option = (key: string, next: string) => edit((now) => patch(now, part.id, (item) => ({ ...item, options: { ...item.options, [key]: next }, ...(key === "by" && next === "code" && !item.code?.trim() ? { code: example("blink", locale) } : {}) })));
+  const option = (key: string, next: string) => edit((now) => patch(now, part.id, (item) => ({ ...item, options: { ...item.options, [key]: next }, ...(key === "by" && next === "code" && !item.code?.trim() ? { code: example("blink", locale, part.kind) } : {}) })));
   const coded = runsCode(part);
   const board = def.group === "board";
   const modes = new Set(pins.map((pin) => part.options[pin.id]));

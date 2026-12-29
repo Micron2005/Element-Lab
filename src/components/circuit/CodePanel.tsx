@@ -5,9 +5,11 @@ import { nice } from "@/lib/build/format";
 import { cleanCode, LIMITS, patch } from "@/lib/circuit/clean";
 import { showAmount } from "@/lib/circuit/format";
 import { runsCode } from "@/lib/circuit/graph";
+import type { BoardNow } from "@/lib/circuit/live";
 import type { Circuit, CircuitPart } from "@/lib/circuit/types";
 import { example, EXAMPLES, type ExampleId } from "@/lib/code/examples";
-import { FLASH_BYTES, RAM_BYTES } from "@/lib/code/program";
+import { langOf } from "@/lib/code/boards";
+import { FLASH_BYTES, isPython, RAM_BYTES } from "@/lib/code/program";
 import type { Mistake } from "@/lib/code/sketch";
 import { TOOLS_AT, TOOLS_BYTES } from "@/lib/code/tools";
 import { download, fileName } from "@/lib/download";
@@ -59,6 +61,7 @@ function OneBoard({ circuit, names, readings, code, going, edit, onGoing, onStep
   const editor = useRef<EditorHandle>(null);
   const [bad, setBad] = useState<"bad" | "long" | null>(null);
   const text = part.code ?? "";
+  const python = langOf(part.kind) === "python";
   const write = (next: string, tag = `${part.id}:code`) => {
     // Cutting it off would leave a program that is broken for no reason anyone can see.
     setBad(next.length > LIMITS.code ? "long" : null);
@@ -89,15 +92,15 @@ function OneBoard({ circuit, names, readings, code, going, edit, onGoing, onStep
   return (
     <>
       <div className="code-row">
-        <Choice label={t("code.examples")} value="" onChange={(next) => { if (next) write(example(next as ExampleId, locale), ""); }}>
+        <Choice label={t("code.examples")} value="" onChange={(next) => { if (next) write(example(next as ExampleId, locale, part.kind), ""); }}>
           <option value="">{t("code.examples.pick")}</option>
           {EXAMPLES.map((item) => <option key={item} value={item}>{t(`code.example.${item}`)}</option>)}
         </Choice>
-        <button type="button" className="button button-secondary" disabled={!text.trim()} onClick={() => download(fileName(circuit.name, ".ino"), text, "text/plain")}>{t("code.download")}</button>
-        <label className="button button-secondary build-upload"><input type="file" accept=".ino,.cpp,.txt,text/plain" onChange={(event) => { void openFile(event.target.files?.[0]); event.target.value = ""; }} />{t("code.open")}</label>
+        <button type="button" className="button button-secondary" disabled={!text.trim()} onClick={() => download(fileName(python ? "main" : circuit.name, python ? ".py" : ".ino"), text, "text/plain")}>{t(python ? "code.download.py" : "code.download")}</button>
+        <label className="button button-secondary build-upload"><input type="file" accept={python ? ".py,.txt,text/plain" : ".ino,.cpp,.txt,text/plain"} onChange={(event) => { void openFile(event.target.files?.[0]); event.target.value = ""; }} />{t("code.open")}</label>
       </div>
       {bad && <p className="build-problem" role="alert">{t(`code.open.${bad}`, { most: nice(LIMITS.code, locale) })}</p>}
-      <CodeEditor ref={editor} value={text} marks={marks} label={t("code.label", { board: names.get(part.id) ?? "" })} hint={`${id}-keys`} onChange={(next) => write(next)} onRun={upload} />
+      <CodeEditor ref={editor} value={text} marks={marks} label={t("code.label", { board: names.get(part.id) ?? "" })} hint={`${id}-keys`} onChange={(next) => write(next)} onRun={upload} python={python} />
       <p className="build-hint" id={`${id}-keys`}>{t("code.keys")}</p>
       <div className="code-row">
         {busy ? <button type="button" className="button button-primary" onClick={() => code.cancel(part.id)}>{t("code.stop")}</button> : <button type="button" className="button button-primary" disabled={!text.trim()} onClick={upload}>{t("code.upload")}</button>}
@@ -109,7 +112,7 @@ function OneBoard({ circuit, names, readings, code, going, edit, onGoing, onStep
         <div aria-live="polite">
           {queued ? <p className="circuit-state">{t("code.queued")}</p> : busy ? <p className="circuit-state">{code.got === null ? t("code.busy") : t("code.getting", { now: nice(code.got / 1e6, locale), all: nice(TOOLS_BYTES / 1e6, locale) })}</p>
             : answer?.fault ? <p className="circuit-state is-bad">{t("code.fault", { detail: answer.fault })}</p>
-              : answer?.program ? <p className="circuit-state">{t("code.done", { flash: nice(answer.program.flash.length, locale), flashMost: nice(FLASH_BYTES, locale), ram: nice(answer.program.ram, locale), ramMost: nice(RAM_BYTES, locale) })}</p>
+              : answer?.program ? <p className="circuit-state">{isPython(answer.program) ? t("code.done.py") : t("code.done", { flash: nice(answer.program.flash.length, locale), flashMost: nice(FLASH_BYTES, locale), ram: nice(answer.program.ram, locale), ramMost: nice(RAM_BYTES, locale) })}</p>
                 : hard ? <p className="circuit-state is-bad">{t(hard === 1 ? "code.wrong.one" : "code.wrong", { count: hard })}</p>
                   : !answer && loaded === undefined ? <p className="build-hint">{t("code.notYet")}</p> : null}
         </div>
@@ -123,18 +126,20 @@ function OneBoard({ circuit, names, readings, code, going, edit, onGoing, onStep
             ))}
           </ul>
         )}
-        {!busy && answer && answer.said.trim() && answer.mistakes.length > 0 && <details className="circuit-more"><summary>{t("code.said")}</summary><pre className="code-said" tabIndex={0}>{answer.said.trim().slice(0, 6000)}</pre></details>}
+        {!busy && answer && answer.said.trim() && answer.mistakes.length > 0 && <details className="circuit-more"><summary>{t(python ? "code.said.py" : "code.said")}</summary><pre className="code-said" tabIndex={0}>{answer.said.trim().slice(0, 6000)}</pre></details>}
       </div>
       {loaded !== undefined && loaded !== text && !busy && <p className="circuit-state">{t("code.changed")}</p>}
       {loaded !== undefined && <Doing part={part} readings={readings} going={going} />}
-      <Messages part={part} readings={readings} ready={loaded !== undefined} onType={onType} onClear={onClear} />
-      <p className="build-hint">{t("code.real")} <a href={`${TOOLS_AT}LICENSES.txt`} target="_blank" rel="noreferrer">{t("code.source")}</a></p>
+      <Messages part={part} readings={readings} ready={loaded !== undefined} python={python} onType={onType} onClear={onClear} />
+      <p className="build-hint">{python ? t("code.real.py") : <>{t("code.real")} <a href={`${TOOLS_AT}LICENSES.txt`} target="_blank" rel="noreferrer">{t("code.source")}</a></>}</p>
     </>
   );
 }
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
-const wordsFor = (item: Mistake, t: Translate) => t(`code.mistake.${item.id}`, { name: item.name ?? "", better: item.better ?? "", raw: item.raw.replace(/^\S+: /, "").slice(0, 200) });
+/** These say something else when there is no better word to name. */
+const ALONE = new Set(["py.name", "py.sign", "py.closing"]);
+const wordsFor = (item: Mistake, t: Translate) => t(`code.mistake.${item.id}${ALONE.has(item.id) && !item.better ? "Alone" : ""}`, { name: item.name ?? "", better: item.better ?? "", raw: item.raw.replace(/^\S+: /, "").slice(0, 200) });
 
 /** Where it is now, and anything that went wrong while it ran. */
 function Doing({ part, readings, going }: { part: CircuitPart; readings: Readings; going: boolean }) {
@@ -143,16 +148,25 @@ function Doing({ part, readings, going }: { part: CircuitPart; readings: Reading
   // Only told once it stays somewhere, or the number would change too fast to read.
   const long = useReading(readings, (now) => { const s = now.boards[part.id]?.stuckFor ?? 0; return s < 2 ? 0 : Math.floor(s); });
   const wrong = useReading(readings, (now) => { const board = now.boards[part.id]; return !board ? "" : [board.dips ? "dips" : "", board.full ? "full" : board.crashed ? "crashed" : "", board.lost ? "lost" : ""].filter(Boolean).join(" "); });
+  const fault = useReading(readings, (now) => { const found = now.boards[part.id]?.fault; return found ? JSON.stringify(found) : ""; });
+  const absent = useReading(readings, (now) => { const found = now.boards[part.id]?.absent; return found ? JSON.stringify(found) : ""; });
+  const strapped = useReading(readings, (now) => now.boards[part.id]?.strapped ?? false);
+  const [bad, lacks] = [fault && (JSON.parse(fault) as NonNullable<BoardNow["fault"]>), absent && (JSON.parse(absent) as NonNullable<BoardNow["absent"]>)];
   return (
     <>
       {going ? long > 0 && line > 0 && <p className="build-hint">{t("code.waiting", { line, time: showAmount(long, "s", locale) })}</p> : line > 0 && <p className="circuit-state">{t("code.here", { line })}</p>}
-      <div role="alert">{wrong.split(" ").filter(Boolean).map((item) => <p key={item} className="circuit-state is-bad">{t(`code.live.${item}`)}</p>)}</div>
+      <div role="alert">
+        {bad && <p className="circuit-state is-bad">{t(bad.stopped ? "code.live.fault" : "code.live.faultBetween", { line: bad.line, words: bad.words })}</p>}
+        {lacks && <p className="circuit-state is-bad">{t(lacks.needs ? "code.live.absentNeeds" : "code.live.absent", { what: lacks.what, line: lacks.line })}</p>}
+        {strapped && <p className="circuit-state is-bad">{t("code.live.strapped")}</p>}
+        {wrong.split(" ").filter(Boolean).map((item) => <p key={item} className="circuit-state is-bad">{t(`code.live.${item}`)}</p>)}
+      </div>
     </>
   );
 }
 
 /** What the program prints, and a line to send something back. */
-function Messages({ part, readings, ready, onType, onClear }: { part: CircuitPart; readings: Readings; ready: boolean; onType: (part: string, text: string) => void; onClear: (part: string) => void }) {
+function Messages({ part, readings, ready, python, onType, onClear }: { part: CircuitPart; readings: Readings; ready: boolean; python: boolean; onType: (part: string, text: string) => void; onClear: (part: string) => void }) {
   const { locale, t } = useT();
   const id = useId();
   const text = useReading(readings, (now) => now.sent[part.id] ?? "");
@@ -169,7 +183,7 @@ function Messages({ part, readings, ready, onType, onClear }: { part: CircuitPar
   return (
     <div className="code-messages">
       <h3 id={`${id}-title`}>{t("code.messages")}</h3>
-      <pre ref={box} role="log" aria-labelledby={`${id}-title`} tabIndex={0} onScroll={(event) => { const { scrollTop, scrollHeight, clientHeight } = event.currentTarget; atEnd.current = scrollHeight - scrollTop - clientHeight < 24; }}>{text || <span>{t(ready ? "code.messages.none" : "code.messages.before")}</span>}</pre>
+      <pre ref={box} role="log" aria-labelledby={`${id}-title`} tabIndex={0} onScroll={(event) => { const { scrollTop, scrollHeight, clientHeight } = event.currentTarget; atEnd.current = scrollHeight - scrollTop - clientHeight < 24; }}>{text || <span>{t(`code.messages.${ready ? "none" : "before"}${python ? ".py" : ""}`)}</span>}</pre>
       <form className="code-row" onSubmit={send}>
         <div className="build-field code-send">
           <label htmlFor={`${id}-send`}>{t("code.send.label")}</label>
@@ -178,7 +192,7 @@ function Messages({ part, readings, ready, onType, onClear }: { part: CircuitPar
         <button type="submit" className="button button-secondary" disabled={!ready}>{t("code.send")}</button>
         <button type="button" className="button button-secondary" disabled={!text} onClick={() => onClear(part.id)}>{t("code.clear")}</button>
       </form>
-      {baud > 0 && <p className="build-hint">{t("code.baud", { baud: nice(Math.round(baud / 100) * 100, locale) })}</p>}
+      {baud > 0 && !python && <p className="build-hint">{t("code.baud", { baud: nice(Math.round(baud / 100) * 100, locale) })}</p>}
     </div>
   );
 }

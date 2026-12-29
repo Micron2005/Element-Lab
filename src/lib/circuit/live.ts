@@ -1,6 +1,7 @@
 import type { Fix } from "./fix";
 import type { Break, PartState } from "./engine";
 import type { Program } from "../code/program";
+import type { Use } from "../code/use";
 import type { Circuit, TestId, TestReport } from "./types";
 
 /** What the page asks of the worker. `wiring` starts the circuit afresh; `settings` only turns knobs and presses buttons. */
@@ -28,6 +29,10 @@ export interface BoardNow {
   dips: number;
   full: boolean;
   crashed: boolean;
+  fault: Use["fault"];
+  absent: Use["absent"];
+  /** The board never started, because of what is joined to one of its pins. */
+  strapped: boolean;
   /** Some pins switch too fast to follow by eye. */
   pulses: boolean;
 }

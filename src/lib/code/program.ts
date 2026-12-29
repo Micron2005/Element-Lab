@@ -1,5 +1,10 @@
-/** A program as it goes onto the board, with what is needed to say which line it is at. */
-export interface Program {
+/** A program for a board that runs Python. The board reads the code itself, so there is nothing to turn it into. */
+export interface PyProgram { lang: "python"; code: string }
+export type Program = UnoProgram | PyProgram;
+export const isPython = (program: Program): program is PyProgram => "lang" in program;
+
+/** A program as it goes onto an Uno, with what is needed to say which line it is at. */
+export interface UnoProgram {
   /** The code it was made from, to see whether that has changed since. */
   code: string;
   /** What is written into the board's memory, from address 0. */

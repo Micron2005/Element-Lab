@@ -1,3 +1,4 @@
+import { chipOf } from "../code/boards";
 import type { PartDef } from "./catalog";
 import type { Node } from "./graph";
 import { graphOf, reach, runsCode, supplies, type Graph } from "./graph";
@@ -57,7 +58,13 @@ export function checkWiring(circuit: Circuit, graph: Graph = graphOf(circuit)): 
         continue;
       }
       const reads = (pin.role === "in" && !pin.held && def.kind !== "npn" && def.kind !== "pnp") || (def.group === "board" && pin.role === "both" && graph.modeOf(part, pin.id) === "read" && graph.nets[net].length > 1);
-      if (reads && !holds(graph, net, ref)) add(`floating:${part.id}.${pin.id}`, "fail", def.kind === "pmos" || graph.nets[net].some((node) => node.pin.role === "pull") ? "needsPullUp" : graph.nets[net].some((node) => CONTACTS.includes(node.def.kind)) ? "needsPull" : "floating", { pin: ref }, ref);
+      if (reads && !holds(graph, net, ref)) {
+        const pull = toWhich(graph, net);
+        // Most boards have such a resistor inside, and the code can turn it on.
+        const chip = chipOf(part.kind);
+        const way = pull && runsCode(part) && !chip.listens.has(chip.ports.indexOf(pin.id)) ? (chip.lang === "python" ? `Pin.PULL_${pull === "needsPull" ? "DOWN" : "UP"}` : pull === "needsPull" ? "" : "INPUT_PULLUP") : "";
+        add(`floating:${part.id}.${pin.id}`, "fail", def.kind === "pmos" || graph.nets[net].some((node) => node.pin.role === "pull") ? "needsPullUp" : way ? `${pull}Code` : pull ?? "floating", { pin: ref, ...(way ? { way } : {}) }, ref);
+      }
     }
     // A chip and a board fed by nothing, or by one side only.
     const minus = pins.find((pin) => pin.role === "minus" && !pin.spare);
@@ -113,6 +120,14 @@ const carries = (part: CircuitPart, def: PartDef) => CONTACTS.includes(def.kind)
 function bridged(graph: Graph, net: number): boolean {
   const beyond = graph.nets[net].filter((node) => ["nmos", "pmos"].includes(node.def.kind) && ["d", "s"].includes(node.pin.id)).map((node) => graph.netOf(node.part.id, node.pin.id === "d" ? "s" : "d"));
   return new Set(beyond.filter((other) => other !== undefined && other !== net)).size > 1;
+}
+
+/** A switch that sets an input when closed: the resistor has to hold it the other way when it is open. */
+function toWhich(graph: Graph, net: number): "needsPull" | "needsPullPlus" | null {
+  const contacts = graph.nets[net].filter((node) => CONTACTS.includes(node.def.kind));
+  if (!contacts.length) return null;
+  const beyond = contacts.flatMap((node) => node.def.pins(node.part).filter((pin) => pin.id !== node.pin.id).map((pin) => graph.netOf(node.part.id, pin.id))).filter((other): other is number => other !== undefined && other !== net);
+  return beyond.length > 0 && beyond.every((other) => graph.nets[other].some((node) => node.pin.role === "minus")) ? "needsPullPlus" : "needsPull";
 }
 
 /** Does something always set this input's voltage, even with every switch open? */

@@ -205,9 +205,15 @@ class Reader {
     const spot = now.t === "new" || now.t === "end" ? before : now;
     throw new Wrong(id, spot.line, spot.col, "SyntaxError: invalid syntax", v, after || now.v.trim());
   }
-  fail(id = "syntax", token = this.now, name = token.v.trim()): never { throw new Wrong(id, token.line, token.col, "SyntaxError: invalid syntax", name); }
+  fail(id = "syntax", token = this.now, name = token.v.trim()): never {
+    const near = this.list[this.at - 1];
+    // How other languages say it.
+    if (id === "syntax" && (token.v === "&" || token.v === "|") && near?.v === token.v) throw new Wrong("sign", near.line, near.col, "SyntaxError: invalid syntax", token.v + token.v, token.v === "&" ? "and" : "or");
+    if (id === "syntax" && token.v === "//") throw new Wrong("sign", token.line, token.col, "SyntaxError: invalid syntax", "//", "#");
+    if (id === "unfinished" && /^[+-]$/.test(token.v) && this.list[this.list.indexOf(token) - 1]?.v === token.v) id = "plusPlus"; throw new Wrong(id, token.line, token.col, "SyntaxError: invalid syntax", name); }
   name(): string {
     const { now } = this;
+    if (now.t === "new" || now.t === "end") this.fail("unfinished", this.list[this.at - 1]);
     if (now.t !== "name") this.fail("needName");
     if (KEYWORDS.has(now.v)) this.fail("keyword");
     this.at += 1;
@@ -598,7 +604,7 @@ class Reader {
       return all;
     }
     if (this.take("{")) return this.braces(at);
-    if (now.t === "new" || now.t === "end") { const before = this.list[this.at - 1] ?? now; throw new Wrong("unfinished", before.line, before.col, "SyntaxError: invalid syntax", before.v.trim()); }
+    if (now.t === "new" || now.t === "end") { const before = this.list[this.at - 1] ?? now; this.fail("unfinished", before); }
     if (this.is("=")) this.fail("oneEquals");
     return this.fail();
   }

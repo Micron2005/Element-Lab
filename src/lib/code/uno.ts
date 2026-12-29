@@ -2,7 +2,8 @@ import { ADCMuxInputType, ADCReference, adcConfig, AVRADC, AVREEPROM, AVRIOPort,
 import { hum } from "../circuit/models";
 import type { Brain, BrainHost } from "../circuit/engine";
 import { NOTHING, OPS, type Op } from "./instructions";
-import { RAM_BYTES, WATCHED, type Program } from "./program";
+import { RAM_BYTES, WATCHED, type UnoProgram as Program } from "./program";
+import { HIGH, LOW, newUse, type PinUse, PULLS, READS, type Use } from "./use";
 
 /**
  * The chip of an Arduino Uno (ATmega328P) running a real, compiled program, one instruction at a time, joined to a circuit.
@@ -10,13 +11,9 @@ import { RAM_BYTES, WATCHED, type Program } from "./program";
  */
 
 export const HZ = 16e6;
-/** What a pin is doing, for the circuit. */
-export const [READS, LOW, HIGH, PULLS] = [0, 1, 2, 3];
 /** Below this the chip is held still, and it starts again a moment after the power is back. */
 const LEAST_VOLTS = 2.7;
 const START_SECONDS = 0.065;
-/** Below this it may make mistakes at the Uno's speed. */
-export const SURE_VOLTS = 3.8;
 /** A pin only reads one way for sure above and below these shares of the supply. Between them, real chips differ. */
 const [SURE_LOW, SURE_HIGH] = [0.3, 0.6];
 const [FALLS_AT, RISES_AT] = [0.42, 0.52];
@@ -24,72 +21,6 @@ const [FINE, COARSE] = [2e-6, 1e-4];
 
 /** Pins 0 to 13, then A0 to A5 as 14 to 19. */
 export const PINS = 20;
-export const pinId = (n: number) => (n < 14 ? `d${n}` : `a${n - 14}`);
-
-/** What the program did with one pin. Lines are of the code, 0 when not known. */
-export interface PinUse {
-  /** Was told to be an output, and where. */
-  output: boolean;
-  outputLine: number;
-  /** Seconds it was high while it was an output. */
-  highFor: number;
-  lowFor: number;
-  high: boolean;
-  low: boolean;
-  /** How often it changed while it was an output. */
-  changes: number;
-  /** digitalWrite(pin, HIGH) and where. It does little on a pin that is not an output. */
-  wroteHigh: number;
-  wroteLow: number;
-  /** analogWrite: where, and the smallest and largest value. */
-  pwmLine: number;
-  pwmMost: number;
-  pwmLeast: number;
-  readLine: number;
-  analogLine: number;
-  pullup: boolean;
-  /** The longest time between two looks at it, in seconds. */
-  gap: number;
-  lastRead: number;
-  reads: number;
-  /** Those once loop() had begun. Before that it is often only to pick a random start. */
-  loopReads: number;
-  /** What it was doing at the end. */
-  state: number;
-  /** Looks at a voltage that is neither high nor low for sure. */
-  unsure: number;
-  servo: number;
-  tone: number;
-}
-const pinUse = (): PinUse => ({ output: false, outputLine: 0, highFor: 0, lowFor: 0, high: false, low: false, changes: 0, wroteHigh: 0, wroteLow: 0, pwmLine: 0, pwmMost: 0, pwmLeast: 0, readLine: 0, analogLine: 0, pullup: false, gap: 0, lastRead: -1, reads: 0, loopReads: 0, state: 0, unsure: 0, servo: 0, tone: 0 });
-export interface Use {
-  pins: PinUse[];
-  /** Times loop() began. */
-  loops: number;
-  lastLoop: number;
-  /** The line it is at, and since when it has been there. */
-  line: number;
-  since: number;
-  /** Times the power dipped so far that it started again, and times the code itself went wrong. */
-  dips: number;
-  lowest: number;
-  crashes: number;
-  /** Times the code sent itself back to the start, and times the watchdog did. */
-  restarts: number;
-  bites: number;
-  /** Every place in the program it has been at. */
-  ran: Uint8Array;
-  /** It listens for messages. */
-  hears: boolean;
-  full: boolean;
-  serial: boolean;
-  /** Serial.print before Serial.begin. */
-  unsent: number;
-  sleeps: boolean;
-  /** It sits in an empty loop that nothing can end. */
-  endless: boolean;
-  said: number;
-}
 
 const decoded = new Map<number, Op>();
 const decode = (opcode: number): Op => {
@@ -135,6 +66,7 @@ export class Uno implements Brain {
   private said = "";
   lost = false;
   look = 0.005;
+  readonly start = START_SECONDS;
   readonly use: Use;
   /** Stops at the start of the next line of the code. */
   private stepping = false;
@@ -145,7 +77,7 @@ export class Uno implements Brain {
     new Uint8Array(this.words.buffer).set(program.flash.subarray(0, 0x8000));
     // Working out what each word means takes a moment, so tests that run the same program again and again share it.
     this.ops = (table.get(program) ?? table.set(program, Array.from(this.words, decode)).get(program)!).slice();
-    this.use = { pins: Array.from({ length: PINS }, pinUse), loops: 0, lastLoop: 0, line: 0, since: 0, dips: 0, lowest: Infinity, crashes: 0, restarts: 0, bites: 0, ran: new Uint8Array(0x4000), hears: false, full: false, serial: false, unsent: 0, sleeps: false, endless: false, said: 0 };
+    this.use = newUse(PINS, 0x4000);
     this.watch();
   }
 

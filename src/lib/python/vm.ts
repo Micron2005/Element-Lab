@@ -1,7 +1,7 @@
 import * as O from "./compile";
 import type { CallShape, Code, MakeFunction } from "./compile";
 import { arrange } from "./format";
-import { Bound, Builtin, Bytes, Cell, ClassM, Cls, Dict, Field, Flt, type Fn, Frame, Func, Gen, idOf, Iter, LATER, List, MISSING, Mod, Obj, Prop, PyError, PySet, Range, Slice, Static, STOP, Super, Thing, Tuple, type Value, type Wait } from "./values";
+import { Bound, Builtin, Bytes, ClassM, Cls, Dict, Field, Flt, type Fn, Frame, Func, Gen, idOf, Iter, LATER, List, MISSING, Mod, Obj, Prop, PyError, PySet, Range, Slice, Static, STOP, Super, Thing, Tuple, type Value, type Wait } from "./values";
 
 /** Runs a compiled program one small step at a time, and keeps count of the time that takes on the board. */
 
@@ -551,7 +551,7 @@ export class Vm {
         this.push(frame);
         return LATER;
       }
-      if (f instanceof Builtin) { this.time += f.cost * 1e-6 * this.board.slow; return f.fn(this, args, kw); }
+      if (f instanceof Builtin) { this.time += f.cost * 1e-6 * this.board.slow; const out = f.fn(this, args, kw); return this.wait ? LATER : out; }
       if (f instanceof Cls) return this.construct(f, args, kw);
       if (f instanceof Obj) { const own = f.cls.find("__call__"); if (own instanceof Func) { args = [f, ...args]; f = own; continue; } }
       if (f instanceof Thing) { const own = f.cls.find("__call__"); if (own instanceof Builtin) { args = [f, ...args]; f = own; continue; } }
@@ -660,8 +660,10 @@ export class Vm {
     if (this.halted) { this.time = Math.max(this.time, until); return; }
     while (this.nextEvent <= until && !this.halted) {
       this.time = Math.max(this.time, this.nextEvent);
-      this.event();
-      if (this.frames.length) { try { this.loop(Infinity, 0); } catch (error) { if (!(error instanceof Halt)) throw error; this.halted = error.why; this.frames = []; } }
+      try {
+        this.event();
+        this.loop(Infinity, 0);
+      } catch (error) { if (!(error instanceof Halt)) throw error; this.halted = error.why; this.frames = []; }
     }
     this.time = Math.max(this.time, until);
   }
@@ -680,7 +682,7 @@ export class Vm {
             if (wait.ready?.() || this.time >= wait.until) {
               this.wait = null;
               this.frames[this.frames.length - 1].s.push(wait.result?.() ?? null);
-            } else if (this.nested) { const value = this.sit(); this.frames[this.frames.length - 1].s.push(value); } else this.time = Math.max(this.time, Math.min(until, wait.until, this.nextEvent));
+            } else if (this.nested) { const value = this.sit(); this.frames[this.frames.length - 1].s.push(value); } else this.time = Math.max(this.time, Math.min(until, wait.until, this.nextEvent, wait.step ? this.time + wait.step() : Infinity));
             continue;
           }
           if (this.pending) { const error = this.pending; this.pending = null; throw new PyError(error); }

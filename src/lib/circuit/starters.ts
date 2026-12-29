@@ -17,6 +17,8 @@ const LIST = {
   board: [{ p: ["uno", { d9: "pwm", duty: 40 }], b: ["aa", { cells: "4" }], r1: ["resistor", { ohms: 220 }], r2: ["resistor", { ohms: 10000 }], q: ["nmos"], m: ["gearmotor"], d: ["schottky"] }, [`${V} m.1 d.k`, "p.d9 r1.1", "r1.2 r2.1 q.g", "m.2 d.a q.d", `q.s r2.2 p.gnd ${G}`]],
   uno: [{ p: ["uno", { by: "code" }], s: ["button"], r: ["resistor", { ohms: 220 }], l: ["led", { colour: "green" }] }, ["p.d2 s.1", "p.d9 r.1", "r.2 l.a", "s.2 l.k p.gnd3"]],
   unoServo: [{ p: ["uno", { by: "code" }], k: ["knob", { ohms: 10000, turn: 50 }], b: ["aa", { cells: "4" }], c: ["cap", { farads: 4.7e-4, rated: 10 }], s: ["servo"] }, ["p.5v k.2", "k.wiper p.a0", `${V} s.plus c.1`, `k.1 s.minus c.2 p.gnd ${G}`, "p.d9 s.signal"]],
+  picoLed: [{ p: ["pico", { by: "code" }], s: ["button"], r: ["resistor", { ohms: 220 }], l: ["led", { colour: "blue" }] }, ["p.gp14 s.1", "p.gp15 r.1", "r.2 l.a", "s.2 l.k p.gnd4"]],
+  espServo: [{ p: ["esp32", { by: "code" }], k: ["knob", { ohms: 10000, turn: 50 }], b: ["aa", { cells: "4" }], c: ["cap", { farads: 4.7e-4, rated: 10 }], s: ["servo"] }, ["p.3v3 k.2", "k.wiper p.io34", `${V} s.plus c.1`, `k.1 s.minus c.2 p.gnd ${G}`, "p.io19 s.signal"]],
   relay: [{ b: ["usb"], s: ["button"], r1: ["resistor", { ohms: 1000 }], q: ["npn"], y: ["relay"], d: ["diode"], b2: ["nine"], r: ["resistor", { ohms: 470 }], l: ["led", { colour: "green" }] }, [`${V} s.1 y.c1 d.k`, "s.2 r1.1", "r1.2 q.b", "q.c y.c2 d.a", `q.e ${G}`, "b2.plus y.com", "y.no r.1", "r.2 l.a", "l.k b2.minus"]],
   /** Made to go wrong: a first thing to test and repair. */
   broken: [{ b: ["nine"], s: ["switch"], l: ["led"] }, [`${V} s.1`, "s.2 l.a", `l.k ${G}`]],
@@ -25,10 +27,10 @@ const LIST = {
 export type StarterId = keyof typeof LIST;
 export const STARTERS = Object.keys(LIST) as StarterId[];
 /** The code of the boards that run some. */
-const CODE: Partial<Record<StarterId, ExampleId>> = { uno: "button", unoServo: "servo" };
+const CODE: Partial<Record<StarterId, ExampleId>> = { uno: "button", unoServo: "servo", picoLed: "button", espServo: "servo" };
 export function starter(id: StarterId, name: string, locale = "en"): Circuit {
   const [parts, nets] = LIST[id] as unknown as Make;
   const made = arrange(wire(name, parts, nets));
   const code = CODE[id];
-  return code ? { ...made, parts: made.parts.map((part) => (part.options.by === "code" ? { ...part, code: example(code, locale) } : part)) } : made;
+  return code ? { ...made, parts: made.parts.map((part) => (part.options.by === "code" ? { ...part, code: example(code, locale, part.kind) } : part)) } : made;
 }

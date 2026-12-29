@@ -32,7 +32,7 @@ export function partNames(circuit: Circuit, t: Translate): Map<string, string> {
   }));
 }
 export function pinName(circuit: Circuit, part: CircuitPart, pin: string, t: Translate): string {
-  return partDef(part.kind, circuit.own)?.pins(part).find((item) => item.id === pin)?.mark ?? t(`circuit.pin.${pin}`);
+  return partDef(part.kind, circuit.own)?.pins(part).find((item) => item.id === pin)?.mark ?? (/^gp\d+$/.test(pin) ? pin.toUpperCase() : t(`circuit.pin.${pin}`));
 }
 
 /** Turns messages into words, with this circuit's own names for parts and pins. */

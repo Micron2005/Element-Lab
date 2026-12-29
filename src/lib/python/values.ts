@@ -102,6 +102,6 @@ export class Frame {
   }
 }
 export class Gen { state: "new" | "waiting" | "running" | "done" = "new"; constructor(readonly frame: Frame) { frame.gen = this; } }
-export interface Wait { until: number; ready?: () => boolean; result?: () => Value }
+export interface Wait { until: number; /** How long until it is worth looking again. */ step?: () => number; ready?: () => boolean; result?: () => Value }
 /** A mistake on its way to whatever catches it. */
 export class PyError extends Error { constructor(readonly value: Obj) { super(value.cls.name); } }

@@ -421,7 +421,7 @@ def new_event_loop():
 let asyncio: Made | null = null;
 
 /** Real boards have these. Here there is nothing for them to talk to, or no way yet to run them. */
-const ABSENT = new Set(["network", "socket", "usocket", "urequests", "requests", "bluetooth", "ubluetooth", "aioble", "espnow", "neopixel", "dht", "onewire", "ds18x20", "rp2", "_thread", "esp", "esp32", "framebuf", "ssl", "ussl", "umqtt", "umqtt.simple", "webrepl", "ntptime", "apa106", "uctypes", "cryptolib", "hashlib", "uhashlib", "deflate", "vfs", "sdcard", "ssd1306", "lcd_api", "picozero", "mip", "btree", "select", "uselect", "io", "uio", "logging", "threading"]);
+const ABSENT = new Set(["network", "socket", "usocket", "urequests", "requests", "bluetooth", "ubluetooth", "aioble", "espnow", "neopixel", "dht", "onewire", "ds18x20", "rp2", "_thread", "esp", "esp32", "framebuf", "ssl", "ussl", "umqtt", "umqtt.simple", "webrepl", "ntptime", "apa106", "uctypes", "cryptolib", "hashlib", "uhashlib", "deflate", "vfs", "sdcard", "ssd1306", "lcd_api", "picozero", "mip", "btree", "io", "uio", "logging", "threading"]);
 /** Of those, what is no part of MicroPython itself: on a real board it has to be put there first. */
 const EXTRA = new Set(["urequests", "requests", "aioble", "umqtt", "umqtt.simple", "sdcard", "ssd1306", "lcd_api", "picozero", "logging", "threading"]);
 export const absent = (name: string) => ABSENT.has(name);

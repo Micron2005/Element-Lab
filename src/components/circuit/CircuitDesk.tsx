@@ -166,7 +166,7 @@ export default function CircuitDesk() {
   function add(kind: string, base = circuit) {
     if (!hasRoom(base)) return;
     // A board that can run code comes with a first program.
-    const part = makePart(kind, base.own, partDef(kind)?.ports ? { options: { by: "code" }, code: example("blink", locale) } : {});
+    const part = makePart(kind, base.own, partDef(kind)?.ports ? { options: { by: "code" }, code: example("blink", locale, kind) } : {});
     edit((before) => {
       const now = { ...before, own: base.own };
       const beside = chosen && "part" in chosen ? now.parts.find((item) => item.id === chosen.part) : now.parts[now.parts.length - 1];

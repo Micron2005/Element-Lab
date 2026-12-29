@@ -1,4 +1,4 @@
-import { pinId } from "../code/uno";
+import { pinsOf } from "../code/brains";
 import { type Brain, type BrainHost } from "./engine";
 import { graphOf, inputsOf, runsCode } from "./graph";
 import { runTrial, type Seen } from "./trial";
@@ -10,7 +10,8 @@ import type { Circuit, CircuitPart } from "./types";
  */
 
 export type Level = "high" | "low" | "servo";
-export interface Spot { board: string; n: number }
+/** A pin of a board, by its number in the app and its name. */
+export interface Spot { board: string; n: number; pin: string }
 export type Setting = Level[];
 
 /** Holds the pins of a board still, or sends one of them what a servo listens to. */
@@ -19,8 +20,9 @@ class Held implements Brain {
   readonly stopped = false;
   readonly look: number;
   private host!: BrainHost;
-  private readonly states = new Uint8Array(20);
-  constructor(private readonly levels: ReadonlyMap<number, Level>) {
+  private readonly states: Uint8Array;
+  constructor(pins: number, private readonly levels: ReadonlyMap<number, Level>) {
+    this.states = new Uint8Array(pins);
     this.look = [...levels.values()].includes("servo") ? 0.0005 : 1;
   }
   join(host: BrainHost) { this.host = host; this.put(0); }
@@ -62,11 +64,11 @@ export function wayToWork(circuit: Circuit, part: CircuitPart, spots: Spot[], la
   const seconds = circuit.parts.some((item) => item.kind === "cap" || item.kind === "own") ? 1 : 0.3;
   for (const way of ways.map((item) => [asks(item), item] as const).sort((a, b) => a[0] - b[0]).map(([, item]) => item)) for (const set of sets) {
     if (Date.now() > until) return null;
-    const given = new Map(circuit.parts.filter(runsCode).map((board) => [board.id, new Held(new Map(spots.flatMap((spot, k) => (spot.board === board.id ? [[spot.n, way[k]] as const] : []))))]));
+    const given = new Map(circuit.parts.filter(runsCode).map((board) => [board.id, new Held(pinsOf(board), new Map(spots.flatMap((spot, k) => (spot.board === board.id ? [[spot.n, way[k]] as const] : []))))]));
     const run = runTrial(circuit, inputs.map((input, k) => [input, set[k]]), seconds, { budget: 20000, end: until, given });
     if (works(part, run.parts.get(part.id)!)) return way;
     if (!run.finished && Date.now() > until) return null;
   }
   return "none";
 }
-export const spotRef = ({ board, n }: Spot) => ({ part: board, pin: pinId(n) });
+export const spotRef = ({ board, pin }: Spot) => ({ part: board, pin });

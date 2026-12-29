@@ -1,6 +1,7 @@
 import { partDef, FETS } from "./catalog";
 import { checkWiring } from "./check";
-import { programs } from "../code/brains";
+import { chipOf } from "../code/boards";
+import { programOf } from "../code/brains";
 import { boards, codeDid, codeTrouble, usesOf, whyCode, type Board } from "./code";
 import { graphOf, reach, runsCode, supplies, type Graph } from "./graph";
 import { brokeText, limitAmount } from "./limits";
@@ -187,7 +188,7 @@ const report = (verdict: TestReport["verdict"], headline: Msg, findings: Finding
 const byHand = (graph: Graph, all: Board[] = []): Msg[] => [...(graph.parts.some(({ part, def }) => def.group === "board" && !runsCode(part)) ? [c("note.byHand")] : []), ...(all.length ? [c("note.followed", { now: amount(Number(Math.max(...all.map((item) => item.seconds)).toPrecision(2)), "s") })] : [])];
 /** A board that should run code but has none that works: nothing about it can be tested yet. */
 function noProgram(circuit: Circuit): TestReport | null {
-  const part = circuit.parts.find((item) => runsCode(item) && !programs.has(item.code ?? ""));
+  const part = circuit.parts.find((item) => runsCode(item) && !programOf(item));
   return part ? report("unknown", c("code.none", { board: { part: part.id } }), [{ id: `code.none:${part.id}`, level: "unknown", part: part.id, where: "code", text: c((part.code ?? "").trim() ? "code.press" : "code.empty", { board: { part: part.id } }) }], { blame: "design" }) : null;
 }
 const unknownParts = (graph: Graph): Finding[] => graph.parts.filter(({ def }) => def.group === "own" && def.level === "limits").map(({ part }) => ({ id: `ownLimits:${part.id}`, level: "unknown", part: part.id, text: c("why.ownLimits", { part: { part: part.id } }) }));
@@ -269,7 +270,7 @@ function testWork(circuit: Circuit, end: number, patient: boolean): TestReport {
   if (findings.some((item) => item.level === "fail")) return report("fail", known, findings, { notes });
   if (findings.some((item) => item.level === "unknown")) return report("unknown", c("work.partly"), findings, { notes });
   // The board has a light of its own, and messages are something to see as well.
-  const own = code.flatMap(({ part, pins, uses }): Finding[] => [...(pins[13].highFor > BLINK ? [{ id: `ownLight:${part.id}`, level: "ok" as const, part: part.id, text: c("code.ownLight", { board: { part: part.id } }) }] : []), ...(uses.some((use) => use.said) ? [{ id: `speaks:${part.id}`, level: "ok" as const, part: part.id, text: c("code.speaks", { board: { part: part.id } }) }] : [])]);
+  const own = code.flatMap(({ part, pins, uses }): Finding[] => [...(pins[chipOf(part.kind).led].highFor > BLINK ? [{ id: `ownLight:${part.id}`, level: "ok" as const, part: part.id, text: c("code.ownLight", { board: { part: part.id } }) }] : []), ...(uses.some((use) => use.said) ? [{ id: `speaks:${part.id}`, level: "ok" as const, part: part.id, text: c("code.speaks", { board: { part: part.id } }) }] : [])]);
   if (!list.length && own.length && own.length >= code.length) return report("pass", c("code.runs"), [...findings, ...own], { notes });
   if (!list.length) return report("unknown", c("work.nothingToSee"), findings, { notes, blame: "design" });
   return report("pass", c("work.pass", { count: list.length }), findings, { notes });

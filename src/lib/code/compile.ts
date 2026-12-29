@@ -1,5 +1,5 @@
 import { toProgram, SKETCH } from "./link";
-import { FLASH_BYTES, RAM_BYTES, type Program } from "./program";
+import { FLASH_BYTES, RAM_BYTES, type UnoProgram } from "./program";
 import { explain, functions, wrap, type Mistake } from "./sketch";
 
 /** Turns code into a program for the Uno, the way the Arduino program does it: with its compiler, assembler and linker. */
@@ -10,7 +10,7 @@ export interface Tools {
   run: (tool: "cc1plus" | "as" | "ld", args: string[], files: Iterable<[path: string, data: Uint8Array | string]>, wanted: string) => Promise<{ said: string; out: Uint8Array | null; died: boolean }>;
 }
 export interface Compiled {
-  program?: Program;
+  program?: UnoProgram;
   mistakes: Mistake[];
   /** All the tools said, word for word. */
   said: string;

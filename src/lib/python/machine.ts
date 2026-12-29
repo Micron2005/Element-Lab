@@ -1,0 +1,819 @@
+import { hum } from "../circuit/models";
+import type { Brain, BrainHost } from "../circuit/engine";
+import { chipOf, type Chip } from "../code/boards";
+import { HIGH, LOW, newUse, type PinUse, PULLS, PULLS_DOWN, READS, type Use } from "../code/use";
+import { fn, install, missing, read } from "./builtins";
+import { compile, type Made } from "./compile";
+import { plainModule } from "./modules";
+import { parse } from "./parse";
+import { Bytes, Cls, Flt, List, Mod, type Obj, Thing, Tuple, type Value } from "./values";
+import { Halt, Vm } from "./vm";
+
+/**
+ * A Raspberry Pi Pico or an ESP32 with MicroPython on it, joined to a circuit. The program is followed step by step, and
+ * whenever it sets a pin or looks at one the circuit is brought up to that moment. How the pins, PWM and the rest behave,
+ * and the words for mistakes, follow MicroPython's own source for each of the two boards.
+ */
+
+interface Kind {
+  name: string;
+  /** From the power coming on until the first line runs, in seconds. Measured boards differ by about a third. */
+  boot: number;
+  /** Below this it switches itself off, or its memory chip does. */
+  least: number;
+  hz: number;
+  slow: number;
+  heap: number;
+  /** How deep functions can call each other. */
+  deepest: number;
+  /** Shares of the supply that surely read low or high, and where it really turns over on a typical board. */
+  sure: [low: number, high: number];
+  turns: [falls: number, rises: number];
+  /** What each pin does while it wakes up. The rest only listens. */
+  asleep: (gpio: number) => number;
+  /** The clock before anyone sets it, in seconds, and the year it counts from. */
+  epoch: number;
+  began: number;
+}
+const PULLED: Record<number, number> = { 0: PULLS, 1: PULLS, 2: PULLS_DOWN, 3: PULLS, 4: PULLS_DOWN, 5: PULLS, 12: PULLS_DOWN, 13: PULLS_DOWN, 14: PULLS, 15: PULLS };
+const KINDS: Record<string, Kind> = {
+  pico: { name: "Raspberry Pi Pico with RP2040", boot: 0.15, least: 2.6, hz: 125e6, slow: 1, heap: 190_000, deepest: 40, sure: [0.24, 0.61], turns: [0.4, 0.52], asleep: () => PULLS_DOWN, epoch: Date.UTC(1970, 0, 1), began: Date.UTC(2021, 0, 1) },
+  esp32: { name: "Generic ESP32 module with ESP32", boot: 0.35, least: 2.43, hz: 160e6, slow: 0.8, heap: 160_000, deepest: 70, sure: [0.25, 0.75], turns: [0.43, 0.54], asleep: (n) => PULLED[n] ?? READS, epoch: Date.UTC(2000, 0, 1), began: Date.UTC(2000, 0, 1) },
+};
+const [FINE, COARSE] = [2e-6, 1e-4];
+/** What time.ticks_ms counts up to before it starts over. */
+const TICKS = 2 ** 30;
+/** The voltages at which an ESP32 gives these readings, for each attenuation. It is not a straight line, on real ones neither. */
+const CURVES: [volts: number, reading: number][][] = [
+  [[0.06, 0], [0.95, 3700], [1.05, 4095]], [[0.07, 0], [1.25, 3680], [1.4, 4095]], [[0.09, 0], [1.75, 3600], [2, 4095]], [[0.14, 0], [1.65, 1878], [2.6, 3060], [3.15, 4095]],
+];
+const CLEAR: [number, number][] = [[0.1, 1.05], [0.1, 1.4], [0.15, 2], [0.15, 3.15]];
+
+interface PinData { n: number; gpio: number; out: boolean; drain: boolean; pull: number; level: boolean; irq: { f: Value; when: number } | null }
+interface PwmData { n: number; slice: number; hz: number; share: number; set: "none" | "half" | "share" | "ns"; ns: number; flip: boolean; from: number; round: number; up: number; on: boolean; /** The code said how much, rather than leaving it as it comes. */ said: boolean; /** Whole pulses it has sent. */ sent: number }
+interface Slice { hz: number; top: number }
+interface TimerData { f: Value; every: number; once: boolean; thing: Value }
+const made = new Map<string, Made>();
+/** What the code turns into. Raises a mistake when it is not good Python. */
+export function madeOf(code: string): Made {
+  let out = made.get(code);
+  if (!out) {
+    out = compile(parse(code));
+    if (made.size > 30) made.clear();
+    made.set(code, out);
+  }
+  return out;
+}
+
+export class Micro implements Brain {
+  private readonly chip: Chip;
+  private readonly kind: Kind;
+  private readonly made: Made;
+  private readonly pins: number;
+  private vm!: Vm;
+  private host!: BrainHost;
+  private readonly states: Uint8Array;
+  private readonly level: boolean[];
+  private readonly volts: Float64Array;
+  private readonly seenAt: Float64Array;
+  private readonly slope: Float64Array;
+  private readonly since: Float64Array;
+  private things: (Thing<PinData> | null)[] = [];
+  private pwms = new Map<number, PwmData>();
+  private slices = new Map<number, Slice>();
+  private events = new Map<unknown, { at: number; go: (at: number) => void }>();
+  /** Functions of the program that wait for their turn. */
+  private due: { f: Value; v: Value }[] = [];
+  private masked = false;
+  private powered = false;
+  private goodSince = -1;
+  /** When the first line runs. */
+  private wakes = Infinity;
+  private from = 0;
+  private supply = 0;
+  private inbox = "";
+  private said = "";
+  private lit = 0;
+  private litFrom = -1;
+  private looked = 0;
+  private stepping = false;
+  private cause = 1;
+  private clock = 0;
+  lost = false;
+  look = 0.005;
+  readonly use: Use;
+  readonly start: number;
+
+  constructor(kind: string, code: string) {
+    this.chip = chipOf(kind);
+    this.kind = KINDS[kind];
+    this.start = this.kind.boot;
+    this.made = madeOf(code);
+    this.pins = this.chip.gpio.length;
+    this.use = newUse(this.pins, this.made.size);
+    this.states = new Uint8Array(this.pins);
+    this.level = Array(this.pins).fill(false);
+    [this.volts, this.seenAt, this.slope, this.since] = [0, 1, 2, 3].map(() => new Float64Array(this.pins));
+    this.seenAt.fill(-1);
+    this.fresh();
+  }
+
+  get time() { return this.vm.time; }
+  get stopped() { return this.vm.stopped; }
+  get baud() { return this.powered ? 115200 : 0; }
+
+  /** A program that begins again from its first line, with nothing left of the last time. */
+  private fresh() {
+    const { use, kind } = this;
+    this.things = Array(this.pins).fill(null);
+    this.pwms = new Map();
+    this.slices = new Map();
+    this.events = new Map();
+    this.due = [];
+    this.masked = false;
+    this.clock = 0;
+    const was = this.vm?.time ?? 0;
+    const vm = new Vm(this.made, { slow: kind.slow, single: true, heap: kind.heap, deepest: kind.deepest, say: (text) => this.tell(text), module: (_, name) => this.module(name) }, install);
+    this.vm = vm;
+    vm.time = was;
+    vm.onLine = (line) => {
+      use.line = line;
+      use.since = vm.time;
+      if (this.stepping) vm.stopped = true;
+    };
+    vm.onRound = () => {
+      use.loops += 1;
+      use.lastLoop = vm.time;
+      if (this.stepping) vm.stopped = true;
+    };
+    vm.onCallback = (error) => this.blame(error, false);
+    vm.event = () => this.happen();
+    vm.schedule = (f, v) => { this.due.push({ f, v }); this.plan(); };
+    const type = (name: string, f: Parameters<typeof fn>[3], cost?: number) => vm.builtins.set(name, fn(name, 0, 1, f, cost));
+    type("input", (_, [prompt]) => { if (prompt !== undefined) this.tell(vm.str(prompt)); return this.waitLine((line) => line.replace(/\n$/, ""), true); });
+  }
+
+  join(host: BrainHost) {
+    this.host = host;
+    this.sleep();
+  }
+  /** Every pin as it is while the board wakes up. */
+  private sleep() {
+    for (let n = 0; n < this.pins; n += 1) this.put(n, this.kind.asleep(this.chip.gpio[n]));
+  }
+
+  // ---- Its pins ----
+  private put(n: number, state: number, at = this.vm.time) {
+    const was = this.states[n];
+    if (was === state) return;
+    const pin = this.use.pins[n];
+    if (this.host.joined(n)) this.host.catchUp(at);
+    this.states[n] = state;
+    if (was === HIGH) pin.highFor += at - this.since[n];
+    else if (was === LOW) pin.lowFor += at - this.since[n];
+    this.since[n] = at;
+    this.seenAt[n] = -1;
+    if (state === HIGH || state === LOW) {
+      pin.output = true;
+      if (was === HIGH || was === LOW) pin.changes += 1;
+      if (state === HIGH) pin.high = true;
+      else pin.low = true;
+      pin.outputLine ||= this.use.line;
+    }
+    if (n === this.chip.led) { if (state === HIGH) this.litFrom = at; else if (this.litFrom >= 0) { this.lit += at - this.litFrom; this.litFrom = -1; } }
+    if (n < this.chip.ports.length) this.host.tell(this.states.subarray(0, this.chip.ports.length));
+    if (this.host.joined(n)) this.seenAt.fill(-1);
+  }
+  private readonly joined = (n: number) => n < this.chip.ports.length && this.host.joined(n);
+  private measure(n: number, now: number) {
+    const [was, before] = [this.volts[n], this.seenAt[n]];
+    this.volts[n] = this.host.volts(n);
+    this.slope[n] = before >= 0 && now > before ? Math.abs(this.volts[n] - was) / (now - before) : Infinity;
+    this.seenAt[n] = now;
+    const share = this.volts[n] / this.supply;
+    this.level[n] = share > this.kind.turns[this.level[n] ? 0 : 1];
+  }
+  private patience(n: number): number {
+    if (this.seenAt[n] < 0) return 0;
+    if (this.slope[n] === 0) return COARSE;
+    const edge = this.supply * this.kind.turns[this.level[n] ? 0 : 1];
+    return Math.min(COARSE, Math.max(FINE, (0.25 * Math.abs(edge - this.volts[n])) / this.slope[n]));
+  }
+  /** What a loose pin picks up out of the air. */
+  private air(n: number, t: number) { const s = this.states[n]; return s === HIGH || s === PULLS ? this.supply : s === LOW || s === PULLS_DOWN ? 0 : hum(n, t) * (this.chip.volts / 5); }
+  private isHigh(n: number): boolean {
+    const now = this.vm.time;
+    if (!this.joined(n)) return (this.level[n] = this.air(n, now) / this.supply > this.kind.turns[this.level[n] ? 0 : 1]);
+    if (now - this.seenAt[n] >= this.patience(n)) { this.host.catchUp(now); this.measure(n, now); }
+    return this.level[n];
+  }
+  private exact(n: number): number {
+    if (!this.joined(n)) return this.chip.gpio[n] === 29 ? 5 / 3 : this.air(n, this.vm.time);
+    this.host.catchUp(this.vm.time);
+    return this.host.volts(n);
+  }
+  private note(pin: PinUse, n: number, analog: boolean) {
+    const now = this.vm.time;
+    if (analog) pin.analogLine ||= this.use.line || -1;
+    else pin.readLine ||= this.use.line || -1;
+    // One that calls a function when it changes need not be looked at.
+    if (pin.lastRead >= 0 && !this.things[n]?.data.irq) pin.gap = Math.max(pin.gap, now - pin.lastRead);
+    pin.lastRead = now;
+    pin.reads += 1;
+    if (this.use.loops) pin.loopReads += 1;
+    if (analog || !this.joined(n) || this.states[n] === HIGH || this.states[n] === LOW || this.seenAt[n] < 0) return;
+    const share = this.volts[n] / this.supply;
+    if (share > this.kind.sure[0] && share < this.kind.sure[1]) pin.unsure += 1;
+  }
+  private place(v: Value, vm = this.vm): number {
+    const { gpio, ports, lang } = this.chip;
+    const pico = lang === "python" && this.kind === KINDS.pico;
+    v = vm.raw(v);
+    if (v instanceof Thing && "gpio" in Object(v.data)) return (v.data as PinData).n;
+    if (typeof v === "string" && pico) {
+      const n = v === "LED" ? gpio.indexOf(25) : /^GP\d+$/.test(v) ? gpio.indexOf(Number(v.slice(2))) : -1;
+      if (n < 0 || (n >= ports.length && gpio[n] !== 25)) throw vm.error("ValueError", `unknown named pin "${v}"`);
+      return n;
+    }
+    const n = typeof v === "number" || typeof v === "boolean" ? gpio.indexOf(Number(v)) : -1;
+    if (n < 0) throw vm.error("ValueError", "invalid pin");
+    return n;
+  }
+  private pin(n: number, cls: Cls): Thing<PinData> { return (this.things[n] ??= new Thing(cls, { n, gpio: this.chip.gpio[n], out: false, drain: false, pull: 0, level: false, irq: null })); }
+  /** What a pin that Python holds does now. */
+  private show(p: PinData) {
+    const pull = p.pull & this.pullUp ? PULLS : p.pull ? PULLS_DOWN : READS;
+    this.put(p.n, p.out ? (p.level ? HIGH : LOW) : p.drain && !p.level ? LOW : p.pull < 0 ? this.kind.asleep(p.gpio) : pull);
+    if (p.pull > 0) this.use.pins[p.n][p.pull & this.pullUp ? "pullup" : "pulldown"] = true;
+  }
+  private get pullUp() { return this.kind === KINDS.pico ? 1 : 2; }
+
+  // ---- What comes in between ----
+  private set(key: unknown, at: number, go: (at: number) => void) { this.events.set(key, { at, go }); this.plan(); }
+  private unset(key: unknown) { this.events.delete(key); this.plan(); }
+  private plan() {
+    let soon = this.due.length && !this.masked ? this.vm.time : Infinity;
+    for (const { at } of this.events.values()) if (at < soon) soon = at;
+    this.vm.nextEvent = soon;
+  }
+  private happen() {
+    const { vm } = this;
+    for (let k = 0; k < 50; k += 1) {
+      let first: unknown = null;
+      let best = Infinity;
+      for (const [key, { at }] of this.events) if (at < best) [first, best] = [key, at];
+      if (best > vm.time) break;
+      const { go } = this.events.get(first)!;
+      this.events.delete(first);
+      go(best);
+    }
+    // One at a time, as on the board: the next waits until the one before is through.
+    if (this.due.length && !this.masked && !vm.frames.some((frame) => frame.how === "drop")) {
+      const { f, v } = this.due.shift()!;
+      vm.interrupt(f, [v]);
+    }
+    this.plan();
+  }
+  /** Pins that call a function when they change are watched even while the program does something else. */
+  private watch(until: number) {
+    this.look = this.inbox ? 2e-4 : 0.005;
+    const at = this.host.now();
+    for (const thing of this.things) {
+      if (!thing?.data.irq) continue;
+      const { n, irq } = thing.data;
+      const was = this.level[n];
+      if (this.joined(n)) { if (at <= until) this.measure(n, at); } else this.level[n] = this.air(n, at) / this.supply > this.kind.turns[was ? 0 : 1];
+      if (this.level[n] !== was && irq.when & (this.level[n] ? this.rising : this.falling) && this.due.length < 8) { this.due.push({ f: irq.f, v: thing }); this.plan(); }
+      this.look = Math.min(this.look, Math.max(2e-5, this.joined(n) ? this.patience(n) : COARSE));
+    }
+  }
+  private get rising() { return this.kind === KINDS.pico ? 8 : 1; }
+  private get falling() { return this.kind === KINDS.pico ? 4 : 2; }
+
+  // ---- Running ----
+  run(until: number) {
+    const { use, kind } = this;
+    this.supply = this.host.supply();
+    if (this.supply < kind.least) {
+      if (this.powered) { use.dips += 1; this.cause = 1; this.reset(until); }
+      this.powered = false;
+      this.wakes = Infinity;
+      this.goodSince = -1;
+      return;
+    }
+    if (!this.powered) {
+      this.powered = true;
+      this.goodSince = this.host.now();
+      this.wakes = this.goodSince + kind.boot;
+      this.from = this.goodSince;
+    }
+    if (until < this.wakes) { this.look = 0.005; return; }
+    use.lowest = Math.min(use.lowest, this.supply);
+    if (this.vm.time < this.wakes) {
+      this.vm.time = this.wakes;
+      // An ESP32 looks at this pin to know which voltage its memory chip needs. High gives it too little, and nothing starts.
+      const strap = kind === KINDS.esp32 ? this.chip.gpio.indexOf(12) : -1;
+      if (strap >= 0 && this.joined(strap) && this.host.volts(strap) > kind.sure[1] * this.supply) { use.strapped = strap; this.wakes = Infinity; return; }
+      // Messages go out of these pins on an ESP32, from the start.
+      if (this.chip.serial) { this.put(this.chip.serial[0], HIGH); this.put(this.chip.serial[1], PULLS); }
+    }
+    this.watch(until);
+    this.vm.run(until);
+    const { vm } = this;
+    if (vm.halted === "reset") { use.restarts += this.cause === 1 ? 1 : 0; this.reset(vm.time); this.wakes = Math.max(vm.time, this.dozing) + kind.boot; this.from = this.wakes - kind.boot; this.dozing = 0; } else if (vm.halted === "endless") use.endless = true;
+    if (vm.done && !use.ended && !vm.halted) {
+      use.ended = !vm.ended;
+      if (vm.ended) this.blame(vm.ended, true);
+    }
+    if (vm.missing && !use.absent) use.absent = { what: vm.missing, line: use.line, needs: Boolean(vm.needs) };
+  }
+  private dozing = 0;
+  private reset(at: number) {
+    this.vm.time = Math.max(this.vm.time, at);
+    this.sleep();
+    this.fresh();
+  }
+  private blame(error: Obj, stopped: boolean) {
+    const at = error.trace.find((item) => !item.file);
+    if (error.cls.name === "MemoryError" || (error.cls.name === "RuntimeError" && String(error.args[0]).includes("recursion"))) this.use.full = true;
+    if (this.vm.missing) return;
+    if (!this.use.fault || (stopped && !this.use.fault.stopped)) this.use.fault = { line: at?.line ?? 0, kind: error.cls.name, words: this.vm.words(error).slice(0, 300), stopped };
+  }
+
+  finish(): Use {
+    const now = this.vm.time;
+    this.use.pins.forEach((pin, n) => {
+      pin.state = this.states[n];
+      if (pin.state === HIGH) pin.highFor += now - this.since[n];
+      else if (pin.state === LOW) pin.lowFor += now - this.since[n];
+      this.since[n] = now;
+    });
+    this.use.ran = this.vm.ran;
+    // A program that got to its end has nothing more to come.
+    if (this.use.ended) this.use.loops = Math.max(this.use.loops, 3);
+    return this.use;
+  }
+  type(text: string) { this.inbox = (this.inbox + text).slice(0, 1000); }
+  private tell(text: string) {
+    this.use.serial = true;
+    this.use.said += text.length;
+    if (this.said.length < 4000) this.said += text;
+    else this.lost = true;
+  }
+  hear(): string { const { said } = this; this.said = ""; return said; }
+  glow(): number {
+    const now = Math.max(this.vm.time, this.looked);
+    if (this.litFrom >= 0) { this.lit += now - this.litFrom; this.litFrom = now; }
+    const share = now > this.looked ? Math.min(1, this.lit / (now - this.looked)) : 0;
+    this.lit = 0;
+    this.looked = now;
+    return share;
+  }
+  step() { this.stepping = true; this.vm.stopped = false; }
+  free() { this.stepping = false; this.vm.stopped = false; }
+
+  /** Waits for a line that is typed in the message window. */
+  private waitLine(cut: (line: string) => Value, echo = false): Value {
+    this.use.hears = true;
+    this.vm.wait = { until: Infinity, ready: () => this.inbox.includes("\n"), result: () => { const end = this.inbox.indexOf("\n") + 1; const line = this.inbox.slice(0, end); this.inbox = this.inbox.slice(end); if (echo) this.tell(line); return cut(line); } };
+    return null;
+  }
+
+  // ---- Modules ----
+  private module(name: string): Mod | null {
+    if (name === "machine" || name === "umachine") return this.machine();
+    if (name === "time" || name === "utime") return this.timing();
+    if (name === "select" || name === "uselect") return this.select();
+    const mod = plainModule(this.vm, name, this.kind.name);
+    if (mod && (name === "sys" || name === "usys")) {
+      const input = new Cls("TextIOWrapper", [this.vm.kinds.object]);
+      const part = (want: number) => { this.use.hears = true; this.vm.wait = { until: Infinity, ready: () => this.inbox.length >= want, result: () => { const text = this.inbox.slice(0, want); this.inbox = this.inbox.slice(want); return text; } }; return null; };
+      input.d.set("readline", fn("readline", 1, 1, () => this.waitLine((line) => line)));
+      input.d.set("read", fn("read", 1, 2, (vm, [, n]) => part(n === undefined ? 1 : vm.int(n))));
+      mod.d.set("stdin", new Thing(input, null));
+    }
+    return mod;
+  }
+  private select(): Mod {
+    const { vm } = this;
+    const mod = new Mod("select");
+    const poll = new Cls("poll", [vm.kinds.object]);
+    const wait = (ms: Value, answer: (ready: boolean) => Value) => {
+      this.use.hears = true;
+      const least = ms === undefined || ms === null ? -1 : vm.num(ms);
+      if (least === 0 || this.inbox) return answer(Boolean(this.inbox));
+      vm.wait = { until: least < 0 ? Infinity : vm.time + least, ready: () => this.inbox.length > 0, result: () => answer(Boolean(this.inbox)) };
+      return null;
+    };
+    poll.make = () => new Thing(poll, { list: [] as Value[] });
+    poll.d.set("register", fn("register", 2, 3, (_, [self, what]) => { (self as Thing<{ list: Value[] }>).data.list.push(what); return null; }));
+    poll.d.set("unregister", fn("unregister", 2, 2, (_, [self]) => { (self as Thing<{ list: Value[] }>).data.list = []; return null; }));
+    for (const name of ["poll", "ipoll"]) poll.d.set(name, fn(name, 1, 3, (_, [self, ms]) => { const { list } = (self as Thing<{ list: Value[] }>).data; return wait(ms === undefined || ms === null ? ms : new Flt(vm.num(ms) / 1000), (ready) => new List(ready && list.length ? [new Tuple([list[0], 1])] : [])); }));
+    mod.d.set("poll", poll);
+    mod.d.set("select", fn("select", 3, 4, (_, [reads, , , s]) => wait(s, (ready) => new Tuple([new List(ready ? vm.list(reads) : []), new List([]), new List([])]))));
+    for (const [name, v] of [["POLLIN", 1], ["POLLOUT", 4], ["POLLERR", 8], ["POLLHUP", 16]] as const) mod.d.set(name, v);
+    return mod;
+  }
+
+  private timing(): Mod {
+    const { vm, kind } = this;
+    const mod = new Mod("time");
+    const set = (name: string, least: number, most: number, f: (args: Value[]) => Value, cost?: number) => mod.d.set(name, fn(name, least, most, (_, args) => f(args), cost));
+    const wait = (seconds: number) => { vm.wait = { until: vm.time + Math.max(0, seconds) }; return null; };
+    set("sleep", 1, 1, ([s]) => wait(vm.float(s)));
+    set("sleep_ms", 1, 1, ([ms]) => wait(vm.int(ms) / 1000));
+    set("sleep_us", 1, 1, ([us]) => wait(vm.int(us) / 1e6));
+    const ticks = (by: number) => () => Math.floor((vm.time - this.from) * by + 1e-6) % TICKS;
+    set("ticks_ms", 0, 0, ticks(1000));
+    set("ticks_us", 0, 0, ticks(1e6));
+    set("ticks_cpu", 0, 0, ticks(1e6));
+    const half = TICKS / 2;
+    set("ticks_diff", 2, 2, ([a, b]) => ((((vm.int(a) - vm.int(b) + half) % TICKS) + TICKS) % TICKS) - half);
+    set("ticks_add", 2, 2, ([a, b]) => { const by = vm.int(b); if (Math.abs(by) >= half) throw vm.error("OverflowError", "ticks interval overflow"); return (((vm.int(a) + by) % TICKS) + TICKS) % TICKS; });
+    const parts = (seconds: Value) => { const at = new Date(seconds === undefined || seconds === null ? this.now() : kind.epoch + Math.floor(vm.num(seconds)) * 1000); return new Tuple(this.date(at)); };
+    set("time", 0, 0, () => Math.floor((this.now() - kind.epoch) / 1000));
+    set("time_ns", 0, 0, () => BigInt(Math.floor(this.now() - kind.epoch)) * BigInt(1_000_000));
+    set("localtime", 0, 1, ([s]) => parts(s));
+    set("gmtime", 0, 1, ([s]) => parts(s));
+    set("mktime", 1, 1, ([v]) => { const [y, mo, d, h, mi, s] = vm.list(v).map((item) => vm.int(item)); return Math.floor((Date.UTC(y, mo - 1, d, h, mi, s) - kind.epoch) / 1000); });
+    return mod;
+  }
+  private now() { return this.kind.began + this.clock + (this.vm.time - this.from) * 1000; }
+  private date(at: Date): number[] { const day = (at.getUTCDay() + 6) % 7; return [at.getUTCFullYear(), at.getUTCMonth() + 1, at.getUTCDate(), at.getUTCHours(), at.getUTCMinutes(), at.getUTCSeconds(), day, Math.floor((at.getTime() - Date.UTC(at.getUTCFullYear(), 0, 1)) / 86400000) + 1]; }
+
+  private machine(): Mod {
+    const { vm, use, chip, kind } = this;
+    const pico = kind === KINDS.pico;
+    const mod = new Mod("machine");
+    const none = (v: Value) => v === undefined || v === null;
+    const data = <T>(v: Value) => (vm.raw(v) as Thing<T>).data;
+    const kindOf = (name: string) => { const cls = new Cls(name, [vm.kinds.object]); mod.d.set(name, cls); return cls; };
+
+    // ---- Pin ----
+    const Pin = kindOf("Pin");
+    const start = (p: PinData, args: Value[], kw: Map<string, Value>) => {
+      const given = read(vm, args, kw, ["mode", "pull"], ["value", "alt", "drive", "hold"]);
+      const mode = none(given.mode) || given.mode === -1 ? null : vm.int(given.mode);
+      const pin = use.pins[p.n];
+      if (mode !== null || (pico && "pull" in given)) this.drop(p.n);
+      if (mode !== null && (pico ? mode < 0 || mode > 3 : ![1, 3, 7].includes(mode))) throw missing(vm, `Pin mode ${mode}`);
+      if (mode !== null && chip.listens.has(p.n) && mode !== 1) throw vm.error("ValueError", "pin can only be input");
+      if (!none(given.value)) p.level = vm.truth(given.value);
+      // A Pico forgets the pull with every mode. An ESP32 keeps it unless told otherwise.
+      if ("pull" in given && given.pull !== -1) p.pull = none(given.pull) ? 0 : vm.int(given.pull);
+      else if (mode !== null) p.pull = pico ? 0 : p.pull || -1;
+      if (mode !== null) { p.out = pico ? mode === 1 : mode === 3; p.drain = pico ? mode === 2 : mode === 7; }
+      if (p.out) { pin.output = true; pin.outputLine ||= use.line || -1; }
+      if (mode !== null || "pull" in given) this.show(p);
+      else if (!none(given.value)) write(p, p.level);
+    };
+    const write = (p: PinData, high: boolean) => {
+      const pin = use.pins[p.n];
+      if (high) pin.wroteHigh ||= use.line || -1;
+      else pin.wroteLow ||= use.line || -1;
+      p.level = high;
+      // With PWM on it, the pin is out of the program's hands.
+      if ((p.out || p.drain) && !this.pwms.has(p.n)) this.show(p);
+    };
+    const looks = (p: PinData) => { const high = this.isHigh(p.n); this.note(use.pins[p.n], p.n, false); return Number(high); };
+    Pin.make = (_, [which, ...args], kw) => {
+      if (which === undefined && kw.has("id")) { which = kw.get("id"); kw = new Map([...kw].filter(([name]) => name !== "id")); }
+      if (which === undefined) throw vm.error("TypeError", "function missing 1 required positional arguments");
+      const thing = this.pin(this.place(which), Pin);
+      if (args.length || kw.size) start(thing.data, args, kw);
+      return thing;
+    };
+    const on = (name: string, least: number, most: number, f: (p: PinData, args: Value[], kw: Map<string, Value>, self: Value) => Value, cost = 1.5) => Pin.d.set(name, fn(name, least + 1, most + 1, (_, [self, ...args], kw) => f(data<PinData>(self), args, kw, self), cost));
+    const value = (p: PinData, args: Value[]) => { if (!args.length) return looks(p); write(p, vm.truth(args[0])); return null; };
+    on("init", 0, 2, (p, args, kw) => { start(p, args, kw); return null; }, 5);
+    on("value", 0, 1, value);
+    on("__call__", 0, 1, value);
+    on("on", 0, 0, (p) => { write(p, true); return null; });
+    on("off", 0, 0, (p) => { write(p, false); return null; });
+    on("toggle", 0, 0, (p) => { write(p, !p.level); return null; });
+    if (pico) { on("high", 0, 0, (p) => { write(p, true); return null; }); on("low", 0, 0, (p) => { write(p, false); return null; }); }
+    on("__repr__", 0, 0, (p) => (pico ? `Pin(${chip.gpio[p.n] === 25 ? "LED" : `GPIO${p.gpio}`}, mode=${p.out ? "OUT" : p.drain ? "OPEN_DRAIN" : "IN"}${p.pull > 0 ? `, pull=PULL_${p.pull & 1 ? "UP" : "DOWN"}` : ""})` : `Pin(${p.gpio})`));
+    const Irq = new Cls("irq", [vm.kinds.object]);
+    Irq.d.set("flags", fn("flags", 1, 1, (_, [self]) => (this.level[data<PinData>(self).n] ? this.rising : this.falling)));
+    Irq.d.set("trigger", fn("trigger", 1, 2, (_, [self]) => data<PinData>(self).irq?.when ?? 0));
+    on("irq", 0, 2, (p, args, kw) => {
+      const given = read(vm, args, kw, ["handler", "trigger"], ["priority", "wake", "hard"]);
+      const irq = new Thing(Irq, p);
+      if (none(given.handler)) { p.irq = null; return irq; }
+      use.pins[p.n].readLine ||= use.line || -1;
+      this.isHigh(p.n);
+      p.irq = { f: given.handler, when: none(given.trigger) ? this.rising | this.falling : vm.int(given.trigger) };
+      return irq;
+    }, 10);
+    const names: [string, Value][] = pico ? [["IN", 0], ["OUT", 1], ["OPEN_DRAIN", 2], ["ALT", 3], ["PULL_UP", 1], ["PULL_DOWN", 2], ["IRQ_RISING", 8], ["IRQ_FALLING", 4]] : [["IN", 1], ["OUT", 3], ["OPEN_DRAIN", 7], ["PULL_UP", 2], ["PULL_DOWN", 1], ["IRQ_RISING", 1], ["IRQ_FALLING", 2], ["WAKE_LOW", 4], ["WAKE_HIGH", 5]];
+    for (const [name, v] of names) Pin.d.set(name, v);
+    const board = new Cls("board", [vm.kinds.object]);
+    chip.gpio.forEach((gpio, n) => { if (gpio <= 28) board.d.set(`GP${gpio}`, this.pin(n, Pin)); });
+    if (pico) { board.d.set("LED", this.pin(chip.led, Pin)); Pin.d.set("board", board); }
+
+    // ---- Signal ----
+    const Signal = kindOf("Signal");
+    Signal.make = (_, args, kw) => {
+      const flip = kw.has("invert") && vm.truth(kw.get("invert"));
+      const rest = new Map([...kw].filter(([name]) => name !== "invert"));
+      const first = vm.raw(args[0]);
+      return new Thing(Signal, { pin: first instanceof Thing ? first : Pin.make!(vm, args, rest), flip });
+    };
+    const turn = (v: Value) => data<{ pin: Thing<PinData>; flip: boolean }>(v);
+    for (const name of ["value", "__call__"]) Signal.d.set(name, fn(name, 1, 2, (_, [self, v]) => { const { pin, flip } = turn(self); if (v === undefined) return Number(Boolean(looks(pin.data)) !== flip); write(pin.data, vm.truth(v) !== flip); return null; }, 1.5));
+    Signal.d.set("on", fn("on", 1, 1, (_, [self]) => { const { pin, flip } = turn(self); write(pin.data, !flip); return null; }, 1.5));
+    Signal.d.set("off", fn("off", 1, 1, (_, [self]) => { const { pin, flip } = turn(self); write(pin.data, flip); return null; }, 1.5));
+
+    this.pwm(mod, Pin);
+    this.adc(mod, Pin);
+
+    // ---- Timer ----
+    const Timer = kindOf("Timer");
+    const begin = (t: TimerData, args: Value[], kw: Map<string, Value>) => {
+      const given = read(vm, args, kw, [], ["mode", "callback", "period", "tick_hz", "freq", "hard"]);
+      const per = none(given.tick_hz) ? 1000 : vm.int(given.tick_hz);
+      const hz = none(given.freq) ? 0 : vm.float(given.freq);
+      if (!pico && hz < 0) throw vm.error("ValueError", "Timer period is too short for this timer");
+      t.every = Math.max(1e-5, hz > 0 ? 1 / hz : (none(given.period) ? 2 ** 32 - 1 : vm.int(given.period)) / per);
+      t.once = !none(given.mode) && vm.int(given.mode) === 0;
+      t.f = none(given.callback) ? null : given.callback;
+      const go = (at: number) => {
+        // One that comes round before its last call was even begun is left out.
+        if (t.f && !this.due.some((item) => item.v === t.thing)) this.due.push({ f: t.f, v: t.thing });
+        if (!t.once) this.events.set(t, { at: Math.max(at + t.every, vm.time - t.every), go });
+      };
+      this.set(t, vm.time + t.every, go);
+    };
+    Timer.make = (_, args, kw) => {
+      const first = args.length ? vm.int(args[0]) : kw.has("id") ? vm.int(kw.get("id")) : -1;
+      if (pico && first !== -1) throw vm.error("ValueError", "Timer doesn't exist");
+      if (!pico && !args.length && !kw.has("id")) throw vm.error("TypeError", "function missing 1 required positional arguments");
+      if (!pico && first > 3) throw vm.error("ValueError", `Timer(${first}) doesn't exist, there are only 4 hardware timers`);
+      const old = !pico && first >= 0 ? this.timers.get(first) : undefined;
+      const thing = old ?? new Thing<TimerData>(Timer, { f: null, every: 0, once: false, thing: null });
+      thing.data.thing = thing;
+      if (!pico && first >= 0) this.timers.set(first, thing);
+      const rest = new Map([...kw].filter(([name]) => name !== "id"));
+      if (args.length > 1 || rest.size) begin(thing.data, args.slice(1), rest);
+      return thing;
+    };
+    this.timers = new Map();
+    Timer.d.set("init", fn("init", 1, 1, (_, [self], kw) => { begin(data<TimerData>(self), [], kw); return null; }, 10));
+    Timer.d.set("deinit", fn("deinit", 1, 1, (_, [self]) => { this.unset(data(self)); return null; }));
+    Timer.d.set("ONE_SHOT", 0);
+    Timer.d.set("PERIODIC", 1);
+
+    // ---- The rest ----
+    const Dog = kindOf("WDT");
+    let limit = 5;
+    const feed = () => this.set("dog", vm.time + limit, () => { use.bites += 1; this.cause = 3; vm.halted = "reset"; throw new Halt("reset"); });
+    Dog.make = (_, args, kw) => {
+      const given = read(vm, args, kw, ["id", "timeout"]);
+      const ms = none(given.timeout) ? 5000 : vm.int(given.timeout);
+      if (pico && ms > 8388) throw vm.error("ValueError", "timeout exceeds 8388");
+      if (ms <= 0) throw vm.error("ValueError", "WDT timeout too short");
+      limit = ms / 1000;
+      feed();
+      return new Thing(Dog, null);
+    };
+    Dog.d.set("feed", fn("feed", 1, 1, () => { feed(); return null; }));
+    const Clock = kindOf("RTC");
+    Clock.make = () => new Thing(Clock, null);
+    Clock.d.set("datetime", fn("datetime", 1, 2, (_, [, v]) => {
+      if (none(v)) { const [y, mo, d, h, mi, s, day] = this.date(new Date(this.now())); return new Tuple([y, mo, d, day, h, mi, s, 0]); }
+      const list = vm.list(v).map((item) => vm.int(item));
+      if (list.length !== 8) throw vm.error("ValueError", "requested length 8 but object has length " + list.length);
+      const [y, mo, d, , h, mi, s] = list;
+      this.clock = Date.UTC(y, mo - 1, d, h, mi, s) - kind.began - (vm.time - this.from) * 1000;
+      return null;
+    }));
+    const set = (name: string, least: number, most: number, f: (args: Value[]) => Value, cost?: number) => mod.d.set(name, fn(name, least, most, (_, args) => f(args), cost));
+    const again = (why: number, after = 0) => { this.cause = why; this.dozing = after; throw new Halt("reset"); };
+    set("reset", 0, 0, () => again(1));
+    set("soft_reset", 0, 0, () => again(1));
+    set("deepsleep", 0, 1, ([ms]) => { if (none(ms)) throw new Halt("exit"); return again(5, vm.time + vm.int(ms) / 1000); });
+    set("lightsleep", 0, 1, ([ms]) => { vm.wait = { until: none(ms) ? Infinity : vm.time + vm.int(ms) / 1000, ready: () => false }; return null; });
+    set("idle", 0, 0, () => { vm.time += 1e-4; return null; });
+    set("reset_cause", 0, 0, () => this.cause);
+    for (const [name, v] of [["PWRON_RESET", 1], ["WDT_RESET", 3], ["DEEPSLEEP_RESET", pico ? 5 : 4], ["HARD_RESET", 2], ["SOFT_RESET", 5]] as const) mod.d.set(name, v);
+    set("disable_irq", 0, 0, () => { const was = !this.masked; this.masked = true; this.plan(); return was; });
+    set("enable_irq", 0, 1, ([was]) => { this.masked = !none(was) && !vm.truth(was); this.plan(); return null; });
+    set("unique_id", 0, 0, () => new Bytes(pico ? [0xe6, 0x61, 0x38, 0x52, 0x83, 0x4b, 0x7a, 0x2c] : [0x24, 0x6f, 0x28, 0x1a, 0x5c, 0x90]));
+    set("freq", 0, 2, ([hz]) => {
+      if (hz === undefined) return this.hz;
+      const want = vm.int(hz);
+      if (pico ? want < 10e6 || want > 270e6 : ![20e6, 40e6, 80e6, 160e6, 240e6].includes(want)) throw vm.error("ValueError", pico ? "cannot change frequency" : "frequency must be 20MHz, 40MHz, 80Mhz, 160MHz or 240MHz");
+      this.hz = want;
+      vm.board.slow = (kind.slow * kind.hz) / want;
+      return null;
+    });
+    this.hz = kind.hz;
+    set("time_pulse_us", 2, 3, ([which, level, most]) => {
+      const p = data<PinData>(which);
+      const want = vm.truth(level);
+      const limit = none(most) ? 1 : vm.int(most) / 1e6;
+      use.pins[p.n].readLine ||= use.line || -1;
+      let [stage, from, answer] = [0, vm.time, -2];
+      const step = () => (this.joined(p.n) ? Math.max(5e-6, this.patience(p.n)) : 5e-5);
+      vm.wait = { until: Infinity, step, ready: () => {
+        const high = this.isHigh(p.n) === want;
+        if (stage === 0 && high) [stage, from] = [1, vm.time];
+        else if (stage === 1 && !high) { answer = Math.round((vm.time - from) * 1e6); return true; } else if (vm.time - from >= limit) { answer = stage ? -1 : -2; return true; }
+        return false;
+      }, result: () => answer };
+      return null;
+    });
+    for (const name of ["I2C", "SoftI2C", "SPI", "SoftSPI", "UART", "I2S", "bitstream", "bootloader", "mem8", "mem16", "mem32", "ADCBlock", "SDCard", "USBDevice", "Counter", "Encoder", "I2CTarget", ...(pico ? [] : ["DAC", "TouchPad", "ULP"])]) mod.d.set(name, fn(name, 0, 99, () => { throw missing(vm, `machine.${name}`); }));
+    return mod;
+  }
+  private timers = new Map<number, Thing<TimerData>>();
+  private hz = 0;
+
+  /** Takes the PWM off a pin. */
+  private drop(n: number) {
+    const p = this.pwms.get(n);
+    if (!p) return;
+    this.pwms.delete(n);
+    this.unset(p);
+  }
+  private pwm(mod: Mod, Pin: Cls) {
+    const { vm, use, chip, kind } = this;
+    const pico = kind === KINDS.pico;
+    const cls = new Cls("PWM", [vm.kinds.object]);
+    mod.d.set("PWM", cls);
+    const none = (v: Value) => v === undefined || v === null;
+    const self = (v: Value) => (vm.raw(v) as Thing<PwmData>).data;
+    const pass = (p: PwmData, at: number) => {
+      const up = at < p.from + p.up - 1e-12;
+      this.put(p.n, up !== p.flip ? HIGH : LOW, at);
+      const next = up ? p.from + p.up : p.from + p.round;
+      if (p.up <= 0 || p.up >= p.round - 1e-12) return;
+      // The very first pulse may still be from before the code said how long it should be.
+      if (!up && (p.sent += 1) > 1) {
+        const pin = use.pins[p.n];
+        const hz = 1 / p.round;
+        [pin.hzLeast, pin.hzMost, pin.pulseLeast, pin.pulseMost] = pin.hzMost ? [Math.min(pin.hzLeast, hz), Math.max(pin.hzMost, hz), Math.min(pin.pulseLeast, p.up), Math.max(pin.pulseMost, p.up)] : [hz, hz, p.up, p.up];
+      }
+      this.events.set(p, { at: next, go: (now) => { if (!up) p.from += p.round; pass(p, now); } });
+    };
+    /** Puts what was asked for into the timer. A change takes effect with the next round, as in the chip, so no pulse is cut in two. */
+    const apply = (p: PwmData) => {
+      const slice = this.slices.get(p.slice);
+      if (!slice || p.set === "none") return;
+      const { hz, top } = slice;
+      const share = p.set === "ns" ? Math.min(1, p.ns * 1e-9 * hz) : p.share;
+      const steps = pico ? Math.min(top + 1, Math.round(share * (top + 1))) : Math.round(share * top);
+      const round = 1 / hz;
+      const up = (steps / (pico ? top + 1 : top)) * round;
+      const pin = use.pins[p.n];
+      pin.pwmLine ||= use.line || -1;
+      pin.output = true;
+      pin.outputLine ||= use.line || -1;
+      const value = Math.round(share * 65535);
+      if (p.set !== "half") {
+        [pin.pwmLeast, pin.pwmMost] = p.said ? [Math.min(pin.pwmLeast, value), Math.max(pin.pwmMost, value)] : [value, value];
+        p.said = true;
+      } else if (!p.said) pin.pwmLeast = pin.pwmMost = value;
+      if (p.on && p.round === round && p.up === up) return;
+      const now = vm.time;
+      const change = (at: number) => { p.on = true; p.from = at; p.round = round; p.up = up; pass(p, at); };
+      if (!p.on || p.up <= 0 || p.up >= p.round - 1e-12) { change(now); this.plan(); return; }
+      const wrap = p.from + p.round;
+      const still = p.from + p.up > now ? p.from + p.up : 0;
+      if (wrap <= now) { change(now); this.plan(); return; }
+      if (still) this.set(p, still, (at) => { this.put(p.n, p.flip ? HIGH : LOW, at); this.events.set(p, { at: wrap, go: change }); });
+      else this.set(p, wrap, change);
+    };
+    const speed = (p: PwmData, v: Value) => {
+      const want = vm.int(v);
+      if (!pico) {
+        if (want < 1 || want > 40e6) throw vm.error("ValueError", "frequency must be from 1Hz to 40MHz");
+        const others = new Set([...this.pwms.values()].filter((item) => item !== p && item.hz !== want).map((item) => item.hz));
+        if (others.size >= 8) throw vm.error("RuntimeError", "out of PWM timers:8");
+        p.hz = want;
+        this.slices.set(p.slice, { hz: want, top: 2 ** Math.min(16, Math.max(1, Math.floor(Math.log2(80e6 / want)))) });
+        apply(p);
+        return;
+      }
+      // As in MicroPython's own code: the smallest divider that still lets it count all the way.
+      if (want <= 0) throw vm.error("ValueError", "freq too small");
+      const source = this.hz * 16;
+      let div = Math.max(16, Math.ceil(source / (65534 * want)));
+      let top = Math.round(source / (div * want)) - 1;
+      if (top > 65534) { div += 1; top = Math.round(source / (div * want)) - 1; }
+      if (top < 1) throw vm.error("ValueError", "freq too large");
+      if (div >= 256 * 16) throw vm.error("ValueError", "freq too small");
+      const hz = source / (div * (top + 1));
+      const other = [...this.pwms.values()].find((item) => item !== p && item.slice === p.slice);
+      const was = this.slices.get(p.slice);
+      if (other && was && Math.abs(was.hz - hz) > 0.01 * hz) use.shares ??= { a: other.n, b: p.n, hz: want, line: use.line };
+      this.slices.set(p.slice, { hz, top });
+      for (const item of this.pwms.values()) if (item.slice === p.slice) apply(item);
+    };
+    const start = (p: PwmData, args: Value[], kw: Map<string, Value>) => {
+      const given = read(vm, args, kw, pico ? [] : ["freq", "duty"], ["freq", "duty_u16", "duty_ns", "invert", ...(pico ? [] : ["duty", "timer", "lightsleep"])]);
+      if (!none(given.invert)) p.flip = vm.truth(given.invert);
+      if (!pico && p.set === "none" && none(given.duty) && none(given.duty_u16) && none(given.duty_ns)) [p.set, p.share] = ["half", 0.5];
+      if (!none(given.duty_u16)) duty(p, given.duty_u16, 65535, "duty_u16", false);
+      if (!none(given.duty)) duty(p, given.duty, 1023, "duty", false);
+      if (!none(given.duty_ns)) [p.set, p.ns] = ["ns", vm.int(given.duty_ns)];
+      if (!none(given.freq)) speed(p, given.freq);
+      else if (!pico && !this.slices.has(p.slice)) speed(p, 5000);
+      else apply(p);
+    };
+    const duty = (p: PwmData, v: Value, most: number, name: string, now = true) => {
+      let want = vm.int(v);
+      if (want < 0 || want > most) { if (!pico) throw vm.error("ValueError", `${name} must be from 0 to ${most}`); want = want < 0 ? (want % 65536 + 65536) % 65536 : Math.min(want, 65535); }
+      p.set = "share";
+      p.share = want / most;
+      if (now) apply(p);
+    };
+    cls.make = (_, [which, ...args], kw) => {
+      if (which === undefined) throw vm.error("TypeError", "function missing 1 required positional arguments");
+      const n = this.place(which);
+      if (chip.listens.has(n)) throw vm.error("ValueError", "invalid pin");
+      const gpio = chip.gpio[n];
+      const slice = pico ? (gpio >> 1) & 7 : n;
+      let p = this.pwms.get(n);
+      if (!p) {
+        // Two pins that are the same output of the same timer do the same thing. The newer one wins here.
+        p = { n, slice, hz: 0, share: 0, set: "none", ns: 0, flip: false, from: 0, round: 0, up: 0, on: false, said: false, sent: 0 };
+        this.pwms.set(n, p);
+        const pin = this.pin(n, Pin).data;
+        pin.out = false;
+        this.put(n, LOW);
+      }
+      start(p, args, kw);
+      return new Thing(cls, p);
+    };
+    const add = (name: string, f: (p: PwmData, args: Value[], kw: Map<string, Value>) => Value, most = 1) => cls.d.set(name, fn(name, 1, most + 1, (_, [me, ...args], kw) => f(self(me), args, kw), 3));
+    const live = (p: PwmData) => { if (this.pwms.get(p.n) === p) return; if (!pico) throw vm.error("RuntimeError", "PWM is inactive"); this.pwms.set(p.n, p); };
+    add("init", (p, args, kw) => { live(p); start(p, args, kw); return null; }, 2);
+    add("freq", (p, [v]) => { live(p); if (v !== undefined) { speed(p, v); return null; } return Math.round(this.slices.get(p.slice)?.hz ?? 0); });
+    add("duty_u16", (p, [v]) => { live(p); if (v !== undefined) { duty(p, v, 65535, "duty_u16"); return null; } return Math.round((p.set === "ns" ? p.ns * 1e-9 * (this.slices.get(p.slice)?.hz ?? 0) : p.share) * 65535); });
+    add("duty_ns", (p, [v]) => {
+      live(p);
+      const hz = this.slices.get(p.slice)?.hz ?? 0;
+      if (v === undefined) return Math.round(p.set === "ns" ? p.ns : (p.share / Math.max(hz, 1)) * 1e9);
+      const ns = vm.int(v);
+      if (!pico && (ns < 0 || ns > Math.round(1e9 / hz))) throw vm.error("ValueError", `duty_ns must be from 0 to ${Math.round(1e9 / hz)} ns`);
+      p.set = "ns";
+      p.ns = Math.max(0, ns);
+      apply(p);
+      return null;
+    });
+    if (!pico) add("duty", (p, [v]) => { live(p); if (v !== undefined) { duty(p, v, 1023, "duty"); return null; } return Math.round(p.share * 1023); });
+    add("deinit", (p) => { if (this.pwms.get(p.n) !== p) return null; this.drop(p.n); p.on = false; if (!pico) p.set = "none"; this.put(p.n, LOW); return null; });
+    cls.d.set("__repr__", fn("__repr__", 1, 1, (_, [me]) => { const p = self(me); return pico ? `<PWM slice=${p.slice} channel=${chip.gpio[p.n] & 1} invert=${Number(p.flip)}>` : `PWM(Pin(${chip.gpio[p.n]}), freq=${Math.round(p.hz)}, duty_u16=${Math.round(p.share * 65535)})`; }));
+  }
+
+  private adc(mod: Mod, Pin: Cls) {
+    const { vm, use, chip, kind } = this;
+    const pico = kind === KINDS.pico;
+    const cls = new Cls("ADC", [vm.kinds.object]);
+    mod.d.set("ADC", cls);
+    interface Sensor { n: number; atten: number; bits: number }
+    const self = (v: Value) => (vm.raw(v) as Thing<Sensor>).data;
+    cls.make = (_, [which], kw) => {
+      which = vm.raw(which ?? kw.get("id"));
+      let n: number;
+      if (pico && typeof which === "number" && which <= 4) n = which === 4 ? -1 : chip.gpio.indexOf(26 + which);
+      else {
+        n = this.place(which);
+        if (!chip.analog.has(n)) throw vm.error("ValueError", pico ? "Pin doesn't have ADC capabilities" : "invalid pin");
+      }
+      if (n >= 0) {
+        this.drop(n);
+        const pin = this.pin(n, Pin).data;
+        pin.out = pin.drain = false;
+        if (pico) pin.pull = 0;
+        else if (!pin.pull) pin.pull = -1;
+        this.show(pin);
+        use.pins[n].analogLine ||= use.line || -1;
+      }
+      const sensor = new Thing<Sensor>(cls, { n, atten: 3, bits: 12 });
+      if (!pico && kw.has("atten")) atten(sensor.data, kw.get("atten"));
+      return sensor;
+    };
+    const atten = (s: Sensor, v: Value) => { const k = vm.int(v); if (k < 0 || k > 3) throw vm.error("ValueError", "invalid attenuation"); s.atten = k; };
+    const reading = (s: Sensor) => {
+      // The Pico has a thermometer inside, here in a room of 25 degrees.
+      if (s.n < 0) return Math.round(((0.706 - (25 - 27) * 0.001721) / 3.3) * 4095);
+      const volts = this.exact(s.n);
+      this.note(use.pins[s.n], s.n, true);
+      if (pico) return Math.min(4095, Math.max(0, Math.floor((volts / Math.max(this.supply, 1)) * 4096)));
+      const curve = CURVES[s.atten];
+      if (volts <= curve[0][0]) return 0;
+      for (let k = 1; k < curve.length; k += 1) if (volts <= curve[k][0]) { const [[a, x], [b, y]] = [curve[k - 1], curve[k]]; return Math.round(x + ((y - x) * (volts - a)) / (b - a)); }
+      return 4095;
+    };
+    const add = (name: string, f: (s: Sensor, args: Value[]) => Value, cost: number) => cls.d.set(name, fn(name, 1, 2, (_, [me, ...args]) => f(self(me), args), cost));
+    add("read_u16", (s) => { const raw = reading(s); return (raw << 4) | (raw >> 8); }, pico ? 4 : 45);
+    if (pico) { cls.d.set("CORE_TEMP", 4); return; }
+    add("read", (s) => reading(s) >> (12 - s.bits), 45);
+    add("read_uv", (s) => { reading(s); const [low, high] = CLEAR[s.atten]; return Math.round(Math.min(high, Math.max(low, this.volts[s.n] = this.exact(s.n))) * 1000) * 1000; }, 60);
+    add("atten", (s, [v]) => { atten(s, v); return null; }, 5);
+    add("width", (s, [v]) => { const bits = vm.int(v); if (bits < 9 || bits > 12) throw vm.error("ValueError", "invalid bit-width"); s.bits = bits; return null; }, 5);
+    for (const [name, v] of [["ATTN_0DB", 0], ["ATTN_2_5DB", 1], ["ATTN_6DB", 2], ["ATTN_11DB", 3], ["WIDTH_9BIT", 9], ["WIDTH_10BIT", 10], ["WIDTH_11BIT", 11], ["WIDTH_12BIT", 12]] as const) cls.d.set(name, v);
+  }
+}

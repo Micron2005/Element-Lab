@@ -1,6 +1,6 @@
 import { ROOM_C, Sim, Unsettled, type Brain, type Break, type Peak } from "./engine";
-import { brainsFor } from "../code/brains";
-import type { Use, Uno } from "../code/uno";
+import { brainsFor, type Coded } from "../code/brains";
+import type { Use } from "../code/use";
 import { graphOf, inputsOf, withInputs, type Input } from "./graph";
 import type { Circuit } from "./types";
 
@@ -43,14 +43,14 @@ const SAMPLES = 60;
 const FIFTH = 10;
 /** Programs often do something the moment a button goes down, so they get to see it happen, once they have got to loop(). */
 const PRESS_AT = 0.5;
-/** A program that has not set a pin by now is not going to at once. */
+/** A program that has not set a pin so long after its first line is not going to at once. */
 const WAKES_BY = 0.05;
 /** Light and warmth are there before the power comes on, and a program may look at them only once, in setup(). */
 const there = (input: Input) => input.key === "light" || input.key === "celsius";
 
 /** Runs a circuit from switched off, with these switches and sensors as set, and then lets go of them. */
 export function runTrial(circuit: Circuit, set: [Input, boolean][], seconds = 1.2, { budget = 60000, end = Infinity, enough, given, bounce = false }: { budget?: number; end?: number; /** What drives the boards instead of their programs. */ given?: ReadonlyMap<string, Brain>; /** Contacts jump a few times as they close, as real ones do. */ bounce?: boolean; /** Nothing more to wait for: it may stop here. */ enough?: (parts: Map<string, Seen>) => boolean } = {}): Trial {
-  const brains: Map<string, Uno> = given ? new Map() : brainsFor(circuit);
+  const brains: Map<string, Coded> = given ? new Map() : brainsFor(circuit);
   const later = brains.size > 0 && set.some(([input, on]) => on && !there(input));
   const sim = new Sim(withInputs(circuit, later ? set.map(([input, on]) => [input, on && there(input)]) : set), Math.max(0.02, seconds / 100), given ?? brains);
   let pressed = !later;
@@ -63,10 +63,11 @@ export function runTrial(circuit: Circuit, set: [Input, boolean][], seconds = 1.
   // Between two samples a pin may have pulsed many times, so it is also looked at just before each change.
   // Such a moment counts for what a part gets at most, not for a battery that dips for an instant.
   let awake = brains.size ? Infinity : 0;
+  const wakes = WAKES_BY + Math.max(0, ...[...brains.values()].map((brain) => brain.start).filter((start) => start > 0.1));
   const look = (switched: boolean, steady = false) => {
     if (!switched && !steady) return;
     const waking = sim.t < awake;
-    if (awake === Infinity && (sim.t > WAKES_BY || [...brains.values()].some((brain) => brain.use.pins.some((pin) => pin.output)))) awake = sim.t + 0.001;
+    if (awake === Infinity && (sim.t > wakes || [...brains.values()].some((brain) => brain.use.pins.some((pin) => pin.output)))) awake = sim.t + 0.001;
     for (const [id, seen] of parts) {
       const state = sim.state(id)!;
       if (waking) seen.twitch = Math.max(seen.twitch, Math.abs(state.read.rpm ?? 0));
@@ -90,7 +91,7 @@ export function runTrial(circuit: Circuit, set: [Input, boolean][], seconds = 1.
       // Starting up is not how it will run for hours, so heat is judged from the second half.
       if (k === SAMPLES / 2) sim.measure();
       const before = sim.steps;
-      if (!pressed && sim.t >= PRESS_AT && (sim.t >= seconds / 2 || [...brains.values()].every((brain) => brain.use.loops > 0))) {
+      if (!pressed && sim.t >= PRESS_AT && (sim.t >= seconds / 2 || [...brains.values()].every((brain) => brain.use.loops > 0 || brain.use.ended))) {
         const on = withInputs(circuit, set);
         if (bounce) for (const [next, wait] of [[on, 4e-4], [withInputs(circuit, set.map(([input, now]) => [input, now && !input.person])), 6e-4]] as const) {
           sim.update(next);

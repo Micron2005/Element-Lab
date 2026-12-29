@@ -64,7 +64,7 @@ describe("a board that runs code", { timeout: 40_000 }, () => {
 });
 
 describe("code in a file or a link", () => {
-  const circuit = { ...wire("x", { u: uno, p: ["pico"] }, []) };
+  const circuit = { ...wire("x", { u: uno, p: ["led"] }, []) };
   const withCode = (code: unknown) => cleanCircuit({ ...circuit, parts: circuit.parts.map((part) => ({ ...part, code })) })!;
   it("keeps lines, tabs and accents", async () => {
     const code = "// año\n\tint a;\n";

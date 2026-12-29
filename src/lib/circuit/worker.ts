@@ -1,5 +1,4 @@
-import { brainsFor, programs } from "../code/brains";
-import type { Uno } from "../code/uno";
+import { brainsFor, programs, type Coded } from "../code/brains";
 import { Sim, Unsettled } from "./engine";
 import type { Ask, BoardNow, Programs, Ran } from "./live";
 import type { Circuit } from "./types";
@@ -10,7 +9,7 @@ const WORK_MS = 35;
 
 const port = self as unknown as { onmessage: ((event: MessageEvent<Ask>) => void) | null; postMessage: (ran: Ran) => void };
 let sim: Sim | null = null;
-let brains = new Map<string, Uno>();
+let brains = new Map<string, Coded>();
 let going = false;
 let speed = 1;
 let last = 0;
@@ -43,7 +42,7 @@ function readings(from: Sim, pace: number): Ran {
   for (const [id, brain] of brains) {
     const { use, lost, baud } = brain;
     brain.lost = false;
-    boards[id] = { said: brain.hear(), lost, baud, line: use.line, stuckFor: Math.max(0, from.t - use.since), dips: use.dips, full: use.full, crashed: use.crashes > 0, pulses: use.pins.some((pin) => pin.pwmLine || pin.servo || pin.tone) };
+    boards[id] = { said: brain.hear(), lost, baud, line: use.line, stuckFor: Math.max(0, from.t - use.since), dips: use.dips, full: use.full, crashed: use.crashes > 0, fault: use.fault, absent: use.absent, strapped: use.strapped >= 0, pulses: use.pins.some((pin) => pin.pwmLine || pin.servo || pin.tone) };
     // The board has a light of its own.
     if (parts[id]) parts[id] = { ...parts[id], read: { ...parts[id].read, glow: brain.glow() } };
   }

@@ -1,3 +1,4 @@
+import { chipOf } from "../code/boards";
 import { partDef } from "./catalog";
 import { fits } from "./clean";
 import { makePart, newId } from "./doc";
@@ -143,8 +144,10 @@ function drafts(circuit: Circuit, finding: Finding): Draft[] {
       const [next, pull] = add(circuit, "resistor", part.id, { values: { ohms: 10000 } });
       const pin = { pin: { part: part.id, pin: finding.pin } };
       // An output that can only pull down needs something to pull against.
-      if (finding.text.key !== "circuit.check.needsPullUp") say("pullDown", pin, join(join(next, `${pull.id}.1`, `${part.id}.${finding.pin}`), `${pull.id}.2`, minusRef));
-      if (plusRef) say("pullUp", pin, join(join(next, `${pull.id}.1`, `${part.id}.${finding.pin}`), `${pull.id}.2`, plusRef));
+      if (!/needsPull(?:Up|Plus|PlusCode)$/.test(finding.text.key)) say("pullDown", pin, join(join(next, `${pull.id}.1`, `${part.id}.${finding.pin}`), `${pull.id}.2`, minusRef));
+      // A board's own input goes up to what its chip runs on. More would harm it.
+      if (def.group === "board") { if (!finding.text.key.includes("needsPull") || finding.text.key.includes("Plus")) say("pullUpTo", { ...pin, to: { part: part.id, pin: chipOf(part.kind).rail } }, join(join(next, `${pull.id}.1`, `${part.id}.${finding.pin}`), `${pull.id}.2`, `${part.id}.${chipOf(part.kind).rail}`)); }
+      else if (plusRef) say("pullUp", pin, join(join(next, `${pull.id}.1`, `${part.id}.${finding.pin}`), `${pull.id}.2`, plusRef));
     }
     if (what === "gateLow") {
       if (part.kind === "nmos") for (const model of ["IRLZ44N", "AO3400A"]) if (part.options.model !== model) say("model", { ...me, model }, setPart(circuit, part.id, {}, { model }));
