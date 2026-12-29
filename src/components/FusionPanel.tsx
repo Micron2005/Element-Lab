@@ -8,10 +8,12 @@ import {
   fuse,
   FUSION_RECIPES,
   measuredHalfLife,
+  recipeBeam,
   PROJECTILES,
   type FusionRecipe,
   type Projectile,
 } from "@/lib/nuclearFusion";
+import NumberInput from "./NumberInput";
 import { analyzeNucleus, elementName, localizeElementName } from "@/lib/nuclear";
 import NucleusViewer from "./NucleusViewer";
 import { Panel } from "./shared";
@@ -29,12 +31,6 @@ function projectileFromId(id: string): Projectile {
 function projectileName(projectile: Projectile, locale: "en" | "es"): string {
   const element = elementName(projectile.z);
   return `${localizeElementName(projectile.z, locale)}-${projectile.z + projectile.n} (${element.symbol}-${projectile.z + projectile.n})`;
-}
-
-function recipeBeam(recipe: FusionRecipe, projectile: Projectile): number {
-  return "labMeV" in recipe.beam
-    ? recipe.beam.labMeV
-    : beamForBarrier(projectile, recipe.target, recipe.beam.barrierFactor);
 }
 
 function particleSummary(emitted: { type: string; count: number }[], noneLabel: string): string {
@@ -208,16 +204,7 @@ export default function FusionPanel({
             <label className="field-label" htmlFor="fusion-beam-number">
               {t("fusion.beamEnergy")}
             </label>
-            <input
-              className="input fusion-control"
-              id="fusion-beam-number"
-              type="number"
-              min={MIN_BEAM_MEV}
-              max={MAX_BEAM_MEV}
-              step="any"
-              value={beamLabMeV}
-              onChange={(event) => changeBeam(Number(event.target.value) || MIN_BEAM_MEV)}
-            />
+            <NumberInput className="input fusion-control" id="fusion-beam-number" min={MIN_BEAM_MEV} max={MAX_BEAM_MEV} step="any" value={beamLabMeV} onChange={changeBeam} />
           </div>
           <div className="fusion-slider-field">
             <label className="field-label" htmlFor="fusion-beam-slider">
@@ -233,7 +220,7 @@ export default function FusionPanel({
               value={beamSliderValue}
               onChange={(event) => {
                 const fraction = Number(event.target.value) / 1000;
-                changeBeam(MIN_BEAM_MEV * Math.exp(BEAM_RANGE_LOG * fraction));
+                changeBeam(Number((MIN_BEAM_MEV * Math.exp(BEAM_RANGE_LOG * fraction)).toPrecision(4)));
               }}
             />
           </div>

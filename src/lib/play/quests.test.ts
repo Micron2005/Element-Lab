@@ -172,10 +172,11 @@ describe("play quests", () => {
     expect(binding.grade(6, 6).stars).toBe(1);
 
     const alpha = questById("atom-alpha") as AtomQuest;
-    expect(alpha.grade(92, 143).stars).toBe(2);
+    expect(alpha.grade(92, 143).stars).toBe(3);
+    expect(alpha.grade(117, 177).stars).toBe(2);
 
     const element = questById("atom-new-element") as AtomQuest;
-    expect(element.grade(120, 172).stars).toBe(1);
+    expect(element.grade(120, 168).stars).toBe(1);
   });
 
   it("returns zero stars without throwing for nonpositive or non-finite nuclei", () => {

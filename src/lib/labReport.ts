@@ -223,7 +223,7 @@ export function benchReport(
 }
 
 function formatMeasuredHalfLife(z: number, n: number, modelValue: string, locale: Locale): string {
-  const measured = measuredHalfLife(z, n);
+  const measured = measuredHalfLife(z, n, locale);
   if (measured === "stable") return tr(locale, "report.stableMeasured");
   if (measured !== undefined) return tr(locale, "report.measuredValue", { value: measured });
   return tr(locale, "report.modelValue", { value: modelValue });

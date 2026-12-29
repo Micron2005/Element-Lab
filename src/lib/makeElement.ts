@@ -1,7 +1,7 @@
 import { NOT_SEEN, TYPICAL_MISS } from "./heavyData";
 import data from "./inside/elements.data.json";
 import { analyzeNucleus } from "./nuclear";
-import { beamForBarrier, fuse, measuredSeconds, measuredYield, PROJECTILES, type FusionReport, type Projectile } from "./nuclearFusion";
+import { beamForBarrier, fuse, PROJECTILES, realBeam, realResult, type FusionReport, type Projectile } from "./nuclearFusion";
 
 /** From an element someone wants, back to what they would need: which beam on which target, how hard, how long, and whether it would last. */
 
@@ -59,6 +59,8 @@ export function perDayOf(barn: number, machine: Machine, beam: number, scarce?: 
 }
 
 function best(projectile: Projectile, target: Target, z: number): { beam: number; barn: number } | null {
+  const real = realResult(projectile, target);
+  if (real) return { beam: realBeam(projectile, target)!, barn: real.barn };
   let found: { beam: number; barn: number; k: number } | null = null;
   const look = (from: number, to: number, step: number) => {
     for (let k = from; k <= to + 1e-9; k += step) {
@@ -85,38 +87,37 @@ export function routesTo(z: number, share = 1): Route[] {
       if (!top) continue;
       const report = fuse(projectile, target, top.beam);
       const made = report.residue.find((item) => item.z === z)!;
-      const seconds = measuredSeconds(made.z, made.n);
       const analysis = analyzeNucleus(made.z, made.n);
       const machine = machineOf(projectile);
-      const stable = raw[made.z - 1]?.n === made.n && !raw[made.z - 1].ra;
       routes.push({
         projectile, target, beamLabMeV: top.beam, report, made: { z: made.z, n: made.n }, barn: top.barn, machine,
-        measured: measuredYield(projectile, target) !== undefined,
+        measured: realResult(projectile, target) !== undefined,
         limit: NOT_SEEN.find(([z1, a1, z2, a2]) => z1 === projectile.z && a1 === projectile.z + projectile.n && z2 === target.z && a2 === target.z + target.n)?.[4],
         perDay: perDayOf(top.barn, machine, BEAMS[machine].usual * share, target.scarce),
-        lasts: seconds ?? (stable ? Infinity : analysis.halfLifeSeconds), lastsMeasured: seconds !== undefined || stable,
+        lasts: analysis.halfLifeSeconds, lastsMeasured: analysis.timed,
       });
     }
   }
   // What has really been done comes first, then what lasts long enough to hold, then what gives the most.
-  const lasting = originOf(z) === "nature" && z !== 84 && z !== 85 && z !== 86 && z !== 87 ? 1e9 : z <= 100 ? 86400 : EXISTS;
+  const lasting = originOf(z) === "nature" ? 1e9 : z <= 100 ? 86400 : EXISTS;
   const most = Math.max(...routes.map((route) => route.perDay));
   const worth = (route: Route) => (route.measured && route.perDay > most / 1000 ? 4 : 0) + (route.lasts >= lasting ? 2 : 0) + (route.lasts >= EXISTS ? 1 : 0);
   return routes.sort((a, b) => worth(b) - worth(a) || b.perDay - a.perDay);
 }
 
-/** Where an element comes from now. */
-export type Origin = "nature" | "reactor" | "beam" | "nobody";
+/** Where an element comes from now. nature: dug up; trace: a few atoms among billions, in the ores of uranium and thorium. */
+export type Origin = "nature" | "trace" | "reactor" | "beam" | "nobody";
 const REACTOR = new Set([43, 61, 93, 94, 95, 96, 97, 98, 99, 100]);
-export const originOf = (z: number): Origin => (z > 118 ? "nobody" : REACTOR.has(z) ? "reactor" : z > 100 ? "beam" : "nature");
+const TRACE = new Set([84, 85, 86, 87, 88, 89, 91]);
+export const originOf = (z: number): Origin => (z > 118 ? "nobody" : REACTOR.has(z) ? "reactor" : z > 100 ? "beam" : TRACE.has(z) ? "trace" : "nature");
 
 /** buy: it is in the ground already; done: it has been made like this; reach: a large laboratory could, if the number is right; years: only with years of beam; beyond: not with anything there is; gone: it would not last; none: no pair adds up. */
 export type Answer = "buy" | "done" | "reach" | "years" | "beyond" | "gone" | "none";
 export function answerFor(z: number, route: Route | undefined): Answer {
-  if (z <= 92 && !raw[z - 1].ra) return "buy";
+  if (originOf(z) === "nature") return "buy";
   if (!route) return "none";
+  if (z <= 118) return "done";
   if (route.lasts < EXISTS) return "gone";
-  if (route.measured || z <= 100) return "done";
   const days = 1 / route.perDay;
   return days < 100 ? "reach" : days < 3650 ? "years" : "beyond";
 }

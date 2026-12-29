@@ -203,7 +203,7 @@ describe("learning cards", () => {
     )?.body ?? "";
     expect(happened).toContain("MeV");
     expect(happened.toLowerCase()).toContain("fission");
-    expect(happened.trim()).toMatch(/rough liquid-drop estimates, not measurements\.$/);
+    expect(happened.trim()).toMatch(/Known nuclei use measured values\. The energy of a split is an estimate\.$/);
 
     const newElement = atomCard(newElementQuest, 120, 244);
     expect(newElement.context.toLowerCase()).toContain("prediction");
@@ -211,7 +211,7 @@ describe("learning cards", () => {
       (section) => section.heading === "What happened in your run",
     )?.body ?? "";
     expect(newElementHappened.trim()).toMatch(
-      /rough liquid-drop estimates, and a model nucleus is a prediction, not a real element\.$/,
+      /a prediction and not a real element\.$/,
     );
     expect(() => atomCard(newElementQuest, 0, 0)).not.toThrow();
   });

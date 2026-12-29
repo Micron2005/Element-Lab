@@ -7,12 +7,14 @@ import FusionPanel from "./FusionPanel";
 import MakeElement from "./MakeElement";
 import QuestBanner from "./QuestBanner";
 import { elementFacts } from "@/lib/inside/elements";
-import { analyzeNucleus, bindingEnergy, stableZ } from "@/lib/nuclear";
+import { analyzeNucleus, bestBinding, bindingEnergy, stableZ } from "@/lib/nuclear";
+import { kindsOf, nuclide } from "@/lib/nuclides";
+import NumberInput from "./NumberInput";
 import ShareButton from "./ShareButton";
 import ShareNotice from "./ShareNotice";
 import LabReportButton from "./LabReportButton";
 import { nucleusReport } from "@/lib/labReport";
-import { measuredHalfLife, PROJECTILES, fuse } from "@/lib/nuclearFusion";
+import { PROJECTILES, fuse } from "@/lib/nuclearFusion";
 import { decodeShare, readShareHash, shareUrl } from "@/lib/share";
 import { Term } from "./Term";
 import PeriodicTable from "./PeriodicTable";
@@ -36,7 +38,6 @@ export default function ElementsTool() {
   const [chartWidth, setChartWidth] = useState(760);
   const chartRef = useRef<HTMLDivElement>(null);
   const report = useMemo(() => analyzeNucleus(z, n, locale), [z, n, locale]);
-  const known = measuredHalfLife(z, n, locale);
 
   useEffect(() => {
     const openShare = () => {
@@ -82,11 +83,11 @@ export default function ElementsTool() {
     const high = 2 * z + 40;
     const samples = Array.from({ length: Math.max(1, high - low + 1) }, (_, index) => low + index)
       .filter((neutrons) => z + neutrons > 0)
-      .map((neutrons) => ({ n: neutrons, energy: bindingEnergy(z, neutrons) / (z + neutrons) }));
+      .map((neutrons) => ({ n: neutrons, energy: bindingEnergy(z, neutrons) / (z + neutrons), real: nuclide(z, neutrons)?.weighed ? bestBinding(z, neutrons) / (z + neutrons) : null }));
     const width = Math.max(280, chartWidth);
     const plot = { left: 52, right: width - 18, top: 24, bottom: 208 };
-    const minimum = Math.min(...samples.map((point) => point.energy));
-    const maximum = Math.max(...samples.map((point) => point.energy));
+    const minimum = Math.min(...samples.map((point) => Math.min(point.energy, point.real ?? point.energy)));
+    const maximum = Math.max(...samples.map((point) => Math.max(point.energy, point.real ?? point.energy)));
     const domainMin = minimum - 0.05;
     const domainMax = maximum + 0.05;
     const x = (value: number) => plot.left + ((value - low) / (high - low || 1)) * (plot.right - plot.left);
@@ -109,6 +110,9 @@ export default function ElementsTool() {
     };
   }, [z, chartWidth]);
   const snapToStable = () => {
+    // The kind that really lasts longest, and of several that last for ever the nearest one.
+    const real = [...kindsOf(z)].filter(([, kind]) => kind.seconds !== undefined).sort((a, b) => (a[1].seconds === b[1].seconds ? Math.abs(a[0] - n) - Math.abs(b[0] - n) : b[1].seconds! - a[1].seconds!))[0];
+    if (real) { setN(real[0]); return; }
     let mass = z + n;
     let neutrons = n;
     for (let index = 0; index < 12; index += 1) {
@@ -154,7 +158,7 @@ export default function ElementsTool() {
               {([
                 ["elements.control.protons", z, setZ, 1, 200],
                 ["elements.control.neutrons", n, setN, 0, 320],
-              ] as const).map(([label, value, setter, min, max]) => <div key={label}><label className="field-label" htmlFor={`nucleus-${label}`}>{label === "elements.control.protons" ? <Term id="proton">{t(label)}</Term> : <Term id="neutron">{t(label)}</Term>}</label><div className="dual-slider"><input aria-label={`${t(label)} slider`} type="range" min={min} max={max} value={value} onChange={(event) => setter(Number(event.target.value))} /><input className="input" id={`nucleus-${label}`} type="number" min={min} max={max} value={value} onChange={(event) => setter(Math.max(min, Math.min(max, Number(event.target.value) || min)))} /></div></div>)}
+              ] as const).map(([label, value, setter, min, max]) => <div key={label}><label className="field-label" htmlFor={`nucleus-${label}`}>{label === "elements.control.protons" ? <Term id="proton">{t(label)}</Term> : <Term id="neutron">{t(label)}</Term>}</label><div className="dual-slider"><input aria-label={t("ui.sliderAria", { label: t(label) })} type="range" min={min} max={max} value={value} onChange={(event) => setter(Number(event.target.value))} /><NumberInput id={`nucleus-${label}`} min={min} max={max} whole value={value} onChange={setter} /></div></div>)}
               <div className="element-main-actions">
                 <button className="button button-secondary" type="button" onClick={snapToStable}>{t("ui.snapStable")}</button>
                 <ShareButton
@@ -195,11 +199,11 @@ export default function ElementsTool() {
               <div className="fact"><span className="metric-label"><Term id="mass-number">{t("elements.label.massNumber")}</Term> A</span><strong>{report.a}</strong></div>
               <div className="fact"><span className="metric-label"><Term id="binding-energy">{t("elements.label.binding")}</Term> / <Term id="nucleon">{t("elements.label.nucleon")}</Term></span><strong>{report.perNucleonMeV.toFixed(2)} <Term id="mev">MeV</Term></strong></div>
               <div className="fact"><span className="metric-label"><Term id="fissility">{t("elements.label.fissility")}</Term></span><strong>{report.fissility.toFixed(2)}</strong></div>
-              <div className="fact"><span className="metric-label"><Term id="half-life">{t(known ? "elements.label.measuredHalfLife" : "elements.label.estimatedHalfLife")}</Term></span><strong>{known === "stable" ? t("elements.time.stable") : known ?? report.halfLife}</strong></div>
+              <div className="fact"><span className="metric-label"><Term id="half-life">{t(report.timed ? "elements.label.measuredHalfLife" : "elements.label.estimatedHalfLife")}</Term></span><strong>{report.halfLife}</strong></div>
             </div>
             <p className={`small ${report.bound ? "good" : "bad"}`} style={{ lineHeight: 1.65 }}>{report.verdict}</p>
             <p className="section-label">{t("ui.decayModes")}</p>
-            {report.modes.length ? <ul className="plain-list">{report.modes.map((mode) => <li key={mode}><span className="check-icon warn">›</span>{mode.toLowerCase().includes("alpha") ? <Term id="alpha-decay">{mode}</Term> : mode.toLowerCase().includes("beta") ? <Term id="beta-decay">{mode}</Term> : mode}</li>)}</ul> : <p className="small good">{t("ui.noDecay")}</p>}
+            {report.modes.length ? <ul className="plain-list">{report.modes.map((mode) => <li key={mode}><span className="check-icon warn">›</span>{/al[pf]/i.test(mode) ? <Term id="alpha-decay">{mode}</Term> : mode.toLowerCase().includes("beta") ? <Term id="beta-decay">{mode}</Term> : mode}</li>)}</ul> : <p className="small good">{t(report.timed ? "ui.noDecayMeasured" : "ui.noDecay")}</p>}
             <div className="divider" />
             <p className="section-label"><Term id="magic-numbers">{t("elements.label.magicNumbers")}</Term></p>
             <div className="chip-row">{report.magicZ && <span className="badge badge-good"><Term id="magic-numbers">{t("ui.magicNumbers")} Z</Term> · {z}</span>}{report.magicN && <span className="badge badge-good"><Term id="magic-numbers">{t("ui.magicNumbers")} N</Term> · {n}</span>}{!report.magicZ && !report.magicN && <span className="small muted">{t("ui.notMagic")}</span>}</div>
@@ -236,11 +240,13 @@ export default function ElementsTool() {
                 <line x1={points.plot.left} x2={points.plot.left} y1={points.plot.top} y2={points.plot.bottom} stroke="#687b79" />
                 {n >= points.low && n <= points.high && <line x1={points.x(n)} x2={points.x(n)} y1={points.plot.top} y2={points.plot.bottom} stroke="#f0bd69" strokeWidth="1.5" strokeDasharray="6 5" />}
                 <polyline points={points.path} fill="none" stroke="#49d5c2" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />
+                {points.samples.map((point) => point.real !== null && <circle key={point.n} cx={points.x(point.n)} cy={points.y(point.real)} r="2" fill="#dbe7e5" />)}
                 {n >= points.low && n <= points.high && <circle cx={points.x(n)} cy={points.y(report.perNucleonMeV)} r="5" fill="#f0bd69" stroke="#101719" strokeWidth="2"><title>{t("elements.chart.selectedPoint", { n, value: report.perNucleonMeV.toFixed(2) })}</title></circle>}
                 <text x={(points.plot.left + points.plot.right) / 2} y="252" textAnchor="middle" fill="#9aacab" fontSize="12">{t("ui.neutronCount")}</text>
                 <text x="16" y={(points.plot.top + points.plot.bottom) / 2} textAnchor="middle" fill="#9aacab" fontSize="12" transform={`rotate(-90 16 ${(points.plot.top + points.plot.bottom) / 2})`}>{t("ui.mevPerNucleon")}</text>
               </svg>
             </div>
+            <p className="small muted">{t("ui.bindingCurveKey")}</p>
             <p className="small muted" style={{ marginBottom: 0 }}>{t("ui.selectedNucleus", { z, n, a: report.a })}</p>
           </Panel>
           <div className="model-note">{t("ui.elementModelNote")}</div>

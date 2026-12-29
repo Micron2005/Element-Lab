@@ -2,6 +2,7 @@ import { fmtTime } from "../formula";
 import { benchById } from "../bench/library";
 import type { Experiment, Product, RunResult } from "../bench/types";
 import { analyzeNucleus, localizeElementName } from "../nuclear";
+import { nuclide } from "../nuclides";
 import { decayChain, neutronHit, type NuclearStepKind } from "../nuclearScene";
 import { localizeMolecule, prettyFormula, type KnownMolecule, type MoleculeId } from "./molecule";
 import { localizeQuest, type AtomQuest, type MixQuest } from "./quests";
@@ -512,8 +513,8 @@ export function mixCard(
   );
 }
 
-function nucleusCaveat(quest: AtomQuest, locale: Locale): string {
-  return quest.id === "atom-new-element"
+function nucleusCaveat(z: number, n: number, locale: Locale): string {
+  return z > 0 && n >= 0 && !nuclide(z, n)
     ? tr(locale, "play.learn.nucleus.caveat.prediction")
     : tr(locale, "play.learn.nucleus.caveat.measurement");
 }
@@ -526,7 +527,7 @@ function nucleusRunDetails(
 ): string {
   if (!Number.isInteger(z) || !Number.isFinite(z) || z <= 0 ||
       !Number.isInteger(n) || !Number.isFinite(n) || n < 0) {
-    return tr(locale, "play.learn.nucleus.invalid", { caveat: nucleusCaveat(quest, locale) });
+    return tr(locale, "play.learn.nucleus.invalid", { caveat: nucleusCaveat(z, n, locale) });
   }
   try {
     const report = analyzeNucleus(z, n, locale);
@@ -562,10 +563,10 @@ function nucleusRunDetails(
         }));
       }
     }
-    lines.push(nucleusCaveat(quest, locale));
+    lines.push(nucleusCaveat(z, n, locale));
     return lines.join("\n");
   } catch {
-    return tr(locale, "play.learn.nucleus.failed", { caveat: nucleusCaveat(quest, locale) });
+    return tr(locale, "play.learn.nucleus.failed", { caveat: nucleusCaveat(z, n, locale) });
   }
 }
 

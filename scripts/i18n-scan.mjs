@@ -15,6 +15,7 @@ const OVERLAY_COVERED_DATA_TABLES = new Map([
   ["src/lib/bench/library.ts", new Set(["benchLibrary"])],
   ["src/lib/bench/presets.ts", new Set(["benchPresets"])],
   ["src/lib/ingredients.ts", new Set(["INGREDIENTS", "INGREDIENT_FORMULA_ES"])], // Formula labels: src/lib/bench/displayLabels.test.ts.
+  ["src/lib/nuclides.data.ts", new Set(["NUCLIDE_ROWS"])], // Numbers and units, read by src/lib/nuclides.ts.
   ["src/lib/ghsSpanish.ts", new Set(["GHS_HAZARD_STATEMENTS_ES", "GHS_PICTOGRAMS_ES", "GHS_SIGNAL_WORDS_ES"])], // GHS coverage: src/lib/ghsSpanish.test.ts.
   ["src/lib/glossary.ts", new Set(["GLOSSARY"])],
   ["src/lib/inside/lessons.ts", new Set(["LESSONS_EN", "PRODUCT_LESSONS_EN", "LOOKS_EN", "PRODUCT_LOOKS_EN"])], // Coverage: src/lib/inside/index.test.ts.

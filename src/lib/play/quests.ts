@@ -6,7 +6,7 @@ import {
   localizeMolecule,
   type MolGraph,
 } from "./molecule";
-import { analyzeNucleus, bindingEnergy } from "../nuclear";
+import { analyzeNucleus } from "../nuclear";
 import { decayChain, neutronHit } from "../nuclearScene";
 import { benchById } from "../bench/library";
 import { benchPresets } from "../bench/presets";
@@ -556,7 +556,7 @@ function findPeakBindingPerNucleon(): number {
     for (let n = minimumN; n <= maximumN; n += 1) {
       const report = analyzeNucleus(z, n);
       if (report.bound && z + n > 1) {
-        maximum = Math.max(maximum, bindingEnergy(z, n) / (z + n));
+        maximum = Math.max(maximum, report.perNucleonMeV);
       }
     }
   }
@@ -566,24 +566,6 @@ function findPeakBindingPerNucleon(): number {
 export const MAX_BINDING_PER_NUCLEON = findPeakBindingPerNucleon();
 
 const YEAR_SECONDS = 365.25 * 24 * 60 * 60;
-
-function halfLifeSeconds(halfLife: string): number {
-  if (halfLife.startsWith("Stable")) return Number.POSITIVE_INFINITY;
-  if (halfLife.includes("< 10^-21")) return 0;
-  const match = /([\d.]+(?:e[+-]?\d+)?)\s*(years|hours|ms|s)\b/i.exec(halfLife);
-  if (!match) return 0;
-  const amount = Number(match[1]);
-  switch (match[2].toLowerCase()) {
-    case "years":
-      return amount * YEAR_SECONDS;
-    case "hours":
-      return amount * 60 * 60;
-    case "ms":
-      return amount / 1000;
-    default:
-      return amount;
-  }
-}
 
 function validNucleus(z: number, n: number): boolean {
   return Number.isInteger(z) && Number.isFinite(z) && z > 0 &&
@@ -623,7 +605,7 @@ const atomQuests: AtomQuest[] = [
             feedback: [tr(locale, "play.grade.fissionTriggered"), tr(locale, "play.grade.reachEnergy", { value: NUCLEAR_THRESHOLDS.splitEnergyMeV })],
           };
         }
-        if (halfLifeSeconds(report.halfLife) < NUCLEAR_THRESHOLDS.longLivedYears * YEAR_SECONDS) {
+        if (report.halfLifeSeconds < NUCLEAR_THRESHOLDS.longLivedYears * YEAR_SECONDS) {
           return {
             stars: 2,
             feedback: [
@@ -743,7 +725,7 @@ const atomQuests: AtomQuest[] = [
         if (!report.bound || first?.kind === "neutron-drip" || first?.kind === "proton-drip") {
           return { stars: 0, feedback: [tr(locale, "play.grade.nucleonDrip")] };
         }
-        const lifetime = halfLifeSeconds(report.halfLife);
+        const lifetime = report.halfLifeSeconds;
         if (lifetime < NUCLEAR_THRESHOLDS.newElementTwoStarSeconds) {
           return { stars: 1, feedback: [tr(locale, "play.grade.boundAbove118"), tr(locale, "play.grade.reachMicrosecond")] };
         }

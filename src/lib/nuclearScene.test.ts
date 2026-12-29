@@ -80,4 +80,22 @@ describe("nuclear scene data", () => {
     expectConserved(neutronHit(92, 143), 1);
     expectConserved(neutronHit(26, 30), 1);
   });
+
+  it("follows the real uranium and thorium series to lead", () => {
+    const end = (z: number, n: number) => { const last = decayChain(z, n, 32).at(-1)!; return [last.kind, last.from.name]; };
+    expect(end(92, 146)).toEqual(["stable", "Lead-206"]);
+    expect(end(92, 143)).toEqual(["stable", "Lead-207"]);
+    expect(end(90, 142)).toEqual(["stable", "Lead-208"]);
+  });
+
+  it("a slow neutron splits uranium-235 and plutonium-239, and is swallowed by uranium-238", () => {
+    expect([neutronHit(92, 143), neutronHit(94, 145), neutronHit(92, 141)].map((step) => step.kind)).toEqual(["fission", "fission", "fission"]);
+    expect([neutronHit(92, 146), neutronHit(90, 142)].map((step) => step.kind)).toEqual(["neutron-capture", "neutron-capture"]);
+  });
+
+  it("does not shoot out a positron there is no energy for", () => {
+    const [step] = decayChain(4, 3);
+    expect(step.emitted).toEqual([{ type: "neutrino", count: 1 }]);
+    expect(step.energyMeV).toBeCloseTo(0.86, 1);
+  });
 });
