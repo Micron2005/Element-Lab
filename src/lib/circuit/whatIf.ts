@@ -12,7 +12,8 @@ import type { Circuit, CircuitPart } from "./types";
 export type Level = "high" | "low" | "servo";
 /** A pin of a board, by its number in the app and its name. */
 export interface Spot { board: string; n: number; pin: string }
-export type Setting = Level[];
+/** "any" for a pin that makes no difference to the part. */
+export type Setting = (Level | "any")[];
 
 /** Holds the pins of a board still, or sends one of them what a servo listens to. */
 class Held implements Brain {
@@ -56,17 +57,28 @@ export function wayToWork(circuit: Circuit, part: CircuitPart, spots: Spot[], la
   if (spots.length > MOST) return null;
   const until = Math.min(end, Date.now() + LONGEST_MS);
   const levels: Level[] = part.kind === "servo" ? ["servo", "high", "low"] : ["high", "low"];
-  const ways = Array.from({ length: levels.length ** spots.length }, (_, k): Setting => spots.map((__, n) => levels[Math.floor(k / levels.length ** n) % levels.length]));
-  const asks = (way: Setting) => way.filter((level, k) => lacks(k, level)).length;
+  const ways = Array.from({ length: levels.length ** spots.length }, (_, k): Level[] => spots.map((__, n) => levels[Math.floor(k / levels.length ** n) % levels.length]));
+  const asks = (way: Level[]) => way.filter((level, k) => lacks(k, level)).length;
   const inputs = still ? [] : inputsOf(graphOf(circuit));
   const sets = [inputs.map(() => false), ...(inputs.length ? [inputs.map(() => true)] : []), ...(inputs.length > 1 && inputs.length < 4 ? inputs.map((one) => inputs.map((input) => input === one)) : [])];
   // What only fills up slowly gets the time for it.
   const seconds = circuit.parts.some((item) => item.kind === "cap" || item.kind === "own") ? 1 : 0.3;
-  for (const way of ways.map((item) => [asks(item), item] as const).sort((a, b) => a[0] - b[0]).map(([, item]) => item)) for (const set of sets) {
-    if (Date.now() > until) return null;
+  const holds = (way: Level[], set: boolean[]) => {
     const given = new Map(circuit.parts.filter(runsCode).map((board) => [board.id, new Held(pinsOf(board), new Map(spots.flatMap((spot, k) => (spot.board === board.id ? [[spot.n, way[k]] as const] : []))))]));
     const run = runTrial(circuit, inputs.map((input, k) => [input, set[k]]), seconds, { budget: 20000, end: until, given });
-    if (works(part, run.parts.get(part.id)!)) return way;
+    return { works: works(part, run.parts.get(part.id)!), finished: run.finished };
+  };
+  /** Pins of another part on the same chip lead here as well. One that may just as well be the other way round is not what is missing. */
+  const only = (way: Level[], set: boolean[]): Setting => {
+    const asked = way.flatMap((level, k) => (lacks(k, level) ? [k] : []));
+    if (asked.length < 2) return way;
+    const free = asked.filter((k) => Date.now() < until && holds(way.map((level, n) => (n === k ? (level === "low" ? "high" : "low") : level)), set).works);
+    return free.length === asked.length ? way : way.map((level, k) => (free.includes(k) ? "any" : level));
+  };
+  for (const way of ways.map((item) => [asks(item), item] as const).sort((a, b) => a[0] - b[0]).map(([, item]) => item)) for (const set of sets) {
+    if (Date.now() > until) return null;
+    const run = holds(way, set);
+    if (run.works) return only(way, set);
     if (!run.finished && Date.now() > until) return null;
   }
   return "none";

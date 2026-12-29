@@ -5,7 +5,7 @@ import { BEARING, BEARING_IDS, BELT, CHAIN, STOCK } from "./stock";
 import { giveOf, nameOf, through, trouble, turnsOf, wattsOf } from "./train";
 import type { BeltId, Better, ChainId, Link, Machine, MachineTest, Msg, StockId } from "./types";
 
-export interface Idea { id: string; text: Msg; machine: Machine }
+export interface Idea { id: string; text: Msg; machine: Machine; /** The link it changes. */ link?: string }
 const MODULES = [0.3, 0.4, 0.5, 0.6, 0.8, 1, 1.25, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10, 12, 16, 20];
 const nextOf = (list: number[], value: number) => list.find((item) => item > value * 1.001);
 const SHAFTS = [2, 3, 4, 5, 6, 8, 10, 12, 15, 17, 20, 25, 30, 40, 50];
@@ -20,7 +20,7 @@ function linkIdeas(machine: Machine, at: number): Idea[] {
   const list: Idea[] = [];
   const put = (id: string, key: string, vars: Msg["vars"], patch: object) => {
     const next = machine.links.map((item, k) => (k === at ? ({ ...item, ...patch } as Link) : item));
-    list.push({ id: `${link.id}${id}`, text: { key: `machine.change.${key}`, vars: { name, ...vars } }, machine: { ...machine, links: next } });
+    list.push({ id: `${link.id}${id}`, text: { key: `machine.change.${key}`, vars: { name, ...vars } }, machine: { ...machine, links: next }, link: link.id });
   };
   const stock = (of: StockId, choices: StockId[]) => { for (const next of choices) if (STOCK[next].long > STOCK[of].long) put(`of${next}`, "of", { of: { key: `machine.stock.${next}` } }, { of: next }); };
   switch (link.kind) {
@@ -119,7 +119,7 @@ function wholeIdeas(machine: Machine, test: MachineTest): Idea[] {
   const { source, links } = machine;
   const list: Idea[] = [];
   const need = through(machine)[0];
-  const add = (id: string, key: string, vars: Msg["vars"], patch: Partial<Machine>) => list.push({ id, text: { key: `machine.change.${key}`, vars }, machine: { ...machine, ...patch } });
+  const add = (id: string, key: string, vars: Msg["vars"], patch: Partial<Machine>, link?: string) => list.push({ id, text: { key: `machine.change.${key}`, vars }, machine: { ...machine, ...patch }, link });
   if (test === "jam") {
     const at = links.findIndex((link) => link.kind === "limiter");
     const spot = links.findIndex((link) => ENDS[link.kind][0] === "turns");
@@ -140,7 +140,7 @@ function wholeIdeas(machine: Machine, test: MachineTest): Idea[] {
         const link = links[spin] as Extract<Link, { kind: "gears" | "belt" | "chain" }>;
         const z2 = Math.round(link.z2 * by);
         const patch = link.kind === "belt" ? { centre: Math.max(link.centre, Math.ceil((link.z1 + z2) * BELT[link.type].pitch / Math.PI / 2 + 10)) } : link.kind === "chain" ? { centre: Math.max(link.centre, Math.ceil((link.z1 + z2) * CHAIN[link.type].pitch / Math.PI / 2 + 40)) } : {};
-        if (z2 >= 12 && z2 <= 200) add(`ratio${by}`, "ratio", { name: nameOf(machine, spin), z: z2 }, { links: links.map((item, k) => (k === spin ? ({ ...link, z2, ...patch } as Link) : item)) });
+        if (z2 >= 12 && z2 <= 200) add(`ratio${by}`, "ratio", { name: nameOf(machine, spin), z: z2 }, { links: links.map((item, k) => (k === spin ? ({ ...link, z2, ...patch } as Link) : item)) }, link.id);
       }
     }
     // One more pair of gears, sized for where the source gives the most power.
@@ -179,6 +179,33 @@ const fair = (from: Machine) => (idea: Idea): boolean =>
   same(cleanMachine(idea.machine), idea.machine) && !same(idea.machine, from) &&
   (from.kind === "flows" || from.work.kind !== "lift" || !stays(from) || stays(idea.machine) || idea.text.key === "machine.change.balls");
 
+const centreOf = (machine: Machine, id?: string) => { const link = machine.links.find((item) => item.id === id); return link && "centre" in link ? link.centre : undefined; };
+/** Other wheels or another belt may need more room between them. That is a change too, so it is told. */
+function moved(from: Machine, { text, machine, link }: Idea): Msg[] | undefined {
+  const centre = centreOf(machine, link);
+  if (centre === undefined || centre === centreOf(from, link) || text.key === "machine.change.apart") return undefined;
+  return [{ key: "machine.change.apart", vars: { name: nameOf(machine, machine.links.findIndex((item) => item.id === link)), to: mm(centre) } }];
+}
+/** Several changes, told as what has to be different in the end: one of them may have changed what another one set. */
+function told(from: Machine, to: Machine, taken: Idea[]): Msg[] {
+  const TEETH = ["machine.change.ratio", "machine.change.wheels", "machine.change.teeth"];
+  const out: Msg[] = [];
+  const done = new Set<string>();
+  // What is put in first comes first, as the rest is counted from there.
+  for (const { link: id, text } of [...taken.filter((idea) => !idea.link), ...taken.filter((idea) => idea.link)]) {
+    const at = to.links.findIndex((item) => item.id === id);
+    if (!id || at < 0) { out.push(text); continue; }
+    const [link, name] = [to.links[at], nameOf(to, at)];
+    const teeth = TEETH.includes(text.key) && taken.filter((idea) => idea.link === id && TEETH.includes(idea.text.key)).length > 1;
+    const step: Msg = teeth && "z1" in link && "z2" in link ? { key: "machine.change.both", vars: { name, z1: link.z1, z2: link.z2 } }
+      : text.key === "machine.change.apart" ? { ...text, vars: { name, to: mm(centreOf(to, id)!) } } : { ...text, vars: { ...text.vars, name } };
+    if (!done.has(id + step.key)) out.push(step);
+    done.add(id + step.key);
+  }
+  for (const id of new Set(taken.map((idea) => idea.link))) if (id && !done.has(`${id}machine.change.apart`)) out.push(...(moved(from, { id, text: { key: "" }, machine: to, link: id }) ?? []));
+  return out;
+}
+
 type Judge = (machine: Machine) => { score: number; worst: number; passes: boolean };
 /** Changes that were tried and helped, best first. Several small ones are put together when one is not enough. */
 export function better(machine: Machine, test: MachineTest): Better[] {
@@ -197,21 +224,22 @@ export function better(machine: Machine, test: MachineTest): Better[] {
     const sort = `${idea.text.key}${JSON.stringify(idea.text.vars?.name ?? "")}`;
     if (seen.has(sort)) continue;
     seen.add(sort);
-    out.push({ id: idea.id, text: idea.text, machine: idea.machine, before: start.worst, after: now.worst, passes: now.passes });
+    out.push({ id: idea.id, text: idea.text, steps: moved(machine, idea), machine: idea.machine, before: start.worst, after: now.worst, passes: now.passes });
     if (out.length >= 4) break;
   }
   if (!out.some((item) => item.passes) && !start.passes) {
     // The same size changed twice is one change: the last value counts.
-    const steps = new Map<string, Msg>();
+    const taken = new Map<string, Idea>();
     let now = machine;
     let score = start;
     for (let k = 0; k < 10 && !score.passes; k += 1) {
       const next = ideas(now).filter((idea) => idea.text.key !== "machine.change.balls" || machine.work.kind !== "lift").map((idea) => ({ idea, at: judge(idea.machine) })).reduce<{ idea: Idea; at: ReturnType<Judge> } | null>((best, item) => (!best || item.at.score < best.at.score ? item : best), null);
       if (!next || next.at.score >= score.score * 0.995) break;
-      steps.set(`${next.idea.text.key}${JSON.stringify(next.idea.text.vars?.name ?? "")}`, next.idea.text);
+      taken.set(`${next.idea.link ?? ""}${next.idea.text.key}`, next.idea);
       [now, score] = [next.idea.machine, next.at];
     }
-    if (steps.size > 1) out.unshift({ id: "all", text: { key: score.passes ? "machine.change.all" : "machine.change.some", vars: { n: steps.size } }, steps: [...steps.values()], machine: now, before: start.worst, after: score.worst, passes: score.passes });
+    const steps = told(machine, now, [...taken.values()]);
+    if (steps.length > 1) out.unshift({ id: "all", text: { key: score.passes ? "machine.change.all" : "machine.change.some", vars: { n: steps.length } }, steps, machine: now, before: start.worst, after: score.worst, passes: score.passes });
   }
   return out;
 }

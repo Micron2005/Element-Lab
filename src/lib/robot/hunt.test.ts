@@ -72,6 +72,16 @@ describe("blames what is really to blame", () => {
     expect(await flat(drive("drive(60, -60)"))).toEqual(["robot.fail.spinsTold", "told"]);
     expect(await flat((code) => code, (robot) => ({ ...robot, wheels: robot.wheels.map((wheel) => (wheel.motor === "l" ? { ...wheel, flip: !wheel.flip } : wheel)) }))).toEqual(["robot.fail.spins", "body"]);
   }, 90_000);
+  it("driving backwards, by the code or by the way the motors are joined", async () => {
+    expect(await flat(drive("drive(-100, -100)"))).toEqual(["robot.fail.backTold", "told"]);
+    expect(await flat((code) => code, (robot) => ({ ...robot, wheels: robot.wheels.map((wheel) => (wheel.motor ? { ...wheel, flip: !wheel.flip } : wheel)) }))).toEqual(["robot.fail.back", "body"]);
+  }, 90_000);
+  it("each motor's own wrong pin, when two are wrong", async () => {
+    const ramp = exampleOf("ramp", "ramp");
+    const robot = await load({ ...ramp, job: { ...ramp.job, seconds: 3 }, circuit: { ...ramp.circuit!, parts: ramp.circuit!.parts.map((part) => (part.code ? { ...part, code: part.code.replace("Pin(16)", "Pin(10)").replace("Pin(19)", "Pin(11)") } : part)) } });
+    const pins = run(robot).report.findings.filter((item) => item.id.startsWith("idle:")).map((item) => [item.about, (item.text.vars!.pin as { pin: string }).pin]);
+    expect(pins).toEqual([["l", "gp10"], ["r", "gp11"]]);
+  }, 60_000);
   it("a battery that is nearly empty", async () => {
     const robot = await load(exampleOf("ramp", "ramp"));
     const low = { ...robot, circuit: { ...robot.circuit!, parts: robot.circuit!.parts.map((part) => (part.id === "b" ? { ...part, values: { ...part.values, charge: 10 } } : part)) } };

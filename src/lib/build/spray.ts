@@ -143,7 +143,7 @@ export function testSpray(design: Design, resolved: Resolved): SprayReport {
   const attack = attackFindings(fluid, [vessel.body, ...vessel.ends.filter((end) => end.kind === "closure").map((end) => end.part)].map((part) => ({ part, stock: stockOf(design, part.part)! })));
   const ruined = attack.find((item) => item.level === "fail");
   const doubt = liquidDoubt(attack, design.tests.pressure.staysOn);
-  const notes: Msg[] = [msg("build.spray.note.reach"), msg("build.spray.note.push")];
+  const notes: Msg[] = [msg(settings.whole ? "build.spray.note.reach" : "build.spray.note.air"), msg("build.spray.note.push")];
   if (fluid.id.startsWith("mix:")) notes.push(msg("build.spray.note.thick"));
 
   const finish = (jet: Jet, hole: number, bar: number, own: { verdict: TestReport["verdict"]; headline: Msg; findings: Finding[] }, more: Partial<SprayReport> = {}): SprayReport => {

@@ -33,7 +33,7 @@ function stretch(spec: CoilSpec): { laps: number; more: number } {
     const made = draw(spec, more);
     if (!made) break;
     const one = { ...made, lines: made.lines.slice(0, 2 * spec.layers), dots: made.dots.slice(0, spec.layers - 1), pads: made.pads.slice(0, 2) };
-    if (closest(one, spec.space * 1.1) >= spec.space - 0.004) return { laps: made.turns, more };
+    if (closest(one, spec.space * 1.1, spec.space - 0.004) >= spec.space - 0.004) return { laps: made.turns, more };
   }
   return { laps: 0, more: 1 };
 }
@@ -63,7 +63,8 @@ function wedge({ out, hole, count, layers, track, space }: Sizes, more = 1) {
   const dot = track >= 0.4 && out > 40 ? { hole: 0.3, across: 0.6 } : { hole: 0.2, across: 0.5 };
   // Boards with more layers than this have hidden holes that share a place.
   const inMiddle = Math.min(3, Math.ceil(layers / 2));
-  const apartDots = Math.max(dot.across + space, dot.hole + 0.25);
+  // The way to one hole passes the next, and a wide track needs more room there than the hole itself.
+  const apartDots = Math.max(dot.across + space, dot.across / 2 + track / 2 + space, dot.hole + 0.25);
   /** Where the holes in the middle can stand, so that they and the ways to them are clear of the laps and of each other. */
   const pits = (laps: number): XY[] | null => {
     const lap = lapAt(track / 2 + laps * pitch);
@@ -78,8 +79,8 @@ function wedge({ out, hole, count, layers, track, space }: Sizes, more = 1) {
       const way: Shape = { a: from, b: p, r: track / 2 };
       return within(p) && last.every((line) => apart(spot, line) >= space - 1e-9) && list.every((q, j) => j === k || (apart({ a: q, b: q, r: dot.across / 2 }, way) >= space - 1e-9 && Math.hypot(p[0] - q[0], p[1] - q[1]) >= apartDots - 1e-9));
     });
-    const row = (tilt: number, x: number): XY[] => Array.from({ length: inMiddle }, (_, k) => { const n = k - (inMiddle - 1) / 2; return [x - (k % 2 ? tilt : 0), n * Math.sqrt(Math.max(0, apartDots ** 2 - tilt ** 2))]; });
-    for (let x = high; x > low; x -= Math.max(0.05, (high - low) / 80)) for (const tilt of inMiddle === 1 ? [0] : [0, 0.4, 0.6, 0.75, 0.85]) { const list = row(tilt * apartDots, x); if (good(list)) return list; }
+    const row = (tilt: number, x: number, wide: number): XY[] => Array.from({ length: inMiddle }, (_, k) => { const n = k - (inMiddle - 1) / 2; return [x - (k % 2 ? tilt : 0), n * wide * Math.sqrt(Math.max(0, apartDots ** 2 - tilt ** 2))]; });
+    for (let x = high; x > low; x -= Math.max(0.05, (high - low) / 80)) for (const tilt of inMiddle === 1 ? [0] : [0, 0.4, 0.6, 0.75, 0.85]) for (const wide of inMiddle === 1 ? [1] : track > 0.7 * dot.across ? [1, 1.1, 1.3, 1.6] : [1]) { const list = row(tilt * apartDots, x, wide); if (good(list)) return list; }
     return null;
   };
   let most = 0;
@@ -180,8 +181,8 @@ function turnsOf(points: XY[]): number[] {
   }
   return list;
 }
-/** Least room between two laps, or a lap and a hole, that are not joined. For the check. It looks no further than `far`. */
-export function closest(coils: Coils, far = 1): number {
+/** Least room between two laps, or a lap and a hole, that are not joined. For the check. It looks no further than `far`, and no longer than until it finds less than `enough`. */
+export function closest(coils: Coils, far = 1, enough = -Infinity): number {
   const near = new Near<{ shape: Shape; layer: number; line: number; lap: number }>(Math.min(1.5, 3 * far));
   const turns = coils.lines.map((line) => turnsOf(line.points));
   const list = coils.lines.flatMap((line, n) => line.points.slice(1).map((b, k) => ({ lap: k, shape: { a: line.points[k], b, r: line.width / 2 } as Shape, layer: line.layer, line: n })));
@@ -201,6 +202,7 @@ export function closest(coils: Coils, far = 1): number {
       : p.line < 0 && q.line >= 0 ? "a" in p.shape && ends.get(q.line)!.includes(spot(p.shape.a)) : q.line < 0 && p.line >= 0 ? "a" in q.shape && ends.get(p.line)!.includes(spot(q.shape.a)) : false;
     if (touch) continue;
     least = Math.min(least, apart(p.shape, q.shape));
+    if (least < enough) return least;
   }
   return least;
 }

@@ -38,7 +38,9 @@ export function boards(circuit: Circuit, runs: Trial[]): Board[] {
   return circuit.parts.filter(runsCode).flatMap((part) => {
     const all = runs.flatMap((run) => run.boards.get(part.id) ?? []);
     if (!all.length) return [];
-    const slowest = all.reduce((a, b) => (b.use.loops < a.use.loops || (b.use.loops === a.use.loops && b.seconds > a.seconds) ? b : a));
+    // A short look says little about how often it gets round, when there was a longer one.
+    const long = all.filter((item) => item.seconds > 0.6 * Math.max(...all.map((other) => other.seconds)));
+    const slowest = long.reduce((a, b) => (b.use.loops < a.use.loops || (b.use.loops === a.use.loops && b.seconds > a.seconds) ? b : a));
     const pins = all[0].use.pins.map((_, n) => {
       const seen = all.map((item) => item.use.pins[n]);
       return Object.fromEntries(Object.keys(seen[0]).map((name) => {
@@ -179,7 +181,8 @@ export function whyCode(graph: Graph, part: CircuitPart, all: Board[], attempt: 
   const boardOf = (spot: Spot) => all.find((item) => item.part.id === spot.board)!;
   const deeds = (spot: Spot) => boardOf(spot).pins[spot.n];
   // Between pinMode and digitalWrite a pin is LOW for a few millionths of a second. That was not what the code was after.
-  const did = (spot: Spot, level: Level) => {
+  const did = (spot: Spot, level: Level | "any") => {
+    if (level === "any") return true;
     const use = deeds(spot);
     if (!use.output) return false;
     return level === "high" ? use.high && (use.highFor > GLIMPSE || use.wroteHigh > 0) : level === "low" ? use.low && (use.lowFor > GLIMPSE || use.wroteLow > 0) : use.changes > 1;
@@ -187,7 +190,7 @@ export function whyCode(graph: Graph, part: CircuitPart, all: Board[], attempt: 
   const way = attempt(spots, (k, level) => !did(spots[k], level));
   if (way === "none" || (way === null && spots.some((spot) => did(spot, "high")))) return null;
   const goal: Setting = way ?? spots.map(() => "high");
-  const lacking = spots.flatMap((spot, k) => (did(spot, goal[k]) ? [] : [{ spot, level: goal[k] }]));
+  const lacking = spots.flatMap((spot, k) => (did(spot, goal[k]) ? [] : [{ spot, level: goal[k] as Level }]));
   const why = (id: string, level: Finding["level"], spot: Spot, vars: Msg["vars"] = {}, more: Partial<Finding> = {}): Finding => ({ id: `code.${id}:${part.id}`, level, part: part.id, where: "code", text: say(boardOf(spot).part, id, { part: { part: part.id }, board: { part: spot.board }, pin: spotRef(spot), ...vars }), ...more });
 
   const flat = spots.find((spot) => { const use = deeds(spot); return use.pwmLine && !chipOf(boardOf(spot).part.kind).dims.has(spot.n) && use.pwmMost < 128; });
@@ -197,8 +200,8 @@ export function whyCode(graph: Graph, part: CircuitPart, all: Board[], attempt: 
     const odd = part.kind === "servo" ? spots.find((spot) => python(boardOf(spot).part) && oddPulse(deeds(spot))) : undefined;
     if (odd) return why("servoPulse", "fail", odd, { line: line(deeds(odd).pwmLine), now: amount(oddPulse(deeds(odd))!, "s") }, { part: odd.board, pin: odd.pin, id: `code.servoPulse:${odd.board}.${odd.pin}` });
     // Each pin has been where it should be, only not for long enough, or not at the same time.
-    const quick = spots.findIndex((spot, k) => { const use = deeds(spot); const time = goal[k] === "low" ? use.lowFor : use.highFor; return time / (use.changes / 2 + 1) < BRIEF && time < 0.01 * boardOf(spot).seconds; });
-    if (quick >= 0) return why("brief", boardOf(spots[quick]).settled ? "fail" : "unknown", spots[quick], { level: levelName(boardOf(spots[quick]).part, goal[quick]), now: amount((goal[quick] === "low" ? deeds(spots[quick]).lowFor : deeds(spots[quick]).highFor) / (deeds(spots[quick]).changes / 2 + 1), "s") });
+    const quick = spots.findIndex((spot, k) => { if (goal[k] === "any") return false; const use = deeds(spot); const time = goal[k] === "low" ? use.lowFor : use.highFor; return time / (use.changes / 2 + 1) < BRIEF && time < 0.01 * boardOf(spot).seconds; });
+    if (quick >= 0) return why("brief", boardOf(spots[quick]).settled ? "fail" : "unknown", spots[quick], { level: levelName(boardOf(spots[quick]).part, goal[quick] as Level), now: amount((goal[quick] === "low" ? deeds(spots[quick]).lowFor : deeds(spots[quick]).highFor) / (deeds(spots[quick]).changes / 2 + 1), "s") });
     return why("together", spots.every((spot) => boardOf(spot).settled) ? "fail" : "unknown", spots[0]);
   }
   // noTone() writes LOW to a pin as well, without making it an output.
@@ -215,7 +218,10 @@ export function whyCode(graph: Graph, part: CircuitPart, all: Board[], attempt: 
   if (!deeds(spot).output && (settled || !mentions(board, spot.n))) {
     // The pin that messages go out on is high all the time, whatever the code does.
     const lit = (pin: PinUse, n: number) => pin.output && ((pin.high && n !== chipOf(board.kind).serial?.[0]) || pin.wroteHigh || pin.pwmLine || pin.servo || pin.tone) && loose(graph, board, n);
-    const other = [...pins.keys()].sort((a, b) => Number(a === chipOf(board.kind).led) - Number(b === chipOf(board.kind).led)).find((n) => lit(pins[n], n));
+    const lone = [...pins.keys()].sort((a, b) => Number(a === chipOf(board.kind).led) - Number(b === chipOf(board.kind).led) || a - b).filter((n) => lit(pins[n], n));
+    // With several of them, the first belongs to the first pin that waits, and so on.
+    const waits = [...pins.keys()].filter((n) => !pins[n].output && graph.parts.some(({ part: item, def }) => def.output && pinsNear(graph, board, item).includes(n)));
+    const other = lone[Math.min(lone.length - 1, Math.max(0, waits.indexOf(spot.n)))];
     if (other !== undefined) {
       const { wroteHigh, pwmLine, servo, tone, outputLine } = pins[other];
       return why("wrongPin", "fail", spot, { pin: ref(board, other), to: spotRef(spot), line: line(wroteHigh || pwmLine || servo || tone || outputLine) }, { part: board.id, where: "wiring", ...(other < pinsOf(board) ? { move: { from: spot.pin, to: pinId(board.kind, other) } } : {}) });
@@ -225,7 +231,7 @@ export function whyCode(graph: Graph, part: CircuitPart, all: Board[], attempt: 
   // The program was only followed for a while. What it would have done later is not known.
   const now = { level: levelName(board, level), now: amount(Number(seconds.toPrecision(2)), "s") };
   if (endless) return why("endless", "fail", spot, { ...now, line: line(at) });
-  if (loops < 3 && at) return why("waiting", "unknown", spot, { ...now, line: line(at), long: amount(Number(stuckFor.toPrecision(2)), "s") });
+  if (loops < (settled ? 2 : 3) && at) return why("waiting", "unknown", spot, { ...now, line: line(at), long: amount(Number(stuckFor.toPrecision(2)), "s") });
   return settled ? why("never", "fail", spot, now) : why("neverYet", "unknown", spot, now);
 }
 

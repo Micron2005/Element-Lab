@@ -170,7 +170,9 @@ export function checkWiring(circuit: Circuit, graph: Graph = graphOf(circuit)): 
     // Set by nothing but the part itself, as with a button and the resistor inside the chip.
     const own = pins.some((other) => other.id !== pin.id && (other.role === "give" || (other.role === "both" && graph.modeOf(part, other.id) === "drive")) && from.has(graph.netOf(part.id, other.id) ?? -1));
     if (own || [...from].some((n) => home.has(n))) continue;
-    const feeds = (area: Set<number>) => graph.parts.find((item) => item.part.id !== part.id && (item.def.group === "power" || item.def.group === "board") && item.pins.some((other) => other.role === "minus" && area.has(graph.netOf(item.part.id, other.id) ?? -1)));
+    const feeds = (area: Set<number>) => graph.parts.find((item) => item.part.id !== part.id && (item.def.group === "power" || item.def.group === "board") && (item.pins.some((other) => other.role === "minus" && area.has(graph.netOf(item.part.id, other.id) ?? -1))
+      // Its minus goes nowhere at all, so what it sends out has no way back either.
+      || (area === from && item.def.group === "board" && !item.pins.some((other) => other.role === "minus" && graph.netOf(item.part.id, other.id) !== undefined) && item.pins.some((other) => (graph.modeOf(item.part, other.id) === "drive" || other.role === "give") && area.has(graph.netOf(item.part.id, other.id) ?? -1)))));
     const [a, b] = [feeds(from), switches ? feeds(home) : undefined];
     if (a && (b || !switches)) add(`noGround:${a.part.id}:${part.id}`, "fail", "noGround", { a: { part: a.part.id }, b: { part: b?.part.id ?? part.id } }, { part: part.id });
   }

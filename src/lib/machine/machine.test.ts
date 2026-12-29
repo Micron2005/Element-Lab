@@ -322,6 +322,21 @@ describe("what a second look found", () => {
       }
     }
   });
+  it("tells exactly what is different on the machine it tried", () => {
+    for (const [kind, own] of [["chain", { type: "c25", centre: 200 }], ["belt", { type: "gt2", width: 6, centre: 120 }], ["gears", { module: 1, width: 8, of: "pla" }]] as const) for (const z2 of [20, 40]) for (const rpm of [100, 320]) for (const torque of [0.5, 5]) {
+      const from = made({ kind: "sheet", stall: 5, free: 300, hold: 1.5 }, [[kind, { z1: 11, z2, ...own } as object]], { kind: "turn", torque, rpm });
+      const was = from.links[0] as Extract<Link, { kind: "belt" }>;
+      for (const change of better(from, "job")) {
+        const now = change.machine.links.find((link) => link.id === was.id) as typeof was;
+        const vars = (key: string) => [change.text, ...(change.steps ?? [])].find((step) => step.key === `machine.change.${key}`)?.vars as Record<string, never> | undefined;
+        const both = vars("both") ?? vars("wheels");
+        if (both) expect([both.z1, both.z2]).toEqual([now.z1, now.z2]);
+        else if (vars("ratio")) expect([was.z1, vars("ratio")!.z]).toEqual([now.z1, now.z2]);
+        else if (!vars("teeth")) expect([was.z1, was.z2]).toEqual([now.z1, now.z2]);
+        if (now.centre !== was.centre) expect(vars("apart")!.to).toEqual({ n: now.centre, u: "mm" });
+      }
+    }
+  });
   it("tells the most even when nothing is asked yet, and it is the same most", () => {
     for (const id of ["winch", "slide"]) {
       const machine = exampleOf(EXAMPLES.find((item) => item.id === id)!, "x");

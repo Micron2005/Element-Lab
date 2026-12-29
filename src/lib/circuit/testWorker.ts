@@ -11,7 +11,8 @@ port.onmessage = ({ data: { run, circuit, test, programs: made } }) => {
   port.postMessage({ run, report });
   let found: ReturnType<typeof findFixes> = { fixes: [], ranOut: false };
   try {
-    found = findFixes(circuit, test, report);
+    // Trying everything can take a while, so what helps is shown as soon as it is found.
+    found = findFixes(circuit, test, report, undefined, (fixes) => port.postMessage({ run, fixes, ranOut: false, looking: true }));
   } catch (error) {
     console.error(error);
   }

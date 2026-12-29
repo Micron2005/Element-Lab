@@ -243,14 +243,14 @@ export function suggestFixes(design: Design, test: TestId, report: TestReport): 
   }
   if (report.verdict !== "fail") return out;
 
+  const wrong = failures(runTest(design, "make"));
+  // A stronger way of making it that cannot be done is no help.
+  const makes = (next: Design) => (failures(runTest(next, "make")) <= wrong ? passes(next) : null);
   const strong = strengthen(design, test, report);
-  if (strong) offer("stronger", msg("build.fix.label.stronger"), strong);
+  if (strong) offer("stronger", msg("build.fix.label.stronger"), makes(strong));
   const culprit = report.findings.find((finding) => finding.level === "fail")?.part;
   const part = design.parts.find((item) => item.id === culprit);
   if (part) {
-    const wrong = failures(runTest(design, "make"));
-    // A stronger way of making it that cannot be done is no help.
-    const makes = (next: Design) => (failures(runTest(next, "make")) <= wrong ? passes(next) : null);
     if (part.making === "printed") {
       for (const up of AXES) if (up !== part.up) offer(`up-${up}`, msg("build.fix.label.up"), makes(withPart(design, part.id, { up })), [msg("build.fix.up", { part: msg("build.plainText", { text: part.name }), axis: msg(`build.axis.${up}`) })]);
     }

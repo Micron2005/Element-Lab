@@ -118,7 +118,10 @@ function finish(design: Design, target: ResolvedPart, stock: Stock, named: Msg, 
   const breaks = checks.filter((check) => check.id !== "droop" && check.used > 1 + 1e-9).sort((a, b) => b.used - a.used)[0];
   // Everything grows in step with the load, on top of what the part's own weight already uses. The first check to run out sets the limit.
   const own = checksAt(0);
-  const safeKg = Math.max(0, Math.min(...checksAt(1).map((check, i) => (1 - own[i].used) / Math.max(1e-12, check.used - own[i].used))));
+  const upTo = checksAt(1).map((check, i) => ({ id: check.id, kg: Math.max(0, (1 - own[i].used) / Math.max(1e-12, check.used - own[i].used)) }));
+  const safeKg = Math.min(...upTo.map((item) => item.kg));
+  // What breaks it and what bends it too far are two limits. Each is told with its own weight.
+  const holdsKg = Math.min(...upTo.filter((item) => item.id !== "droop").map((item) => item.kg));
   const droop = checks.find((check) => check.id === "droop");
   const findings: Finding[] = checks.map((check) => ({
     id: check.id, level: check.used > 1 + 1e-9 ? "fail" : "ok", used: check.used, part: target.id, place: check.place,
@@ -128,6 +131,7 @@ function finish(design: Design, target: ResolvedPart, stock: Stock, named: Msg, 
   }));
   if (stock.grade.stiffnessGPa === null) findings.push({ id: "droop-unknown", level: "unknown", text: msg("build.load.droopUnknown", { material: stock.name }), part: target.id });
   if (worst.weak && !passes) notes.push(msg(stock.family === "wood" ? "build.load.note.grain" : "build.pressure.note.layers"));
+  if (breaks && safeKg < holdsKg * 0.995) notes.push(msg("build.load.note.sagsFirst", { safe: safeKg }));
   if (staysOn && stock.longTermGuess) notes.push(msg("build.note.lastingGuess"));
   if (stock.grade.acrossGuess && worst.weak) notes.push(msg("build.note.layerGuess"));
   if (target.part.making === "moulded") notes.push(msg("build.note.moulded"));
@@ -136,7 +140,7 @@ function finish(design: Design, target: ResolvedPart, stock: Stock, named: Msg, 
   return {
     verdict,
     ...(verdict === "pass" ? {} : { blame: verdict === "fail" ? "design" as const : "limit" as const }),
-    headline: !passes ? msg(`build.load.fail.${(breaks ?? worst).id}`, { part: named, kg, safe: safeKg, droop: { mm: droop?.value ?? 0 } })
+    headline: !passes ? msg(`build.load.fail.${(breaks ?? worst).id}`, { part: named, kg, safe: breaks ? holdsKg : safeKg, droop: { mm: droop?.value ?? 0 } })
       : verdict === "unknown" ? msg("build.load.halfKnown", { kg, material: stock.name }) : msg("build.load.pass", { part: named, kg, droop: { mm: droop!.value } }),
     findings: findings.sort((a, b) => (b.used ?? 0) - (a.used ?? 0)),
     notes: [msg("build.load.note.estimate"), ...notes],

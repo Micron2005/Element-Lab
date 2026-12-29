@@ -261,15 +261,17 @@ function once(fixes: Fix[]): Fix[] {
 const fails = (report: TestReport) => report.findings.filter((item) => item.level === "fail");
 
 /** Fixes that were put into a copy of the circuit, tested again, and helped without breaking anything else. */
-export function findFixes(circuit: Circuit, test: TestId, before: TestReport, milliseconds = circuit.parts.some(runsCode) ? 25000 : 12000): { fixes: Fix[]; /** Time was up before everything was tried. */ ranOut: boolean } {
+export function findFixes(circuit: Circuit, test: TestId, before: TestReport, milliseconds = circuit.parts.some(runsCode) ? 25000 : 12000, tell?: (fixes: Fix[]) => void): { fixes: Fix[]; /** Time was up before everything was tried. */ ranOut: boolean } {
   // A battery test that failed did so because the circuit does not work.
-  if (test === "battery" && before.verdict === "fail") return findFixes(circuit, "work", runTest(circuit, "work"), milliseconds);
+  if (test === "battery" && before.verdict === "fail") return findFixes(circuit, "work", runTest(circuit, "work"), milliseconds, tell);
   const end = Date.now() + milliseconds;
   // One wire in the wrong place can be very slow to follow. Nothing that helps takes much longer than the circuit did.
   runTest(circuit, test, end, false);
   const usual = Date.now() + milliseconds - end;
   const fixes: (Fix & { left?: number })[] = [];
   let solved = false;
+  // Once there is a wire that puts everything right, one that only silences a warning is no help.
+  const best = (): Fix[] => once(fixes).filter((fix) => !(solved && (fix as { left?: number }).left && /\/joinPin$/.test(fix.id))).map((fix) => ({ id: fix.id, finding: fix.finding, text: fix.text, circuit: fix.circuit }));
   const old = new Set(fails(before).map((item) => item.id));
   const ran = new Set(before.findings.filter((item) => item.id.startsWith("works:")).map((item) => item.id));
   // Taking the power away helps against heat as well, but then nothing works any more.
@@ -280,7 +282,7 @@ export function findFixes(circuit: Circuit, test: TestId, before: TestReport, mi
     let bestLeft = Infinity;
     let bestWarns = Infinity;
     for (const [key, vars, next] of drafts(circuit, finding)) {
-      if (Date.now() > end) return { fixes: once(fixes), ranOut: true };
+      if (Date.now() > end) return { fixes: best(), ranOut: true };
       if (!fits(next)) continue;
       const after = runTest(next, test, Math.min(end, Date.now() + Math.max(2000, 10 * usual)));
       if (after.blame === "fault" || after.blame === "limit") continue;
@@ -304,6 +306,7 @@ export function findFixes(circuit: Circuit, test: TestId, before: TestReport, mi
       fixes.push({ id: `${finding.id}/${key}`, finding: finding.id, text: text(key, vars), circuit: next, left: left.length });
       kept += 1;
       solved ||= !left.length;
+      if (!left.length) tell?.(best());
       if (!left.length && !warns) break;
     }
   }
@@ -313,8 +316,6 @@ export function findFixes(circuit: Circuit, test: TestId, before: TestReport, mi
     const found = missing(circuit, first.id, end, Math.max(300, 5 * usual));
     if (found) fixes.unshift(found);
   }
-  // Once there is a wire that puts everything right, one that only silences a warning is no help.
-  const best = once(fixes).filter((fix) => !(solved && (fix as { left?: number }).left && /\/joinPin$/.test(fix.id))).map((fix): Fix => ({ id: fix.id, finding: fix.finding, text: fix.text, circuit: fix.circuit }));
-  return { fixes: best, ranOut: Date.now() > end };
+  return { fixes: best(), ranOut: Date.now() > end };
 }
 export const fixesFor = (...from: Parameters<typeof findFixes>): Fix[] => findFixes(...from).fixes;

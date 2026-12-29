@@ -35,10 +35,10 @@ export function ideas(robot: Robot, report: Report): Idea[] {
   } else {
     const wheel = (change: (item: Wheel) => Partial<Wheel>) => ({ ...robot, wheels: wheels.map((item) => (item.motor ? { ...item, ...change(item) } : item)) });
     const driven = wheels.filter((item) => item.motor);
-    const wrong = key.endsWith("spins") || key.endsWith("back");
+    const wrong = key.endsWith("spins") || key.endsWith("back") || key.endsWith("backTold") || key.endsWith("against");
     const [heavy, tips, slips] = [key.endsWith("heavy"), key.endsWith("tips") || key.endsWith("falls"), has("slips")];
-    if (driven.length) add(key.endsWith("back") ? 0 : 3, "flipAll", msg("robot.idea.flipAll"), wheel((item) => ({ flip: !item.flip })));
-    for (const item of driven) add(key.endsWith("spins") ? 0 : 3.5, `flip:${item.id}`, msg("robot.idea.flip", { part: part(item.motor) }), wheel((other) => (other.id === item.id ? { flip: !item.flip } : {})));
+    if (driven.length) add(key.endsWith("back") || key.endsWith("backTold") ? 0 : 3, "flipAll", msg("robot.idea.flipAll"), wheel((item) => ({ flip: !item.flip })));
+    for (const item of driven) add(key.endsWith("spins") || (key.endsWith("against") && report.findings.some((found) => found.id === "against" && found.about === item.motor)) ? 0 : 3.5, `flip:${item.id}`, msg("robot.idea.flip", { part: part(item.motor) }), wheel((other) => (other.id === item.id ? { flip: !item.flip } : {})));
     const size = driven[0]?.size ?? 65;
     // Each wheel keeps its own size and gears, so with different ones only the change can be told.
     const alike = (of: (item: Wheel) => number) => driven.every((item) => of(item) === of(driven[0]));

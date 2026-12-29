@@ -42,8 +42,9 @@ export function missing(robot: Robot): string | null {
 }
 
 /** Batteries of the robot that are far from full. */
-export const flatOnes = (robot: Robot) => robot.circuit?.parts.filter((part) => (part.values.charge ?? 100) < 60) ?? [];
-export const freshOnes = (robot: Robot): Robot => (robot.circuit ? { ...robot, circuit: { ...robot.circuit, parts: robot.circuit.parts.map((part) => (part.values.charge === undefined ? part : { ...part, values: { ...part.values, charge: 100 } })) } } : robot);
+export const flatOnes = (robot: Robot) => (robot.circuit?.parts ?? []).filter((part) => (part.values.charge ?? 100) < 60 && robot.circuit!.wires.some((wire) => [wire.a, wire.b].some((end) => end.split(".")[0] === part.id))).sort((a, b) => a.values.charge - b.values.charge);
+/** All of its batteries full, or just one. */
+export const freshOnes = (robot: Robot, only?: string): Robot => (robot.circuit ? { ...robot, circuit: { ...robot.circuit, parts: robot.circuit.parts.map((part) => (part.values.charge === undefined || (only && part.id !== only) ? part : { ...part, values: { ...part.values, charge: 100 } })) } } : robot);
 
 /** What in the code keeps a motor from getting power, if it is the code. Compares what each pin did with what is joined to it. */
 function codeKeeps(circuit: Circuit, trip: Trip, id: string) {
@@ -105,12 +106,18 @@ export function reportOf(robot: Robot, trip: Trip): Report {
     const side = (item: Did) => robot.wheels.find((wheel) => wheel.id === item.id)?.y ?? 0;
     const sum = (from: Did[]) => from.reduce((all, item) => all + net(item), 0) / Math.max(1, from.length);
     const [left, right] = [sum(driven.filter((item) => side(item) > 0)), sum(driven.filter((item) => side(item) < 0))];
-    if (left * right < 0 && Math.min(Math.abs(left), Math.abs(right)) > 3 && Math.min(Math.abs(left), Math.abs(right)) > 0.5 * Math.max(Math.abs(left), Math.abs(right))) {
+    // Turned round at the wheel, or already told to turn that way? The second can be the code, two swapped wires or what a sensor says.
+    const told = (from: Did[]) => from.reduce((all, item) => all + net(item) * (robot.wheels.find((wheel) => wheel.id === item.id)?.flip ? -1 : 1), 0);
+    // Two wheels on one side that turn different ways only drag each other along.
+    const against = driven.find((item) => net(item) < -3 && driven.some((other) => side(other) * side(item) > 0 && net(other) > 3));
+    if (against) {
+      const { part: motor } = against;
+      findings.push(need("fail", "against", msg("robot.find.against", { part: part(motor) }), { about: motor }));
+      blame(robot.wheels.find((wheel) => wheel.id === against.id)?.flip ? "body" : "told", "against", { part: part(motor) });
+    } else if (left * right < 0 && Math.min(Math.abs(left), Math.abs(right)) > 3 && Math.min(Math.abs(left), Math.abs(right)) > 0.5 * Math.max(Math.abs(left), Math.abs(right))) {
       findings.push(need("fail", "spins", msg("robot.find.spins", { part: part((left < 0 ? driven.find((item) => side(item) > 0) : driven.find((item) => side(item) < 0))!.part) })));
-      // Turned round at the wheel, or already told to turn against each other? The second can be the code, two swapped wires or what a sensor says.
-      const told = (from: Did[]) => from.reduce((all, item) => all + net(item) * (robot.wheels.find((wheel) => wheel.id === item.id)?.flip ? -1 : 1), 0);
       if (told(driven.filter((item) => side(item) > 0)) * told(driven.filter((item) => side(item) < 0)) > 0) blame("body", "spins"); else blame("told", "spinsTold");
-    } else if (left < -3 && right < -3) { findings.push(need("fail", "back", msg("robot.find.back"))); blame("body", "back"); }
+    } else if (left < -3 && right < -3) { findings.push(need("fail", "back", msg("robot.find.back"))); if (told(driven) < 0) blame("told", "backTold"); else blame("body", "back"); }
   }
   const [slid, rolled] = [did.reduce((all, item) => all + item.slid, 0), did.reduce((all, item) => all + item.rolled, 0)];
   if (!arm && rolled > 0.05) {
@@ -163,8 +170,10 @@ export function reportOf(robot: Robot, trip: Trip): Report {
 export function ranOf(robot: Robot, trip: Trip, again?: (robot: Robot) => Trip): Ran {
   let report = reportOf(robot, trip);
   const helps = (other: Robot) => { const out = again!(other); return reportOf(other, out).verdict === "pass" || progress(other, out) > progress(robot, trip) + 0.2; };
-  const [flat] = flatOnes(robot);
-  if (again && report.verdict === "fail" && flat && helps(freshOnes(robot))) {
+  const low = flatOnes(robot);
+  if (again && report.verdict === "fail" && low.length && helps(freshOnes(robot))) {
+    // With more than one, a full one in place of each shows which it was. If none of them helps alone, the emptiest is named.
+    const flat = (low.length > 1 && low.length < 4 ? low.find((part) => helps(freshOnes(robot, part.id))) : undefined) ?? low[0];
     const vars = { part: { part: flat.id }, now: amount(flat.values.charge, "%") };
     report = { ...report, where: "circuit", headline: msg("robot.fail.battery", vars), findings: [need("fail", `battery:${flat.id}`, msg("robot.find.battery", vars), { about: flat.id }), ...report.findings] };
   }
