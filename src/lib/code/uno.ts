@@ -1,6 +1,8 @@
 import { ADCMuxInputType, ADCReference, adcConfig, AVRADC, AVREEPROM, AVRIOPort, AVRSPI, AVRTimer, AVRTWI, AVRUSART, AVRWatchdog, AVRClock, clockConfig, CPU, EEPROMMemoryBackend, eepromConfig, portBConfig, portCConfig, portDConfig, spiConfig, timer0Config, timer1Config, timer2Config, twiConfig, usart0Config, watchdogConfig } from "avr8js";
 import { hum } from "../circuit/models";
 import type { Brain, BrainHost } from "../circuit/engine";
+import { SerialEar } from "../circuit/modules/device";
+import { Links } from "../circuit/modules/links";
 import { NOTHING, OPS, type Op } from "./instructions";
 import { RAM_BYTES, WATCHED, type UnoProgram as Program } from "./program";
 import { HIGH, LOW, newUse, type PinUse, PULLS, READS, type Use } from "./use";
@@ -49,6 +51,13 @@ export class Uno implements Brain {
   private readonly since = new Float64Array(PINS);
   private host!: BrainHost;
   private wired: number[] = [];
+  /** Wires to modules, and the pins on them that need no help from the circuit. */
+  private links!: Links;
+  private straight: number[] = [];
+  /** The circuit has yet to be told what those pins do. */
+  private untold = false;
+  private aimed = Infinity;
+  private readonly ear = new SerialEar(() => this.usart.baudRate, (byte) => { if (this.usart.rxEnable) this.inbox.push(byte); });
   private changed = false;
   private asleep = false;
   private powered = false;
@@ -150,7 +159,10 @@ export class Uno implements Brain {
 
   join(host: BrainHost) {
     this.host = host;
-    this.wired = Array.from({ length: PINS }, (_, n) => n).filter((n) => host.joined(n));
+    this.links = new Links(PINS, (n) => host.near(n), () => this.supply, 35000);
+    const joined = Array.from({ length: PINS }, (_, n) => n).filter((n) => host.joined(n));
+    this.straight = joined.filter((n) => this.links.direct(n));
+    this.wired = joined.filter((n) => !this.links.direct(n));
     this.reset(0);
   }
 
@@ -195,13 +207,77 @@ export class Uno implements Brain {
     };
     this.usart.onConfigurationChange = () => { this.changed = true; this.use.hears ||= this.usart.rxEnable; };
     new AVREEPROM(cpu, this.eeprom, eepromConfig);
-    new AVRSPI(cpu, spiConfig, HZ);
-    new AVRTWI(cpu, twiConfig, HZ);
+    this.buses(cpu);
     new AVRWatchdog(cpu, watchdogConfig, new AVRClock(cpu, HZ, clockConfig));
     this.sending = 0;
     this.level.fill(false);
     this.seenAt.fill(-1);
+    this.aimed = Infinity;
     this.changed = true;
+  }
+
+  /** The two buses that modules speak. A whole byte goes over at a time, and takes as long as on the real wires. */
+  private buses(cpu: CPU) {
+    const spi = new AVRSPI(cpu, spiConfig, HZ);
+    const four = this.links.spi(13, 11, 12);
+    spi.onByte = (value) => {
+      if (this.changed) this.report();
+      if (!four.size) this.use.spiAlone ||= this.use.line || -1;
+      const turned = (byte: number) => (spi.dataOrder === "msbFirst" ? byte : Array.from({ length: 8 }, (_, k) => ((byte >> k) & 1) << (7 - k)).reduce((a, b) => a | b));
+      const back = turned(four.byte(turned(value), this.time + spi.transferCycles / HZ));
+      cpu.addClockEvent(() => spi.completeTransfer(back), spi.transferCycles);
+    };
+    const twi = new AVRTWI(cpu, twiConfig, HZ);
+    const two = this.links.i2c(18, 19);
+    const after = (bits: number, go: () => void) => cpu.addClockEvent(go, Math.round((bits * HZ) / twi.sclFrequency));
+    twi.eventHandler = {
+      start: () => {
+        if (this.changed) this.report();
+        // Held low, the chip waits for the wires to come up, for ever.
+        if (!this.rests(18) || !this.rests(19)) { this.use.busLow ||= this.use.line || -1; return; }
+        after(1, () => twi.completeStart());
+      },
+      stop: () => after(1, () => { two.stop(this.time); twi.completeStop(); }),
+      connectToSlave: (address, write) => after(9, () => {
+        const answered = two.start(address, !write, this.time);
+        const known = this.use.asked.get(address);
+        if (known) known.answered ||= answered; else this.use.asked.set(address, { line: this.use.line, answered });
+        twi.completeConnect(answered);
+      }),
+      writeByte: (value) => after(9, () => twi.completeWrite(two.write(value, this.time))),
+      readByte: () => after(9, () => twi.completeRead(two.read(this.time))),
+    };
+  }
+  /** Is this wire high while nobody speaks? */
+  private rests(n: number): boolean {
+    if (!this.host.joined(n)) return this.states[n] === PULLS;
+    return this.links.direct(n) ? this.links.level(n, this.states[n], this.time) ?? false : this.exact(n) > this.supply * FALLS_AT;
+  }
+
+  /** Modules change their wires at moments known beforehand. The program is told at just that moment, as it may be set to be interrupted. */
+  private aim() {
+    const now = this.time;
+    let soon = this.ear.due;
+    for (const n of this.straight) if (this.states[n] !== HIGH && this.states[n] !== LOW) soon = Math.min(soon, this.links.next(n, now));
+    if (soon >= this.aimed || soon === Infinity) return;
+    this.aimed = soon;
+    this.cpu.addClockEvent(() => {
+      if (this.aimed !== soon) return;
+      this.aimed = Infinity;
+      this.lookAt();
+      this.ear.upTo(this.time);
+      this.aim();
+    }, Math.max(1, Math.ceil((soon - now) * HZ)));
+  }
+  private lookAt(first = 0, last = PINS - 1) {
+    const now = this.time;
+    for (const n of this.straight) {
+      if (n < first || n > last || this.states[n] === HIGH || this.states[n] === LOW) continue;
+      const high = this.links.level(n, this.states[n], now);
+      const was = this.level[n];
+      this.put(n, high === null ? hum(n, now) : high ? this.supply : 0);
+      if (n === 0 && this.level[0] !== was) this.ear.edge(this.level[0], now);
+    }
   }
 
   /** What Serial sends also comes out of pin 1, one bit after another. */
@@ -230,7 +306,9 @@ export class Uno implements Brain {
     for (let n = 0; n < PINS; n += 1) {
       const state = this.stateOf(n);
       if (state === this.states[n]) continue;
-      if (!told && this.wired.includes(n)) { this.host.catchUp(now); told = true; }
+      const straight = this.links.direct(n);
+      if (straight) this.untold = true;
+      else if (!told && this.wired.includes(n)) { this.host.catchUp(now); told = true; }
       const [was, pin] = [this.states[n], this.use.pins[n]];
       this.states[n] = state;
       if (was === HIGH) pin.highFor += now - this.since[n];
@@ -243,12 +321,15 @@ export class Uno implements Brain {
         else pin.low = true;
         pin.outputLine ||= this.use.line;
       } else if (state === PULLS) pin.pullup = true;
+      if (straight) this.links.put(n, state, now);
       if (n === 13) { if (state === HIGH) this.litFrom = now; else if (this.litFrom >= 0) { this.lit += now - this.litFrom; this.litFrom = -1; } }
     }
     if (told) {
       this.host.tell(this.states);
+      this.untold = false;
       this.seenAt.fill(-1);
     }
+    if (this.straight.length) this.aim();
   }
 
   /** The voltage of a pin right now. A pin that is joined to nothing picks up whatever is in the air. */
@@ -288,8 +369,9 @@ export class Uno implements Brain {
     let due = false;
     for (const n of this.wired) if (n >= first && n <= last && this.states[n] !== HIGH && this.states[n] !== LOW && now - this.seenAt[n] >= this.patience(n)) due = true;
     if (due) this.host.catchUp(now);
+    if (this.straight.length) this.lookAt(first, last);
     for (let n = first; n <= last; n += 1) {
-      if (this.states[n] === HIGH || this.states[n] === LOW) continue;
+      if (this.states[n] === HIGH || this.states[n] === LOW || this.links.direct(n)) continue;
       if (!this.host.joined(n)) this.put(n, this.states[n] === PULLS ? this.supply : hum(n, now));
       else if (due) { this.measure(n, now); this.put(n, this.volts[n]); }
     }
@@ -316,6 +398,8 @@ export class Uno implements Brain {
       this.report();
     }
     use.lowest = Math.min(use.lowest, this.supply);
+    if (this.untold) { this.untold = false; this.host.tell(this.states); }
+    if (this.straight.length) { this.links.greet(this.time); this.aim(); }
     // Pins that interrupt the program are watched even while it does not look at them.
     this.watchPins(until);
     if (this.inbox.length && this.usart.rxEnable && !this.usart.rxBusy && !(this.cpu.data[0xc0] & 128)) this.usart.writeByte(this.inbox.shift()!);
@@ -334,7 +418,7 @@ export class Uno implements Brain {
     if (at > now) return;
     for (let n = 0; n < PINS; n += 1) {
       const [port, bit] = n < 8 ? [0, n] : n < 14 ? [1, n - 8] : [2, n - 14];
-      if (!(armed[port] & (1 << bit)) || this.states[n] === HIGH || this.states[n] === LOW) continue;
+      if (!(armed[port] & (1 << bit)) || this.links.direct(n) || this.states[n] === HIGH || this.states[n] === LOW) continue;
       if (!this.host.joined(n)) this.put(n, this.states[n] === PULLS ? this.supply : hum(n, at));
       else { this.measure(n, at); this.put(n, this.volts[n]); }
       this.look = Math.min(this.look, Math.max(2e-5, this.host.joined(n) ? this.patience(n) : COARSE));

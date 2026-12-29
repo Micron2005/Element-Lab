@@ -1,6 +1,6 @@
 import { ELLIPSIS } from "./compile";
 import { formatOf, reprOf } from "./format";
-import { Arr, Bound, Builtin, Bytes, ClassM, Cls, Dict, Field, Flt, type Fn, Func, Gen, idOf, Iter, LATER, List, MISSING, Mod, Obj, Prop, PySet, Range, Static, STOP, Super, Thing, Tuple, type Value } from "./values";
+import { Arr, Bound, Builtin, Bytes, ClassM, Cls, Dict, Field, Flt, type Fn, Func, Gen, idOf, Iter, LATER, List, MISSING, Mod, Obj, Prop, PySet, Range, Static, STOP, Super, Thing, Tuple, type Value, View } from "./values";
 import { Halt, type Vm } from "./vm";
 
 /** What every program has at hand without asking for it: print, len, lists, texts and the rest. */
@@ -207,7 +207,7 @@ export function install(vm: Vm) {
   for (const cls of [bytes, bytearray]) { method(cls, "hex", 0, 1, (self: Bytes, [sep]) => self.d.map((n) => n.toString(16).padStart(2, "0")).join(none(sep) ? "" : text(vm, sep))); cls.d.set("fromhex", new Static(fn("fromhex", 1, 1, (_, [s]) => new Bytes((text(vm, s).replace(/\s/g, "").match(/../g) ?? []).map((v) => parseInt(v, 16)), cls === bytearray)))); }
   method(bytearray, "append", 1, 1, (self: Bytes, [v]) => { self.d.push(vm.int(v) & 255); return null; });
   method(bytearray, "extend", 1, 1, (self: Bytes, [v]) => { self.d.push(...(v instanceof Bytes || typeof v === "string" ? toBytes(vm, v) : vm.list(v).map((n) => vm.int(n) & 255))); return null; });
-  kind("memoryview", (_, [v]) => { if (v instanceof Bytes) return v; throw vm.error("TypeError", "object with buffer protocol required"); }, object, true, 1);
+  kind("memoryview", (_, [v]) => { v = vm.raw(v); if (v instanceof Bytes) return new View(v.d, 0, v.d.length, v.mut); throw vm.error("TypeError", "object with buffer protocol required"); }, object, true, 1);
 
   // ---- Lists ----
   const list = kind("list", (_, [v]) => new List(v === undefined ? [] : vm.list(v)), object, true, 1);
@@ -400,7 +400,7 @@ export function install(vm: Vm) {
   add("dir", 0, 1, (_, [v]) => new List(v === undefined ? [...vm.globals.keys()] : v instanceof Mod ? [...v.d.keys()] : [...new Set([...(v instanceof Obj ? v.d.keys() : []), ...(v instanceof Cls ? v : vm.type(v)).mro.flatMap((cls) => [...cls.d.keys()])])].sort()));
   add("__import__", 1, 5, (_, [name]) => vm.import(text(vm, name)));
   add("exit", 0, 1, () => { throw new Halt("exit"); });
-  for (const name of ["exec", "eval", "compile", "open", "complex", "execfile", "help"]) add(name, 0, 9, () => { throw missing(vm, name); });
+  for (const name of ["exec", "eval", "compile", "complex", "execfile", "help"]) add(name, 0, 9, () => { throw missing(vm, name); });
 }
 const even = (v: number) => { const r = Math.round(v); return Math.abs(v % 1) === 0.5 && r % 2 !== 0 ? r - 1 : r; };
 export const missing = (vm: Vm, what: string) => vm.lacks(what);

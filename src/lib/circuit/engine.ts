@@ -1,4 +1,6 @@
 import { partDef } from "./catalog";
+import type { Shown } from "./modules/device";
+import { isModule, type Near } from "./modules/links";
 import { findNets } from "./nets";
 import type { Circuit, CircuitPart } from "./types";
 
@@ -128,6 +130,8 @@ export interface Running {
   heat?: (view: View, amps: ArrayLike<number>) => number;
   limits?: (view: View, amps: ArrayLike<number>) => Limit[];
   read?: (view: View, amps: ArrayLike<number>) => Readings;
+  /** What a screen or a row of lights shows. */
+  show?: () => Shown | undefined;
   /** Changed settings, such as a pressed button. */
   change?: () => void;
   /** What a program makes each of a board's pins do. */
@@ -154,6 +158,8 @@ export interface BrainHost {
   /** The voltage the chip itself runs on. */
   supply: () => number;
   tell: (states: Uint8Array) => void;
+  /** What shares the wire of this pin, also what listens beyond a resistor on it. */
+  near: (pin: number) => Near[];
 }
 
 /** How a part warms up. Above `max` it stops working. */
@@ -221,6 +227,7 @@ export interface PartState {
   broken: boolean;
   read: Readings;
   limits: Limit[];
+  show?: Shown;
 }
 
 export class Unsettled extends Error {}
@@ -228,6 +235,8 @@ export class Unsettled extends Error {}
 /** Steps a program may go over before even that is too much. */
 const FAR_OVER = 20000;
 class Exhausted extends Error {}
+
+const shown = ({ run, broken }: Held): { show?: Shown } => { const show = broken ? undefined : run.show?.(); return show ? { show } : {}; };
 
 export class Sim {
   t = 0;
@@ -281,6 +290,19 @@ export class Sim {
         this.fresh = true;
         this.dt = 1e-6;
       },
+      near: (n) => this.near(item, at[n], ground),
+    });
+  }
+  private near(from: Held, pin: number, ground: number): Near[] {
+    const node = from.nodes[pin];
+    if (node === OPEN) return [];
+    const on = (wire: number, but: Held) => this.held.flatMap((other) => (other === but ? [] : other.nodes.flatMap((at, k) => (at === wire && k < other.pins ? [{ held: other, pin: k }] : []))));
+    return on(node, from).flatMap(({ held, pin: k }): Near[] => {
+      if (held.part.kind !== "resistor") return [{ run: held.run, pin: k, ohms: 0 }];
+      const [far, ohms] = [held.nodes[1 - k], held.part.values.ohms];
+      const beyond = on(far, held);
+      const listens = beyond.length > 0 && beyond.every((end) => isModule(end.held.run) && end.held.run.spec.ins.includes(end.held.run.spec.pins[end.pin]) && !end.held.run.spec.outs?.includes(end.held.run.spec.pins[end.pin]));
+      return [{ run: held.run, pin: k, ohms, far: () => (far >= 0 ? this.volts[far] : 0) - from.view.v(ground) }, ...(listens ? beyond.map((end) => ({ run: end.held.run, pin: end.pin, ohms })) : [])];
     });
   }
 
@@ -689,7 +711,7 @@ export class Sim {
     const volts = Array.from({ length: item.pins }, (_, k) => item.view.v(k));
     return {
       volts, amps: [...item.amps.subarray(0, item.pins)], watts: item.watts, temp: item.temp, broken: item.broken,
-      read: item.broken ? {} : item.run.read?.(item.view, item.amps) ?? {}, limits: item.broken ? [] : item.run.limits?.(item.view, item.amps) ?? [],
+      read: item.broken ? {} : item.run.read?.(item.view, item.amps) ?? {}, limits: item.broken ? [] : item.run.limits?.(item.view, item.amps) ?? [], ...shown(item),
     };
   }
 
@@ -702,7 +724,7 @@ export class Sim {
       const amps = Array.from({ length: pins }, (_, k) => mean?.[pins + k] ?? item.amps[k]);
       seen.fill(0);
       item.seenFor = 0;
-      return [item.part.id, { volts, amps, watts: mean?.[pins * 2] ?? item.watts, temp: item.temp, broken, read: broken ? {} : run.read?.({ ...item.view, v: (k) => volts[k] ?? item.view.v(k) }, amps) ?? {}, limits: [] }];
+      return [item.part.id, { volts, amps, watts: mean?.[pins * 2] ?? item.watts, temp: item.temp, broken, read: broken ? {} : run.read?.({ ...item.view, v: (k) => volts[k] ?? item.view.v(k) }, amps) ?? {}, limits: [], ...shown(item) }];
     }));
   }
 

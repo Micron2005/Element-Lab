@@ -1,14 +1,16 @@
 import type { Limit, Running, Stamps, Thermal, View } from "./engine";
 import { Awake, between, BipolarModel, Coil, halfBridge, hum, Inputs, motor, rate, Reserve, ServoDrive, signals, sink, source, stampDiode, stampFet, stampGivesWay, supply, volts, type Bipolar, type Fet, type Junction, type MotorSpec, type Side } from "./models";
 import { chipOf } from "../code/boards";
+import { MODULES } from "./modules/parts";
+import { PLAIN_MODULES } from "./modules/plain";
 import { ownDef } from "./own";
 import { amplifier, converter, linear } from "./power";
 import { speedControl } from "./esc";
 import { type Moves, stepping } from "./moves";
 import type { CircuitPart, OwnPart, Unit } from "./types";
 
-export type Group = "power" | "basic" | "light" | "switch" | "move" | "drive" | "chip" | "sense" | "board" | "own";
-export const GROUPS: Group[] = ["power", "basic", "light", "switch", "move", "drive", "chip", "sense", "board", "own"];
+export type Group = "power" | "basic" | "light" | "switch" | "move" | "drive" | "chip" | "sense" | "module" | "board" | "own";
+export const GROUPS: Group[] = ["power", "basic", "light", "switch", "move", "drive", "chip", "sense", "module", "board", "own"];
 
 /**
  * What a pin is for. The wiring checks use it.
@@ -769,6 +771,8 @@ export const BOARDS: Record<string, BoardSpec> = {
   uno: boardSpec(["VIN", "GND", "GND", "5V", "3V3", ...names("A", [0, 1, 2, 3, 4, 5])], [...names("D", [13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0]), "GND"],
     { ohms: 25, pull: 35000, logic: 5, most: 0.04, wise: 0.02, all: 0.2, own: 0.045, stand: 5.5, out33: 0.05, feed: "vin", feedMin: 6.5, feedMax: 20, five: "5v", three: "3v3", gnd: "gnd", holds: { vin: 4.7e-5, "5v": 4.7e-5, "3v3": 1e-6 } }),
 };
+/** What is left of the 5 V of USB behind the diode on a Pico and on ESP32 boards. */
+const BEHIND_DIODE = 4.7;
 /** NCP1117 and LP2985, the Uno's own regulators, by their data sheets. */
 const [DROP5, DROP33] = [1.1, 0.2];
 export const PIN_MODES = ["read", "high", "low", "pwm", "servo"] as const;
@@ -848,6 +852,8 @@ function board(kind: string): PartDef {
           }
           if (!usb() && !by) return;
           const from = usb() ? gnd : into;
+          // USB also reaches the pin that power can come in on, through a diode that lets nothing back.
+          if (usb() && !uno) source(s, view, gnd, feed, BEHIND_DIODE, 0.3, 0.75, 0, gnd);
           // With too little coming in, the 5 V pin follows it from about 1.1 V below, and 3.3 V follows the 5 V pin.
           const low = coded && uno && fiveOut() && !usb() && s.region(view.v(feed) - view.v(gnd) < 5 + DROP5 ? 1 : 0) === 1;
           if (low) source(s, view, feed, five, -DROP5, 0.3, 1.1, 0);
@@ -890,7 +896,7 @@ function board(kind: string): PartDef {
         limits: (view, i) => [
           ...supply(view, feed, gnd, spec.feedMax),
           ...used(view, i),
-          amps(pins.reduce((sum, [, k]) => sum + Math.abs(i[k]), 0), spec.all, "pins"), ...(usb() || by !== "three" ? [amps(i[three], spec.out33, "three", three)] : []), ...(fiveOut() ? [amps(i[five], 0.5, "five", five)] : []),
+          amps(pins.reduce((sum, [, k]) => sum + Math.abs(i[k]), 0), spec.all, "pins"), ...(usb() || by !== "three" ? [amps(i[three], spec.out33, "three", three)] : []), ...(fiveOut() ? [amps(i[five], 0.5, "five", five)] : []), ...(usb() && kind === "esp32" ? [amps(i[feed], 0.5, "five", feed)] : []),
         ],
         read: (view) => ({ on: (coded ? view.v(rail) - view.v(gnd) > 2.6 : usb() || by) ? 1 : 0, ...(kind === "esp32" ? { vin: view.v(feed) - view.v(gnd) } : {}) }),
       };
@@ -903,7 +909,7 @@ const BOARD: PartDef[] = [
   { ...board("uno"), sheet: { label: "Arduino Uno R3", url: "https://docs.arduino.cc/hardware/uno-rev3/" } },
 ];
 
-export const CATALOG: PartDef[] = [...POWER, ...BASIC, ...LIGHT, ...SWITCHES, ...MOVE, ...DRIVE, ...CHIPS, ...SENSE, ...BOARD];
+export const CATALOG: PartDef[] = [...POWER, ...BASIC, ...LIGHT, ...SWITCHES, ...MOVE, ...DRIVE, ...CHIPS, ...SENSE, ...PLAIN_MODULES, ...MODULES, ...BOARD];
 const byKind = new Map(CATALOG.map((def) => [def.kind, def]));
 
 export function partDef(kind: string, own: readonly OwnPart[] = []): PartDef | undefined {

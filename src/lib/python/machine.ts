@@ -1,9 +1,12 @@
 import { hum } from "../circuit/models";
 import type { Brain, BrainHost } from "../circuit/engine";
+import { Links } from "../circuit/modules/links";
 import { chipOf, type Chip } from "../code/boards";
 import { HIGH, LOW, newUse, type PinUse, PULLS, PULLS_DOWN, READS, type Use } from "../code/use";
 import { fn, install, missing, read } from "./builtins";
+import { buses } from "./buses";
 import { compile, type Made } from "./compile";
+import { Files, Flash } from "./files";
 import { plainModule } from "./modules";
 import { parse } from "./parse";
 import { Bytes, Cls, Flt, List, Mod, type Obj, Thing, Tuple, type Value } from "./values";
@@ -85,6 +88,13 @@ export class Micro implements Brain {
   /** Functions of the program that wait for their turn. */
   private due: { f: Value; v: Value }[] = [];
   private masked = false;
+  private links!: Links;
+  /** Pins on wires that are followed edge by edge, and how each was when last looked at for a function of the program. */
+  private straight: number[] = [];
+  private readonly was: boolean[] = [];
+  /** The circuit has not heard yet of what these did. */
+  private untold = false;
+  private onewire: (() => Mod) | null = null;
   private powered = false;
   private goodSince = -1;
   /** When the first line runs. */
@@ -133,8 +143,11 @@ export class Micro implements Brain {
     this.masked = false;
     this.clock = 0;
     const was = this.vm?.time ?? 0;
-    const vm = new Vm(this.made, { slow: kind.slow, single: true, heap: kind.heap, deepest: kind.deepest, say: (text) => this.tell(text), module: (_, name) => this.module(name) }, install);
+    const flash = (this.flash ??= new Flash(kind === KINDS.pico ? 868_352 : 2_097_152, (seconds) => { this.vm.time += seconds; }));
+    const vm: Vm = new Vm(this.made, { slow: kind.slow, single: true, heap: kind.heap, deepest: kind.deepest, say: (text) => this.tell(text), module: (_, name) => this.module(name), copied: (name) => use.copies.add(name), files: () => files }, install);
     this.vm = vm;
+    const files = new Files(vm, flash);
+    vm.builtins.set("open", files.open());
     vm.time = was;
     // A loop on one line stands still once a round. A longer one already does at its first line.
     let moved = false;
@@ -159,6 +172,9 @@ export class Micro implements Brain {
 
   join(host: BrainHost) {
     this.host = host;
+    const count = this.chip.ports.length;
+    this.links = new Links(count, (n) => host.near(n), () => this.supply, this.kind === KINDS.pico ? 55000 : 45000);
+    this.straight = Array.from({ length: count }, (_, n) => n).filter((n) => this.links.direct(n));
     this.sleep();
   }
   /** Every pin as it is while the board wakes up. */
@@ -171,7 +187,8 @@ export class Micro implements Brain {
     const was = this.states[n];
     if (was === state) return;
     const pin = this.use.pins[n];
-    if (this.host.joined(n)) this.host.catchUp(at);
+    const direct = n < this.chip.ports.length && this.links.direct(n);
+    if (!direct && this.joined(n)) this.host.catchUp(at);
     this.states[n] = state;
     if (was === HIGH) pin.highFor += at - this.since[n];
     else if (was === LOW) pin.lowFor += at - this.since[n];
@@ -185,8 +202,25 @@ export class Micro implements Brain {
       pin.outputLine ||= this.use.line;
     }
     if (n === this.chip.led) { if (state === HIGH) this.litFrom = at; else if (this.litFrom >= 0) { this.lit += at - this.litFrom; this.litFrom = -1; } }
-    if (n < this.chip.ports.length) this.host.tell(this.states.subarray(0, this.chip.ports.length));
-    if (this.host.joined(n)) this.seenAt.fill(-1);
+    if (direct) { this.links.put(n, state, at); this.untold = true; this.aim(at); return; }
+    if (n < this.chip.ports.length) this.tellAll();
+    if (this.joined(n)) this.seenAt.fill(-1);
+  }
+  private tellAll() { this.untold = false; this.host.tell(this.states.subarray(0, this.chip.ports.length)); }
+  /** Functions of the program that wait for a wire of a module are called at the very moment it changes. */
+  private aim(now: number) {
+    for (const n of this.straight) {
+      const irq = this.things[n]?.data.irq;
+      if (!irq) continue;
+      const high = this.links.level(n, this.states[n], now) ?? this.was[n];
+      if (high !== this.was[n]) {
+        this.was[n] = high;
+        if (irq.when & (high ? this.rising : this.falling) && this.due.length < 8) this.due.push({ f: irq.f, v: this.things[n] });
+      }
+      const next = this.links.next(n, now);
+      if (Number.isFinite(next)) this.events.set(irq, { at: Math.max(next, now + 1e-7), go: (at) => this.aim(at) }); else this.events.delete(irq);
+    }
+    if (this.straight.length) this.plan();
   }
   private readonly joined = (n: number) => n < this.chip.ports.length && this.host.joined(n);
   private measure(n: number, now: number) {
@@ -207,6 +241,10 @@ export class Micro implements Brain {
   private air(n: number, t: number) { const s = this.states[n]; return s === HIGH || s === PULLS ? this.supply : s === LOW || s === PULLS_DOWN ? 0 : hum(n, t) * (this.chip.volts / 5); }
   private isHigh(n: number): boolean {
     const now = this.vm.time;
+    if (n < this.chip.ports.length && this.links.direct(n)) {
+      const high = this.states[n] === HIGH ? true : this.states[n] === LOW ? false : this.links.level(n, this.states[n], now);
+      return (this.level[n] = high ?? this.air(n, now) / this.supply > this.kind.turns[this.level[n] ? 0 : 1]);
+    }
     if (!this.joined(n)) return (this.level[n] = this.air(n, now) / this.supply > this.kind.turns[this.level[n] ? 0 : 1]);
     if (now - this.seenAt[n] >= this.patience(n)) { this.host.catchUp(now); this.measure(n, now); }
     return this.level[n];
@@ -285,6 +323,7 @@ export class Micro implements Brain {
     for (const thing of this.things) {
       if (!thing?.data.irq) continue;
       const { n, irq } = thing.data;
+      if (this.straight.includes(n)) continue;
       const was = this.level[n];
       if (this.joined(n)) { if (at <= until) this.measure(n, at); } else this.level[n] = this.air(n, at) / this.supply > this.kind.turns[was ? 0 : 1];
       if (this.level[n] !== was && irq.when & (this.level[n] ? this.rising : this.falling) && this.due.length < 8) { this.due.push({ f: irq.f, v: thing }); this.plan(); }
@@ -311,6 +350,8 @@ export class Micro implements Brain {
       this.wakes = this.goodSince + kind.boot;
       this.from = this.goodSince;
     }
+    if (this.untold) this.tellAll();
+    if (this.straight.length) { this.links.greet(Math.max(this.host.now(), this.vm.time)); this.aim(Math.max(this.host.now(), this.vm.time)); }
     if (until < this.wakes) { this.look = 0.005; return; }
     use.lowest = Math.min(use.lowest, this.supply);
     if (this.vm.time < this.wakes) {
@@ -331,6 +372,7 @@ export class Micro implements Brain {
     }
     if (vm.missing && !use.absent) use.absent = { what: vm.missing, line: use.line, needs: Boolean(vm.needs) };
   }
+  private flash: Flash | null = null;
   private dozing = 0;
   /** What RTC().memory() holds. */
   private kept: number[] = [];
@@ -393,6 +435,7 @@ export class Micro implements Brain {
     if (name === "machine" || name === "umachine") return this.machine();
     if (name === "time" || name === "utime") return this.timing();
     if (name === "select" || name === "uselect") return this.select();
+    if (name === "_onewire") { this.vm.import("machine"); return this.onewire!(); }
     const mod = plainModule(this.vm, name, this.kind.name);
     if (mod && (name === "sys" || name === "usys")) {
       const input = new Cls("TextIOWrapper", [this.vm.kinds.object]);
@@ -512,8 +555,9 @@ export class Micro implements Brain {
       const irq = new Thing(Irq, p);
       if (none(given.handler)) { p.irq = null; return irq; }
       use.pins[p.n].readLine ||= use.line || -1;
-      this.isHigh(p.n);
+      this.was[p.n] = this.isHigh(p.n);
       p.irq = { f: given.handler, when: none(given.trigger) ? this.rising | this.falling : vm.int(given.trigger) };
+      if (this.straight.includes(p.n)) this.aim(vm.time);
       return irq;
     }, 10);
     const names: [string, Value][] = pico ? [["IN", 0], ["OUT", 1], ["OPEN_DRAIN", 2], ["ALT", 3], ["PULL_UP", 1], ["PULL_DOWN", 2], ["IRQ_RISING", 8], ["IRQ_FALLING", 4]] : [["IN", 1], ["OUT", 3], ["OPEN_DRAIN", 7], ["PULL_UP", 2], ["PULL_DOWN", 1], ["IRQ_RISING", 1], ["IRQ_FALLING", 2], ["WAKE_LOW", 4], ["WAKE_HIGH", 5]];
@@ -639,7 +683,7 @@ export class Micro implements Brain {
       const limit = none(most) ? 1 : vm.int(most) / 1e6;
       use.pins[p.n].readLine ||= use.line || -1;
       let [stage, from, answer] = [0, vm.time, -2];
-      const step = () => (this.joined(p.n) ? Math.max(5e-6, this.patience(p.n)) : 5e-5);
+      const step = () => (this.straight.includes(p.n) ? Math.max(1e-7, Math.min(1e-3, this.links.next(p.n, vm.time) - vm.time)) : this.joined(p.n) ? Math.max(5e-6, this.patience(p.n)) : 5e-5);
       vm.wait = { until: Infinity, step, ready: () => {
         const high = this.isHigh(p.n) === want;
         if (stage === 0 && high) [stage, from] = [1, vm.time];
@@ -648,7 +692,13 @@ export class Micro implements Brain {
       }, result: () => answer };
       return null;
     });
-    for (const name of ["I2C", "SoftI2C", "SPI", "SoftSPI", "UART", "I2S", "bitstream", "bootloader", "mem8", "mem16", "mem32", "USBDevice", ...(pico ? [] : ["ADCBlock"]), "I2CTarget", "dht_readinto", ...(pico ? [] : ["Counter", "Encoder", "SDCard", "PCNT", "DAC", "TouchPad", "sleep"])]) mod.d.set(name, fn(name, 0, 99, () => { throw missing(vm, `machine.${name}`); }));
+    this.onewire = buses(mod, {
+      vm, use, chip, pico, links: () => this.links, supply: () => this.supply, place: (v) => this.place(v), joined: (n) => this.joined(n),
+      set: (n, state) => { this.drop(n); const p = this.pin(n, Pin).data; p.out = false; if (state === PULLS) { p.pull = this.pullUp; use.pins[n].pullup = true; } this.put(n, state); },
+      flick: (n, state, at) => { this.drop(n); this.put(n, state, at); }, state: (n) => this.states[n], isHigh: (n) => this.isHigh(n), exact: (n) => this.exact(n),
+      later: (key, at, go) => this.set(key, at, go),
+    });
+    for (const name of ["I2S", "bootloader", "mem8", "mem16", "mem32", "USBDevice", ...(pico ? [] : ["ADCBlock"]), "I2CTarget", ...(pico ? [] : ["Counter", "Encoder", "SDCard", "PCNT", "DAC", "TouchPad", "sleep"])]) mod.d.set(name, fn(name, 0, 99, () => { throw missing(vm, `machine.${name}`); }));
     return mod;
   }
   private timers = new Map<number, Thing<TimerData>>();

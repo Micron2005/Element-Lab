@@ -25,12 +25,14 @@ export interface Source {
 
 export async function tools({ file, loader }: Source): Promise<Tools> {
   const kit = unpack(await file("kit"));
+  let modules: Promise<Map<string, Uint8Array>> | null = null;
   const ready = new Map<string, Promise<[WebAssembly.Module, Make]>>();
   const get = (name: string) => ready.get(name) ?? ready.set(name, Promise.all([file(`${name}.wasm`).then((bytes) => WebAssembly.compile(bytes as BufferSource)), loader(name)])).get(name)!;
   // All at once, so the second and third do not have to be waited for later.
   await Promise.all(["cc1plus", "as", "ld"].map(get));
   return {
     kit,
+    more: () => (modules ??= file("modules").then(unpack).catch((error: unknown) => { modules = null; throw error; })),
     run: async (name, args, files, wanted) => {
       const [wasm, make] = await get(name);
       const said: string[] = [];
