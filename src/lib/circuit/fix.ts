@@ -179,6 +179,11 @@ function drafts(circuit: Circuit, finding: Finding): Draft[] {
     }
     if (what === "jammed") say("unjam", me, setPart(circuit, part.id, {}, { jam: "no" }));
     if (what === "tooHeavy") for (const load of [40, 20]) if (part.values.load > load) say("lighter", { ...me, now: amount(load, "%") }, setPart(circuit, part.id, { load }));
+    const against = def.values.find((item) => item.key === "against");
+    if ((what === "tooHeavy" || what === "slips") && against) for (const share of [0.5, 0.2, 0.05, 0.01]) {
+      const less = Number((part.values.against * share).toPrecision(2));
+      if (less > 0) say("lighterTo", { ...me, now: amount(less, against.unit) }, setPart(circuit, part.id, { against: less }));
+    }
     if (what === "boardIdle") for (const pin of def.pins(part)) if (pin.role === "both" && graph.netOf(part.id, pin.id) !== undefined) say("pinHigh", { pin: { part: part.id, pin: pin.id } }, setPart(circuit, part.id, {}, { [pin.id]: "high" }));
     if (what === "noMinus" && finding.pin && minusRef) say("joinPin", { pin: { part: part.id, pin: finding.pin }, to: { part: minusRef.split(".")[0], pin: minusRef.split(".")[1] } }, join(circuit, `${part.id}.${finding.pin}`, minusRef));
     if (what === "boardOff") say("cable", me, setPart(circuit, part.id, {}, { usb: "yes" }));

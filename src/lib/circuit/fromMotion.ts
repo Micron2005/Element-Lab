@@ -287,8 +287,9 @@ void loop() {
 `);
     }
     const micro = 2;
-    const quick = Math.max(60, Math.round(1e6 / (top * micro)));
-    const slow = Math.min(60000, quick * 6);
+    // Going through the loop once takes the Uno some 80 µs by itself.
+    const quick = Math.max(5, Math.round(1e6 / (top * micro)) - 80);
+    const slow = Math.min(60000, (quick + 80) * 6 - 80);
     const code = (step: number, dir: number) => `const int stepPin = ${step};
 const int dirPin = ${dir};
 // ${say("Thousandths of a millisecond between steps. It starts slowly, so the motor can keep up.", "Milésimas de milisegundo entre pasos. Empieza despacio para que el motor pueda seguir.")}
@@ -308,7 +309,8 @@ void loop() {
   digitalWrite(stepPin, LOW);
   if (wait > 16000) delay(wait / 1000);  // ${say("The other one only counts to 16383.", "La otra solo cuenta hasta 16383.")}
   else delayMicroseconds((int)wait);
-  if (wait > quickest) wait = wait - wait * wait / ${Math.round(1e6 * 0.8)}.0;
+  // ${say("Always worked out, also at full speed: a step without this sum would come sooner, and the motor could lose its place.", "Se calcula siempre, también a toda velocidad: un paso sin esta cuenta llegaría antes y el motor podría perder su sitio.")}
+  wait = max(quickest, wait - wait * wait / ${Math.round(1e6 * 0.8)}.0f);
 }
 `;
     if (amps <= 2) {
@@ -372,7 +374,7 @@ void loop() {
   for (int k = 0; k < 6; k++) if (steps[at][k]) digitalWrite(4 + k, HIGH);
   at = (at + 1) % 6;
   delayMicroseconds((int)wait);
-  if (wait > quickest) wait = wait * 0.98;
+  wait = max(quickest, wait * 0.98f);
 }
 `);
   }

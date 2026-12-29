@@ -116,7 +116,8 @@ function turner(part: CircuitPart, num: Numbers, coils: { ends: [number, number]
   /** What an onlooker notes: how fast, how far, and whether that still changes. */
   const seen = (way: number, dt: number, t: number, slow: number) => {
     turned += way;
-    rpm += ((body.speed * 30) / Math.PI / gear - rpm) * (1 - Math.exp(-dt / slow));
+    // From how far it went, not from its speed at the end: a stepper jerks along, and would be caught at the same moment of every jerk.
+    if (dt > 0) rpm += (((way / dt) * 30) / Math.PI / gear - rpm) * (1 - Math.exp(-dt / slow));
     if (Math.abs(turned) > 0.5 && Math.abs(turned / gear) > 0.09) did = 1;
     if (t - looked > 0.15) { settled = Math.abs(rpm) > 0 && Math.abs(rpm - before) < 0.02 * Math.abs(rpm) ? 1 : 0; speeding = Math.abs(rpm) > 1.02 * Math.abs(before) ? 1 : 0; [before, looked] = [rpm, t]; }
   };
@@ -148,7 +149,7 @@ function turner(part: CircuitPart, num: Numbers, coils: { ends: [number, number]
       const angle = turned / gear / DEG;
       return {
         did, settled, speeding, rpm, torque: force, angle: ((angle % 360) + 360) % 360,
-        ...(most ? { slips: slips ? 1 : 0 } : {}), ...(kind === "turns" ? { jammed: stuck ? 1 : 0 } : {}),
+        ...(most ? { slips: slips && !jam() ? 1 : 0, coil: led ? Math.abs(led.amps) : Math.max(...wires.map((wire) => Math.abs(wire.amps))) } : {}), ...(kind === "turns" ? { jammed: stuck ? 1 : 0 } : {}),
       };
     },
   };

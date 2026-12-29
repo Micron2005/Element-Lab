@@ -131,6 +131,6 @@ export function speedControl(most: () => number): Running {
     },
     heat: (_, i) => (mate ? 2 * pull ** 2 * ohms() + 0.2 : (i[4] ** 2 + i[5] ** 2 + i[6] ** 2) * ohms() * 2 + 0.2),
     limits: (view, i) => [...supply(view, 0, 1, most() >= 100 ? 61 : 26), { id: "amps", now: mate ? Math.abs(pull) : Math.max(Math.abs(i[4]), Math.abs(i[5]), Math.abs(i[6])), max: most() }],
-    read: () => ({ low: live.on ? 0 : 1, on: spins && heard > 12 ? 1 : 0, unarmed: live.on && !armed ? 1 : 0, lost: losses > 2 ? 1 : 0 }),
+    read: () => ({ low: live.on ? 0 : 1, on: spins && heard > 12 ? 1 : 0, unarmed: live.on && !armed ? 1 : 0, told: armed && want > 0 ? 1 : 0, lost: losses > 2 ? 1 : 0 }),
   };
 }

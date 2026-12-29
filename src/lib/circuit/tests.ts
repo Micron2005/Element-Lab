@@ -133,6 +133,12 @@ function whyNot(circuit: Circuit, graph: Graph, part: CircuitPart, runs: Trial[]
   });
   if (!powered) return why("noPath");
 
+  // Coils a driver feeds step by step show their current, not a voltage.
+  const coil = Math.max(...runs.map((run) => run.parts.get(part.id)?.most.coil ?? 0));
+  const fed = coil > 1e-3;
+  if (part.options.jam === "yes" && (fed || best.most.jammed)) return why("jammed");
+  if (fed) return why("tooHeavy", { now: amount(coil, "A") });
+
   for (const { part: chip, def: other } of graph.parts) {
     const all = runs.map((run) => run.parts.get(chip.id)?.most ?? {});
     const always = (key: string) => runs.every((run) => run.parts.get(chip.id)?.least[key] === 1);
@@ -140,7 +146,7 @@ function whyNot(circuit: Circuit, graph: Graph, part: CircuitPart, runs: Trial[]
       if (always("low")) return why("lowSupply", { chip: { part: chip.id } }, { part: chip.id });
       if (always("unarmed")) return why("unarmed", { chip: { part: chip.id } }, { part: chip.id });
       if (always("asleep")) return why("asleep", { chip: { part: chip.id } }, { part: chip.id });
-      if (other.group === "drive" && all.every((most) => most.on === 0)) return why("notTold", { chip: { part: chip.id } }, { part: chip.id });
+      if (other.group === "drive" && all.every((most) => most.on === 0 && !most.told)) return why("notTold", { chip: { part: chip.id } }, { part: chip.id });
     }
     if (chip.kind === "driverLimit" && all.some((most) => most.on && most.limit < 0.02)) return why("limitZero", { chip: { part: chip.id } }, { part: chip.id });
   }
@@ -156,9 +162,8 @@ function whyNot(circuit: Circuit, graph: Graph, part: CircuitPart, runs: Trial[]
   }
   const [back, front] = [-best.volts[0], best.volts[1]];
   if (def.kind === "led" || def.kind === "buzzer") if (back > 0.5 && back > front) return why("backwards");
-  if (best.most.jammed && part.options.jam === "yes") return why("jammed");
   if (Math.max(back, front) < 0.05) return why("noVolts");
-  if (best.most.rpm !== undefined || best.most.jammed) return why("tooHeavy", { now: amount(Math.max(back, front), "V") });
+  if (best.most.rpm !== undefined || best.most.jammed || best.most.needs > best.most.push) return why("tooHeavy", { now: amount(Math.max(back, front), "V") });
   return why("tooLittle", { now: amount(Math.max(back, front), "V"), amps: amount(best.amps, "A") });
 }
 
@@ -261,7 +266,7 @@ function testWork(circuit: Circuit, end: number, patient: boolean): TestReport {
     const minds = [...clean.boards].some(([id, { use, said }]) => { const other = real.boards.get(id)!; return use.pins.some((pin, n) => pin.output && pin.state !== other.use.pins[n].state && pin.changes < 20) || (said !== other.said && said.length < 200); });
     if (real.finished && minds) findings.push({ id: `code.bounces:${input.part}`, level: "warn", part: input.part, where: "code", text: c("code.bounces", { part: { part: input.part } }) });
   }
-  const known = broken.length ? c("work.breaks", { part: { part: broken[0].part! } }) : out.length ? c("work.gaveOut", { part: { part: out[0].part! } }) : c(findings.find((item) => item.level === "fail")?.where === "code" ? "work.codeMistake" : "work.mistake");
+  const known = broken.length ? c("work.breaks", { part: { part: broken[0].part! } }) : out.length ? c("work.gaveOut", { part: { part: out[0].part! } }) : findings.find((item) => item.level === "fail")?.id.startsWith("slips") ? c("work.slips", { part: { part: findings.find((item) => item.level === "fail")!.part! } }) : c(findings.find((item) => item.level === "fail")?.where === "code" ? "work.codeMistake" : "work.mistake");
   if (runs.some((run) => !run.finished)) return findings.some((item) => item.level === "fail" && !reasons.includes(item)) ? report("fail", known, findings, { notes }) : report("unknown", c("note.unsettled"), findings.filter((item) => !reasons.includes(item)), { notes });
   if (waiting) return report("unknown", c("work.waiting", { part: { part: idle[0].part.id } }), findings, { notes });
   // It ran out of time before the code got that far. That says nothing about whether it works.

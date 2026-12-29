@@ -72,7 +72,8 @@ export function checkWiring(circuit: Circuit, graph: Graph = graphOf(circuit)): 
       const back = reach(graph, [graph.netOf(part.id, minus.id)], { parts: (item, other) => item.id === part.id || !carries(item, other) });
       if (![...back].some((net) => homes.has(net))) add(`noMinus:${part.id}`, "fail", "noMinus", { part: { part: part.id } }, { part: part.id, pin: minus.id });
     }
-    if (minus && def.look === "chip") {
+    // The big stepper driver is a box with capacitors of its own.
+    if (minus && def.look === "chip" && def.kind !== "stepBig") {
       const ground = graph.netOf(part.id, minus.id);
       for (const plus of pins.filter((pin) => pin.role === "plus")) {
         const net = graph.netOf(part.id, plus.id);
