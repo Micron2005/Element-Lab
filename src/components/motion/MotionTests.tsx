@@ -42,7 +42,7 @@ export default function MotionTests({ design, test, onTest, report, current, cha
   const real = design.kind === "engine" && test === "most" ? beside(design.engine) : [];
   const hold = report?.curve[0]?.hold !== undefined;
   const show = (n: number, u: string) => showAmount({ n, u }, words);
-  const told = (change: Change) => !failing ? t("motion.test.better.saves", { percent: nice(Math.round((1 - change.after / change.before) * 100), locale) }) : t(change.passes ? "motion.test.better.passes" : "motion.test.better.closer");
+  const told = (change: Change) => !failing ? t("motion.test.better.saves", { percent: nice(Math.round((1 - change.after / change.before) * 100), locale) }) : t(change.passes ? "motion.test.better.passes" : change.close ? "motion.test.better.maybe" : "motion.test.better.closer");
   return (
     <section className="panel build-tests" aria-labelledby="motion-tests-title">
       <h2 id="motion-tests-title">{t("motion.test.title")}</h2>

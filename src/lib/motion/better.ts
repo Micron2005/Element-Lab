@@ -226,8 +226,9 @@ export function* better(design: Design, test: Test): Generator<null, Change[], v
     if (idea.id === "cool" && !failing) continue;
     const report = run(idea.design, test);
     const now = rate(idea.design, report);
-    const passes = report.verdict === "pass" || (report.verdict === "warn" && first.verdict === "fail");
-    if (failing ? now < was - 0.03 : report.verdict === "pass" && now < was * 0.93) if (keeps(idea.design)) found.push({ ...idea, before: failing ? worst(first) : was, after: failing ? worst(report) : now, passes: failing ? passes : true, rate: now });
+    const passes = report.verdict === "pass";
+    const close = report.verdict === "warn" && first.verdict === "fail";
+    if (failing ? now < was - 0.03 : report.verdict === "pass" && now < was * 0.93) if (keeps(idea.design)) found.push({ ...idea, before: failing ? worst(first) : was, after: failing ? worst(report) : now, passes: failing ? passes : true, close: failing && close, rate: now });
     yield null;
   }
   found.sort((x, y) => x.rate - y.rate);
@@ -240,14 +241,14 @@ export function* better(design: Design, test: Test): Generator<null, Change[], v
       for (const idea of ideas(at.design)) {
         const report = run(idea.design, test);
         const now = rate(idea.design, report);
-        if (now < (next?.rate ?? at.rate) - 0.01 && keeps(idea.design)) next = { ...idea, before: worst(first), after: worst(report), passes: report.verdict === "pass" || report.verdict === "warn", rate: now };
+        if (now < (next?.rate ?? at.rate) - 0.01 && keeps(idea.design)) next = { ...idea, before: worst(first), after: worst(report), passes: report.verdict === "pass", close: report.verdict === "warn", rate: now };
         yield null;
       }
       if (!next) break;
       texts.push(next.text);
       at = next;
     }
-    if (at.passes) best.unshift({ ...at, id: "together", text: m("together"), steps: texts });
+    if (at.passes || (at.close && texts.length > 1 && !found[0].close)) best.unshift({ ...at, id: "together", text: m("together"), steps: texts });
   }
-  return best.map(({ id, text, steps, design: plan, before, after, passes }) => ({ id, text, steps, design: plan, before, after, passes }));
+  return best.map(({ id, text, steps, design: plan, before, after, passes, close }) => ({ id, text, steps, design: plan, before, after, passes, ...(close ? { close } : {}) }));
 }

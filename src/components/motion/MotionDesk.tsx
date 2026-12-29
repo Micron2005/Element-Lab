@@ -56,7 +56,8 @@ export default function MotionDesk() {
   const [notice, setNotice] = useState<Notice | null>(opening.notice);
   const [test, setTest] = useState<Test>("job");
   const [group, setGroup] = useState("job");
-  const [making, setMaking] = useState(false);
+  /** The design that a new size is looked for, or null on the first screen. */
+  const [making, setMaking] = useState<{ from: Design | null } | null>(null);
   const [fault, setFault] = useState("");
   const [found, setFound] = useState<{ key: string; report: Report; changes: Change[] | null } | null>(null);
   const [saved, setSaved] = useState<{ design: Design | null; how: SaveResult }>({ design: opening.notice ? null : opening.design, how: "saved" });
@@ -92,13 +93,13 @@ export default function MotionDesk() {
       made = startTester({
         report: (from, id, report) => setFound({ key: keyOf(from, id), report, changes: null }),
         changes: (from, id, changes) => setFound((now) => (now?.key === keyOf(from, id) ? { ...now, changes } : now)),
-        made: (from) => {
-          setMaking(false);
-          // A new size for the design on the desk is one more change to it, which can be undone.
-          if (from.id === latest.current.design?.id) edit((now) => ({ ...from, name: now.name }));
-          else latest.current.openDesign(from);
+        made: (from, asked) => {
+          setMaking(null);
+          // A new size for the design on the desk is one more change to it, which can be undone. One that was changed meanwhile asks for something else.
+          if (asked === latest.current.design) edit((now) => ({ ...from, name: now.name }));
+          else if (asked.id !== latest.current.design?.id) latest.current.openDesign(from);
         },
-        fault: (why) => { setMaking(false); setFault(why); },
+        fault: (why) => { setMaking(null); setFault(why); },
       });
     } catch (error) {
       queueMicrotask(() => setFault(String(error)));
@@ -106,7 +107,7 @@ export default function MotionDesk() {
     tester.current = made;
     // Coming back to the page starts a new worker, which has to be asked again.
     queueMicrotask(() => setAsked((n) => n + 1));
-    return () => { made?.stop(); tester.current = null; };
+    return () => { made?.stop(); tester.current = null; setMaking(null); };
   }, [edit]);
   const key = design && keyOf(design, test);
   useEffect(() => {
@@ -153,7 +154,7 @@ export default function MotionDesk() {
   const share = useCallback((): SharePayload => ({ v: 1, kind: "motion", motion: slim(latest.current.design ?? emptyDesign("", "motor")) }), []);
   function make(job: Job, how: With, volts: number, name: string) {
     if (!tester.current) return;
-    setMaking(true);
+    setMaking({ from: null });
     setFault("");
     tester.current.make({ ...startOf(name, how, job), job }, how, volts);
   }
@@ -185,7 +186,7 @@ export default function MotionDesk() {
       )}
       {fault && <p className="build-problem build-problem-box" role="alert">{t("motion.fault", { detail: fault })}</p>}
 
-      {!design ? <StartForm making={making} onMake={make} onOwn={(how, job) => openDesign(startOf(t("motion.untitled"), how, job))} onOpen={openDesign} /> : (
+      {!design ? <StartForm making={making !== null} onMake={make} onOwn={(how, job) => openDesign(startOf(t("motion.untitled"), how, job))} onOpen={openDesign} /> : (
         <>
           <div className="build-bar">
             <div className="build-field build-bar-name">
@@ -201,7 +202,7 @@ export default function MotionDesk() {
             <Panels design={design} edit={edit} open={group} onOpen={setGroup} />
           </div>
           <MotionTests design={design} test={test} onTest={setTest} report={answer?.report ?? null} current={answer?.key === key} changes={answer?.changes ?? null} say={say}
-            making={making} onResize={() => { setMaking(true); tester.current?.make(design, howOf(design), voltsOf(design)); }}
+            making={making?.from === design} onResize={() => { setMaking({ from: design }); tester.current?.make(design, howOf(design), voltsOf(design)); }}
             onChange={(next) => edit((now) => ({ ...next, id: now.id, name: now.name }))} />
           <UseMotor design={design} />
         </>
