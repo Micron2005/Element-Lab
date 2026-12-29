@@ -1,0 +1,95 @@
+import { partDef } from "../circuit/catalog";
+import { findNets } from "../circuit/nets";
+import type { Circuit, CircuitPart } from "../circuit/types";
+import { feetOf, footOf, type Foot, type Need, type Rect } from "./footprints";
+import type { Board, Place, Side, XY } from "./types";
+
+/** Something that is soldered to the board: a part of the circuit, or a small one that a chip needs beside it. */
+export interface Item {
+  id: string;
+  /** Printed on the board: R1, C2. */
+  mark: string;
+  part?: CircuitPart;
+  /** For a small part beside a chip: which chip, and what it is. */
+  need?: Need & { chip: string };
+  feet: Foot[];
+  foot: Foot;
+  place: Place;
+}
+export interface PadOn {
+  item: string;
+  pin: string;
+  ref: string;
+  net: number;
+  at: XY;
+  size: XY;
+  round: boolean;
+  hole: number;
+  side: Side;
+}
+export interface Net {
+  /** One of its pins, which names it. */
+  key: string;
+  /** Joined to something. Pins that are left open have a net of their own. */
+  used: boolean;
+}
+export interface Laid { board: Board; items: Item[]; pads: PadOn[]; nets: Net[]; /** Net of a pin, by "part.pin". */ netOf: Map<string, number> }
+
+const LETTER: Record<string, string> = {
+  resistor: "R", knob: "RV", cap: "C", coil: "L", fuse: "F", polyfuse: "F", led: "D", rgb: "D", diode: "D", schottky: "D", zener: "D", button: "SW", switch: "SW", relay: "K",
+  npn: "Q", pnp: "Q", nmos: "Q", pmos: "Q", ldr: "R", ntc: "R", tilt: "SW", buzzer: "LS", aa: "BT", coin: "BT", nine: "BT", lithium: "BT", uno: "A", pico: "A", esp32: "A",
+};
+const letterOf = (part: CircuitPart, foot: Foot) => LETTER[part.kind] ?? (foot.off ? "J" : "U");
+export const HOME: Place = { at: [0, 0], turn: 0, side: "top", foot: "" };
+export const helperId = (chip: string, need: string) => `${chip}~${need}`;
+/** Pins of helper capacitors and resistors. */
+const NEED_FEET = (need: Need, style: Board["style"], volts: number): Foot[] => feetOf({ kind: need.kind, values: { farads: need.value, rated: need.volts ?? volts, ohms: need.value }, options: { type: need.value >= 4e-5 ? "can" : "small", watts: "0.25" } }, [], style);
+
+export const spin = ([x, y]: XY, turn: number): XY => (turn === 90 ? [-y, x] : turn === 180 ? [-x, -y] : turn === 270 ? [y, -x] : [x, y]);
+/** From the part's own drawing to the board. On the bottom it is seen through the board, so left and right change places. */
+export const onBoard = (place: Place, [x, y]: XY): XY => { const [a, b] = spin([place.side === "bottom" ? -x : x, y], place.turn); return [place.at[0] + a, place.at[1] + b]; };
+export function rectOn(place: Place, [l, t, r, b]: Rect): Rect {
+  const [p, q] = [onBoard(place, [l, t]), onBoard(place, [r, b])];
+  return [Math.min(p[0], q[0]), Math.min(p[1], q[1]), Math.max(p[0], q[0]), Math.max(p[1], q[1])];
+}
+
+/** The parts of a circuit as they lie on its board, every pad with the net it belongs to. */
+export function lay(circuit: Circuit, board: Board): Laid {
+  const items: Item[] = [];
+  const count = new Map<string, number>();
+  const mark = (letter: string) => { const n = (count.get(letter) ?? 0) + 1; count.set(letter, n); return `${letter}${n}`; };
+  const links = circuit.wires.map(({ a, b }) => ({ a, b }));
+  const most = Math.max(5, ...circuit.parts.map((part) => part.values.volts ?? (part.kind === "nine" ? 9 : part.kind === "aa" ? 1.6 * Number(part.options.cells) : part.kind === "lithium" ? 4.2 * Number(part.options.cells) : 0)));
+  const add = (id: string, letter: (foot: Foot) => string, feet: Foot[], more: Partial<Item>) => {
+    if (!feet.length) return null;
+    const place = board.places[id] ?? HOME;
+    const foot = footOf(feet, place.foot)!;
+    const item: Item = { id, mark: mark(letter(foot)), feet, foot, place, ...more };
+    items.push(item);
+    return item;
+  };
+  for (const part of circuit.parts) if (partDef(part.kind, circuit.own)) add(part.id, (foot) => letterOf(part, foot), feetOf(part, circuit.own, board.style), { part });
+  for (const chip of [...items]) for (const need of chip.foot.needs ?? []) {
+    const id = helperId(chip.id, need.id);
+    add(id, () => (need.kind === "cap" ? "C" : "R"), NEED_FEET(need, board.style, most * 1.5), { need: { ...need, chip: chip.id } });
+    links.push({ a: `${id}.1`, b: `${chip.id}.${need.a}` }, { a: `${id}.2`, b: `${chip.id}.${need.b}` });
+  }
+  const found = findNets({ wires: links } as Circuit);
+  const netOf = new Map(found.of);
+  const nets: Net[] = found.pins.map((pins) => ({ key: [...pins].sort()[0], used: true }));
+  const pads = items.flatMap((item) => item.foot.pads.map((pad): PadOn => {
+    const ref = `${item.id}.${pad.pin}`;
+    let net = netOf.get(ref);
+    if (net === undefined || pad.pin === "~nc" || pad.pin === "~open") {
+      net = nets.length;
+      nets.push({ key: ref, used: false });
+      if (pad.pin !== "~nc" && pad.pin !== "~open") netOf.set(ref, net);
+    }
+    const flip = item.place.turn % 180 !== 0;
+    return { item: item.id, pin: pad.pin, ref, net, at: onBoard(item.place, pad.at), size: flip ? [pad.size[1], pad.size[0]] : pad.size, round: Boolean(pad.round), hole: pad.hole ?? 0, side: item.place.side };
+  }));
+  return { board, items, pads, nets, netOf };
+}
+export const solidsOf = (item: Item): Rect[] => item.foot.solid.map((rect) => rectOn(item.place, rect));
+/** Layers a pad has copper on. */
+export const padOnLayer = (pad: PadOn, layer: number, layers: number) => pad.hole > 0 || (pad.side === "top" ? layer === 0 : layer === layers - 1 && layers > 1);
