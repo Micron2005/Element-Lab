@@ -11,6 +11,8 @@ type ChemicalRecord = {
   pictograms: string[];
   hazardStatements: string[];
   classificationNotes: string[];
+  /** False when the safety data could not be fetched. That is not the same as there being none. */
+  hazardsKnown: boolean;
 };
 
 const PICTOGRAM_NAMES: Record<string, string> = {
@@ -115,14 +117,13 @@ export async function GET(request: Request) {
     const propertiesUrl = `https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/cid/${encodeURIComponent(String(cid))}/property/Title,IUPACName,MolecularFormula,MolecularWeight,ConnectivitySMILES,XLogP/JSON`;
     const [propertiesResponse, ghsResponse] = await Promise.all([
       fetchJson(propertiesUrl),
-      fetchJson(`https://pubchem.ncbi.nlm.nih.gov/rest/pug_view/data/compound/${encodeURIComponent(String(cid))}/JSON?heading=GHS+Classification`),
+      fetchJson(`https://pubchem.ncbi.nlm.nih.gov/rest/pug_view/data/compound/${encodeURIComponent(String(cid))}/JSON?heading=GHS+Classification`).then(async (response) => (response.ok ? { data: await response.json() as unknown } : response.status === 404 ? { data: null } : null)).catch(() => null),
     ]);
     if (!propertiesResponse.ok) return Response.json({ error: "PubChem properties were unavailable." }, { status: 502 });
     const propertyData = await propertiesResponse.json() as { PropertyTable?: { Properties?: JsonObject[] } };
     const property = propertyData.PropertyTable?.Properties?.[0];
     if (!property) return Response.json({ error: "PubChem returned no compound properties." }, { status: 502 });
-    const ghsData = ghsResponse.ok ? await ghsResponse.json() : null;
-    const ghs = collectGhs(ghsData);
+    const ghs = collectGhs(ghsResponse?.data ?? null);
     const record: ChemicalRecord = {
       cid,
       name: String(property.Title ?? query),
@@ -132,6 +133,7 @@ export async function GET(request: Request) {
       smiles: String(property.ConnectivitySMILES ?? "Not listed"),
       xlogp: typeof property.XLogP === "number" ? property.XLogP : null,
       ...ghs,
+      hazardsKnown: ghsResponse !== null,
     };
     return Response.json(record);
   } catch (error) {

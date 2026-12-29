@@ -542,6 +542,8 @@ export const en = {
   "chem.structureAlt": "2D chemical structure for {name}",
   "chem.structure": "PubChem 2D structure",
   "chem.lookupFailed": "Chemical lookup failed. Please try again.",
+  "chem.notFound": "PubChem knows no substance called “{name}”. Check the spelling, or try another name. Mixtures such as milk are not in it.",
+  "chem.hazardsUnknown": "PubChem did not send the safety information this time. That does not mean the substance is safe. Search again in a moment.",
   "chem.compoundRecord": "Compound record",
   "chem.compoundId": "PubChem compound ID {cid}",
   "chem.pubchemNamesNote": "PubChem names (in English)",

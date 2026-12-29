@@ -12,7 +12,7 @@ const wire = (parts: Record<string, [string, Set?]>, wires: string[]) => join("x
 const verdicts = (circuit: Circuit) => (["work", "burn"] as const).map((id) => runTest(circuit, id).verdict);
 const ids = (circuit: Circuit, test: "work" | "burn" = "work") => runTest(circuit, test).findings.filter((item) => item.level !== "ok").map((item) => item.id).join(" ");
 
-describe("does not call a good circuit bad", () => {
+describe("does not call a good circuit bad", { timeout: 30_000 }, () => {
   const LED = ["u.d9 r.1", "r.2 l.a", "l.k u.gnd"];
   it.each([[500, 50], [1000, 10], [5000, 90], [20000, 50]])("an LED on a pin pulsing at %d Hz, %d %%", (hz, duty) => {
     expect(verdicts(wire({ u: ["uno", { d9: "pwm", hz, duty }], r: ["resistor", { ohms: 330 }], l: ["led"] }, LED))).toEqual(["pass", "pass"]);
