@@ -7,7 +7,10 @@ import { saveDesign } from "@/lib/build/store";
 import { placed, type Placed } from "@/lib/circuit/shelf";
 import { showAmount } from "@/lib/circuit/format";
 import { circuits } from "@/lib/circuit/store";
+import { FAMILIES } from "@/lib/motion/bought";
 import type { Design } from "@/lib/motion/types";
+import { send as leave } from "@/lib/machine/hand";
+import { handOver } from "@/lib/handover";
 import { deviceShelf } from "@/lib/shelf";
 import { useT } from "../LocaleProvider";
 
@@ -24,7 +27,7 @@ export default function UseMotor({ design }: { design: Design }) {
     if ("why" in found) return;
     try {
       const how = circuits.save(deviceShelf(), found.circuit, Date.now());
-      if (how === "saved") router.push("/circuits");
+      if (how === "saved") { handOver("circuits", found.circuit.id); router.push("/circuits"); }
       else setFailed(how);
     } catch {
       setFailed("blocked");
@@ -53,12 +56,14 @@ export default function UseMotor({ design }: { design: Design }) {
     if ("why" in found) return setUnbuilt({ design, why: found.why, detail: "" });
     try {
       const how = saveDesign(deviceShelf(), found, Date.now());
-      if (how === "saved") router.push("/build");
+      if (how === "saved") { handOver("build", found.id); router.push("/build"); }
       else setFailed(`build.${how}`);
     } catch {
       setFailed("build.blocked");
     }
   }
+  // Machines are built behind something that goes round and round.
+  const goes = design.kind === "bought" ? FAMILIES[design.bought.family].acts === "turn" : design.kind !== "pull" && design.kind !== "swing";
   const own = made && !("why" in made) && !made.driver ? made.circuit.own[0].numbers : null;
   return (
     <section className="panel" aria-labelledby="motion-use-title">
@@ -67,6 +72,12 @@ export default function UseMotor({ design }: { design: Design }) {
       <div className="build-row"><button type="button" className="button button-primary" onClick={send}>{t("motion.use.circuit")}</button></div>
       <p>{t("motion.use.build.copy")}</p>
       <div className="build-row"><button type="button" className="button button-primary" onClick={build}>{t("motion.use.build")}</button></div>
+      {goes && (
+        <>
+          <p>{t("machine.use.motor.copy")}</p>
+          <div className="build-row"><button type="button" className="button button-primary" onClick={() => { if (leave(deviceShelf(), { motor: design })) router.push("/machines"); else setFailed("machine"); }}>{t("machine.use.motor")}</button></div>
+        </>
+      )}
       <div role="status">
         {made && "why" in made && <p className="build-problem">{t(`motion.use.why.${made.why}`, { detail: "detail" in made ? made.detail : "" })}</p>}
         {own && made && !("why" in made) && (
@@ -76,7 +87,7 @@ export default function UseMotor({ design }: { design: Design }) {
           </>
         )}
         {unbuilt?.design === design && <p className="build-problem">{t(`motion.use.cannot.${unbuilt.why}`, { detail: unbuilt.detail })}</p>}
-        {failed && <p className="build-problem">{t(`motion.use.save.${failed}`)}</p>}
+        {failed && <p className="build-problem">{t(failed === "machine" ? "machine.use.failed" : `motion.use.save.${failed}`)}</p>}
       </div>
     </section>
   );

@@ -21,6 +21,7 @@ import type { Circuit } from "@/lib/circuit/types";
 import { download } from "@/lib/download";
 import { deviceShelf } from "@/lib/shelf";
 import { Choice, NumberField, Tick } from "../../build/fields";
+import { handOver } from "@/lib/handover";
 import { useT } from "../../LocaleProvider";
 import type { Code } from "../useCode";
 import type { Picked } from "./BoardView";
@@ -207,7 +208,7 @@ export function ToBuild({ circuit, laid }: { circuit: Circuit; laid: Laid }) {
       const made = plateFrom(circuit.name, laid, t);
       if (!made) return setFailed("board.build.size");
       const how = saveDesign(deviceShelf(), made, Date.now());
-      if (how === "saved") router.push("/build");
+      if (how === "saved") { handOver("build", made.id); router.push("/build"); }
       else setFailed(`motion.use.save.build.${how}`);
     } catch {
       setFailed("motion.use.save.build.blocked");

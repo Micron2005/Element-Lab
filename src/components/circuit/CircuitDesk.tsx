@@ -12,6 +12,7 @@ import { makeCircuit, type Plan } from "@/lib/circuit/make";
 import { starter, STARTERS } from "@/lib/circuit/starters";
 import { CIRCUIT_KEY, CIRCUIT_OPEN_KEY, circuits } from "@/lib/circuit/store";
 import type { Circuit, CircuitPart, Msg, OwnPart, TestId } from "@/lib/circuit/types";
+import { takeOver } from "@/lib/handover";
 import { asLoaded, hasRoom, takeFix } from "@/lib/circuit/view";
 import { example } from "@/lib/code/examples";
 import { download, fileName } from "@/lib/download";
@@ -123,6 +124,12 @@ export default function CircuitDesk() {
 
   const latest = useRef({ circuit, saved: saved.circuit, openCircuit });
   useEffect(() => { latest.current = { circuit, saved: saved.circuit, openCircuit }; }, [circuit, saved, openCircuit]);
+  // Another page made a circuit while this one was out of sight.
+  useEffect(() => {
+    const id = takeOver("circuits");
+    const sent = id && id !== latest.current.circuit.id ? circuits.load(deviceShelf(), id) : null;
+    if (sent) latest.current.openCircuit(sent);
+  }, []);
 
   useEffect(() => {
     if (readShareHash(window.location.hash) !== null) window.history.replaceState(null, "", window.location.pathname + window.location.search);

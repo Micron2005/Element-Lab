@@ -93,6 +93,9 @@ export function cleanDesign(raw: unknown): Design | null {
   };
 }
 
+/** One mix on its own, made safe to use. */
+export const cleanMix = (raw: unknown): SavedMix | null => cleanDesign({ v: 1, parts: [], mixes: [raw] })?.mixes[0] ?? null;
+
 export const toFile = (design: Design): string => JSON.stringify({ kind: FILE_KIND, design }, null, 1);
 
 export function fromFile(content: string): Design | null {

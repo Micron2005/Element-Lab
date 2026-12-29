@@ -23,7 +23,7 @@ export interface Jet {
   pushN: number;
 }
 
-const friction = (re: number): number => {
+export const friction = (re: number): number => {
   const smooth = 64 / Math.max(re, 1e-9);
   if (re < 2000) return smooth;
   const rough = 0.316 * re ** -0.25;
@@ -69,6 +69,23 @@ export function jetAt(fluid: Fluid, speed: number, holeMm: number, straightMm: n
     bar: pressureFor(fluid, speed, holeMm, straightMm, entryMm) / 1e5, speed, reynolds, wholeM: torn ? null : whole,
     fallsM: speed * Math.sqrt((2 * LAUNCH_HEIGHT_M) / G), mlPerS: area * speed * 1e6, pushN: rho * area * speed * speed,
   };
+}
+
+/**
+ * How far it flies with the air in its way, m. Until it breaks up it is taken to fly free; after that as drops nearly twice as thick as the
+ * hole, each slowed on its own. Drops that follow each other closely get a little further than this.
+ */
+export function reachInAir(fluid: Fluid, jet: Jet, holeMm: number): number {
+  const d = holeMm / 1000;
+  const { densityKgM3: rho, surfaceTensionNm: sigma } = fluid;
+  if (jet.speed <= 0) return 0;
+  const whole = Math.min(jet.fallsM, jet.wholeM ?? 8.51 * d * ((rho * jet.speed ** 2 * d) / sigma) ** 0.32);
+  const drop = 1.9 * d;
+  const re = (AIR * jet.speed * drop) / 1.81e-5;
+  const drag = re < 1000 ? (24 / re) * (1 + 0.15 * re ** 0.687) : 0.44;
+  const slows = (0.75 * drag * AIR) / (rho * drop);
+  const left = (jet.fallsM - whole) / jet.speed;
+  return whole + Math.log(1 + slows * jet.speed * left) / slows;
 }
 
 /** How far it really gets: in one piece if that matters, otherwise until it lands. */
@@ -145,6 +162,7 @@ export function testSpray(design: Design, resolved: Resolved): SprayReport {
         { label: msg("build.number.speed"), value: msg("build.unit.speed", { n: jet.speed }) },
         { label: msg("build.number.whole"), value: jet.wholeM === null ? msg("build.unit.torn") : msg("build.unit.m", { n: Math.min(jet.wholeM, jet.fallsM) }) },
         { label: msg("build.number.falls"), value: msg("build.unit.m", { n: jet.fallsM }) },
+        { label: msg("build.number.air"), value: msg("build.unit.m", { n: reachInAir(fluid, jet, hole) }) },
         { label: msg("build.number.flow"), value: msg("build.unit.mlPerS", { n: jet.mlPerS }) },
         { label: msg("build.number.empties"), value: msg("build.unit.s", { n: seconds }) },
         { label: msg("build.number.push"), value: msg("build.unit.newton", { n: jet.pushN }) },

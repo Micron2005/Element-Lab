@@ -8,6 +8,11 @@ const PREFIXES: [number, string][] = [[1e6, "M"], [1e3, "k"], [1, ""], [1e-3, "m
 /** An amount the way people write it: 0.012 A is 12 mA, 1500 g is 1.5 kg. */
 export function showAmount({ n, u }: Amount, locale: string): string {
   if (u === "g" && Math.abs(n) >= 1000) return `${nice(n / 1000, locale)}\u00a0kg`;
+  if (u === "mm/s" && Math.abs(n) >= 1000) return `${nice(n / 1000, locale)}\u00a0m/s`;
+  if (u === "mm" && Math.abs(n) >= 10000) return `${nice(n / 1000, locale)}\u00a0m`;
+  if (u === "mL" && Math.abs(n) >= 1000) return `${nice(n / 1000, locale)}\u00a0L`;
+  if (u === "s" && n >= 7200) return `${nice(n / 3600, locale)}\u00a0h`;
+  if (u === "s" && n >= 300) return `${nice(n / 60, locale)}\u00a0min`;
   if (u === "h" && n < 1) return `${nice(n * 60, locale)}\u00a0min`;
   if (u === "L/h" && n < 0.1) return `${nice(n * 1000, locale)}\u00a0mL/h`;
   if (u === "%") return `${nice(Math.round(n), locale)}%`;

@@ -21,6 +21,7 @@ import { runTest } from "@/lib/build/tests";
 import type { Design, Msg, QuickKind, SavedMix, TestId, Vec } from "@/lib/build/types";
 import { download, fileName } from "@/lib/download";
 import { decodeShare, encodeShare, MAX_ENCODED_LENGTH, readShareHash, type SharePayload } from "@/lib/share";
+import { takeOver } from "@/lib/handover";
 import { useT } from "../LocaleProvider";
 import ShareButton from "../ShareButton";
 import BuildView from "./BuildView";
@@ -117,8 +118,14 @@ export default function BuildDesk() {
     else setWaiting({ design: next, why });
   }, [design, saved, show]);
 
-  const latest = useRef({ design, saved: saved.design });
-  useEffect(() => { latest.current = { design, saved: saved.design }; }, [design, saved]);
+  const latest = useRef({ design, saved: saved.design, openDesign });
+  useEffect(() => { latest.current = { design, saved: saved.design, openDesign }; }, [design, saved, openDesign]);
+  // Another page made a design while this one was out of sight.
+  useEffect(() => {
+    const id = takeOver("build");
+    const sent = id && id !== latest.current.design.id ? loadDesign(deviceShelf(), id) : null;
+    if (sent) latest.current.openDesign(sent);
+  }, []);
 
   // A mix or a link is taken once: a reload must not add it again.
   useEffect(() => {

@@ -11,6 +11,8 @@ import { cleanCircuit } from "./circuit/clean";
 import type { Circuit } from "./circuit/types";
 import { cleanDesign as cleanMotion } from "./motion/doc";
 import type { Design as Motion } from "./motion/types";
+import { cleanMachine } from "./machine/doc";
+import type { Machine } from "./machine/types";
 import { sanitizePackContents } from "./play/packs";
 import type { QuestTemplate } from "./play/templates";
 import type {
@@ -47,6 +49,7 @@ export type SharePayload =
   | { v: 1; kind: "build"; design: Design }
   | { v: 1; kind: "circuit"; circuit: Circuit }
   | { v: 1; kind: "motion"; motion: Motion }
+  | { v: 1; kind: "machine"; machine: Machine }
   | { v: 1; kind: "pack"; pack: { title: string; author?: string; quests: QuestTemplate[] } };
 
 const BENCH_TEST_IDS = new Set<BenchTestId>([
@@ -285,6 +288,10 @@ export function decodeShare(
     if (parsed.kind === "motion") {
       const motion = cleanMotion(parsed.motion);
       return motion ? { payload: { v: 1, kind: "motion", motion }, dropped: [] } : null;
+    }
+    if (parsed.kind === "machine") {
+      const machine = cleanMachine(parsed.machine);
+      return machine ? { payload: { v: 1, kind: "machine", machine }, dropped: [] } : null;
     }
     if (parsed.kind === "pack") {
       const sanitized = sanitizePackContents(parsed.pack);

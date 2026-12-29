@@ -1,5 +1,5 @@
 import { makeStore, type Shelf } from "../shelf";
-import { cleanDesign } from "./clean";
+import { cleanDesign, cleanMix } from "./clean";
 import type { Design, SavedMix } from "./types";
 
 export { change, deviceShelf, MAX_DESIGNS, redo, startHistory, undo, type Listed, type SaveResult } from "../shelf";
@@ -23,7 +23,7 @@ export function leaveMix(shelf: Shelf, mix: SavedMix): boolean {
 export function peekMix(shelf: Shelf): SavedMix | null {
   try {
     const raw = shelf.getItem(BUILD_MIX_KEY);
-    return raw ? cleanDesign({ v: 1, parts: [], mixes: [JSON.parse(raw)] })?.mixes[0] ?? null : null;
+    return raw ? cleanMix(JSON.parse(raw)) : null;
   } catch {
     return null;
   }

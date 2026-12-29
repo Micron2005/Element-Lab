@@ -67,6 +67,7 @@ A·t
 mN·m/A
 .circuit.json
 .motion.json
+.machine.json
 ./testWorker.ts
 translateY(px)
 .build.json

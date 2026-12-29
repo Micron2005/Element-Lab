@@ -27,10 +27,12 @@ export default function Library({ circuit, onAdd, onAddOwn, onOwn }: { circuit: 
   const [search, setSearch] = useState("");
   const [bought, setBought] = useState<Shelved[] | null>(null);
   const [problem, setProblem] = useState("");
-  const [designs] = useState(mine);
+  const [designs, setDesigns] = useState(mine);
   // The motors come with a lot of sums, so they are fetched after the drawer is open.
   useEffect(() => {
     let here = true;
+    // Designs may have been made since this drawer was last in sight.
+    queueMicrotask(() => { if (here) setDesigns(mine()); });
     void import("@/lib/circuit/shelf").then(({ shelved }) => { if (here) setBought(shelved()); }, () => { if (here) setBought([]); });
     return () => { here = false; };
   }, []);
