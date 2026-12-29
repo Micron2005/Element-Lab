@@ -35,7 +35,9 @@ each of the others gets its own design first.
    the job needs, suggest the chips and why, help place and connect them, and check each step. "So much better than KiCad."
    Approved on 2026-12-27, in this order: circuits, your own code, coils and motors, circuit boards. *Built:* stage 1, **Circuits**, and stage 2, **your own Arduino code** on a virtual Uno.
    Since then also built: Python on the Pico and the ESP32, every kind of motor, actuator and engine with a library of real ones (**Motors** page), and any circuit board, up to the files for the maker (`docs/superpowers/plans/2026-12-28-motors-actuators-boards.md`).
-   Not built: I2C, SPI, Wi-Fi and light strips in code, more boards that run code, radio and fast signals on circuit boards. Design: `docs/superpowers/specs/2026-12-27-electronics-and-motors-design.md`.
+   Also built: 31 add-on modules in code (screens, light strips, sensors, cards, GPS, keypad and more), each with a finished example circuit, and level shifters.
+   Next, asked for on 2026-12-29: Wi-Fi and Bluetooth, matching the app to a real part with a range on every result, and robots that walk, track, balance, fly and grip.
+   Not built: more boards that run code, radio and fast signals on circuit boards. Design: `docs/superpowers/specs/2026-12-27-electronics-and-motors-design.md`.
 6. **Built (Robots page):** **Robotics**: parts, motors and code together, on wheels or as an arm. Not built: legs, drones, balancing.
 
 ### What the owner's projects teach us

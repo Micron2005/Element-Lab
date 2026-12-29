@@ -66,7 +66,7 @@ describe("what goes wrong in Python is told", { timeout: 60_000 }, () => {
     expect(look(onBoard(`${LED}while True:\n    led.on()\n    led.off()\n    time.sleep(1)\n`)).first).toMatchObject({ id: "code.brief:l", level: "fail" });
   });
   it("what the app cannot follow is the app's limit, not a mistake", () => {
-    for (const [body, id] of [["import network\n", "code.absent:u"], ["import ssd1306\n", "code.absentNeeds:u"], ["from machine import I2C\nI2C(0)\n", "code.absent:u"]]) {
+    for (const [body, id] of [["import rp2\n", "code.absent:u"], ["import picozero\n", "code.absentNeeds:u"]]) {
       const report = look(onBoard(`${LED}${body}led.on()\n`));
       expect(report.verdict).toBe("unknown");
       expect(report.ids).toContain(id);
@@ -189,6 +189,6 @@ describe("the board itself, as its own source says", () => {
     expect(run(code, "esp32")).toEqual(["'match' object has no attribute 'groups'"]);
   });
   it("what cannot be run yet says so", () => {
-    for (const code of ["import cmath", "import platform", "x = (-8) ** 0.5", "import os\nos.stat('a')", "import itertools"]) expect(look(onBoard(`${LED}${code}\n`)).findings.map((item) => item.level), code).toContain("unknown");
+    for (const code of ["import cmath", "import platform", "x = (-8) ** 0.5", "import _thread", "import itertools"]) expect(look(onBoard(`${LED}${code}\n`)).findings.map((item) => item.level), code).toContain("unknown");
   });
 });

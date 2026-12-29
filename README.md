@@ -16,7 +16,7 @@ It works for any project, and you don't need to know how to do it already.
 | --- | --- |
 | [**Bench**](https://element-lab-seven.vercel.app/bench) | Mix 60+ ingredients and any of the 118 elements, set temperature, pressure and pH, then run the experiment and test the material. "See inside" shows what it is made of, down to the atoms |
 | [**Build**](https://element-lab-seven.vercel.app/build) | Design 3D parts from real materials, or from ones you mixed on the Bench. Choose whether they are 3D printed, cut or moulded, then test load, fit, pressure and spray. Download STL files for printing |
-| [**Circuits**](https://element-lab-seven.vercel.app/circuits) | Wire up 50 kinds of virtual parts, from batteries and LEDs to motors, sensors, driver chips and boards. Press the buttons, see the current flow, and find out what burns |
+| [**Circuits**](https://element-lab-seven.vercel.app/circuits) | Wire up more than 80 kinds of virtual parts, from batteries and LEDs to motors, screens, sensors, driver chips and boards. Press the buttons, see the current flow, and find out what burns |
 | [**Motors**](https://element-lab-seven.vercel.app/motors) | Make your own motor, solenoid, servo, actuator or engine, or pick one of the real ones in the library. Run it, jam it, and see what breaks first and which changes would help. Then put it in a circuit, a machine or a housing |
 | [**Machines**](https://element-lab-seven.vercel.app/machines) | Put gears, belts, screws, levers and shafts behind a motor or a hand, or send a liquid through a hose. See if it does the job and what gives way first |
 | [**Robots**](https://element-lab-seven.vercel.app/robots) | Give your own circuit and code wheels or an arm, and send it through a room with walls, lines and ramps |
@@ -41,8 +41,9 @@ Put an Arduino Uno, a Raspberry Pi Pico or an ESP32 in a circuit, write or open 
 What it does not do yet:
 
 - Arduino code runs on the Uno only, and Python on the Pico and the ESP32 only.
-- Arduino code can use the standard functions and the Servo, Stepper and EEPROM libraries. If a sketch needs another one, it says so.
-- Python has no Wi-Fi, Bluetooth, I2C, SPI or light strips yet, and how long each step takes is only roughly right.
+- Arduino code can use the standard functions and the usual libraries for the screens, light strips, sensors and cards in the app, about 30 of them, unchanged. If a sketch needs another one, it says so.
+- Add-on modules answer the way their data sheets say. They have not been compared with real ones yet.
+- Python has no Wi-Fi or Bluetooth yet, and how long each step takes is only roughly right.
 - Messages sent from one board to another over a wire are not followed.
 - It has not been compared with real boards yet.
 
