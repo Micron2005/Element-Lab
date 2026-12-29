@@ -75,8 +75,24 @@ export interface Limit {
   wise?: number;
 }
 
+/** A motor with three wires, for a driver that is joined to it and to nothing else. Its pairs of wires then need not be followed one by one. */
+export interface Mate {
+  /** Volts it makes against the driver, ohms of two wires in line with what speeding up adds to them, as they are over this step. */
+  against: (dt: number) => [volts: number, ohms: number];
+  /** Gives it these amps, through two of its wires at a time, for this step. */
+  turn: (amps: number, volts: number, view: View) => void;
+}
+/** The same for a motor that moves in steps: each of its two coils by itself. */
+export interface StepMate {
+  against: (coil: number, dt: number) => [volts: number, ohms: number, henry: number, amps: number];
+  turn: (amps: [number, number], view: View) => void;
+}
 /** A part while it runs. */
 export interface Running {
+  mate?: Mate;
+  stepMate?: StepMate;
+  /** Told once, before it starts, what each of its pins is joined to. */
+  meet?: (near: (pin: number) => { run: Running; pin: number }[]) => void;
   /** Terminals beyond the pins, used only inside the part. */
   inner?: number;
   stamp: (s: Stamps, view: View) => void;
@@ -86,6 +102,8 @@ export interface Running {
   settle?: (view: View, amps: ArrayLike<number>) => void;
   /** The next moment something happens by the clock. */
   next?: (t: number) => number;
+  /** The longest step, in seconds, in which what goes on inside can still be followed. */
+  stride?: () => number;
   /** Heat made inside, in watts. Without this, all the power going in. */
   heat?: (view: View, amps: ArrayLike<number>) => number;
   limits?: (view: View, amps: ArrayLike<number>) => Limit[];
@@ -268,6 +286,7 @@ export class Sim {
         }, joined: (k) => nodes[k] !== OPEN },
       });
     }
+    for (const { run, nodes } of this.held) run.meet?.((pin) => this.held.flatMap((other) => other.nodes.flatMap((node, k) => (node === nodes[pin] && other.run !== run ? [{ run: other.run, pin: k }] : []))));
     this.order();
     this.volts = new Float64Array(this.size);
     this.before = new Float64Array(this.size);
@@ -394,6 +413,7 @@ export class Sim {
         event = true;
       }
     }
+    for (const item of this.held) if (!item.broken && item.run.stride) dt = Math.min(dt, Math.max(MIN_STEP, item.run.stride()));
     const start = this.volts.slice();
     for (;;) {
       // The first guess carries on in a straight line.

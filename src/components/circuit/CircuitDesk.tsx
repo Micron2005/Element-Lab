@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import { partDef } from "@/lib/circuit/catalog";
-import { cleanCircuit, connect, cut, dropOwn, fromFile, keepOwn, LIMITS, patch, removePart, toFile } from "@/lib/circuit/clean";
+import { cleanCircuit, connect, cut, dropOwn, fromFile, keepOwn, LIMITS, patch, removePart, toFile, withOwn } from "@/lib/circuit/clean";
 import type { Break } from "@/lib/circuit/engine";
 import { emptyCircuit, makePart, newId } from "@/lib/circuit/doc";
 import { makeSay, partNames, showAmount } from "@/lib/circuit/format";
@@ -11,7 +11,7 @@ import { arrange, freeSpot, roomOf } from "@/lib/circuit/layout";
 import { makeCircuit, type Plan } from "@/lib/circuit/make";
 import { starter, STARTERS } from "@/lib/circuit/starters";
 import { CIRCUIT_KEY, CIRCUIT_OPEN_KEY, circuits } from "@/lib/circuit/store";
-import type { Circuit, CircuitPart, Msg, TestId } from "@/lib/circuit/types";
+import type { Circuit, CircuitPart, Msg, OwnPart, TestId } from "@/lib/circuit/types";
 import { asLoaded, hasRoom, takeFix } from "@/lib/circuit/view";
 import { example } from "@/lib/code/examples";
 import { download, fileName } from "@/lib/download";
@@ -160,16 +160,22 @@ export default function CircuitDesk() {
   const link = useMemo(() => encodeShare({ v: 1, kind: "circuit", circuit }), [circuit]);
   const share = useCallback((): SharePayload => ({ v: 1, kind: "circuit", circuit }), [circuit]);
 
-  function add(kind: string) {
-    if (!hasRoom(circuit)) return;
+  function add(kind: string, base = circuit) {
+    if (!hasRoom(base)) return;
     // A board that can run code comes with a first program.
-    const part = makePart(kind, circuit.own, partDef(kind)?.ports ? { options: { by: "code" }, code: example("blink", locale) } : {});
-    edit((now) => {
+    const part = makePart(kind, base.own, partDef(kind)?.ports ? { options: { by: "code" }, code: example("blink", locale) } : {});
+    edit((before) => {
+      const now = { ...before, own: base.own };
       const beside = chosen && "part" in chosen ? now.parts.find((item) => item.id === chosen.part) : now.parts[now.parts.length - 1];
       const near: [number, number] = beside ? [beside.at[0] + roomOf(now, beside)[0] + roomOf(now, part)[0] + 2, beside.at[1]] : [0, 0];
       return { ...now, parts: [...now.parts, { ...part, at: freeSpot({ ...now, parts: [...now.parts, part] }, part, near) }] };
     });
     setChosen({ part: part.id });
+  }
+  function addOwn(own: OwnPart) {
+    const next = withOwn(circuit, own);
+    if (next) add(next.kind, next.circuit);
+    return next !== null;
   }
   function copy(id: string) {
     const from = circuit.parts.find((part) => part.id === id);
@@ -263,7 +269,7 @@ export default function CircuitDesk() {
           )}
 
           <div className={`circuit-layout${picking ? " is-picking" : ""}`}>
-            {picking && <Library circuit={circuit} onAdd={add} onOwn={() => setOwning("")} />}
+            {picking && <Library circuit={circuit} onAdd={(kind) => add(kind)} onAddOwn={addOwn} onOwn={() => setOwning("")} />}
             <div className="circuit-middle">
               <RunBar readings={readings} circuit={circuit} going={going} slower={slower} onGoing={setGoing} onSlower={setSlower} onRestart={() => { restart(); setGoing(true); }} />
               <TryIt circuit={circuit} names={names} pressed={pressed} onPress={press} onToggle={toggle} edit={edit} />
@@ -332,7 +338,7 @@ function Broken({ readings, circuit, say }: { readings: Readings; circuit: Circu
 /** Buttons, switches, knobs and what the sensors sense: everything a person would touch while it runs. */
 function TryIt({ circuit, names, pressed, onPress, onToggle, edit }: { circuit: Circuit; names: Map<string, string>; pressed: ReadonlySet<string>; onPress: (id: string, down: boolean) => void; onToggle: (id: string) => void; edit: Edit }) {
   const { t } = useT();
-  const touch = circuit.parts.filter((part) => ["button", "switch", "tilt", "knob"].includes(part.kind) || partDef(part.kind, circuit.own)?.values.some((item) => item.live && (["ldr", "ntc", "distance", "hall"].includes(part.kind) || item.key === "level")));
+  const touch = circuit.parts.filter((part) => ["button", "switch", "tilt", "knob"].includes(part.kind) || partDef(part.kind, circuit.own)?.values.some((item) => item.live && (["ldr", "ntc", "distance", "hall"].includes(part.kind) || item.key === "level" || item.key === "against")));
   if (!touch.length) return null;
   const holdOn = (part: CircuitPart) => ({
     onPointerDown: (event: PointerEvent<HTMLButtonElement>) => { if (event.button) return; event.currentTarget.setPointerCapture(event.pointerId); onPress(part.id, true); },
@@ -350,7 +356,7 @@ function TryIt({ circuit, names, pressed, onPress, onToggle, edit }: { circuit: 
           const name = names.get(part.id) ?? "";
           if (part.kind === "button") return <button key={part.id} type="button" aria-pressed={pressed.has(part.id)} className={`button circuit-hold ${pressed.has(part.id) ? "button-primary" : "button-secondary"}`} {...holdOn(part)}>{t("circuit.controls.press", { part: name })}</button>;
           if (part.kind === "switch" || part.kind === "tilt") { const on = (part.options.closed ?? part.options.tilted) === "yes"; return <button key={part.id} type="button" className={`button ${on ? "button-primary" : "button-secondary"}`} aria-pressed={on} onClick={() => onToggle(part.id)}>{part.kind === "tilt" ? `${name}: ${t("circuit.option.tilted")}` : t(on ? "circuit.controls.on" : "circuit.controls.off", { part: name })}</button>; }
-          return partDef(part.kind, circuit.own)!.values.filter((item) => item.live).map((item) => <Slider key={`${part.id}${item.key}`} def={item} label={name} value={part.values[item.key]} onChange={(value) => edit((now) => patch(now, part.id, (one) => ({ ...one, values: { ...one.values, [item.key]: value } })), `${part.id}:${item.key}`)} />);
+          return partDef(part.kind, circuit.own)!.values.filter((item) => item.live).map((item) => <Slider key={`${part.id}${item.key}`} def={item} label={item.key === "against" ? `${name}: ${t("circuit.value.against")}` : name} value={part.values[item.key]} onChange={(value) => edit((now) => patch(now, part.id, (one) => ({ ...one, values: { ...one.values, [item.key]: value } })), `${part.id}:${item.key}`)} />);
         })}
       </div>
     </section>

@@ -125,6 +125,14 @@ export function keepOwn(circuit: Circuit, own: OwnPart): Circuit {
   const others = circuit.own.filter((item) => item.id !== own.id);
   return cleanCircuit({ ...circuit, own: circuit.own.some((item) => item.id === own.id) ? circuit.own.map((item) => (item.id === own.id ? own : item)) : [...others, own] }) ?? circuit;
 }
+/** Adds the numbers of a part to a circuit once, however often it is used. Null when it holds too many of them. */
+export function withOwn(circuit: Circuit, own: OwnPart): { circuit: Circuit; kind: string } | null {
+  const same = circuit.own.find((item) => item.name === own.name && item.behaviour === own.behaviour && JSON.stringify(item.numbers) === JSON.stringify(own.numbers));
+  if (same) return { circuit, kind: OWN + same.id };
+  const mine = { ...own, id: newId() };
+  const next = keepOwn(circuit, mine);
+  return next.own.some((item) => item.id === mine.id) ? { circuit: next, kind: OWN + mine.id } : null;
+}
 export const dropOwn = (circuit: Circuit, id: string): Circuit => {
   const kind = OWN + id;
   const next = circuit.parts.filter((part) => part.kind === kind).reduce((now, part) => removePart(now, part.id), circuit);

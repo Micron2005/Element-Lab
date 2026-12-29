@@ -117,6 +117,8 @@ function bridged(graph: Graph, net: number): boolean {
 
 /** Does something always set this input's voltage, even with every switch open? */
 function holds(graph: Graph, net: number, self: { part: string }): boolean {
+  // Another input of the same chip with a resistor inside holds it too, as RESET joined to SLEEP does.
+  if (graph.nets[net].some((node) => node.part.id === self.part && node.pin.held && graph.nets[net].length > 1)) return true;
   if (graph.nets[net].some((node) => node.part.id !== self.part && (drives(node) || node.mode === "pull" || ["give", "minus", "plus", "set"].includes(node.pin.role)))) return true;
   const open = reach(graph, [net], { parts: (part, def) => part.id === self.part || CONTACTS.includes(def.kind) || TRANSISTORS.includes(def.kind) || def.group === "chip" || def.group === "drive" || def.group === "board" });
   return [...open].some((other) => other !== net && graph.nets[other].some((node) => drives(node) || node.mode === "pull" || ["give", "minus", "plus"].includes(node.pin.role)));

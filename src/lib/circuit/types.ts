@@ -3,7 +3,7 @@ export interface Msg {
   key: string;
   vars?: Record<string, string | number | Msg | Amount | Ref>;
 }
-export type Unit = "V" | "A" | "Ω" | "W" | "F" | "H" | "Hz" | "Ah" | "°C" | "s" | "h" | "rpm" | "°" | "%" | "lx" | "cm" | "mT" | "N·m" | "×";
+export type Unit = "V" | "A" | "Ω" | "W" | "F" | "H" | "Hz" | "Ah" | "°C" | "s" | "h" | "rpm" | "°" | "%" | "lx" | "cm" | "mT" | "N·m" | "×" | "N" | "mm" | "g" | "g·cm²" | "N·m/A" | "N/A";
 export interface Amount {
   n: number;
   u: Unit;
@@ -36,7 +36,8 @@ export interface Wire {
   b: string;
 }
 
-export type OwnBehaviour = "none" | "switch" | "driver" | "regulator" | "amplifier" | "sensor";
+export type OwnBehaviour = "none" | "switch" | "driver" | "regulator" | "amplifier" | "sensor"
+  | "turns" | "three" | "steps" | "slides" | "flips" | "voice" | "swings" | "holds" | "servo" | "travels" | "warms";
 /** A part typed in from its data sheet. */
 export interface OwnPart {
   id: string;

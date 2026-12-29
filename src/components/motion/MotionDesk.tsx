@@ -16,6 +16,7 @@ import MotionTests from "./MotionTests";
 import Panels, { type Edit } from "./Panels";
 import Picture from "./Picture";
 import StartForm from "./StartForm";
+import UseMotor from "./UseMotor";
 
 const FILE_END = ".motion.json";
 interface Notice { key: string; bad?: boolean }
@@ -202,6 +203,7 @@ export default function MotionDesk() {
           <MotionTests design={design} test={test} onTest={setTest} report={answer?.report ?? null} current={answer?.key === key} changes={answer?.changes ?? null} say={say}
             making={making} onResize={() => { setMaking(true); tester.current?.make(design, howOf(design), voltsOf(design)); }}
             onChange={(next) => edit((now) => ({ ...next, id: now.id, name: now.name }))} />
+          <UseMotor design={design} />
         </>
       )}
       <Files design={design} saved={saved.design} onOpen={openDesign}>{design && <ShareButton build={share} label={t("build.share")} />}</Files>

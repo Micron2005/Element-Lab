@@ -108,7 +108,9 @@ export function spinSheet(n: Record<string, number>): SpinSheet {
   return { volts: n.volts, ohms, e, rub, keeps, stands: 125, ...cools(n.grams, n.contAmps, ohms) };
 }
 /** Roughly what turns inside a motor of this weight, kg m²: a third of it, a third as wide as the body. No sheet here gives it. */
-const inner = (grams: number) => { const kg = (grams || 100) / 1000; const across = ((4 * kg) / 5000 / Math.PI / 1.4) ** (1 / 3); return (0.33 * kg * (across * 0.33) ** 2) / 2; };
+export const inner = (grams: number) => { const kg = (grams || 100) / 1000; const across = ((4 * kg) / 5000 / Math.PI / 1.4) ** (1 / 3); return (0.33 * kg * (across * 0.33) ** 2) / 2; };
+/** With gears, only about a third of the weight is the motor itself. */
+export const stepInner = (n: Record<string, number>) => inner((n.grams || 200) / (n.gear > 1 ? 3 : 1));
 function spinTurner(sheet: SpinSheet, supply: number, limit: number, teeth: number, notes: Turner["notes"], size: Turner["size"], inertia: number): Turner {
   const { ohms, e, rub, keeps, stands, coil, body } = sheet;
   const most = (omega: number) => { const amps = (supply - e * omega) / ohms; return Math.max(0, (limit > 0 ? Math.min(limit, amps) : amps) * e - rub) * keeps; };
@@ -153,7 +155,7 @@ export function boughtTurner({ family, n, supply, limit }: BoughtDesign): Turner
     const amps = limit > 0 ? Math.min(limit, n.amps * 1.5) : n.amps;
     const watts = 2 * n.amps ** 2 * n.ohms;
     const guess = stepSheet({ frame: 42, long: 40, steps: 200, ohms: n.ohms, amps, volts: supply, cooling: "open" });
-    const sheet: StepSheet = { ...guess, holdNm: n.holdNm * Math.min(1.15, amps / n.amps), henry: n.mH > 0 ? n.mH / 1000 : guess.henry, steps: 360 / n.stepDeg / n.gear, gear: n.gear, coil: { heat: kg * 0.12 * 385, loses: watts / 15 }, body: { heat: kg * 0.8 * 460, loses: watts / 65 }, inertia: inner(n.grams || 200) * n.gear ** 2, off: 0.2 };
+    const sheet: StepSheet = { ...guess, holdNm: n.holdNm * Math.min(1.15, amps / n.amps), henry: n.mH > 0 ? n.mH / 1000 : guess.henry, steps: 360 / n.stepDeg / n.gear, gear: n.gear, coil: { heat: kg * 0.12 * 385, loses: watts / 15 }, body: { heat: kg * 0.8 * 460, loses: watts / 65 }, inertia: stepInner(n) * n.gear ** 2, off: 0.2 };
     return stepTurner(sheet, n.mH > 0 ? notes : [...notes, m("note.guessCoil")], weight, supply < amps * n.ohms ? "motion.cannot.stepVolts" : null);
   }
   return null;

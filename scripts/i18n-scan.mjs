@@ -57,6 +57,8 @@ Circuit test failed
 `.trim().split("\n");
 
 const STATIC_ALLOWLIST = new Set(`
+N·m/A
+A4988 (Pololu 1182)
 A·t
 mN·m/A
 .circuit.json
@@ -315,7 +317,9 @@ function scanI18n({ root = DEFAULT_ROOT } = {}) {
     // Names of real motors and actuators, as their makers write them.
     relativePath !== "src/lib/motion/library.ts" &&
     // Arduino code, and words that only the compiler and the chip read. The examples carry both languages themselves.
-    !/^src\/lib\/code\/(?:compile|compiler|elf|examples|link|program|sketch)\.ts$/.test(relativePath),
+    !/^src\/lib\/code\/(?:compile|compiler|elf|examples|link|program|sketch)\.ts$/.test(relativePath) &&
+    // The Arduino code written for a motor. Its comments come in both languages from the same place.
+    relativePath !== "src/lib/circuit/fromMotion.ts",
   );
   const sourceFiles = new Map(relativeFiles.map((relativePath) => [relativePath, parseFile(root, relativePath)]));
   const { keys: messageKeys, values: englishValues } = dictionary(root, "src/lib/i18n/en.ts");

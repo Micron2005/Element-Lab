@@ -32,6 +32,8 @@ export interface Trial {
   changing: boolean;
   /** What the program of each board did, how long it was followed, and what it sent. */
   boards: Map<string, { use: Use; seconds: number; said: string }>;
+  /** Something heavy was still getting faster when it ended. How hot it all gets once that is over cannot be told from this. */
+  speeding: string[];
 }
 
 const SAMPLES = 60;
@@ -110,17 +112,19 @@ export function runTrial(circuit: Circuit, set: [Input, boolean][], seconds = 1.
   }
   const changing = [...filled.values()].some(([, half, late, last]) => Math.abs(last - late) > 0.01 && Math.sign(last - late) === Math.sign(late - half) && Math.abs(last - late) > 0.01 * Math.abs(last));
   const boards = new Map([...brains].map(([id, brain]) => [id, { use: brain.finish(), seconds: sim.t, said: brain.hear() }]));
-  return { set, parts, breaks: [...sim.breaks], drawn, finished, changing, boards };
+  const speeding = sim.ids.filter((id) => sim.state(id)?.read.speeding === 1);
+  return { speeding, set, parts, breaks: [...sim.breaks], drawn, finished, changing, boards };
 }
 
 function keep(sim: Sim, parts: Map<string, Seen>, heat = true) {
+  const busy = sim.ids.some((id) => sim.state(id)?.read.speeding === 1);
   for (const [id, seen] of parts) {
     for (const peak of sim.peaks(id)) {
       const old = seen.peaks.find((item) => item.id === peak.id && item.pin === peak.pin);
       if (!old) seen.peaks.push(peak);
       else if (peak.used > old.used) Object.assign(old, peak);
     }
-    const warm = heat ? sim.finalTemp(id) : null;
+    const warm = heat ? (busy ? { temp: sim.state(id)!.temp, max: sim.finalTemp(id)?.max ?? Infinity } : sim.finalTemp(id)) : null;
     if (warm && warm.temp > seen.hot) [seen.hot, seen.hotMax] = [warm.temp, warm.max];
     else if (warm) seen.hotMax = warm.max;
   }

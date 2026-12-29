@@ -4,7 +4,7 @@ import type { Amount, Circuit, CircuitPart, Msg, Ref, Unit } from "./types";
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
 
-const SCALED: Unit[] = ["V", "A", "Ω", "W", "F", "H", "Hz", "Ah", "s", "N·m"];
+const SCALED: Unit[] = ["V", "A", "Ω", "W", "F", "H", "Hz", "Ah", "s", "N·m", "N", "N·m/A", "N/A"];
 const PREFIXES: [number, string][] = [[1e6, "M"], [1e3, "k"], [1, ""], [1e-3, "m"], [1e-6, "µ"], [1e-9, "n"], [1e-12, "p"]];
 /** Below this a reading is only noise from the way the sums are done. */
 const NOTHING: Partial<Record<Unit, number>> = { A: 1e-6, V: 1e-4, W: 1e-6, "N·m": 1e-7 };

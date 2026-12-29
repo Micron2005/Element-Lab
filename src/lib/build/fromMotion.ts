@@ -1,0 +1,109 @@
+import { itemOf } from "../motion/bought";
+import { runAt } from "../motion/engine";
+import { lookOf } from "../motion/look";
+import type { Piece } from "../motion/mesh";
+import { peakOf } from "../motion/tryEngine";
+import type { Design as Motion } from "../motion/types";
+import { newDesign, newPart, newStep, tidy } from "./doc";
+import { NAME_PATTERN } from "./expr";
+import type { Design, Part, Step } from "./types";
+
+/** What cannot be housed or drawn: a bare wire or hose, or sizes that do not work out. */
+export type NotBuilt = { why: "thin" | "problem" | "size" | "engine" };
+type Say = (key: string) => string;
+type Box = [low: number[], high: number[]];
+
+const boxOf = (pieces: Piece[]): Box => {
+  const [low, high] = [[Infinity, Infinity, Infinity], [-Infinity, -Infinity, -Infinity]];
+  for (const { mesh: { points } } of pieces) for (let i = 0; i < points.length; i += 6) for (let k = 0; k < 3; k += 1) { low[k] = Math.min(low[k], points[i + k]); high[k] = Math.max(high[k], points[i + k]); }
+  return [low, high];
+};
+/** What comes out of the body: a shaft, a rod or a horn. Springs, arms and what it lifts belong to neither. */
+const RODS = ["shaft", "rod", "plunger", "former", "horn"];
+const LOOSE = ["arm", "weight", "tip", "steel", "load", "end", "high", "foot"];
+const round1 = (n: number) => Math.round(n * 10) / 10;
+const size = (n: number) => tidy(Math.round(n * 100) / 100);
+
+/** A round bar that stands up: bars are drawn lying down along x. */
+function upright(across: number, long: number, bottom: number, x = 0, y = 0): { step: Step; at: [string, string, string]; turn: [string, string, string] } {
+  return { step: newStep("bar", "mm", { length: size(long), width: size(across), height: size(across) }, { shape: "round" }), at: [size(x - across / 2), size(y), size(bottom + long / 2)], turn: ["0", "90", "0"] };
+}
+
+/** The motor on the Motors page as parts for the Build page: its own body and shaft, and a housing with a lid around it, all in sizes that can be changed. */
+export function buildFrom(motion: Motion, say: Say): Design | NotBuilt {
+  if (motion.kind === "bought" && ["wire", "muscle"].includes(motion.bought.family)) return { why: "thin" };
+  const engine = motion.kind === "engine" || (motion.kind === "bought" && motion.bought.family === "engine");
+  const look = lookOf(motion, 0);
+  if (!look) return { why: "problem" };
+  const design = newDesign(motion.name.slice(0, 80) || say("build.motor.name"));
+  const named = (key: string) => { const word = say(`build.name.${key}`); return NAME_PATTERN.test(word) ? word : key; };
+  const [wall, gap] = [named("wall"), named("gap")];
+  if (engine) return motion.kind === "engine" ? cylinderOf(design, motion, say, wall, gap) : { why: "engine" };
+
+  const bodies = look.pieces.filter((piece) => !RODS.includes(piece.id) && !LOOSE.includes(piece.id) && !piece.id.startsWith("spring"));
+  const [low, high] = boxOf(bodies);
+  const item = motion.kind === "bought" ? itemOf(motion.bought) : undefined;
+  const given = item?.size?.length === 3 && motion.bought.family !== "servo" && motion.bought.family !== "screw" ? item.size : null;
+  const [a, b, tall] = given ?? [high[0] - low[0], high[1] - low[1], high[2] - low[2]];
+  const square = motion.kind === "step" || motion.kind === "swing" || (motion.kind === "bought" && ["step", "servo", "piezo"].includes(motion.bought.family)) || Math.abs(a - b) > 0.02 * a;
+  if (!(Math.max(a, b, tall) < 1500) || Math.min(a, b, tall) < 0.6) return { why: "size" };
+  const [x, y] = square ? [-(low[0] + high[0]) / 2, -(low[1] + high[1]) / 2] : [0, 0];
+
+  // A body that turns needs air around it. One that stands still only has to slide in.
+  const turns = bodies.some((piece) => piece.moves === "spin" && Math.max(...boxOf([piece])[1].slice(0, 2)) > 0.45 * Math.max(a, b)) && !(motion.kind === "round" && motion.round.drive === "brushed");
+  const across = Math.max(a, b);
+  const air = round1(turns ? Math.max(0.5, across * 0.02) : 0.3);
+  const thick = round1(Math.min(12, Math.max(1.2, across * 0.05)));
+  design.names = [{ name: wall, value: size(thick) }, { name: gap, value: size(air) }];
+  const lip = round1(Math.max(1.5, thick));
+  const steel: Partial<Part> = { material: "steel", making: "cut" };
+  const at = ["0", "0", `${wall} + ${gap}`] as [string, string, string];
+
+  const rods = look.pieces.filter((piece) => RODS.includes(piece.id));
+  const rod = rods.length ? boxOf(rods) : null;
+  const wide = rod ? Math.min(rod[1][0] - rod[0][0], 0.6 * Math.min(a, b)) : 0;
+  // It has to come out through the lid.
+  const above = rod ? Math.max(rod[1][2] - high[2], 2 * thick + lip + 2 * air + Math.max(3, wide)) : 0;
+  const body = newPart(say("build.motor.body"), square ? newStep("bar", "mm", { length: size(a), width: size(b), height: size(tall) }) : newStep("ring", "mm", { outside: size(across), inside: size(wide * 1.01 + 0.1), height: size(tall) }), { ...steel, at });
+  if (!wide && !square) body.steps[0] = { ...upright(across, tall, 0).step };
+  if (!wide && !square) Object.assign(body, { turn: ["0", "90", "0"], at: [size(-across / 2), "0", `${wall} + ${gap} + ${size(tall / 2)}`] });
+  design.parts.push(body);
+  if (wide) {
+    const start = square ? tall : 0;
+    const stick = upright(wide, above + tall - start, start, x, y);
+    design.parts.push(newPart(say(rods[0].moves === "slide" ? "build.motor.rod" : "build.motor.shaft"), stick.step, { ...steel, at: [stick.at[0], stick.at[1], `${wall} + ${gap} + ${stick.at[2]}`], turn: stick.turn }));
+  }
+
+  // The housing: a floor under it, room around it, and a lid that the shaft comes through.
+  const room = `${wall} + 2*${gap} + ${size(tall + lip)}`;
+  const [outA, outB] = [a, b].map((n) => `${size(n)} + 2*${gap} + 2*${wall}`);
+  const housing = newPart(say("build.motor.housing"), square ? newStep("box", "mm", { length: outA, width: outB, height: room, wall, floor: wall }) : newStep("tube", "mm", { outside: outA, wall, length: room, floor: wall }), { material: "petg" });
+  // A way out for its wires, low in the side.
+  const cable = round1(Math.min(8, Math.max(1, across * 0.12), 0.5 * tall));
+  housing.steps.push({ ...newStep("hole", "mm", { across: size(cable), depth: `4*${wall} + ${gap}` }, { along: "x" }), at: [`${size(a / 2)} + ${gap} + ${wall}/2`, "0", `${wall} + ${gap} + ${size(cable / 2)}`] });
+  const lid = newPart(say("build.motor.lid"), square ? newStep("lid", "mm", { length: outA, width: outB, thick: wall, lip: size(lip), inset: `${wall} + 0.1` }) : newStep("cap", "mm", { fits: `${size(a)} + 2*${gap} - 0.2`, flange: outA, thick: wall, plug: size(lip), wall }), { material: "petg", seat: { on: housing.id, end: "top" } });
+  if (wide) lid.steps.push({ ...newStep("hole", "mm", { across: `${size(wide)} + 2*${gap}`, depth: `4*${wall} + ${size(4 * lip)}` }), at: [size(x), size(y), "0"] });
+  design.parts.push(housing, lid);
+  design.joins = [{ id: `${lid.id}-${housing.id}`, a: housing.id, b: lid.id, kind: square ? "push-fit" : "screwed", glue: "epoxy" }];
+  const { job } = motion;
+  const newtons = job.kind === "lift" ? job.liftKg * 9.81 : job.kind === "drive" ? (job.driveKg * 9.81) / 4 : job.kind === "push" || job.kind === "hold" ? job.force : (job.torque || 0.1) / 0.02;
+  if (wide) design.tests.load = { ...design.tests.load, part: design.parts[1].id, kg: Math.max(0.01, Number((newtons / 9.81).toPrecision(2))) };
+  return design;
+}
+
+/** An engine as far as a workshop can make it from here: a cylinder closed at one end, and a piston in it. Its pressure test starts at the peak it gets when it fires. */
+function cylinderOf(design: Design, motion: Motion, say: Say, wall: string, gap: string): Design {
+  const { engine } = motion;
+  const { bore, stroke } = engine;
+  const crown = round1(Math.max(1.5, bore * 0.09));
+  const tall = round1(Math.max(4, bore * 0.65));
+  const left = round1(Math.max(0.3, stroke / (engine.squeeze - 1)));
+  const slack = Math.max(0.02, Math.round(bore * 0.5) / 1000);
+  design.names = [{ name: wall, value: size(engine.wall) }, { name: gap, value: tidy(slack) }];
+  const head = `1.4*${wall}`;
+  const cylinder = newPart(say("build.motor.cylinder"), newStep("tube", "mm", { outside: `${size(bore)} + 2*${wall}`, wall, length: `${size(stroke + tall + left)} + ${head}`, floor: head }), { material: engine.block === "aluminium" ? "aluminium" : "steel", making: "cut" });
+  const piston = newPart(say("build.motor.piston"), newStep("tube", "mm", { outside: `${size(bore)} - 2*${gap}`, wall: size(Math.max(0.6, bore * 0.06)), length: size(tall), floor: size(crown) }), { material: "aluminium", making: "cut", at: ["0", "0", `${head} + ${size(left)}`] });
+  design.parts = [cylinder, piston];
+  design.tests.pressure = { part: cylinder.id, bar: Math.round(peakOf(engine, runAt(engine, engine.bestAt)) / 1e5), margin: 2, staysOn: false };
+  return design;
+}

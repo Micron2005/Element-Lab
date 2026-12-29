@@ -78,7 +78,7 @@ export class Coil {
 /** Reads inputs as on or off, with a gap between the two so they do not chatter. */
 export class Inputs {
   readonly on: boolean[];
-  constructor(private readonly pins: number[], private readonly ground: number, private readonly high: (view: View) => number, private readonly low: (view: View) => number) {
+  constructor(readonly pins: number[], private readonly ground: number, private readonly high: (view: View) => number, private readonly low: (view: View) => number) {
     this.on = pins.map(() => false);
   }
   private now(view: View, i: number) {

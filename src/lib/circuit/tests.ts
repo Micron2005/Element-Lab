@@ -16,6 +16,7 @@ const c = (key: string, vars?: Msg["vars"]) => msg(`circuit.${key}`, vars);
 /** Is it doing its job? Each kind of output has its own sign of life. */
 export function acts(part: CircuitPart, seen: Seen): boolean {
   const { most, least } = seen;
+  if (most.did !== undefined) return most.did > 0;
   // A flash of a few millionths of a second is there, but no one sees it.
   if (most.light !== undefined) return most.light > 0.05 && seen.felt > 2e-5;
   if (most.rpm !== undefined) return Math.max(most.rpm, -least.rpm) > Math.max(1, seen.twitch * 1.1);
@@ -34,7 +35,9 @@ const isFast = (circuit: Circuit) => fastest(circuit) > 60;
 /** A board that runs code. It is followed long enough to start, see a button go down and get round a few times. */
 const hasCode = (circuit: Circuit) => circuit.parts.some(runsCode);
 const CODE_SECONDS = 2.5;
-const follow = (circuit: Circuit, seconds: number) => (hasCode(circuit) ? Math.min(5, Math.max(CODE_SECONDS, seconds)) : fastest(circuit) > 2000 ? 0.25 : isFast(circuit) ? 0.6 : seconds);
+/** Heavy things need a while to get up to speed. */
+const speedUp = (circuit: Circuit) => Math.max(0, ...circuit.parts.map((part) => partDef(part.kind, circuit.own)?.takes?.() ?? 0));
+const follow = (circuit: Circuit, seconds: number) => (hasCode(circuit) ? Math.min(5, Math.max(CODE_SECONDS, seconds, 1 + speedUp(circuit))) : fastest(circuit) > 2000 ? 0.25 : isFast(circuit) ? 0.6 : Math.max(seconds, speedUp(circuit)));
 /** Steps for one run. Fast pulses need many; anything else that needs more than this is going nowhere. */
 const BUDGET = 60000;
 const budgetOf = (circuit: Circuit) => (isFast(circuit) || hasCode(circuit) ? 400000 : BUDGET);
@@ -132,8 +135,9 @@ function whyNot(circuit: Circuit, graph: Graph, part: CircuitPart, runs: Trial[]
   for (const { part: chip, def: other } of graph.parts) {
     const all = runs.map((run) => run.parts.get(chip.id)?.most ?? {});
     const always = (key: string) => runs.every((run) => run.parts.get(chip.id)?.least[key] === 1);
-    if (other.group === "drive" || other.group === "sense" || other.group === "own" || other.kind === "timer") {
+    if (other.group === "drive" || other.group === "sense" || (other.group === "own" && !other.moves) || other.kind === "timer") {
       if (always("low")) return why("lowSupply", { chip: { part: chip.id } }, { part: chip.id });
+      if (always("unarmed")) return why("unarmed", { chip: { part: chip.id } }, { part: chip.id });
       if (always("asleep")) return why("asleep", { chip: { part: chip.id } }, { part: chip.id });
       if (other.group === "drive" && all.every((most) => most.on === 0)) return why("notTold", { chip: { part: chip.id } }, { part: chip.id });
     }
@@ -167,6 +171,8 @@ function weak(circuit: Circuit, graph: Graph, runs: Trial[]): Finding[] {
     if (spec && def.group === "switch" && most("on") > 0 && most("gate") > 0 && most("gate") < spec.full - 0.3) found.push({ id: `gateLow:${part.id}`, level: "warn", part: part.id, text: c("why.gateLow", { part: { part: part.id }, switch: { part: part.id }, now: amount(most("gate"), "V"), need: amount(spec.full, "V") }) });
     if ((def.kind.startsWith("reg") || def.kind === "buck" || def.kind === "boost") && runs.every((run) => run.parts.get(part.id)?.most.short === 1 && run.parts.get(part.id)?.least.short === 1)) found.push({ id: `headroom:${part.id}`, level: "fail", part: part.id, text: c("why.headroom", { part: { part: part.id }, now: amount(most("volts"), "V") }) });
     if (isBattery(part) && least("volts") < 0.75 * most("volts") && most("amps") > 0.001) found.push({ id: `sags:${part.id}`, level: "warn", part: part.id, text: c("why.sags", { part: { part: part.id }, now: amount(least("volts"), "V"), from: amount(most("volts"), "V") }) });
+    if (def.goal && most("settled") > 0 && most("did") > 0 && Math.max(most("rpm"), -least("rpm")) < 0.9 * def.goal) found.push({ id: `slow:${part.id}`, level: "warn", part: part.id, text: c("why.slow", { part: { part: part.id }, now: amount(Math.max(most("rpm"), -least("rpm")), "rpm"), need: amount(def.goal, "rpm") }) });
+    if (most("slips") > 0) found.push({ id: `slips:${part.id}`, level: "fail", part: part.id, text: c("why.slips", { part: { part: part.id } }) });
     if (def.kind === "led" && most("light") > 0.02 && most("light") < 0.05) found.push({ id: `dim:${part.id}`, level: "warn", part: part.id, text: c("why.dim", { part: { part: part.id } }) });
     // VIN is the first pin and GND the second.
     if (def.kind === "uno" && runsCode(part) && part.options.usb !== "yes" && graph.netOf(part.id, "vin") !== undefined) {
@@ -243,7 +249,8 @@ function testWork(circuit: Circuit, end: number, patient: boolean): TestReport {
   const seen = new Set<string>();
   const all = [...reasons, ...out, ...past, ...trouble, ...(trouble.some((item) => item.id.startsWith("code.dips")) ? [] : weak(circuit, graph, runs)), ...wiring].map((item) => (code.length && !item.where && item.level !== "ok" ? { ...item, where: "wiring" as const } : item)).filter((item) => !seen.has(item.id) && seen.add(item.id));
   const findings = [...all.filter((item) => item.level === "fail"), ...all.filter((item) => item.level === "unknown"), ...unknownParts(graph), ...all.filter((item) => item.level === "warn"), ...all.filter((item) => item.level === "ok"), ...good];
-  const notes = [...(runs.length > 1 ? [c("note.tried", { count: runs.length })] : []), ...byHand(graph, code)];
+  const heavy = runs.flatMap((run) => run.speeding)[0];
+  const notes = [...(runs.length > 1 ? [c("note.tried", { count: runs.length })] : []), ...(heavy ? [c("note.speeding", { part: { part: heavy } })] : []), ...byHand(graph, code)];
   const broken = past.filter((item) => item.level === "fail");
   if (code.length && patient && !idle.length && !findings.some((item) => item.level === "fail")) for (const input of inputs.filter((item) => item.person).slice(0, 3)) {
     // A press of a real button is several in a row, too fast to notice. Does the code mind?
@@ -300,7 +307,8 @@ function testBurn(circuit: Circuit, end: number): TestReport {
   // With a motor held still, a fuse that goes is a fuse that did its job.
   const out = gaveOut(circuit, circuit.parts.some((part) => part.options.jam === "yes") ? [] : jam ? asBuilt : runs);
   const saved = gaveOut(circuit, runs).filter((item) => !out.some((other) => other.id === item.id)).map((item): Finding => ({ ...item, id: `saved:${item.part}`, level: "ok", text: c("burn.saved", { part: { part: item.part! } }) }));
-  const notes = [c(jam ? "burn.noteJam" : "burn.note"), ...byHand(graph, boards(circuit, runs))];
+  const heavy = runs.flatMap((run) => run.speeding)[0];
+  const notes = [c(jam ? "burn.noteJam" : "burn.note"), ...(heavy ? [c("note.speeding", { part: { part: heavy } })] : []), ...byHand(graph, boards(circuit, runs))];
   const fails = all.filter((item) => item.level === "fail");
   const findings = [...coils.filter((item) => item.level === "fail"), ...fails, ...out, ...unknownParts(graph), ...coils.filter((item) => item.level === "warn"), ...all.filter((item) => item.level === "warn"), ...hot, ...saved, ...all.filter((item) => item.level === "ok").slice(0, 3)];
   if (findings.some((item) => item.level === "fail")) return report("fail", fails.length ? c("burn.fail", { part: { part: fails[0].part! } }) : out.length ? c("work.gaveOut", { part: { part: out[0].part! } }) : c("work.mistake"), findings, { notes });

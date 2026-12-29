@@ -78,7 +78,7 @@ export function inputsOf(graph: Graph): Input[] {
     if (def.kind === "button" || def.kind === "switch") return [{ part: part.id, key: "closed", low: "no", high: "yes", person: true }];
     if (def.kind === "tilt") return [{ part: part.id, key: "tilted", low: "no", high: "yes", person: false }];
     const ends: Record<string, [string, number, number]> = { ldr: ["light", 1, 10000], ntc: ["celsius", 0, 80], distance: ["cm", 80, 10], hall: ["field", 0, 60] };
-    if (def.group === "own" && def.values.length) return [{ part: part.id, key: "level", low: 0, high: 100, person: false }];
+    if (def.group === "own" && def.values.some((item) => item.key === "level")) return [{ part: part.id, key: "level", low: 0, high: 100, person: false }];
     const end = ends[def.kind];
     return end ? [{ part: part.id, key: end[0], low: end[1], high: end[2], person: false }] : [];
   });

@@ -2,6 +2,8 @@ import type { Limit, Running, Thermal, View } from "./engine";
 import { Awake, between, BipolarModel, Coil, halfBridge, hum, Inputs, motor, signals, sink, source, stampDiode, stampFet, supply, volts, type Bipolar, type Fet, type Junction, type MotorSpec, type Side } from "./models";
 import { ownDef } from "./own";
 import { amplifier, converter, linear } from "./power";
+import { speedControl } from "./esc";
+import { type Moves, stepping } from "./moves";
 import type { CircuitPart, OwnPart, Unit } from "./types";
 
 export type Group = "power" | "basic" | "light" | "switch" | "move" | "drive" | "chip" | "sense" | "board" | "own";
@@ -43,7 +45,7 @@ export interface OptionDef {
 }
 export type Look =
   | "cells" | "coin" | "block" | "pouch" | "usb" | "bench" | "resistor" | "knob" | "cap" | "coil" | "fuse" | "disc" | "diode" | "led" | "to92" | "to220"
-  | "button" | "slide" | "relay" | "module" | "buzzer" | "motor" | "gearmotor" | "servo" | "solenoid" | "stepper" | "chip" | "ldr" | "bead" | "board";
+  | "button" | "slide" | "relay" | "module" | "buzzer" | "motor" | "gearmotor" | "servo" | "solenoid" | "stepper" | "chip" | "ldr" | "bead" | "board" | "threeleads" | "swinger" | "rod" | "wire";
 export interface PartDef {
   kind: string;
   group: Group;
@@ -68,6 +70,13 @@ export interface PartDef {
   inside: string[];
   /** How well it is known. "limits": wrong wiring is caught, what it does inside is not. */
   level?: "works" | "limits";
+  /** A motor or actuator described by its own numbers: how it moves, and the speed it is wanted at. */
+  moves?: Moves;
+  goal?: number;
+  /** How far it can move, in mm or degrees. */
+  far?: number;
+  /** Seconds it needs to get up to speed. */
+  takes?: () => number;
 }
 
 const pin = (id: string, role: Role, mark?: string, spare?: boolean): PinDef => ({ id, role, ...(mark ? { mark } : {}), ...(spare ? { spare } : {}) });
@@ -108,9 +117,9 @@ const POWER: PartDef[] = [
     run: battery(COIN, () => 1, () => 0.003), sheet: { label: "Energizer CR2032", url: "https://data.energizer.com/pdfs/cr2032.pdf" } },
   { kind: "nine", group: "power", pins: poles, plus: "plus", minus: "minus", look: "block", inside: ["Zn", "Mn"], values: [charge], options: [], thermal: heat(12, 600, 70),
     run: battery(ALKALINE, () => 6, () => 0.5, 1.9), sheet: { label: "Energizer 522", url: "https://data.energizer.com/pdfs/522.pdf" } },
-  { kind: "lithium", group: "power", pins: poles, plus: "plus", minus: "minus", look: "pouch", inside: ["Li", "Co"], values: [value("ah", "Ah", 1, 0.05, 20), value("most", "A", 2, 0.05, 100), charge], options: [{ key: "guard", values: ["yes", "no"] }], thermal: heat(10, 400, 60),
+  { kind: "lithium", group: "power", pins: poles, plus: "plus", minus: "minus", look: "pouch", inside: ["Li", "Co"], values: [value("ah", "Ah", 1, 0.05, 20), value("most", "A", 2, 0.05, 100), charge], options: [{ key: "cells", values: ["1", "2", "3", "4", "6"], plain: true }, { key: "guard", values: ["yes", "no"] }], thermal: heat(10, 400, 60),
     run: (part) => {
-      const base = battery(LITHIUM, () => 1, (p) => p.values.most)(part);
+      const base = battery(LITHIUM, cellsOf, (p) => p.values.most)(part);
       let cut = false;
       let over = 0;
       return {
@@ -142,7 +151,7 @@ const POWER: PartDef[] = [
         read: (view, i) => ({ volts: view.v(0) - view.v(1), amps: -i[0], tripped: cut ? 1 : 0 }),
       };
     } },
-  { kind: "bench", group: "power", pins: poles, plus: "plus", minus: "minus", look: "bench", inside: ["Cu"], values: [value("volts", "V", 5, 0, 60, { live: true }), value("most", "A", 0.5, 0.001, 10, { live: true })], options: [],
+  { kind: "bench", group: "power", pins: poles, plus: "plus", minus: "minus", look: "bench", inside: ["Cu"], values: [value("volts", "V", 5, 0, 60, { live: true }), value("most", "A", 0.5, 0.001, 60, { live: true })], options: [],
     run: (part) => ({
       stamp: (s, view) => source(s, view, 1, 0, part.values.volts, 0.01, part.values.most, 0),
       heat: () => 0,
@@ -228,6 +237,8 @@ const DIODES: Record<string, DiodeSpec> = {
   "1N4007": { is: 7.03e-9, n: 1.808, rs: 0.034, back: 1000, most: 1, perWatt: 65, seconds: 20, max: 150 },
   "1N4148": { is: 4.35e-9, n: 1.906, rs: 0.646, back: 100, most: 0.2, perWatt: 350, seconds: 5, max: 175 },
   "1N5819": { is: 3.17e-5, n: 1.373, rs: 0.051, back: 40, most: 1, perWatt: 80, seconds: 20, max: 125 },
+  SB560: { is: 1e-5, n: 1.2, rs: 0.045, back: 60, most: 5, perWatt: 25, seconds: 40, max: 150 },
+  MBR1660: { is: 3e-5, n: 1.2, rs: 0.02, back: 60, most: 16, perWatt: 60, seconds: 60, max: 150 },
 };
 const LED_VOLTS: Record<string, number> = { red: 2, yellow: 2.1, green: 3.2, blue: 3.2, white: 3.2 };
 /** An LED's curve, from its voltage at 20 mA. */
@@ -259,7 +270,7 @@ const LIGHT: PartDef[] = [
     } },
   { kind: "diode", group: "light", pins: LEGS, look: "diode", inside: ["Si", "P", "B"], values: [], options: [{ key: "model", values: ["1N4007", "1N4148"], plain: true }], thermal: (part) => DIODES[part.options.model], run: diodeRun((part) => DIODES[part.options.model]),
     sheet: { label: "1N4007", url: "https://www.vishay.com/docs/88503/1n4001.pdf" } },
-  { kind: "schottky", group: "light", pins: LEGS, look: "diode", inside: ["Si", "Pt"], values: [], options: [], thermal: () => DIODES["1N5819"], run: diodeRun(() => DIODES["1N5819"]), sheet: { label: "1N5819", url: "https://www.vishay.com/docs/88525/1n5817.pdf" } },
+  { kind: "schottky", group: "light", pins: LEGS, look: "diode", inside: ["Si", "Pt"], values: [], options: [{ key: "model", values: ["1N5819", "SB560", "MBR1660"], plain: true }], thermal: (part) => DIODES[part.options.model], run: diodeRun((part) => DIODES[part.options.model]), sheet: { label: "1N5819", url: "https://www.vishay.com/docs/88525/1n5817.pdf" } },
   { kind: "zener", group: "light", pins: LEGS, look: "diode", inside: ["Si", "P", "B"], values: [value("zener", "V", 5.1, 2.4, 47)], options: [], thermal: zener,
     run: (part) => ({ stamp: (s, view) => stampDiode(s, view, 0, 1, zener(part)), limits: (view, i) => [{ id: "watts", now: Math.abs((view.v(0) - view.v(1)) * i[0]), max: 0.5 }] }), sheet: { label: "BZX55", url: "https://www.vishay.com/docs/85604/bzx55.pdf" } },
 ];
@@ -550,6 +561,79 @@ const DRIVE: PartDef[] = [
         read: () => ({ low: live.on ? 0 : 1, asleep: inputs.on[0] ? 0 : 1, on: inputs.on[2] || inputs.on[4] || inputs.on[6] ? 1 : 0 }),
       };
     }, sheet: { label: "DRV8313", url: "https://www.ti.com/product/DRV8313" } },
+  { kind: "driverLow", group: "drive", look: "chip", inside: ["Si", "Cu"], values: [], options: [], thermal: heat(60, 15, 150),
+    pins: fixed(pin("vm", "plus", "VM"), pin("gnd", "minus", "GND"), pin("vio", "plus", "VIO"), held("uh", "UH"), held("ul", "UL"), pin("u", "out", "U"), held("vh", "VH"), held("vl", "VL"), pin("v", "out", "V"), held("wh", "WH"), held("wl", "WL"), pin("w", "out", "W")),
+    run: () => {
+      const inputs = new Inputs([3, 4, 6, 7, 9, 10], 1, share(2, 1, ON), share(2, 1, OFF));
+      const [live, logic] = [new Awake(0, 1, () => 2), new Awake(2, 1, () => 1.7)];
+      const outs = [5, 8, 11];
+      return {
+        stamp: (s, view) => {
+          for (const k of [0, 2, 3, 4, 6, 7, 9, 10]) s.g(k, 1, 5e-6);
+          // High and low together would be a short, so the chip then turns that side off.
+          outs.forEach((out, n) => { const [high, low] = [inputs.on[2 * n], inputs.on[2 * n + 1]]; halfBridge(s, view, 0, 1, out, !live.on || !logic.on || high === low ? "off" : high ? "high" : "low", 0.17); });
+        },
+        flips: (view) => inputs.flips(view), settle: (view) => { inputs.settle(view); live.settle(view); logic.settle(view); },
+        heat: (_, i) => outs.reduce((sum, k) => sum + i[k] ** 2 * 0.17, 0) + 0.01,
+        limits: (view, i) => [...supply(view, 0, 1, 12), ...supply(view, 2, 1, 5.5).map((item) => ({ ...item, id: `logic${item.id}` })), ...signals(view, [3, 4, 6, 7, 9, 10], 1, 5.5), amps(Math.max(...outs.map((k) => Math.abs(i[k]))), 1.4)],
+        read: () => ({ low: live.on && logic.on ? 0 : 1, on: inputs.on.some(Boolean) ? 1 : 0 }),
+      };
+    }, sheet: { label: "TMC6300", url: "https://www.analog.com/en/products/tmc6300.html" } },
+  { kind: "bridge", group: "drive", look: "chip", inside: ["Si", "Cu"], values: [], options: [{ key: "cooled", values: ["none", "fan"] }], thermal: (part) => ({ perWatt: part.options.cooled === "fan" ? 3 : 8, seconds: 120, max: 150 }),
+    pins: fixed(pin("bp", "plus", "B+"), pin("bm", "minus", "B−"), pin("mp", "out", "M+"), pin("mm", "out", "M−"), held("rpwm", "RPWM"), held("lpwm", "LPWM"), held("ren", "R_EN"), held("len", "L_EN"), pin("vcc", "plus", "VCC"), pin("gnd", "minus", "GND", true)),
+    run: () => {
+      const inputs = new Inputs([4, 5, 6, 7], 1, () => 1.75, () => 1.4);
+      const [live, logic] = [new Awake(0, 1, () => 5.5), new Awake(8, 1, () => 4)];
+      return {
+        stamp: (s, view) => {
+          for (const k of [0, 4, 5, 6, 7]) s.g(k, 1, 1e-5);
+          s.g(8, 1, 1e-3);
+          s.g(9, 1, 100);
+          const [right, left, a, b] = inputs.on;
+          const ready = live.on && logic.on;
+          halfBridge(s, view, 0, 1, 2, !ready || !a ? "off" : right ? "high" : "low", 0.016);
+          halfBridge(s, view, 0, 1, 3, !ready || !b ? "off" : left ? "high" : "low", 0.016);
+        },
+        flips: (view) => inputs.flips(view), settle: (view) => { inputs.settle(view); live.settle(view); logic.settle(view); },
+        heat: (_, i) => (i[2] ** 2 + i[3] ** 2) * 0.016 + 0.05,
+        limits: (view, i) => [...supply(view, 0, 1, 27), ...supply(view, 8, 1, 5.5).map((item) => ({ ...item, id: `logic${item.id}` })), ...signals(view, [4, 5, 6, 7], 1, 5.5), amps(Math.max(Math.abs(i[2]), Math.abs(i[3])), 43)],
+        read: () => ({ low: live.on && logic.on ? 0 : 1, asleep: inputs.on[2] || inputs.on[3] ? 0 : 1, on: (inputs.on[0] && inputs.on[2]) || (inputs.on[1] && inputs.on[3]) ? 1 : 0 }),
+      };
+    }, sheet: { label: "BTS7960 (IBT-2)", url: "https://www.infineon.com/cms/en/product/power/motor-control-ics/brushed-dc-motor-driver-ics/integrated-full-bridge-driver/" } },
+  { kind: "stepDriver", group: "drive", look: "chip", inside: ["Si", "Cu"], values: [value("limit", "A", 0.5, 0.05, 2)], options: [{ key: "cooled", values: ["none", "sink", "fan"] }], thermal: (part) => ({ perWatt: { none: 95, sink: 45, fan: 25 }[part.options.cooled] ?? 95, seconds: 30, max: 150 }),
+    // RESET floats on this chip, so it has to be joined to something. SLEEP is held high, the others low.
+    pins: fixed(held("en", "EN", true), held("ms1", "MS1", true), held("ms2", "MS2", true), held("ms3", "MS3", true), pin("reset", "in", "RESET"), held("sleep", "SLEEP", true), pin("step", "in", "STEP"), pin("dir", "in", "DIR"),
+      pin("vmot", "plus", "VMOT"), pin("gnd", "minus", "GND"), pin("b2", "out", "2B"), pin("a2", "out", "2A"), pin("a1", "out", "1A"), pin("b1", "out", "1B"), pin("vdd", "plus", "VDD"), pin("gnd2", "minus", "GND", true)),
+    run: (part) => {
+      const inputs = new Inputs([0, 1, 2, 3, 4, 5, 6, 7], 9, share(14, 9, ON), share(14, 9, OFF));
+      const logic = new Awake(14, 9, () => 3);
+      const size = () => { const [, a, b, c] = inputs.on; return a && b && c ? 16 : a && b ? 8 : b ? 4 : a ? 2 : 1; };
+      const base = stepping({ plus: 8, minus: 9, a: [12, 13], b: [11, 10], ohms: 0.32, least: 8, most: 35, amps: 2, limit: () => part.values.limit, size, inputs, step: 6, dir: 7, off: () => inputs.on[0], ready: () => logic.on && inputs.on[5] && inputs.on[4], reset: () => !inputs.on[4] });
+      return {
+        ...base,
+        stamp: (s, view) => {
+          for (const k of [0, 1, 2, 3, 6, 7]) s.g(k, 9, 1e-5);
+          s.g(5, 14, 1e-5);
+          s.g(14, 9, 1e-3);
+          s.g(15, 9, 100);
+          base.stamp(s, view);
+        },
+        settle: (view, i) => { base.settle!(view, i); logic.settle(view); },
+        limits: (view, i) => [...base.limits!(view, i), ...supply(view, 14, 9, 5.5).map((item) => ({ ...item, id: `logic${item.id}` })), ...signals(view, [0, 1, 2, 3, 4, 5, 6, 7], 9, 5.5)],
+        read: (view, i) => ({ ...base.read!(view, i), asleep: inputs.on[4] && inputs.on[5] ? 0 : 1 }),
+      };
+    }, sheet: { label: "A4988 (Pololu 1182)", url: "https://www.pololu.com/product/1182" } },
+  { kind: "stepBig", group: "drive", look: "chip", inside: ["Si", "Cu"], values: [value("limit", "A", 2.8, 1, 5.6)], options: [{ key: "micro", values: ["2", "4", "8", "16", "32"], plain: true }], thermal: heat(9, 300, 100),
+    pins: fixed(held("pul", "PUL"), held("dir", "DIR"), held("ena", "ENA", true), pin("com", "minus", "COM"), pin("vp", "plus", "+V"), pin("gnd", "minus", "GND"), pin("a1", "out", "A+"), pin("a2", "out", "A−"), pin("b1", "out", "B+"), pin("b2", "out", "B−")),
+    run: (part) => {
+      const inputs = new Inputs([0, 1, 2], 3, () => 3.5, () => 0.8);
+      const base = stepping({ plus: 4, minus: 5, a: [6, 7], b: [8, 9], ohms: 0.1, least: 20, most: 50, amps: 5.6, limit: () => part.values.limit, size: () => Number(part.options.micro), inputs, step: 0, dir: 1, off: () => inputs.on[2], ready: () => true, reset: () => false });
+      // The inputs light a small lamp each, so they take some milliamps. Inside, they are cut off from the motor side.
+      return { ...base, stamp: (s, view) => { for (const k of [0, 1, 2]) s.g(k, 3, 1 / 600); s.g(3, 5, 1e-6); base.stamp(s, view); }, limits: (view, i) => [...base.limits!(view, i), ...signals(view, [0, 1, 2], 3, 7)] };
+    }, sheet: { label: "DM556", url: "https://www.omc-stepperonline.com/digital-stepper-driver-1-0-5-6a-20-50vdc-for-nema-23-24-34-stepper-motor-dm556t" } },
+  { kind: "esc", group: "drive", look: "chip", inside: ["Si", "Cu"], values: [], options: [{ key: "most", values: ["30", "10", "60", "100"], plain: true }], thermal: (part) => ({ perWatt: 320 / Number(part.options.most), seconds: 60, max: 120 }),
+    pins: fixed(pin("plus", "plus", "+"), pin("minus", "minus", "−"), held("signal", "S"), pin("gnd", "minus", "GND", true), pin("a", "out", "A"), pin("b", "out", "B"), pin("c", "out", "C")),
+    run: (part) => speedControl(() => Number(part.options.most)), sheet: { label: "BLHeli_S", url: "https://github.com/bitdump/BLHeli" } },
 ];
 
 // ---- Small chips -----------------------------------------------------------------------------------------------------------
