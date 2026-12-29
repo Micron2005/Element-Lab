@@ -819,7 +819,7 @@ export class Vm {
       case O.IF: if (this.truth(s.pop())) { f.pc = arg as number; return false; } break;
       case O.IF_NOT_KEEP: if (!this.truth(s[s.length - 1])) { f.pc = arg as number; return false; } s.pop(); break;
       case O.IF_KEEP: if (this.truth(s[s.length - 1])) { f.pc = arg as number; return false; } s.pop(); break;
-      case O.ROUND: if (!code.file) this.onRound(); if (this.stopped && !this.nested) return true; break;
+      case O.ROUND: if (!code.file) this.onRound(); if (this.stopped && !this.nested) { f.pc += 1; return true; } break;
       case O.CALL: {
         const { count, names } = arg as CallShape;
         const kw = new Map<string, Value>();

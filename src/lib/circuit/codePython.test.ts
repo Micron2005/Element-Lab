@@ -125,3 +125,18 @@ describe("numbers from the pins", { timeout: 30_000 }, () => {
     expect(us).toBeGreaterThanOrEqual(500); expect(us).toBeLessThan(560);
   });
 });
+
+describe("one line at a time", () => {
+  const lines = (code: string, count: number) => {
+    const circuit = ready(onBoard(code));
+    const brains = brainsFor(circuit);
+    const sim = new Sim(circuit, undefined, brains);
+    const brain = [...brains.values()][0];
+    return Array.from({ length: count }, () => { brain.step(); for (let k = 0; k < 400 && !brain.stopped; k += 1) sim.run(sim.t + 0.01); return brain.stopped ? brain.use.line : -brain.use.line; });
+  };
+  it("goes round a loop", () => {
+    expect(lines("a = 1\nwhile True:\n    a += 1\n    b = a\n", 9)).toEqual([1, 2, 3, 4, 2, 3, 4, 2, 3]);
+    expect(lines("import time\nwhile True: time.sleep_ms(5)\n", 5)).toEqual([1, 2, 2, 2, 2]);
+    expect(lines("for k in range(2):\n    x = k\nprint(x)\n", 6)).toEqual([1, 2, 1, 2, 1, 3]);
+  });
+});

@@ -23,7 +23,7 @@
 .build-bar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
 .build-bar .build-field { flex: 0 1 160px; }
 .build-bar .build-bar-name { flex: 1 1 200px; }
-.build-saved { align-self: center; color: #9eb1b5; font-size: .85rem; }
+.build-saved { align-self: end; padding-bottom: 12px; color: #9eb1b5; font-size: .85rem; }
 .build-saved.is-bad { flex-basis: 100%; color: #ffd08a; }
 
 .build-picker { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); gap: 10px; }

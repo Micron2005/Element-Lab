@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { nice } from "@/lib/build/format";
-import type { Frame, Robot, Spot } from "@/lib/robot/types";
+import type { Frame, Robot, Spot, Thing } from "@/lib/robot/types";
 import { DEG, rayTo, turnBy, wallsOf } from "@/lib/robot/world";
 import { useT } from "../LocaleProvider";
 import type { Edit } from "./Panels";
@@ -163,26 +163,30 @@ function RoomPicture({ robot, frame, frames, edit, onOpen, label, drawing, onDra
   const walls = wallsOf(world);
   const touch = 22 * scale;
   const line = drawn ?? world.line;
+  const { things } = world;
+  const drawThing = (item: Thing) => (
+    <Grab key={item.id} world={world} fixed={drawing} from={[item.x, item.y]} onGrab={() => onOpen("room")} onMove={(nx, ny) => edit((now) => ({ ...now, world: { ...now.world, things: now.world.things.map((other) => (other.id === item.id ? { ...other, x: nx, y: ny } : other)) } }), `drag:${item.id}`)}>
+      {item.kind === "lamp" ? (
+        <>
+          <circle className="r-glow" cx={item.x} cy={-item.y} r={Math.sqrt(Math.max(1, item.much) / Math.max(50, world.light)) * 0.6} />
+          <circle className="r-lamp" cx={item.x} cy={-item.y} r={9 * scale} />
+        </>
+      ) : (
+        <g transform={`translate(${item.x} ${-item.y}) rotate(${-item.turn})`}>
+          <rect className={item.kind === "ramp" ? "r-ramp" : "r-wall"} x={-item.long / 2} y={-item.wide / 2} width={item.long} height={item.wide} strokeWidth={1.5 * scale} />
+          {item.kind === "ramp" && <path className="r-up" d={`M${-item.long * 0.3} 0H${item.long * 0.3}M${item.long * 0.15} ${-item.wide * 0.15}L${item.long * 0.3} 0L${item.long * 0.15} ${item.wide * 0.15}`} strokeWidth={2 * scale} />}
+        </g>
+      )}
+      <circle className="r-hold" cx={item.x} cy={-item.y} r={touch} />
+    </Grab>
+  );
   return (
     <svg ref={svg} className={`robot-room${drawing ? " is-drawing" : ""}`} viewBox={`${-pad} ${-world.wide - pad} ${world.long + 2 * pad} ${world.wide + 2 * pad}`} role="img" aria-label={label} {...draw}>
       <rect className="r-floor" x={0} y={-world.wide} width={world.long} height={world.wide} strokeWidth={3 * scale} />
+      {/* A line runs over a ramp, and a wall stands on a line. */}
+      {things.filter((item) => item.kind === "ramp").map(drawThing)}
       {line.length > 1 && <polyline className="r-tape" points={points(line)} strokeWidth={Math.max(world.lineWide / 1000, 1.5 * scale)} />}
-      {world.things.map((item) => (
-        <Grab key={item.id} world={world} fixed={drawing} from={[item.x, item.y]} onGrab={() => onOpen("room")} onMove={(nx, ny) => edit((now) => ({ ...now, world: { ...now.world, things: now.world.things.map((other) => (other.id === item.id ? { ...other, x: nx, y: ny } : other)) } }), `drag:${item.id}`)}>
-          {item.kind === "lamp" ? (
-            <>
-              <circle className="r-glow" cx={item.x} cy={-item.y} r={Math.sqrt(Math.max(1, item.much) / Math.max(50, world.light)) * 0.6} />
-              <circle className="r-lamp" cx={item.x} cy={-item.y} r={9 * scale} />
-            </>
-          ) : (
-            <g transform={`translate(${item.x} ${-item.y}) rotate(${-item.turn})`}>
-              <rect className={item.kind === "ramp" ? "r-ramp" : "r-wall"} x={-item.long / 2} y={-item.wide / 2} width={item.long} height={item.wide} strokeWidth={1.5 * scale} />
-              {item.kind === "ramp" && <path className="r-up" d={`M${-item.long * 0.3} 0H${item.long * 0.3}M${item.long * 0.15} ${-item.wide * 0.15}L${item.long * 0.3} 0L${item.long * 0.15} ${item.wide * 0.15}`} strokeWidth={2 * scale} />}
-            </g>
-          )}
-          <circle className="r-hold" cx={item.x} cy={-item.y} r={touch} />
-        </Grab>
-      ))}
+      {things.filter((item) => item.kind !== "ramp").map(drawThing)}
       {job.kind === "spots" && job.spots.map(([sx, sy], k) => (
         <Grab key={k} world={world} fixed={drawing} from={[sx, sy]} onGrab={() => onOpen("job")} onMove={(nx, ny) => edit((now) => ({ ...now, job: { ...now.job, spots: now.job.spots.map((other, n): Spot => (n === k ? [nx, ny] : other)) } }), `drag:spot${k}`)}>
           <circle className="r-spot" cx={sx} cy={-sy} r={job.near / 1000} strokeWidth={1.5 * scale} />

@@ -48,4 +48,5 @@
 .robot-go { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
 .robot-go p { flex: 1 1 200px; margin: 0; }
 .robot-said { max-height: 220px; margin: 0; overflow: auto; padding: 10px 12px; border: 1px solid #24403b; border-radius: 10px; background: #0b1416; white-space: pre-wrap; overflow-wrap: anywhere; }
-.robot .build-saved { align-self: end; padding-bottom: 12px; }
+/* Taking hold of something in the picture opens its panel below. The picture has to stay where it is meanwhile. */
+.robot .machine-layout, .robot .build-files { overflow-anchor: none; }

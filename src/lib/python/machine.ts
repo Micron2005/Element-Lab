@@ -136,7 +136,10 @@ export class Micro implements Brain {
     const vm = new Vm(this.made, { slow: kind.slow, single: true, heap: kind.heap, deepest: kind.deepest, say: (text) => this.tell(text), module: (_, name) => this.module(name) }, install);
     this.vm = vm;
     vm.time = was;
+    // A loop on one line stands still once a round. A longer one already does at its first line.
+    let moved = false;
     vm.onLine = (line) => {
+      moved = true;
       use.line = line;
       use.since = vm.time;
       if (this.stepping) vm.stopped = true;
@@ -144,7 +147,8 @@ export class Micro implements Brain {
     vm.onRound = () => {
       use.loops += 1;
       use.lastLoop = vm.time;
-      if (this.stepping) vm.stopped = true;
+      if (this.stepping && !moved) vm.stopped = true;
+      moved = false;
     };
     vm.onCallback = (error) => this.blame(error, false);
     vm.event = () => this.happen();

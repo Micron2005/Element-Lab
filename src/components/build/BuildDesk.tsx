@@ -42,7 +42,15 @@ const first = (design: Design, id?: string): Chosen => {
   const part = design.parts.find((item) => item.id === id) ?? design.parts[0];
   return { part: part?.id ?? "", step: part?.steps[0]?.id ?? "" };
 };
-const openingTest = (design: Design): TestId => (design.parts.some((part) => ["bar", "plate", "bracket"].includes(part.steps[0]?.kind)) || !design.parts.length ? "load" : design.parts.some((part) => part.steps[0]?.kind === "nozzle" || part.steps[0]?.kind === "tank") ? "pressure" : "make");
+/** Starts with a test that has something to say: a part that stands on end cannot be loaded, but it can be checked for fit. */
+function openingTest({ parts, joins, tests }: Design): TestId {
+  if (!parts.length) return "load";
+  const kinds = parts.map((part) => part.steps[0]?.kind);
+  const upright = parts.find((part) => part.id === tests.load.part)?.turn.some((turn) => Number(turn) % 180 !== 0);
+  if (upright && joins.length) return "fit";
+  if (kinds.some((kind) => ["bar", "plate", "bracket"].includes(kind))) return "load";
+  return kinds.some((kind) => kind === "nozzle" || kind === "tank") ? "pressure" : "make";
+}
 
 /** Puts a Bench mix into a design, starting a fitting one when there is nothing to put it in. */
 function withMix(design: Design, mix: SavedMix, say: (key: string) => string): Opening {
