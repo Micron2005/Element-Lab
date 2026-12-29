@@ -143,7 +143,8 @@ export function sd(holds: () => boolean): Device {
   let out: number[] = [];
   let store: { at: number; got: number[]; on: boolean; many: boolean } | null = null;
   let many = -1;
-  let shown: Shown | undefined;
+  let shown: Extract<Shown, { is: "files" }> | undefined;
+  const pictured = () => (shown ??= { is: "files", list: files() });
   const block = (at: number) => [0xff, 0xfe, ...sector(at), 0, 0];
   const run = ([what, a, b, c, d]: number[]) => {
     const [id, to] = [what & 63, ((a << 24) | (b << 16) | (c << 8) | d) >>> 0];
@@ -175,7 +176,7 @@ export function sd(holds: () => boolean): Device {
     edge: (pin, high) => { if (pin === "cs") { chosen = !high; if (high) { order = []; out = []; many = -1; } } },
     power: () => { ready = false; chosen = false; order = []; out = []; store = null; many = -1; app = false; },
     amps: () => (ready ? 0.02 : 0.001),
-    read: () => ({ card: holds() ? 1 : 0 }),
-    show: () => (shown ??= { is: "files", list: files() }),
+    read: () => ({ card: holds() ? 1 : 0, text: (holds() && pictured()?.list.length) || 0 }),
+    show: pictured,
   };
 }

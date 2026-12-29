@@ -14,6 +14,7 @@ import { codeEs } from "./messages/code";
 import { insideEs } from "./messages/inside";
 import { machineEs } from "./messages/machine";
 import { robotEs } from "./messages/robot";
+import { modulesEs } from "./messages/modules";
 import { makeElementEs } from "./messages/makeElement";
 
 export const es: Record<MessageKey, string> = {
@@ -833,6 +834,7 @@ export const es: Record<MessageKey, string> = {
   ...insideEs,
   ...machineEs,
   ...robotEs,
+  ...modulesEs,
   ...makeElementEs,
   ...buildEs,
   ...circuitEs,

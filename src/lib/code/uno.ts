@@ -224,7 +224,8 @@ export class Uno implements Brain {
       if (this.changed) this.report();
       if (!four.size) this.use.spiAlone ||= this.use.line || -1;
       const turned = (byte: number) => (spi.dataOrder === "msbFirst" ? byte : Array.from({ length: 8 }, (_, k) => ((byte >> k) & 1) << (7 - k)).reduce((a, b) => a | b));
-      const back = turned(four.byte(turned(value), this.time + spi.transferCycles / HZ));
+      const back = turned(four.byte(turned(value), this.time + spi.transferCycles / HZ, (8 * HZ) / spi.transferCycles));
+      if (four.tooFast) this.use.spiFast ??= { ...four.tooFast, line: this.use.line || -1 };
       cpu.addClockEvent(() => spi.completeTransfer(back), spi.transferCycles);
     };
     const twi = new AVRTWI(cpu, twiConfig, HZ);
@@ -241,7 +242,7 @@ export class Uno implements Brain {
       connectToSlave: (address, write) => after(9, () => {
         const answered = two.start(address, !write, this.time);
         const known = this.use.asked.get(address);
-        if (known) known.answered ||= answered; else this.use.asked.set(address, { line: this.use.line, answered });
+        if (known) known.answered ||= answered; else this.use.asked.set(address, { line: this.use.line, answered, crossed: two.crossed.length > 0 });
         twi.completeConnect(answered);
       }),
       writeByte: (value) => after(9, () => twi.completeWrite(two.write(value, this.time))),

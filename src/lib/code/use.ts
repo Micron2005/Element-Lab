@@ -81,11 +81,13 @@ export interface Use {
   /** Files that have to be copied onto a real board before this code runs there. */
   copies: Set<string>;
   /** Addresses it called on the two-wire bus, where, and whether anything there ever answered. */
-  asked: Map<number, { line: number; answered: boolean }>;
+  asked: Map<number, { line: number; answered: boolean; /** Its two wires are swapped. */ crossed: boolean }>;
   /** The two-wire bus was held low, so nothing could be sent, and where. */
   busLow: number;
   /** Bytes went out over the four-wire bus with nothing on its wires. */
   spiAlone: number;
+  /** The clock of that bus was too fast for a level shifter on the way: how fast, the most that gets through, and where. */
+  spiFast: { hz: number; most: number; line: number } | null;
   /** A pin that has to be low while the board wakes up was not, so it never started. */
   strapped: number;
   /** Python: two pins that share a timer were given different speeds. Their numbers, the speed both have now, and the line. */
@@ -95,4 +97,4 @@ export interface Use {
   /** Python: a pin was told how much of the time to be on, but never how fast. */
   noFreq: { n: number; line: number } | null;
 }
-export const newUse = (pins: number, places: number): Use => ({ pins: Array.from({ length: pins }, pinUse), asked: new Map(), copies: new Set(), busLow: 0, spiAlone: 0, loops: 0, lastLoop: 0, line: 0, since: 0, dips: 0, lowest: Infinity, crashes: 0, restarts: 0, bites: 0, ran: new Uint8Array(places), hears: false, full: false, serial: false, unsent: 0, sleeps: false, endless: false, said: 0, ended: false, fault: null, absent: null, strapped: -1, shares: null, twins: null, noFreq: null });
+export const newUse = (pins: number, places: number): Use => ({ pins: Array.from({ length: pins }, pinUse), asked: new Map(), copies: new Set(), busLow: 0, spiAlone: 0, spiFast: null, loops: 0, lastLoop: 0, line: 0, since: 0, dips: 0, lowest: Infinity, crashes: 0, restarts: 0, bites: 0, ran: new Uint8Array(places), hears: false, full: false, serial: false, unsent: 0, sleeps: false, endless: false, said: 0, ended: false, fault: null, absent: null, strapped: -1, shares: null, twins: null, noFreq: null });

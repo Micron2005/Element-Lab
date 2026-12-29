@@ -45,5 +45,22 @@ const names = Object.keys(files).sort();
 const out = new URL("../../public/uno/1/", import.meta.url).pathname;
 writeFileSync(`${out}modules.gz`, gzipSync(Buffer.concat([Buffer.from(`${JSON.stringify(names.map((name) => [name, files[name].length]))}\n`), ...names.map((name) => files[name])]), { level: constants.Z_BEST_COMPRESSION }));
 for (const name of ["libraries.mjs", "LICENSES.txt"]) copyFileSync(new URL(name, import.meta.url), `${out}${name}`);
+// What each of them asks to be passed on with it: its licence, or where it has none in a file of its own, what stands on top of its header.
+const notice = ([name, dir]) => {
+  const root = existsSync(`${dir}/library.properties`) ? dir : dir.replace(/\/src$/, "");
+  const has = readdirSync(root);
+  const about = has.includes("library.properties") ? readFileSync(`${root}/library.properties`, "utf8") : "";
+  const say = (key) => new RegExp(`^${key}=(.*)$`, "m").exec(about)?.[1].trim();
+  const file = has.find((one) => /^(licen[cs]e|copying|unlicense)/i.test(one));
+  const header = list(dir).filter((path) => /\.(h|hpp|cpp)$/.test(path)).map((path) => readFileSync(`${dir}/${path}`, "utf8")).map((text) => /^\s*(\/\*[\s\S]*?\*\/|(?:\/\/.*\n)+)/.exec(text)?.[1] ?? "").filter((text) => /licen[cs]e|copyright/i.test(text)).sort((a, b) => b.length - a.length)[0];
+  const text = file ? readFileSync(`${root}/${file}`, "utf8") : header ?? "";
+  // The long GNU texts are the same for all: named here, and at the address that LICENSES.txt gives.
+  const gnu = /GNU (LESSER )?GENERAL PUBLIC LICENSE\s+Version (\d)/i.exec(text.slice(0, 400));
+  if (!text) console.log(name, "has no licence text");
+  return `${"=".repeat(100)}\n${say("name") ?? name} ${say("version") ?? ""}\n${say("url") ?? ""}\n${say("author") ?? ""}\n\n${gnu ? `GNU ${gnu[1] ? "Lesser " : ""}General Public License, version ${gnu[2]}` : /Apache License/.test(text.slice(0, 200)) ? "Apache License, version 2.0 - http://www.apache.org/licenses/LICENSE-2.0" : text.trim()}\n`;
+};
+const drivers = readFileSync(new URL("../drivers.mjs", import.meta.url), "utf8").split("const LIST = [")[1].split("\n];")[0].replaceAll(" LIB", ' "micropython/micropython-lib, (c) MicroPython contributors, MIT licence"');
+const mit = "Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the \"Software\"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.";
+writeFileSync(`${out}LIBRARIES.txt`, `Libraries for add-on modules, and who made them\n\nArduino libraries, unchanged, compiled by libraries.mjs:\n\n${LIST.map(notice).join("\n")}\n${"=".repeat(100)}\nMicroPython drivers, without their comments:\n\n${[...drivers.matchAll(/\["(\w+)", "([^"]+)"/g)].map(([, name, by]) => `${name}.py - ${by}`).join("\n")}\n\nThe MIT licence:\n\n${mit}\n`);
 rmSync(temp, { recursive: true });
 console.log(names.length, "files", readFileSync(`${out}modules.gz`).length, "bytes", failed, "failed");

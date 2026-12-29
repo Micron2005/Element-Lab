@@ -85,6 +85,8 @@ export interface Finding {
   where?: "code" | "wiring";
   /** A wire that would help at another pin of the same part. */
   move?: { from: string; to: string };
+  /** Pins that the code uses and nothing is joined to. A loose signal wire most likely belongs at one of them. */
+  goes?: string[];
 }
 export type TestId = "work" | "burn" | "battery";
 export const TEST_IDS: TestId[] = ["work", "burn", "battery"];

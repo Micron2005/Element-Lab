@@ -58,7 +58,8 @@ export function useLive(circuit: Circuit, going: boolean, slower: number, progra
       const kept = Math.min(1, ran.pace * wanted.current.slower);
       const talked = Object.entries(ran.boards).filter(([, board]) => board.said);
       const sent = talked.length ? { ...now.sent, ...Object.fromEntries(talked.map(([id, board]) => [id, `${now.sent[id] ?? ""}${board.said}`.slice(-KEEP)])) } : now.sent;
-      store.set({ t: ran.t, parts: ran.parts, breaks: ran.breaks, kept: now.kept * 0.95 + kept * 0.05, stuck: false, fault: "", boards: ran.boards, sent });
+      const parts = Object.fromEntries(Object.entries(ran.parts).map(([id, part]) => [id, part.show === "same" ? { ...part, show: now.parts[id]?.show } : part]));
+      store.set({ t: ran.t, parts, breaks: ran.breaks, kept: now.kept * 0.95 + kept * 0.05, stuck: false, fault: "", boards: ran.boards, sent });
     };
     try {
       live.current = startLive(heard);

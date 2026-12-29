@@ -142,7 +142,8 @@ const KNOWN = ("setup loop pinMode digitalWrite digitalRead analogWrite analogRe
   + "interrupts noInterrupts map constrain random randomSeed min max abs sq sqrt pow sin cos tan round floor ceil bitRead bitWrite bitSet bitClear bit lowByte highByte isDigit isAlpha HIGH LOW INPUT OUTPUT INPUT_PULLUP LED_BUILTIN A0 A1 A2 A3 A4 A5 "
   + "RISING FALLING CHANGE Serial String Servo Wire SPI Stepper true false int long float double char byte bool boolean word void unsigned const static volatile if else for while do switch case break continue return default sizeof struct PROGMEM F").split(" ");
 const MEMBERS = "begin end print println write read available peek flush parseInt parseFloat readString readStringUntil setTimeout find attach detach attached writeMicroseconds readMicroseconds length charAt indexOf substring toInt toFloat equals setSpeed step".split(" ");
-export const LIBRARIES = ["Servo.h", "Stepper.h", "EEPROM.h", "Arduino.h"];
+export const LIBRARIES = ["Servo.h", "Stepper.h", "EEPROM.h", "Arduino.h", "Wire.h", "SPI.h", "SoftwareSerial.h", "Adafruit_GFX.h", "Adafruit_SSD1306.h", "Adafruit_ILI9341.h", "Adafruit_NeoPixel.h", "Adafruit_BME280.h", "Adafruit_MPU6050.h", "Adafruit_Sensor.h", "Adafruit_PWMServoDriver.h",
+  "FastLED.h", "LiquidCrystal.h", "LiquidCrystal_I2C.h", "LedControl.h", "DHT.h", "OneWire.h", "DallasTemperature.h", "NewPing.h", "BH1750.h", "HX711.h", "RTClib.h", "MFRC522.h", "SD.h", "TinyGPS++.h", "IRremote.hpp", "Keypad.h", "Encoder.h", "AccelStepper.h"];
 
 const steps = (a: string, b: string): number => {
   let row = Array.from({ length: b.length + 1 }, (_, k) => k);

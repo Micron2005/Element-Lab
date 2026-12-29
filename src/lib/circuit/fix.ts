@@ -300,7 +300,7 @@ function drafts(circuit: Circuit, finding: Finding): Draft[] {
         say("joinPin", { pin: { part: part.id, pin: finding.pin! }, to: { part: to.part.id, pin: to.pin.id } }, join(circuit, `${part.id}.${finding.pin}`, to.ref));
       });
     }
-    if (what === "floating" && finding.pin && minusRef) {
+    if (what === "floating" && !finding.goes && finding.pin && minusRef) {
       const [next, pull] = add(circuit, "resistor", part.id, { values: { ohms: 10000 } });
       const pin = { pin: { part: part.id, pin: finding.pin } };
       // An output that can only pull down needs something to pull against.
@@ -334,6 +334,17 @@ function drafts(circuit: Circuit, finding: Finding): Draft[] {
     if ((what === "headroom" || overloaded) && def.kind === "reg5") say("buck", me, setPart(circuit, part.id, { volts: 5 }, {}, "buck"));
     if (what === "headroom" && def.kind === "reg5") say("boost", me, setPart(circuit, part.id, { volts: 5 }, {}, "boost"));
     if (reason === "supply" || what === "tripped" || what === "sags" || what === "fuse" || what === "code.dips" || what === "code.lowVolts") stronger();
+    const mine = finding.pin ?? finding.id.split(".").pop()!;
+    if (finding.goes) for (const to of finding.goes) say("joinPin", { pin: { part: part.id, pin: mine }, to: { part: to.split(".")[0], pin: to.split(".")[1] } }, join(circuit, `${part.id}.${mine}`, to));
+    if (what === "module.noCard") say("cardIn", me, setPart(circuit, part.id, {}, { card: "yes" }));
+    if (what === "module.address") for (const address of def.options.find((item) => item.key === "address")?.values ?? []) if (address !== part.options.address) say("address", { ...me, now: address }, setPart(circuit, part.id, {}, { address }));
+    if (what === "module.crossed") say("swapPins", { a: { part: part.id, pin: "sda" }, b: { part: part.id, pin: "scl" } }, swap(circuit, part.id, "sda", "scl"));
+    if (what === "module.shiftBus") say("shiftKind", { ...me, kind: msg("circuit.part.levels") }, setPart(circuit, part.id, {}, {}, "levels"));
+    if (what === "module.shiftFast") say("shiftKind", { ...me, kind: msg("circuit.part.levelsFast") }, setPart(circuit, part.id, {}, {}, "levelsFast"));
+    if (what === "module.needsPull" && graph.netOf(part.id, "vcc") !== undefined) {
+      const [next, pull] = add(circuit, "resistor", part.id, { values: { ohms: 4700 } });
+      say("pullWith", { ohms: amount(4700, "Ω"), pin: { part: part.id, pin: "dq" }, to: { part: part.id, pin: "vcc" } }, join(join(next, `${pull.id}.1`, `${part.id}.dq`), `${pull.id}.2`, `${part.id}.vcc`));
+    }
     if (what === "noGuard") say("guard", me, setPart(circuit, part.id, {}, { guard: "yes" }));
     if (what === "limitZero" || (what === "limit" && def.kind === "driverLimit")) {
       const near = graph.nets[graph.netOf(part.id, "ilim") ?? -1]?.find((node) => node.def.kind === "resistor");
@@ -348,7 +359,7 @@ function drafts(circuit: Circuit, finding: Finding): Draft[] {
     if (what === "boardIdle") for (const pin of def.pins(part)) if (pin.role === "both" && graph.netOf(part.id, pin.id) !== undefined) say("pinHigh", { pin: { part: part.id, pin: pin.id } }, setPart(circuit, part.id, {}, { [pin.id]: "high" }));
     if (what === "noMinus" && finding.pin && minusRef) say("joinPin", { pin: { part: part.id, pin: finding.pin }, to: { part: minusRef.split(".")[0], pin: minusRef.split(".")[1] } }, join(circuit, `${part.id}.${finding.pin}`, minusRef));
     if (what === "boardOff") say("cable", me, setPart(circuit, part.id, {}, { usb: "yes" }));
-    if (what === "loose" && (finding.pin ?? finding.id.split(".")[1])) {
+    if (!finding.goes && what === "loose" && (finding.pin ?? finding.id.split(".")[1])) {
       const pin = finding.pin ?? finding.id.split(".")[1];
       const ref = `${part.id}.${pin}`;
       const own = (net: number) => graph.nets[net].some((node) => node.part.id === part.id);
@@ -356,7 +367,9 @@ function drafts(circuit: Circuit, finding: Finding): Draft[] {
       const open = (to: string) => { const net = graph.netOf(to.split(".")[0], to.split(".")[1]); return to !== ref && !(def.pins(part).length === 2 && (net === undefined ? to.startsWith(`${part.id}.`) : own(net))); };
       const nets = clearest(graph);
       const ends = graph.parts.flatMap((other) => other.def.pins(other.part).filter((item) => (!item.spare || other.def.kind === "relay" || (other.part.options[item.id] ?? "read") !== "read") && graph.netOf(other.part.id, item.id) === undefined).map((item) => `${other.part.id}.${item.id}`));
-      for (const to of new Set([minusRef, plusRef, ...ends, ...nets])) if (to && open(to)) say("joinPin", { pin: { part: part.id, pin }, to: { part: to.split(".")[0], pin: to.split(".")[1] } }, join(circuit, ref, to));
+      // A pin for the supply can also be fed by a board, from its pin of 3.3 V or of 5 V.
+      const feeds = def.pins(part).find((item) => item.id === pin)?.role === "plus" ? graph.parts.flatMap((other) => (other.def.group === "board" ? other.def.pins(other.part).filter((item) => item.role === "give").sort((a, b) => Number(b.id === "3v3") - Number(a.id === "3v3")).map((item) => `${other.part.id}.${item.id}`) : [])) : [];
+      for (const to of new Set([...feeds, minusRef, plusRef, ...ends, ...nets])) if (to && open(to)) say("joinPin", { pin: { part: part.id, pin }, to: { part: to.split(".")[0], pin: to.split(".")[1] } }, join(circuit, ref, to));
     }
     if (reason === "volts" && overloaded && def.kind === "cap") for (const rated of [16, 25, 50, 100]) if (rated > part.values.rated) say("rated", { ...me, now: amount(rated, "V") }, setPart(circuit, part.id, { rated }));
   }

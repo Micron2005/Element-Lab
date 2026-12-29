@@ -13,6 +13,8 @@ let brains = new Map<string, Coded>();
 let going = false;
 let speed = 1;
 let last = 0;
+/** What screens showed when it was last sent. A picture is only sent again when it is another one. */
+let sent = new Map<string, unknown>();
 
 function tick() {
   if (!sim || !going) return;
@@ -38,6 +40,11 @@ function tick() {
 }
 function readings(from: Sim, pace: number): Ran {
   const parts = from.glance();
+  for (const [id, part] of Object.entries(parts)) {
+    if (!part.show) { sent.delete(id); continue; }
+    if (sent.get(id) === part.show) parts[id] = { ...part, show: "same" };
+    else sent.set(id, part.show);
+  }
   const boards: Record<string, BoardNow> = {};
   for (const [id, brain] of brains) {
     const { use, lost, baud } = brain;
@@ -54,6 +61,7 @@ function begin(circuit: Circuit, made: Programs) {
   programs.clear();
   for (const [code, program] of made) programs.set(code, program);
   brains = brainsFor(circuit);
+  sent = new Map();
   sim = new Sim(circuit, undefined, brains);
   going = true;
   last = performance.now();

@@ -342,7 +342,11 @@ export function scale(get: Get<"kg">, most: () => number): Device {
   let [ready, value, count, rose, asleep] = [0.4, 0, 0, -1, false];
   /** Nobody's scale starts at nothing, and the last digits are never quite still. */
   const raw = (t: number) => Math.round(84213 + (get("kg") / most()) * 0.001 * 256 * 8388608 + 60 * Math.sin(t * 977.3) + 45 * Math.sin(t * 311.7));
-  const out = (t: number) => { if (t >= ready && !count && line.at(t) !== 0) { value = Math.max(-8388608, Math.min(8388607, raw(ready))) & 0xffffff; line.set(Math.max(ready, line.last), 0); } };
+  const out = (t: number) => {
+    // Nobody took the last number: it is replaced by the next one, and for a moment the line goes high.
+    while (!count && t >= ready + 0.1) { ready += 0.1; line.set(ready, 1); line.set(ready + 5e-5, 0); value = raw(ready) & 0xffffff; }
+    if (t >= ready && !count && line.at(t) !== 0) { value = Math.max(-8388608, Math.min(8388607, raw(ready))) & 0xffffff; line.set(Math.max(ready, line.last), 0); }
+  };
   return {
     edge: (_, high, t) => {
       out(t);
@@ -358,7 +362,7 @@ export function scale(get: Get<"kg">, most: () => number): Device {
       if (count >= 25) count = 0;
     },
     drives: (_, t) => { out(t); return line.at(t); },
-    next: (t) => Math.min(line.next(t), t < ready ? ready : Infinity),
+    next: (t) => Math.min(line.next(t), t < ready ? ready : count ? Infinity : ready + 0.1),
     power: (_, t) => { line.clear(1); ready = t + 0.4; count = 0; rose = -1; },
     amps: () => (asleep ? 1e-6 : 0.0015),
   };

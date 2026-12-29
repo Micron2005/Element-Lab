@@ -54,7 +54,7 @@ export function buses(mod: Mod, p: Pins) {
     let at = vm.time + 10 * bit;
     const answered = wire.start(address, reading, at);
     const known = use.asked.get(address);
-    if (known) known.answered ||= answered; else if (asking) use.asked.set(address, { line: line(), answered });
+    if (known) known.answered ||= answered; else if (asking) use.asked.set(address, { line: line(), answered, crossed: wire.crossed.length > 0 });
     const good = answered && body(() => (at += 9 * bit), wire);
     if (!answered) at += count ? bit : 0;
     vm.time = at + bit;
@@ -126,7 +126,7 @@ export function buses(mod: Mod, p: Pins) {
       if (bus.lsb && pico && !soft) throw vm.error("NotImplementedError", "LSB");
       if (bus.sck >= 0) p.set(bus.sck, !none(given.polarity) && vm.int(given.polarity) ? HIGH : LOW);
       if (bus.mosi >= 0) p.set(bus.mosi, LOW);
-      if (bus.miso >= 0) { p.set(bus.miso, READS); use.pins[bus.miso].readLine ||= line(); }
+      if (bus.miso >= 0) p.set(bus.miso, READS);
     };
     cls.make = (_, args, kw) => {
       const given = read(vm, args, kw, soft ? ["baudrate", "polarity", "phase"] : ["id", "baudrate", "polarity", "phase"], ["bits", "firstbit", "sck", "mosi", "miso"].concat(soft ? [] : []));
@@ -152,8 +152,10 @@ export function buses(mod: Mod, p: Pins) {
       const wire = p.links().spi(bus.sck, bus.mosi, bus.miso);
       if (!wire.size) use.spiAlone ||= line();
       const turn = (byte: number) => { if (!bus.lsb) return byte; let back = 0; for (let k = 0; k < 8; k += 1) back |= ((byte >> k) & 1) << (7 - k); return back; };
+      if (into && bus.miso >= 0) use.pins[bus.miso].readLine ||= line();
       let at = vm.time;
-      for (let k = 0; k < count; k += 1) { at += 8 / bus.hz; const back = turn(wire.byte(turn(out(k) & 255), at)); if (into) into[k] = back; }
+      for (let k = 0; k < count; k += 1) { at += 8 / bus.hz; const back = turn(wire.byte(turn(out(k) & 255), at, bus.hz)); if (into) into[k] = back; }
+      if (wire.tooFast) use.spiFast ??= { ...wire.tooFast, line: line() };
       vm.time = at;
     };
     const on = (name: string, least: number, most: number, f: (bus: FourWire, args: Value[], kw: Map<string, Value>) => Value) => cls.d.set(name, fn(name, least + 1, most + 1, (_, [me, ...args], kw) => f(self<FourWire>(me), args, kw), 5));

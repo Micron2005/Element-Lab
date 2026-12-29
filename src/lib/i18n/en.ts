@@ -13,6 +13,7 @@ import { codeEn } from "./messages/code";
 import { insideEn } from "./messages/inside";
 import { machineEn } from "./messages/machine";
 import { robotEn } from "./messages/robot";
+import { modulesEn } from "./messages/modules";
 import { makeElementEn } from "./messages/makeElement";
 
 export const en = {
@@ -832,6 +833,7 @@ export const en = {
   ...insideEn,
   ...machineEn,
   ...robotEn,
+  ...modulesEn,
   ...makeElementEn,
   ...buildEn,
   ...circuitEn,

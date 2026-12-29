@@ -1,6 +1,7 @@
 import type { Limit, Running, Stamps, Thermal, View } from "./engine";
 import { Awake, between, BipolarModel, Coil, halfBridge, hum, Inputs, motor, rate, Reserve, ServoDrive, signals, sink, source, stampDiode, stampFet, stampGivesWay, supply, volts, type Bipolar, type Fet, type Junction, type MotorSpec, type Side } from "./models";
 import { chipOf } from "../code/boards";
+import { LEVELS } from "./modules/levels";
 import { MODULES } from "./modules/parts";
 import { PLAIN_MODULES } from "./modules/plain";
 import { ownDef } from "./own";
@@ -909,7 +910,7 @@ const BOARD: PartDef[] = [
   { ...board("uno"), sheet: { label: "Arduino Uno R3", url: "https://docs.arduino.cc/hardware/uno-rev3/" } },
 ];
 
-export const CATALOG: PartDef[] = [...POWER, ...BASIC, ...LIGHT, ...SWITCHES, ...MOVE, ...DRIVE, ...CHIPS, ...SENSE, ...PLAIN_MODULES, ...MODULES, ...BOARD];
+export const CATALOG: PartDef[] = [...POWER, ...BASIC, ...LIGHT, ...SWITCHES, ...MOVE, ...DRIVE, ...CHIPS, ...SENSE, ...PLAIN_MODULES, ...MODULES, ...LEVELS, ...BOARD];
 const byKind = new Map(CATALOG.map((def) => [def.kind, def]));
 
 export function partDef(kind: string, own: readonly OwnPart[] = []): PartDef | undefined {

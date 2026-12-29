@@ -136,6 +136,7 @@ const CHIPS: Record<string, (options: Record<string, string>) => Foot[]> = {
   opamp: () => [sot235(["out", "vn", "p", "n", "vp"], { needs: [calm("vp", "vn")] })],
   // Two in one package. The other one is unused: its inputs go to minus so that it does not chatter.
   compare: () => { const pins = ["out", "n", "p", "vn", "vn", "vn", "~out2", "vp"]; return [dip(pins, { needs: [calm("vp", "vn")] }), so(pins, { needs: [calm("vp", "vn")] })]; },
+  shifter: () => { const pins = ["q1", "q2", "q3", "q4", "q5", "q6", "q7", "gnd", "qh", "mr", "srclk", "rclk", "oe", "ser", "q0", "vcc"]; return [dip(pins, { needs: RAILS }), so(pins, { needs: RAILS })]; },
   // One input less, and it sits on another leg: SN74LVC1G04 beside SN74LVC1G08.
   gate: ({ gate }) => [sot235(gate === "NOT" ? ["~nc", "a", "gnd", "y", "vcc"] : ["a", "b", "gnd", "y", "vcc"], { needs: RAILS })],
   hall: () => [to92(["vcc", "gnd", "out"]), sot23("vcc", "out", "gnd")].map((made) => ({ ...made, needs: [calm("vcc")] })),
@@ -182,6 +183,8 @@ export function feetOf(part: Pick<CircuitPart, "kind" | "values" | "options">, o
 function shapes(part: Pick<CircuitPart, "kind" | "values" | "options">, def: PartDef, pins: string[], own: readonly OwnPart[]): Foot[] {
   const { values, options } = part;
   if (CHIPS[def.kind]) return CHIPS[def.kind](options);
+  // The bare probe looks like a small transistor. One with a resistor on it comes on a board of its own.
+  if (def.kind === "wire1" && options.pull !== "yes") return [to92(["gnd", "dq", "vcc"]), ...elsewhere(pins)];
   switch (def.kind) {
     case "resistor":
       if (options.watts === "5") return [foot("ax5", "5 W", legs([["1", 0, 0], ["2", 25.4, 0]], 2.4, 1.2), [1.7, -4.5, 23.7, 4.5], 9)];

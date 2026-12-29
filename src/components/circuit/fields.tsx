@@ -38,28 +38,30 @@ export function AmountField({ label, value, unit, min, max, onChange }: { label:
 
 /** From a bright day to a dark room is far more than one slider can show evenly, so light goes in equal steps of "times as much". */
 const isWide = (def: ValueDef) => def.unit === "lx" || def.unit === "Hz";
+/** Places on Earth and small weights are far finer than one step. */
+const stepOf = (def: ValueDef) => (def.key === "north" || def.key === "east" ? 0.001 : def.max - def.min > 20 ? 1 : 0.1);
 export function Slider({ def, label, value, onChange }: { def: ValueDef; label: string; value: number; onChange: (value: number) => void }) {
   const { locale } = useT();
   const id = useId();
   const wide = isWide(def);
   // From nothing up to all a motor can give, small or huge: finer at the low end.
-  const fine = def.key === "against" && def.min === 0;
+  const fine = (def.key === "against" || def.unit === "kg" || def.unit === "ppm") && def.min === 0;
   const [low, high] = fine ? [0, 100] : wide ? [Math.log10(def.min), Math.log10(def.max)] : [def.min, def.max];
   const from = (next: number) => (fine ? Number((def.max * (next / 100) ** 2).toPrecision(2)) : wide ? Number((10 ** next).toPrecision(2)) : next);
   return (
     <div className="build-field circuit-slider">
       <label htmlFor={id}>{label}<output htmlFor={id}>{showAmount(value, def.unit, locale)}</output></label>
-      <input id={id} type="range" min={low} max={high} step={fine ? 1 : wide ? 0.05 : def.max - def.min > 20 ? 1 : 0.1} value={fine ? 100 * Math.sqrt(Math.max(0, value) / def.max) : wide ? Math.log10(value) : value} aria-valuetext={showAmount(value, def.unit, locale)}
+      <input id={id} type="range" min={low} max={high} step={fine ? 1 : wide ? 0.05 : stepOf(def)} value={fine ? 100 * Math.sqrt(Math.max(0, value) / def.max) : wide ? Math.log10(value) : value} aria-valuetext={showAmount(value, def.unit, locale)}
         onChange={(event) => { const next = Number(event.target.value); onChange(Math.min(def.max, Math.max(def.min, from(next)))); }} />
     </div>
   );
 }
 
-export function OptionField({ def, value, onChange }: { def: OptionDef; value: string; onChange: (value: string) => void }) {
+export function OptionField({ def, value, label: own, onChange }: { def: OptionDef; value: string; label?: string; onChange: (value: string) => void }) {
   const { t } = useT();
-  const label = t(`circuit.option.${def.key}`);
+  const label = own ?? t(`circuit.option.${def.key}`);
   if (def.values.length === 2 && def.values.includes("yes")) return <Tick label={label} checked={value === "yes"} onChange={(checked) => onChange(checked ? "yes" : "no")} />;
-  return <Choice label={label} value={value} options={[...def.values].sort(def.plain ? (a, b) => (Number.isNaN(Number(a)) || Number.isNaN(Number(b)) ? 0 : Number(a) - Number(b)) : () => 0).map((item) => ({ value: item, label: def.plain ? item : t(`circuit.choice.${item}`) }))} onChange={onChange} />;
+  return <Choice label={label} value={value} options={[...def.values].sort(def.plain && def.values.every((item) => !Number.isNaN(Number(item))) ? (a, b) => Number(a) - Number(b) : () => 0).map((item) => ({ value: item, label: def.plain && item !== "none" ? item : t(`circuit.choice.${item}`) }))} onChange={onChange} />;
 }
 
 /** Every pin of the circuit, by part. */

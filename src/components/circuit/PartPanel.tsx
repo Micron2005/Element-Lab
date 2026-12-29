@@ -8,6 +8,7 @@ import { pinName, showAmount } from "@/lib/circuit/format";
 import { runsCode } from "@/lib/circuit/graph";
 import { pinOf, type Circuit, type CircuitPart, type Unit } from "@/lib/circuit/types";
 import { wireFlows } from "@/lib/circuit/view";
+import { DEMOS, type DemoBoard } from "@/lib/circuit/modules/demos";
 import { example } from "@/lib/code/examples";
 import { atomicNumber, elementFacts, elementStructure } from "@/lib/inside/elements";
 import { exampleAtom } from "@/lib/inside/structures";
@@ -17,6 +18,7 @@ import { useT } from "../LocaleProvider";
 import Structure3D from "../Structure3D";
 import type { Chosen } from "./CircuitView";
 import { AmountField, OptionField, PinChoice, pinsOf, Slider } from "./fields";
+import { ShownNow } from "./screens";
 import { useNow, type Readings } from "./useLive";
 
 export type Edit = (make: (now: Circuit) => Circuit, tag?: string) => void;
@@ -30,6 +32,7 @@ interface Props {
   onDelete: (chosen: Chosen) => void;
   onCopy: (id: string) => void;
   onOwn: (id: string) => void;
+  onDemo: (kind: string, board: DemoBoard) => void;
 }
 
 /** A person picking a part from a list does not have to find it on the desk. */
@@ -67,7 +70,7 @@ function OneWire({ circuit, names, readings, onDelete, id }: Props & { id: strin
 
 const Fact = ({ name, value, bad }: { name: string; value: string; bad?: boolean }) => <div className={bad ? "is-bad" : undefined}><dt>{name}</dt><dd>{value}</dd></div>;
 
-function OnePart({ circuit, names, readings, edit, onJoin, onDelete, onCopy, onOwn, part }: Props & { part: CircuitPart }) {
+function OnePart({ circuit, names, readings, edit, onJoin, onDelete, onCopy, onOwn, onDemo, part }: Props & { part: CircuitPart }) {
   const { locale, t } = useT();
   const def = partDef(part.kind, circuit.own)!;
   const [mine, setMine] = useState("");
@@ -115,6 +118,12 @@ function OnePart({ circuit, names, readings, edit, onJoin, onDelete, onCopy, onO
         <button type="button" className="button button-primary" disabled={!other || other === from} onClick={() => { onJoin(from, other); setOther(""); }}>{t("circuit.chosen.join")}</button>
       </div>
 
+      {DEMOS.includes(part.kind) && (
+        <>
+          <h3>{t("circuit.demo.title")}</h3>
+          <div className="build-row">{(["uno", "pico"] as const).map((item) => <button key={item} type="button" className="button button-secondary" onClick={() => onDemo(part.kind, item)}>{t("circuit.demo.with", { board: t(`circuit.part.${item}`) })}</button>)}</div>
+        </>
+      )}
       <details className="circuit-more">
         <summary>{t("circuit.chosen.name")}</summary>
         <input className="input" aria-label={t("circuit.chosen.name")} value={part.name} maxLength={LIMITS.name} autoComplete="off" onChange={(event) => edit((now) => patch(now, part.id, (item) => ({ ...item, name: event.target.value })), `${part.id}:name`)} />
@@ -136,7 +145,7 @@ function OnePart({ circuit, names, readings, edit, onJoin, onDelete, onCopy, onO
   );
 }
 
-const READ: [key: string, unit: Unit][] = [["rpm", "rpm"], ["torque", "N·m"], ["angle", "°"], ["light", "%"], ["limit", "A"], ["gate", "V"], ["ohms", "Ω"]];
+const READ: [key: string, unit: Unit][] = [["rpm", "rpm"], ["torque", "N·m"], ["angle", "°"], ["light", "%"], ["limit", "A"], ["gate", "V"], ["ohms", "Ω"], ["flows", "A"], ["warm", "%"]];
 /** What pushes or turns by its own numbers has units of its own. */
 const moveReads = (def: PartDef): [key: string, unit: Unit][] => { const { unit } = def.values[0]; const turns = unit === "N·m"; return [["push", unit], ["needs", unit], ["way", turns ? "°" : "mm"]]; };
 /** In the order of what a person should know first. */
@@ -170,6 +179,7 @@ function LiveFacts({ part, def, readings }: { part: CircuitPart; def: PartDef; r
         {whole && <Fact name={t("circuit.chosen.heat")} value={amount(state.watts, "W")} />}
         {whole && <Fact name={state.temp > 60 ? t("circuit.hot") : t("circuit.chosen.temp")} value={`${nice(Math.round(state.temp), locale)} °C`} bad={state.temp > 60} />}
       </dl>
+      {state.show && state.show !== "same" && <ShownNow shown={state.show} />}
     </div>
   );
 }
@@ -187,7 +197,7 @@ function Inside({ def }: { def: PartDef }) {
     <div className="build-inside">
       <h3>{t("circuit.inside.title")}</h3>
       {def.inside.length > 1 && <div className="build-row">{def.inside.map((item) => <button key={item} type="button" className="button button-secondary" aria-pressed={item === symbol} onClick={() => { setSymbol(item); setAtom(null); }}>{nameOf(item)}</button>)}</div>}
-      <p>{t(`circuit.inside.${["Mn.ntc", "C.polyfuse", "Ni.warms"].includes(own) ? own : symbol}`)}</p>
+      <p>{t(`circuit.inside.${["Mn.ntc", "C.polyfuse", "C.oled", "Ni.warms"].includes(own) ? own : symbol}`)}</p>
       <Structure3D structure={structure} label={nameOf(symbol)} selected={at} onSelect={setAtom} />
       <ElementCard symbol={structure.atoms[at].el} structure={structure} atomIndex={at} heading="h3" />
     </div>

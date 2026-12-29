@@ -75,11 +75,26 @@ export interface Input {
   low: string | number;
   high: string | number;
   person: boolean;
+  /** It has more ways than these two, so that these change nothing says little. */
+  many?: boolean;
 }
+/** The keys that the code looks for, or the first there is. Trying all of them would take very long. */
+const keysIn = (graph: Graph, keys: string) => { const all = graph.parts.map(({ part }) => part.code ?? "").join("\n"); return [...all.matchAll(/(?:==|case)\s*['"]([0-9A-D*#])['"]/g)].map((found) => found[1]).find((key) => keys.includes(key)) ?? keys[0]; };
+/** What a trial does with a module: how it is at rest, and what is done to it. */
+const SENSES: Record<string, (graph: Graph) => Omit<Input, "part">[]> = {
+  sonar: () => [{ key: "cm", low: 200, high: 5, person: false }], dht: () => [{ key: "celsius", low: 10, high: 45, person: false, many: true }], wire1: () => [{ key: "celsius", low: 5, high: 80, person: false }],
+  bme280: () => [{ key: "celsius", low: 5, high: 60, person: false, many: true }], mpu6050: () => [{ key: "tiltX", low: 0, high: 80, person: false, many: true }], bh1750: () => [{ key: "light", low: 1, high: 10000, person: false }],
+  pir: () => [{ key: "moving", low: "no", high: "yes", person: false }], soil: () => [{ key: "wet", low: 5, high: 95, person: false }], gas: () => [{ key: "ppm", low: 0, high: 8000, person: false }], sound: () => [{ key: "loud", low: 40, high: 105, person: false }],
+  lineEye: () => [{ key: "sees", low: "white", high: "black", person: false }], touch: () => [{ key: "press", low: "no", high: "yes", person: true }], rfid: () => [{ key: "held", low: "none", high: "card", person: true, many: true }],
+  keypad: (graph) => [{ key: "press", low: "none", high: keysIn(graph, "123A456B789C*0#D"), person: true, many: true }], infrared: () => [{ key: "press", low: "none", high: "1", person: true, many: true }],
+  turner: () => [{ key: "place", low: 0, high: 5, person: false, many: true }], stick: () => [{ key: "x", low: 0, high: 100, person: false, many: true }],
+};
 export function inputsOf(graph: Graph): Input[] {
   return graph.parts.flatMap(({ part, def }): Input[] => {
     if (def.kind === "button" || def.kind === "switch") return [{ part: part.id, key: "closed", low: "no", high: "yes", person: true }];
     if (def.kind === "tilt") return [{ part: part.id, key: "tilted", low: "no", high: "yes", person: false }];
+    const senses = SENSES[def.kind];
+    if (senses) return senses(graph).map((item) => ({ part: part.id, ...item }));
     const ends: Record<string, [string, number, number]> = { ldr: ["light", 1, 10000], ntc: ["celsius", 0, 80], distance: ["cm", 80, 10], hall: ["field", 0, 60] };
     if (def.group === "own" && def.values.some((item) => item.key === "level")) return [{ part: part.id, key: "level", low: 0, high: 100, person: false }];
     const end = ends[def.kind];

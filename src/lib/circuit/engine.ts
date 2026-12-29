@@ -1,5 +1,6 @@
 import { partDef } from "./catalog";
 import type { Shown } from "./modules/device";
+import { isShifter } from "./modules/levels";
 import { isModule, type Near } from "./modules/links";
 import { findNets } from "./nets";
 import type { Circuit, CircuitPart } from "./types";
@@ -227,7 +228,7 @@ export interface PartState {
   broken: boolean;
   read: Readings;
   limits: Limit[];
-  show?: Shown;
+  show?: Shown | "same";
 }
 
 export class Unsettled extends Error {}
@@ -298,6 +299,12 @@ export class Sim {
     if (node === OPEN) return [];
     const on = (wire: number, but: Held) => this.held.flatMap((other) => (other === but ? [] : other.nodes.flatMap((at, k) => (at === wire && k < other.pins ? [{ held: other, pin: k }] : []))));
     return on(node, from).flatMap(({ held, pin: k }): Near[] => {
+      if (isShifter(held.run)) {
+        const { run } = held;
+        const other = run.shift.other(k);
+        const wire = other === null ? OPEN : held.nodes[other];
+        return [{ run, pin: k, ohms: 0 }, ...(wire < 0 ? [] : on(wire, held).map((end): Near => ({ run: end.held.run, pin: end.pin, ohms: end.held.part.kind === "resistor" ? end.held.part.values.ohms : 0, via: { shift: run.shift, pin: other! }, ...(end.held.part.kind === "resistor" ? { far: () => { const at = end.held.nodes[1 - end.pin]; return (at >= 0 ? this.volts[at] : 0) - from.view.v(ground); } } : {}) })))];
+      }
       if (held.part.kind !== "resistor") return [{ run: held.run, pin: k, ohms: 0 }];
       const [far, ohms] = [held.nodes[1 - k], held.part.values.ohms];
       const beyond = on(far, held);

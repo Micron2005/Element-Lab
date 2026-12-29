@@ -74,7 +74,8 @@ function showOf(part: CircuitPart, def: PartDef | undefined, state: PartState | 
     ...(read.red === undefined ? {} : { rgb: [read.red, read.green, read.blue].map((level) => round(Math.min(1, Math.sqrt(level)), 0.05)) as [number, number, number] }),
     spin: going && Math.abs(rpm) > 1 ? Math.sign(rpm) * Math.max(1, Math.min(8, Math.round(Math.log2(Math.abs(rpm)) - 4))) : 0,
     angle: round(def?.moves === "flips" ? read.way : read.angle ?? 90, 1), out: def?.far && read.way !== undefined ? round(def.moves === "voice" ? 0.5 + read.way / def.far : read.way / def.far, 0.04) : 0,
-    on: closed || read.pulled === 1 || read.sound === 1 || (part.kind === "relay" && read.pulled === 1), blown: read.blown === 1,
+    on: closed || read.pulled === 1 || read.sound === 1 || (def?.look === "module" && read.on === 1) || (part.kind === "relay" && read.pulled === 1), blown: read.blown === 1,
+    ...(state.show && state.show !== "same" ? { shown: state.show } : {}),
     text: part.kind === "bench" ? showAmount(read.volts ?? 0, "V", locale) : "",
   };
 }
@@ -305,7 +306,7 @@ function Moving({ circuit, names, readings, going, symbols, volts, chosen, onKey
       {circuit.parts.map((part) => {
         const state = now.parts[part.id];
         const show = showOf(part, partDef(part.kind, circuit.own), state, going, locale);
-        return <PartOnDesk key={part.id} circuit={circuit} part={part} name={names.get(part.id) ?? ""} show={show} shown={JSON.stringify(show)} broken={state?.broken ?? false} hot={state && state.temp > 60 ? showAmount(round(state.temp, 1), "°C", locale) : ""} symbols={symbols} chosen={part.id === partId}
+        return <PartOnDesk key={part.id} circuit={circuit} part={part} name={names.get(part.id) ?? ""} show={show} shown={JSON.stringify({ ...show, shown: undefined })} broken={state?.broken ?? false} hot={state && state.temp > 60 ? showAmount(round(state.temp, 1), "°C", locale) : ""} symbols={symbols} chosen={part.id === partId}
           words={t("circuit.view.part", { part: names.get(part.id) ?? "", state: t(state?.broken ? "circuit.view.broken" : "circuit.view.ok") }) + (show.text ? ` ${show.text}` : "")} onKey={onKey} onFocusPart={onFocusPart} />;
       })}
     </>
@@ -368,4 +369,4 @@ const PartOnDesk = memo(function PartOnDesk({ circuit, part, name, show, broken,
     </g>
     </>
   );
-}, (a, b) => a.part === b.part && a.shown === b.shown && a.name === b.name && a.broken === b.broken && a.hot === b.hot && a.symbols === b.symbols && a.chosen === b.chosen && a.words === b.words && a.circuit.own === b.circuit.own);
+}, (a, b) => a.part === b.part && a.shown === b.shown && a.show.shown === b.show.shown && a.name === b.name && a.broken === b.broken && a.hot === b.hot && a.symbols === b.symbols && a.chosen === b.chosen && a.words === b.words && a.circuit.own === b.circuit.own);

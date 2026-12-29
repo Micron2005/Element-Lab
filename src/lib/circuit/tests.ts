@@ -3,6 +3,7 @@ import { checkWiring } from "./check";
 import { chipOf, pinId } from "../code/boards";
 import { pinsOf, programOf } from "../code/brains";
 import { boards, codeDid, codeTrouble, usesOf, whyCode, type Board } from "./code";
+import { moduleTrouble } from "./modules/trouble";
 import { graphOf, inputsOf, reach, runsCode, supplies, type Graph } from "./graph";
 import { brokeText, limitAmount } from "./limits";
 import { between, combinations, everyWay, followRest, mattersAfter, runTrial, type Seen, type Trial } from "./trial";
@@ -19,6 +20,8 @@ export function acts(part: CircuitPart, seen: Seen): boolean {
   const { most, least } = seen;
   if (most.did !== undefined) return most.did > 0;
   // A flash of a few millionths of a second is there, but no one sees it.
+  // A screen of letters may have a light behind it that is on in any case.
+  if (most.lit !== undefined) return (most.text ?? most.lit) > 0;
   if (most.light !== undefined) return most.light > 0.05 && seen.felt > 2e-5;
   if (most.rpm !== undefined) return Math.max(most.rpm, -least.rpm) > Math.max(1, seen.twitch * 1.1);
   if (most.sound !== undefined) return most.sound > 0 && seen.felt > 2e-4;
@@ -132,7 +135,7 @@ export function pastLimits(circuit: Circuit, runs: Trial[], near = 1): Finding[]
 }
 
 /** Why something that should act does not, most likely reason first. */
-function whyNot(circuit: Circuit, graph: Graph, part: CircuitPart, runs: Trial[]): Finding {
+function whyNot(circuit: Circuit, graph: Graph, part: CircuitPart, runs: Trial[], modules: Finding[]): Finding {
   const def = partDef(part.kind, circuit.own)!;
   const ref = { part: part.id };
   const why = (key: string, vars: Msg["vars"] = {}, more: Partial<Finding> = {}): Finding => ({ id: `${key}:${more.part ?? part.id}`, level: "fail", part: part.id, text: c(`why.${key}`, { part: ref, ...vars }), ...more });
@@ -169,7 +172,7 @@ function whyNot(circuit: Circuit, graph: Graph, part: CircuitPart, runs: Trial[]
   for (const { part: chip, def: other } of graph.parts) {
     const all = runs.map((run) => run.parts.get(chip.id)?.most ?? {});
     const always = (key: string) => runs.every((run) => run.parts.get(chip.id)?.least[key] === 1);
-    if (other.group === "drive" || other.group === "sense" || (other.group === "own" && !other.moves) || other.kind === "timer") {
+    if (other.group === "drive" || other.group === "sense" || other.look === "module" || (other.group === "own" && !other.moves) || other.kind === "timer") {
       if (always("low")) return why("lowSupply", { chip: { part: chip.id } }, { part: chip.id });
       if (always("unarmed")) return why("unarmed", { chip: { part: chip.id } }, { part: chip.id });
       if (always("asleep")) return why("asleep", { chip: { part: chip.id } }, { part: chip.id });
@@ -182,6 +185,13 @@ function whyNot(circuit: Circuit, graph: Graph, part: CircuitPart, runs: Trial[]
   const asleep = graph.parts.find(({ part: item, def: other }) => other.group === "board" && runs.every((run) => run.parts.get(item.id)?.most.on === 0));
   if (asleep) return why("boardOff", { board: { part: asleep.part.id } }, { part: asleep.part.id });
 
+  if (def.look === "module") {
+    const known = modules.find((item) => item.part === part.id && item.level === "fail") ?? modules.find((item) => item.level === "fail");
+    if (known) return known;
+    const ended = runs.flatMap((run) => [...run.boards]).find(([, { use }]) => use.fault?.stopped || use.absent || use.strapped >= 0);
+    if (ended) return why("stopped", {}, { id: `code.stopped:${part.id}`, level: ended[1].use.absent ? "unknown" : "fail", where: "code", text: c("code.stopped", { part: ref }) });
+    return why(`idle.${part.kind}`, {}, { where: "code" });
+  }
   for (const { part: item, def: other } of graph.parts) {
     const spec = FETS[item.options.model];
     const gate = Math.max(...runs.map((run) => run.parts.get(item.id)?.most.gate ?? -Infinity));
@@ -308,8 +318,9 @@ function testWork(circuit: Circuit, end: number, patient: boolean): TestReport {
   const out = gaveOut(circuit, runs);
   const waiting = idle.length > 0 && filling && ![...past, ...out, ...wiring].some((item) => item.level === "fail");
   const powered = (part: CircuitPart) => runs.some((run) => run.parts.get(part.id)?.most.on);
-  const reasons = waiting ? [] : idle.map(({ part }) => (code.every((board) => powered(board.part)) && !runs.some((run) => run.breaks.some((item) => item.part === part.id)) && whyCode(graph, part, code, (spots, lacks) => wayToWork(circuit, part, spots, lacks, acts, end))) || whyNot(circuit, graph, part, runs));
-  const trouble = [...codeTrouble(graph, code, idle.length > 0), ...(reasons.some((item) => !item.id.startsWith("code.")) ? codeDid(graph, idle.map(({ part }) => part), code) : [])];
+  const modules = moduleTrouble(graph, code, (id) => { const all = runs.map((run) => run.parts.get(id)); return { most: { on: Math.max(0, ...all.map((one) => one?.most.on ?? 0)) }, volts: Math.max(0, ...all.map((one) => one?.most.supply ?? 0)), broke: runs.some((run) => run.breaks.some((item) => item.part === id)) }; });
+  const reasons = waiting ? [] : idle.map(({ part, def }) => (def.look !== "module" && code.every((board) => powered(board.part)) && !runs.some((run) => run.breaks.some((item) => item.part === part.id)) && whyCode(graph, part, code, (spots, lacks) => wayToWork(circuit, part, spots, lacks, acts, end))) || whyNot(circuit, graph, part, runs, modules));
+  const trouble = [...modules, ...codeTrouble(graph, code, idle.length > 0), ...(reasons.some((item) => !item.id.startsWith("code.")) ? codeDid(graph, idle.map(({ part }) => part), code) : [])];
   const good: Finding[] = list.filter((item) => !idle.includes(item) && !past.some((bad) => bad.part === item.part.id && bad.id.startsWith("broke"))).map(({ part }) => ({ id: `works:${part.id}`, level: "ok", part: part.id, text: c("work.acts", { part: { part: part.id } }) }));
 
   // A switch that changes nothing is a mistake even when everything runs.
@@ -318,13 +329,13 @@ function testWork(circuit: Circuit, end: number, patient: boolean): TestReport {
     const k = inputs.indexOf(input);
     // A sensor always changes a little. That is not what it is there for.
     const slight = input.person ? 0.02 : 0.15;
-    const same = (a: Trial, b: Trial) => list.every(({ part }) => acts(part, a.parts.get(part.id)!) === acts(part, b.parts.get(part.id)!) && Math.abs(a.parts.get(part.id)!.amps - b.parts.get(part.id)!.amps) < slight * (Math.abs(a.parts.get(part.id)!.amps) + 1e-4))
+    const same = (a: Trial, b: Trial) => list.every(({ part }) => acts(part, a.parts.get(part.id)!) === acts(part, b.parts.get(part.id)!) && a.parts.get(part.id)!.shown === b.parts.get(part.id)!.shown && Math.abs(a.parts.get(part.id)!.amps - b.parts.get(part.id)!.amps) < slight * (Math.abs(a.parts.get(part.id)!.amps) + 1e-4))
       // A program can answer in other ways too: a message, or a pin that is high for longer.
       && [...a.boards].every(([id, one]) => { const two = b.boards.get(id)!; return one.said === two.said && one.use.pins.every((pin, n) => Math.abs(pin.highFor - two.use.pins[n].highFor) < 0.05 && Math.abs(pin.changes - two.use.pins[n].changes) < 2 + pin.changes * 0.05); });
     // After a longer look, that one counts: the code may not have been ready for it before.
     const alone = () => { const from = longest.length ? longest : runs; const pairs = from.filter((run) => !run.set[k][1]).map((run) => [run, from.find((other) => other !== run && other.set.every(([one, on], n) => one === run.set[n][0] && on === (n === k ? true : run.set[n][1])))] as const); return pairs.some(([, b]) => b) && pairs.every(([a, b]) => !b || same(a, b)); };
     if (alone() && !whole && !longest.length) { runs = [...runs, ...rest().filter((run) => run.finished)]; whole = true; }
-    if (alone()
+    if (!input.many && alone()
       // A sensor may only count somewhere in the middle.
       && (input.person || (() => { const middle = trials(circuit, end, 1.5, undefined, { sets: between(circuit) }).filter((run) => run.finished); return middle.length > 0 && middle.every((a) => runs.some((b) => b.set.every(([one, on]) => !one.person || a.set.some(([other, now]) => other.part === one.part && now === on)) && same(a, b))); })())
       && !(input.person && mattersAfter(circuit, input, inputs.filter((other) => other.person && other !== input).slice(0, 4), list.map(({ part }) => part.id), end))) wiring.push({ id: `noEffect:${input.part}`, level: "warn", part: input.part, text: c("work.noEffect", { part: { part: input.part } }) });
@@ -334,12 +345,20 @@ function testWork(circuit: Circuit, end: number, patient: boolean): TestReport {
   const first = [...trouble.filter((item) => item.id.startsWith("code.absent")), ...wiring.filter((item) => /^(\w+Turned|noGround|coilSplit):/.test(item.id) || looseMinus(graph, item)), ...past.filter((item) => item.id.startsWith("broke") && !reasons.some((other) => other.part === item.part)),
     // A pin asked for more than it can give is why something further on gets too little.
     ...past.filter((item) => item.level === "fail" && item.id.endsWith(":pin") && reasons.length > 0 && reasons.every((other) => /^(tooLittle|tooHeavy|noVolts):/.test(other.id)))];
-  const all = [...first, ...reasons, ...out, ...past, ...trouble, ...(trouble.some((item) => item.id.startsWith("code.dips")) ? [] : weak(circuit, graph, runs)), ...wiring].map((item) => (code.length && !item.where && item.level !== "ok" ? { ...item, where: "wiring" as const } : item)).filter((item) => !seen.has(item.id) && seen.add(item.id));
+  const all = [...first, ...reasons, ...out, ...past, ...trouble, ...(trouble.some((item) => item.id.startsWith("code.dips")) ? [] : weak(circuit, graph, runs)), ...wiring].filter((item, _, whole) => !item.id.startsWith("code.fault.OSError") || !whole.some((other) => other.level === "fail" && !other.id.startsWith("code.fault") && /^(module|floating|loose|noMinus|noGround|noVolts|broke|idle)/.test(other.id))).map((item) => (code.length && !item.where && item.level !== "ok" ? { ...item, where: "wiring" as const } : item)).filter((item) => !seen.has(item.id) && seen.add(item.id));
+  // The free side of a level shifter whose other side is joined is such a place too.
+  const shifted = graph.parts.filter(({ part }) => /^levels/.test(part.kind)).flatMap(({ part, pins }) => pins.filter((pin) => /^[ab]\d$/.test(pin.id) && graph.netOf(part.id, pin.id) === undefined && graph.netOf(part.id, `${pin.id[0] === "a" ? "b" : "a"}${pin.id[1]}`) !== undefined).map((pin) => `${part.id}.${pin.id}`));
+  const goes = [...shifted, ...code.flatMap(({ part, uses }) => uses[0].pins.flatMap((_, n) => { const pin = pinId(part.kind, n); return graph.netOf(part.id, pin) === undefined && uses.some((use) => { const one = use.pins[n]; return one.output || one.readLine || one.analogLine || one.wroteHigh || one.pwmLine; }) ? [`${part.id}.${pin}`] : []; }))];
+  for (const item of all) if (/^(loose|floating|module\.busLoose):/.test(item.id) && item.part && goes.length) {
+    const own = graph.parts.find(({ part }) => part.id === item.part);
+    const role = own?.pins.find((pin) => pin.id === (item.pin ?? item.id.split(".").pop()))?.role;
+    if ((own?.def.look === "module" || own?.def.kind === "relayBoard") && role !== "plus" && role !== "minus") item.goes = goes;
+  }
   const findings = [...all.filter((item) => item.level === "fail"), ...all.filter((item) => item.level === "unknown"), ...unknownParts(graph), ...all.filter((item) => item.level === "warn"), ...all.filter((item) => item.level === "ok"), ...good];
   const heavy = runs.flatMap((run) => run.speeding)[0];
   const notes = [...(runs.length > 1 ? [c("note.tried", { count: runs.length })] : []), ...(heavy ? [c("note.speeding", { part: { part: heavy } })] : []), ...byHand(graph, code)];
   const broken = past.filter((item) => item.level === "fail");
-  if (code.length && patient && !idle.length && !findings.some((item) => item.level === "fail")) for (const input of inputs.filter((item) => item.person).slice(0, 3)) {
+  if (code.length && patient && !idle.length && !findings.some((item) => item.level === "fail")) for (const input of inputs.filter((item) => item.person && graph.parts.find(({ part }) => part.id === item.part)?.def.group !== "sense").slice(0, 3)) {
     // A press of a real button is several in a row, too fast to notice. Does the code mind?
     const clean = runs.find((run) => run.finished && run.set.every(([other, on]) => on === (other === input)));
     if (!clean || Date.now() > end) continue;
@@ -356,7 +375,7 @@ function testWork(circuit: Circuit, end: number, patient: boolean): TestReport {
   if (findings.some((item) => item.level === "fail")) return report("fail", known, findings, { notes });
   if (findings.some((item) => item.level === "unknown")) return report("unknown", c("work.partly"), findings, { notes });
   // The board has a light of its own, and messages are something to see as well.
-  const own = code.flatMap(({ part, pins, uses }): Finding[] => [...(pins[chipOf(part.kind).led].highFor > BLINK ? [{ id: `ownLight:${part.id}`, level: "ok" as const, part: part.id, text: c("code.ownLight", { board: { part: part.id } }) }] : []), ...(uses.some((use) => use.said) ? [{ id: `speaks:${part.id}`, level: "ok" as const, part: part.id, text: c("code.speaks", { board: { part: part.id } }) }] : [])]);
+  const own = code.flatMap(({ part, pins, uses }): Finding[] => [...(pins[chipOf(part.kind).led].highFor > BLINK ? [{ id: `ownLight:${part.id}`, level: "ok" as const, part: part.id, text: c("code.ownLight", { board: { part: part.id } }) }] : []), ...(uses.some((use) => use.said) ? [{ id: `speaks:${part.id}`, level: "ok" as const, part: part.id, text: c("code.speaks", { board: { part: part.id } }) }] : [])]).concat(graph.parts.filter(({ part }) => part.kind === "sd" && runs.some((run) => (run.parts.get(part.id)?.most.text ?? 0) > 0)).map(({ part }): Finding => ({ id: `wrote:${part.id}`, level: "ok", part: part.id, text: c("code.wrote", { part: { part: part.id } }) })));
   if (!list.length && own.length && own.length >= code.length) return report("pass", c("code.runs"), [...findings, ...own], { notes });
   if (!list.length) return report("unknown", c("work.nothingToSee"), findings, { notes, blame: "design" });
   return report("pass", c("work.pass", { count: list.length }), findings, { notes });

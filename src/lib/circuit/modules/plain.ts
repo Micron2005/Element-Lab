@@ -32,7 +32,7 @@ const KEYS = ["none", ..."123A456B789C*0#D"];
 const GAS: [number, number][] = [[0, 9.83], [100, 2.9], [200, 1.72], [500, 1.08], [1000, 0.79], [2000, 0.57], [5000, 0.37], [10000, 0.27]];
 
 export const PLAIN_MODULES: PartDef[] = [
-  { ...base, kind: "keypad", group: "switch", pins: () => [1, 2, 3, 4].map((n) => pin(`r${n}`, "both", `R${n}`)).concat([1, 2, 3, 4].map((n) => pin(`c${n}`, "both", `C${n}`, n === 4))), inside: ["C", "Cu"], options: [{ key: "press", values: KEYS, live: true, plain: true }],
+  { ...base, kind: "keypad", group: "switch", pins: () => [1, 2, 3, 4].map((n) => pin(`r${n}`, "end", `R${n}`)).concat([1, 2, 3, 4].map((n) => pin(`c${n}`, "end", `C${n}`, n === 4))), inside: ["C", "Cu"], options: [{ key: "press", values: KEYS, live: true, plain: true }],
     run: (part) => { const place = () => KEYS.indexOf(part.options.press) - 1; return { stamp: (s) => { const k = place(); if (k >= 0) join(s, k >> 2, 4 + (k & 3), true, 30); }, limits: (_, i) => Array.from({ length: 8 }, (_, k): Limit => ({ id: "amps", now: Math.abs(i[k]), max: 0.03, pin: k })), read: () => ({ closed: place() >= 0 ? 1 : 0 }) }; } },
   { ...base, kind: "stick", group: "switch", pins: fixed(gnd, vcc, pin("x", "out", "VRX"), pin("y", "out", "VRY"), pin("sw", "out", "SW", true)), inside: ["C"], values: [live("x", "%", 0, -100, 100), live("y", "%", 0, -100, 100)], options: [choice("press", "no", "yes")],
     run: (part) => ({
@@ -44,7 +44,7 @@ export const PLAIN_MODULES: PartDef[] = [
   { ...base, kind: "gas", pins: fixed(vcc, gnd, pin("out", "out", "AO")), inside: ["Sn", "O"], values: [live("ppm", "ppm", 0, 0, 10000)],
     // The sensor in line with 1 kΩ to minus, as on most of these boards. Its heater takes 150 mA. Until it is warm it reads too high.
     run: gives({ volts: (item, over, t) => { const ohms = 2000 * between(GAS, item.values.ppm) * (1 - 0.7 * Math.exp(-t / 20)); return (over * 1000) / (1000 + ohms); }, ohms: 900, amps: 0.15, least: 4.4, most: 5.5, next: (t) => t + 0.05, read: (_, t) => ({ warm: 100 * (1 - Math.exp(-t / 20)) }) }), sheet: { label: "MQ-2", url: "https://www.mouser.com/datasheet/2/321/605-00008-MQ-2-Datasheet-370464.pdf" } },
-  { ...base, kind: "sound", pins: fixed(vcc, gnd, pin("out", "out", "OUT")), inside: ["Al", "F"], values: [live("loud", "dB", 60, 30, 110), live("hz", "Hz", 200, 50, 2000)],
+  { ...base, kind: "sound", pins: fixed(vcc, gnd, pin("out", "out", "OUT")), inside: ["F"], values: [live("loud", "dB", 60, 30, 110), live("hz", "Hz", 200, 50, 2000)],
     // An electret microphone of -44 dB (6.3 mV for each pascal) and an amplifier of 125 times, resting at half the supply.
     run: gives({ volts: (part, over, t) => { const wave = 2e-5 * 10 ** (part.values.loud / 20) * Math.SQRT2 * 0.0063 * 125 * Math.sin(2 * Math.PI * part.values.hz * t); return over / 2 + Math.min(over / 2, Math.max(-over / 2, wave)); }, ohms: 100, amps: 0.0005, least: 2.4, most: 5.5, next: (t) => t + 2.5e-4 }), sheet: { label: "MAX4466", url: "https://www.analog.com/media/en/technical-documentation/data-sheets/max4465-max4469.pdf" } },
   { ...base, kind: "lineEye", pins: fixed(vcc, gnd, pin("out", "out", "OUT")), inside: ["Ga", "As"], options: [choice("sees", "white", "black", "nothing")],

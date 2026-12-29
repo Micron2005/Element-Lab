@@ -1,6 +1,7 @@
 import { ROOM_C, Sim, Unsettled, type Brain, type Break, type Peak } from "./engine";
 import { brainsFor, type Coded } from "../code/brains";
 import type { Use } from "../code/use";
+import type { Shown } from "./modules/device";
 import { graphOf, inputsOf, withInputs, type Input } from "./graph";
 import type { Circuit } from "./types";
 
@@ -21,6 +22,8 @@ export interface Seen {
   hotMax: number;
   /** At each pin, the current that lasted at least a fifth of a second, as heat counts it. */
   flow: number[];
+  /** What its screen or lights showed, in short, to tell one picture from another. */
+  shown: string;
 }
 export interface Trial {
   set: [Input, boolean][];
@@ -53,13 +56,15 @@ const WAKES_BY = 0.05;
 /** Light and warmth are there before the power comes on, and a program may look at them only once, in setup(). */
 const there = (input: Input) => input.key === "light" || input.key === "celsius";
 
+/** A few letters that differ for nearly any two pictures. */
+const brief = (show: Shown): string => { if (show.is === "files") return JSON.stringify(show.list.map((file) => [file.name, file.size])); if (show.is === "text") return show.rows.join("\n"); let sum = 7; for (const byte of show.data) sum = (Math.imul(sum, 31) + byte) | 0; return String(sum); };
 /** Runs a circuit from switched off, with these switches and sensors as set, and then lets go of them. */
 export function runTrial(circuit: Circuit, set: [Input, boolean][], seconds = 1.2, { budget = 60000, end = Infinity, enough, given, bounce = false }: { budget?: number; end?: number; /** What drives the boards instead of their programs. */ given?: ReadonlyMap<string, Brain>; /** Contacts jump a few times as they close, as real ones do. */ bounce?: boolean; /** Nothing more to wait for: it may stop here. */ enough?: (parts: Map<string, Seen>) => boolean } = {}): Trial {
   const brains: Map<string, Coded> = given ? new Map() : brainsFor(circuit);
   const later = brains.size > 0 && set.some(([input, on]) => on && !there(input));
   const sim = new Sim(withInputs(circuit, later ? set.map(([input, on]) => [input, on && there(input)]) : set), Math.max(0.02, seconds / 100), given ?? brains);
   let pressed = !later;
-  const parts = new Map<string, Seen>(sim.ids.map((id) => [id, { most: {}, least: {}, volts: [0, 0], amps: 0, felt: 0, twitch: 0, peaks: [], hot: ROOM_C, hotMax: Infinity, flow: [] }]));
+  const parts = new Map<string, Seen>(sim.ids.map((id) => [id, { most: {}, least: {}, volts: [0, 0], amps: 0, felt: 0, twitch: 0, peaks: [], hot: ROOM_C, hotMax: Infinity, flow: [], shown: "" }]));
   const last = new Map<string, number[][]>(sim.ids.map((id) => [id, []]));
   const drawn = new Map<string, number>();
   const caps = circuit.parts.filter((part) => part.kind === "cap").map((part) => part.id);
@@ -112,6 +117,7 @@ export function runTrial(circuit: Circuit, set: [Input, boolean][], seconds = 1.
       if (k % (SAMPLES / 4) === 0) for (const id of caps) filled.set(id, [...(filled.get(id) ?? []), sim.state(id)?.read.volts ?? 0]);
       if (k > SAMPLES / 2 && pressed && enough?.(parts)) break;
     }
+    for (const [id, one] of Object.entries(sim.glance())) if (one.show && one.show !== "same") parts.get(id)!.shown = brief(one.show);
     keep(sim, parts);
     for (const id of sim.ids) drawn.set(id, sim.average(id));
     // Letting go is when a coil kicks back.

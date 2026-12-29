@@ -130,7 +130,7 @@ export function codeTrouble(graph: Graph, all: Board[], idle: boolean): Finding[
       const at = { pin: ref(part, n) };
       const more = { pin: pinName(n) };
       // HIGH on a pin that is read turns on its pull-up. That is how it was done before INPUT_PULLUP.
-      if (pin.wroteHigh && !pin.output && !pin.readLine && !pin.analogLine && !loose(graph, part, n)) add("noPinMode", hard, { ...at, line: line(pin.wroteHigh) }, more);
+      if (pin.wroteHigh && !pin.output && !pin.readLine && !pin.analogLine && !loose(graph, part, n) && !around(n).some((node) => node.pin.role === "out" || /^(SDA|SCL)$/.test(node.pin.mark ?? ""))) add("noPinMode", hard, { ...at, line: line(pin.wroteHigh) }, more);
       if (pin.pwmLine && !chip.dims.has(n) && pin.pwmMost > 0 && pin.pwmLeast < 255) add("cannotDim", "warn", { ...at, line: line(pin.pwmLine) }, more);
       // Pins 9 and 10 have a timer that counts further, so there it is simply on.
       if (!python(part) && pin.pwmLine && (pin.pwmMost > 255 || pin.pwmLeast < 0) && chip.dims.has(n)) add(n === 9 || n === 10 ? "dimWide" : "dimRange", "warn", { ...at, line: line(pin.pwmLine), now: pin.pwmMost > 255 ? pin.pwmMost : pin.pwmLeast }, more);

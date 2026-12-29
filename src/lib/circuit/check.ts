@@ -54,6 +54,8 @@ export function polesOf(graph: Graph, without?: string | readonly string[], /** 
   return { high: new Set([...up].filter((net) => !down.has(net))), low: new Set([...down].filter((net) => !up.has(net))) };
 }
 
+/** Level shifters. Their boards have what they need to work. */
+const LEVELS = new Set(["levels", "levelsFast"]);
 /** A pin that pushes current out or pulls it in by itself. */
 const drives = ({ pin, mode }: Node) => pin.role === "out" || (pin.role === "both" && mode === "drive");
 
@@ -128,7 +130,7 @@ export function checkWiring(circuit: Circuit, graph: Graph = graphOf(circuit)): 
       if (![...back].some((net) => homes.has(net))) add(`noMinus:${part.id}`, "fail", "noMinus", { part: { part: part.id } }, { part: part.id, pin: minus.id });
     }
     // The big stepper driver is a box with capacitors of its own.
-    if (minus && def.look === "chip" && def.kind !== "stepBig") {
+    if (minus && def.look === "chip" && def.kind !== "stepBig" && !LEVELS.has(def.kind)) {
       const ground = graph.netOf(part.id, minus.id);
       for (const plus of pins.filter((pin) => pin.role === "plus")) {
         const net = graph.netOf(part.id, plus.id);
@@ -292,6 +294,11 @@ function holds(graph: Graph, net: number, self: { part: string }): boolean {
   // Another input of the same chip with a resistor inside holds it too, as RESET joined to SLEEP does.
   if (graph.nets[net].some((node) => node.part.id === self.part && node.pin.held && graph.nets[net].length > 1)) return true;
   if (graph.nets[net].some((node) => node.part.id !== self.part && (drives(node) || node.mode === "pull" || ["give", "minus", "plus", "set"].includes(node.pin.role)))) return true;
+  // The signal goes on through a level shifter. The slower kind has a resistor of its own on each side.
+  for (const { part, def, pin } of graph.nets[net]) if (LEVELS.has(def.kind) && part.id !== self.part && /^[ab]\d$/.test(pin.id)) {
+    const other = graph.netOf(part.id, `${pin.id[0] === "a" ? "b" : "a"}${pin.id[1]}`);
+    if (def.kind === "levels" || (other !== undefined && other !== net && holds(graph, other, { part: part.id }))) return true;
+  }
   const open = reach(graph, [net], { parts: (part, def) => part.id === self.part || CONTACTS.includes(def.kind) || TRANSISTORS.includes(def.kind) || def.group === "chip" || def.group === "drive" || def.group === "board" });
   // A resistor to its own source keeps a transistor off, wherever that source is.
   const source = graph.nets[net].some((node) => node.part.id === self.part && node.pin.id === "g") ? graph.netOf(self.part, "s") : undefined;

@@ -196,7 +196,7 @@ export function runDevice(spec: DeviceSpec): Module {
     next: (t) => (awake.on && device.next && (spec.slow || !outs.every((pin) => handled.has(pin))) ? device.next(t) : Infinity),
     heat: (view) => Math.max(0, (view.v(plus) - view.v(minus)) * (awake.on ? device.amps?.(now) ?? 0.001 : 0)),
     limits: (view, i): Limit[] => [...supply(view, plus, minus, spec.most), ...signals(view, [...new Set([...listens, ...outs])].map(at), minus, spec.stand ?? Math.max(0, view.v(plus) - view.v(minus)) + 0.6), ...(spec.limits?.(view, i, at) ?? [])],
-    read: () => ({ on: awake.on ? 1 : 0, ...(awake.on ? device.read?.(now) : {}) }),
+    read: () => ({ on: awake.on ? 1 : 0, supply: volts, ...(awake.on ? device.read?.(now) : {}) }),
     show: () => device.show?.(),
     change: device.change,
   };
