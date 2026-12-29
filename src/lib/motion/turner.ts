@@ -11,7 +11,7 @@ export const HEAT_OFF = 0.3;
 export const level = (used: number, off: number): Finding["level"] => (used * (1 - off) > 1 ? "fail" : used * (1 + off) > 1 ? "warn" : "ok");
 // Two digits say all that such a sum knows.
 const two = (n: number) => Number(n.toPrecision(2));
-export const time = (seconds: number): Msg => (seconds < 0.1 ? m("time.ms", { n: two(seconds * 1000) }) : seconds < 90 ? m("time.s", { n: two(seconds) }) : seconds < 5400 ? m("time.min", { n: two(seconds / 60) }) : m("time.h", { n: two(seconds / 3600) }));
+export const time = (seconds: number): Msg => (two(seconds) === 1 ? m("time.s1") : seconds < 0.1 && two(seconds * 1000) === 1 ? m("time.ms1") : seconds < 0.1 ? m("time.ms", { n: two(seconds * 1000) }) : seconds < 90 ? m("time.s", { n: two(seconds) }) : seconds < 5400 ? m("time.min", { n: two(seconds / 60) }) : m("time.h", { n: two(seconds / 3600) }));
 export const outside = 25;
 
 export interface Turning { amps: number; /** Volts it needs, against what it can get. */ volts: number; has: number; copper: number; /** Watts from the supply. */ takes: number }

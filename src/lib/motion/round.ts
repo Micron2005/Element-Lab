@@ -90,7 +90,7 @@ export function problemOfRound(d: RoundDesign): string | null {
   if (!outsideOf(d) && d.iron / 2 - d.gap - d.thick < d.iron * 0.06) return "motion.cannot.rotor";
   if (d.poles % 2 || (d.drive === "brushless" && d.slots % 3)) return "motion.cannot.count";
   if (d.drive === "brushless" && windFactor(d.slots, d.poles).factor < 0.45) return "motion.cannot.match";
-  if (d.drive === "brushed" && (d.slots < 3 || d.slots % d.poles === 0 && d.slots / d.poles < 2)) return "motion.cannot.brushSlots";
+  if (d.drive === "brushed" && (d.slots < 3 || d.slots <= d.poles)) return "motion.cannot.brushSlots";
   if (slotDeep(d) < 0.08 * d.tooth || slotDeep(d) <= 0) return "motion.cannot.yoke";
   const slot = slotOf(d);
   if (slot.narrow < 0.03 * d.tooth || slot.wide <= 0) return "motion.cannot.tooth";

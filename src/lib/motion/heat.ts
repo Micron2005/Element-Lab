@@ -43,5 +43,7 @@ export function warmBoth(coil: Store, body: Store, watts: (coil: number, body: n
   else { if (seconds < 1 || time < 1) second = c; if (time < 60) minute = c; }
   return { at: c, body: b, until, second, minute };
 }
+/** Long enough for any motor here to settle: what is still cool enough by then stays so. */
+export const FOR_GOOD = 3600 * 24;
 /** Copper's resistance at a temperature, as a share of that at 20 °C. */
 export const hotter = (celsius: number) => 1 + 0.00393 * (celsius - 20);

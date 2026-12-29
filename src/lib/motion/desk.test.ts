@@ -154,7 +154,7 @@ describe("words", () => {
     for (const key of Object.keys(JOB_LIMITS)) has(`motion.job.${key}`);
     for (const { id } of EXAMPLES) { has(`motion.example.${id}`); has(`motion.example.${id}.copy`); }
     for (const { id } of REAL) has(`motion.real.${id}`);
-    for (const id of ["sides", "steel", "grade", "cooler", "gap", "thick", "moreTurns", "fewerTurns", "tall", "strands", "copper", "layers", "fewLayers", "track", "size", "volts", "limit", "limitTo", "gear", "fan", "metal", "bestAt", "bore", "cylinders", "breathing.simple", "breathing.good", "breathing.tuned", "valves", "boost", "squeeze", "stroke", "wall", "rod", "rodOf", "water", "together"]) has(`motion.better.${id}`);
+    for (const id of ["sides", "steel", "grade", "cooler", "gap", "thick", "wind", "windStrands", "tall", "strands", "copper", "layers", "fewLayers", "track", "size", "volts", "limit", "limitTo", "gear", "fan", "metal", "bestAt", "bore", "cylinders", "breathing.simple", "breathing.good", "breathing.tuned", "valves", "boost", "squeeze", "stroke", "wall", "rod", "rodOf", "water", "together"]) has(`motion.better.${id}`);
     for (const id of ["limit", "volts", "start", "heat", "magnets", "flies", "wall", "rod", "piston", "knock", "cold", "cool", "force", "slow"]) has(`motion.why.${id}`);
     expect([...missing]).toEqual([]);
     expect(Object.keys(motionEs)).toEqual(Object.keys(motionEn));

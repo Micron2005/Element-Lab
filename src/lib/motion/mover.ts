@@ -1,4 +1,4 @@
-import type { Warmth } from "./heat";
+import { FOR_GOOD, type Warmth } from "./heat";
 import { armOf } from "./job";
 import { a, cannot, HEAT_OFF, heatUsed, level, m, meant, outside, row, sumUp, time } from "./turner";
 import type { Design, Finding, Msg, Report, Test } from "./types";
@@ -52,14 +52,15 @@ export function tryMover(mover: Mover, { job }: Pick<Design, "job">, test: Test)
   const { electric, heat } = mover;
 
   if (test === "jam") {
-    const stuck = mover.force(far);
+    const stuck = Math.max(0, mover.force(far));
     const numbers = [row("stuck", stuck, unit), ...(electric ? [row("amps", electric.amps, "A"), row("takes", electric.takes, "W")] : [])];
     if (mover.jam === "unknown") return { ...base, need: null, numbers, findings: [], verdict: "unknown", headline: m("head.jamUnknown") };
     if (mover.jam === "holds" || !heat) return { ...base, need: null, numbers, findings: [{ id: "stalls", level: "ok", text: m("find.stopsSafe") }], verdict: "pass", headline: m("head.stopsSafe") };
-    const warm = heat.run(1, 0, 3600);
+    const warm = heat.run(1, 0, FOR_GOOD);
     const used = heatUsed(warm.at, heat.stands, heat.loss(1, 0), heat.room);
     const burns = warm.until !== null;
     const findings: Finding[] = [{ id: "heat", level: level(used, heatOff), used, text: burns ? m("find.jamBurns", { time: time(warm.until!), most: a(heat.stands, "°C") }) : m("find.jamHolds", { at: a(warm.at, "°C"), most: a(heat.stands, "°C") }) }];
+    if (stuck <= 0) findings.push({ id: "force", level: "warn", text: m("find.noPull") });
     if (burns && mover.safe) findings.push({ id: "limit", level: "warn", text: m("find.jamLimit", { n: a(mover.safe, "A") }) });
     return { ...base, need: null, findings, numbers: [...numbers, ...(burns ? [] : [row("hour", warm.at, "°C")])], verdict: findings[0].level === "fail" ? "fail" : findings[0].level === "warn" ? "warn" : "pass", headline: burns ? m("head.jamBurns", { time: time(warm.until!) }) : m("head.jamHolds") };
   }

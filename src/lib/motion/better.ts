@@ -1,7 +1,7 @@
 import { tryBought } from "./bought";
 import { sizeOf } from "./engine";
 import { ENGINE, ENGINE_LIMITS, MOTOR, MOTOR_LIMITS, PULL_LIMITS, ROUND_LIMITS, STEP_LIMITS, SWING_LIMITS } from "./doc";
-import { boughtIdeas, pullIdeas, roundIdeas, stepIdeas, swingIdeas, type Idea } from "./ideas";
+import { boughtIdeas, pullIdeas, roundIdeas, stepIdeas, swingIdeas, wind, type Idea } from "./ideas";
 import { needOf } from "./job";
 import { factsOf, fitTracks, phaseVolts, problemOf, running, safeAmps } from "./motor";
 import { geared, neat, suggestBought, suggestPull, suggestRound, suggestStep, suggestSwing, worst } from "./size";
@@ -145,7 +145,7 @@ function motorIdeas(design: Design): Idea[] {
   if (motor.gap > 0.25) add("gap", m("gap", { n: a(neat(Math.max(0.2, motor.gap * 0.6)), "mm") }), { gap: neat(Math.max(0.2, motor.gap * 0.6)) });
   add("thick", m("thick", { n: a(neat(motor.thick * 1.5), "mm") }), { thick: neat(motor.thick * 1.5) });
   if (motor.coils === "wire") {
-    for (const by of [1.5, 0.67, 0.4]) { const next = wound(motor, motor.turns * by); if (next.turns !== motor.turns) add(`turns${by}`, m(by > 1 ? "moreTurns" : "fewerTurns", { n: next.turns, wire: a(next.wire, "mm") }), next); }
+    for (const by of [1.5, 0.67, 0.4]) { const next = wound(motor, motor.turns * by); if (next.turns !== motor.turns) add(`turns${by}`, wind(motor, { turns: next.turns, wire: next.wire }), next); }
     add("tall", m("tall", { n: a(neat(motor.tall * 1.5), "mm") }), { tall: neat(motor.tall * 1.5), wire: neat(motor.wire * 1.22) });
   } else {
     const copper = [35, 70, 105, 140].find((n) => n > motor.copper + 1);
@@ -228,7 +228,8 @@ export function* better(design: Design, test: Test): Generator<null, Change[], v
     const now = rate(idea.design, report);
     const passes = report.verdict === "pass";
     const close = report.verdict === "warn" && first.verdict === "fail";
-    if (failing ? now < was - 0.03 : report.verdict === "pass" && now < was * 0.93) if (keeps(idea.design)) found.push({ ...idea, before: failing ? worst(first) : was, after: failing ? worst(report) : now, passes: failing ? passes : true, close: failing && close, rate: now });
+    // Mending a small fault is no help when the worst one gets worse.
+    if (failing ? now < was - 0.03 && (passes || close || worst(report) <= worst(first) * 1.001) : report.verdict === "pass" && now < was * 0.93) if (keeps(idea.design)) found.push({ ...idea, before: failing ? worst(first) : was, after: failing ? worst(report) : now, passes: failing ? passes : true, close: failing && close, rate: now });
     yield null;
   }
   found.sort((x, y) => x.rate - y.rate);

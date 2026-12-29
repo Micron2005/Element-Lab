@@ -1,3 +1,4 @@
+import { FOR_GOOD } from "./heat";
 import { coilStands, factsOf, finest, GRADES, magnetAt, type MotorFacts, mostTorque, outside, phaseVolts, running, safeAmps, topSpeed, warm } from "./motor";
 import { a, m, row, type Turner, tryTurner } from "./turner";
 import type { Design, Finding, MotorDesign, Report, Test } from "./types";
@@ -34,7 +35,7 @@ export function flatTurner(motor: MotorDesign): Turner {
     warm: (torque, omega, seconds) => { const now = warm(motor, facts, torque, omega, seconds); return { ...now, body: now.at }; },
     jam: () => {
       const amps = (ohms: number) => (motor.limit > 0 ? Math.min(motor.limit, phaseVolts(motor) / ohms) : phaseVolts(motor) / ohms);
-      const heat = warm(motor, facts, 0, 0, 3600, amps);
+      const heat = warm(motor, facts, 0, 0, FOR_GOOD, amps);
       const first = amps(facts.ohms);
       const hot = facts.ohms * (1 + 0.00393 * (coilStands(motor) - 20));
       return { amps: first, torque: 1.5 * facts.ke * first, takes: 1.5 * first ** 2 * facts.ohms, hot: 1.5 * amps(hot) ** 2 * hot, warm: { ...heat, body: heat.at }, safe: safeAmps(motor) };

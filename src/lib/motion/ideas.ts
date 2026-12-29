@@ -11,6 +11,8 @@ import type { Design, Job, Msg } from "./types";
 export interface Idea { id: string; text: Msg; design: Design }
 const m = (key: string, vars?: Msg["vars"]): Msg => ({ key: `motion.better.${key}`, vars });
 const a = (n: number, u: string) => ({ n, u });
+/** Another winding, told by what it is and what it was: with more strands, more turns are not always of thinner wire. */
+export const wind = (was: { turns: number; wire: number; strands?: number }, next: { turns: number; wire: number; strands?: number }): Msg => m((next.strands ?? 1) > 1 ? "windStrands" : "wind", { n: next.turns, wire: a(next.wire, "mm"), was: was.turns, strands: next.strands ?? 1 });
 const COOLER = { still: "fan", open: "fan", fan: "metal" } as const;
 
 /** Makes a list of changes to one part of a design, with its job. */
@@ -26,7 +28,7 @@ export function roundIdeas(design: Design): Idea[] {
   if (d.grade !== "N52") add("grade", m("grade"), { grade: "N52" });
   if (d.grade !== "SmCo") add("cooler", m("cooler"), { grade: "SmCo" });
   if (d.grade !== "SmCo" && d.grade !== "N42SH") add("sh", m("sh"), { grade: "N42SH" });
-  for (const by of [1.5, 0.67, 0.4]) { const next = woundRound(d, d.turns * by); if (next.turns !== d.turns) add(`turns${by}`, m(by > 1 ? "moreTurns" : "fewerTurns", { n: next.turns, wire: a(next.wire, "mm") }), next); }
+  for (const by of [1.5, 0.67, 0.4]) { const next = woundRound(d, d.turns * by); if (next.turns !== d.turns) add(`turns${by}`, wind(d, next), next); }
   const { fill } = slotOf(d);
   if (fill < 0.6) { const wire = neat(d.wire * Math.sqrt(0.7 / fill)); add("fill", m("fill", { n: a(wire, "mm") }), { wire }); }
   if (d.gap > 0.25) { const gap = neat(Math.max(0.2, d.gap * 0.6)); add("gap", m("gap", { n: a(gap, "mm") }), { gap }); }
@@ -61,7 +63,7 @@ export function pullIdeas(design: Design): Idea[] {
   const fits = (id: string, text: Msg, next: PullDesign) => { if (!problemOfPull(next)) add(id, text, next); };
   const facts = pullFacts(d);
   const watts = facts.problem ? 5 : d.volts ** 2 / facts.ohms;
-  for (const by of [4, 2, 0.5, 0.25]) { const next = woundPull(d, watts * by); fits(`turns${by}`, m(by > 1 ? "fewerTurns" : "moreTurns", { n: next.turns, wire: a(next.wire, "mm") }), next); }
+  for (const by of [4, 2, 0.5, 0.25]) { const next = woundPull(d, watts * by); if (next.turns !== d.turns) fits(`turns${by}`, wind(d, next), next); }
   if (d.works === "plunger") {
     fits("face", m(d.face === "flat" ? "cone" : "flat"), { ...d, face: d.face === "flat" ? "cone" : "flat" });
     if (d.spring > 0) fits("spring", m("spring", { n: a(neat(d.spring * 0.5), "N") }), { ...d, spring: neat(d.spring * 0.5) });
@@ -87,7 +89,7 @@ export function swingIdeas(design: Design): Idea[] {
   const { out, add } = list(design, "swing");
   const keep = (id: string, text: Msg, patch: Partial<SwingDesign>) => { if (!swingFacts({ ...d, ...patch }).problem) add(id, text, patch); };
   if (d.grade !== "N52") keep("grade", m("grade"), { grade: "N52" });
-  for (const by of [1.5, 0.67, 0.4]) { const turns = Math.max(2, Math.round(d.turns * by)); const wire = Number((d.wire * Math.sqrt(d.turns / turns)).toPrecision(3)); keep(`turns${by}`, m(by > 1 ? "moreTurns" : "fewerTurns", { n: turns, wire: a(wire, "mm") }), { turns, wire }); }
+  for (const by of [1.5, 0.67, 0.4]) { const turns = Math.max(2, Math.round(d.turns * by)); const wire = Number((d.wire * Math.sqrt(d.turns / turns)).toPrecision(3)); keep(`turns${by}`, wind(d, { turns, wire }), { turns, wire }); }
   const twice = d.turns * 2;
   keep("copper", m("moreCopper", { n: twice, wide: a(neat(swingWide({ ...d, turns: twice })), "mm") }), { turns: twice });
   keep("magnet", m("longMagnet", { n: a(neat(d.thick * 1.4), "mm") }), { thick: neat(d.thick * 1.4), hole: neat(d.hole * 1.2) });

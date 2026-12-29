@@ -3,9 +3,9 @@ import { gearKeeps, needOf, armOf } from "../motion/job";
 import type { CoilSpec } from "../board/coil";
 import { factsOf, coilStands, phaseVolts, turnsOnLayer } from "../motion/motor";
 import { roundFacts } from "../motion/round";
-import { stepSheet, type StepSheet } from "../motion/step";
+import { WARM, stepSheet, type StepSheet } from "../motion/step";
 import { pullFacts, swingFacts } from "../motion/pull";
-import { inner, itemOf, spinSheet, stepInner } from "../motion/bought";
+import { inner, itemOf, spinSheet, stepHenry, stepInner } from "../motion/bought";
 import { LIBRARY } from "../motion/library";
 import { type Store, warmBoth } from "../motion/heat";
 import type { Design } from "../motion/types";
@@ -139,7 +139,7 @@ function bought(design: Design): ReturnType<typeof convert> {
     case "step": {
       const watts = 2 * n.amps ** 2 * n.ohms;
       const kg = (n.grams || 200) / 1000;
-      return steps({ holdNm: n.holdNm, ohms: n.ohms, henry: n.mH > 0 ? n.mH / 1000 : n.ohms * 0.0017, amps: n.amps, volts: supply, steps: 360 / n.stepDeg / n.gear, gear: n.gear, stands: 130, off: 0.1, coil: { heat: kg * 0.12 * 385, loses: watts / 15 }, body: { heat: kg * 0.8 * 460, loses: watts / 65 }, inertia: stepInner(n) * n.gear ** 2 }, design);
+      return steps({ holdNm: n.holdNm, ohms: n.ohms, henry: stepHenry(n), amps: n.amps, volts: supply, steps: 360 / n.stepDeg / n.gear, gear: n.gear, stands: 130, off: 0.1, coil: { heat: kg * 0.12 * 385, loses: (WARM * watts) / 15 }, body: { heat: kg * 0.8 * 460, loses: (WARM * watts) / 65 }, inertia: stepInner(n) * n.gear ** 2 }, design);
     }
     case "servo": return { behaviour: "servo", n: { maxVolts: n.volts, stallNm: n.stallNm, sec60: n.sec60, stallAmps: n.stallAmps || 0.8, idleAmps: n.idleAmps || 0.1, far: n.angle, load: armOf(job).weight + armOf(job).rub, perWatt: 85 / ((n.stallAmps || 0.8) * n.volts * 0.3), seconds: 60, hot: 110 } };
     case "screw": {

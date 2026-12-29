@@ -1,6 +1,6 @@
-import { hotter, OUTSIDE, type Store, warmBoth } from "./heat";
+import { FOR_GOOD, hotter, OUTSIDE, type Store, warmBoth } from "./heat";
 import { type Mover, tryMover } from "./mover";
-import { stepSheet, type StepSheet, stepTurner } from "./step";
+import { WARM, stepSheet, type StepSheet, stepTurner } from "./step";
 import { a, cannot, level, m, row, sumUp, TURN, type Turner, tryTurner } from "./turner";
 import { needOf } from "./job";
 import { LIBRARY, type LibraryItem } from "./library";
@@ -19,7 +19,7 @@ export const FAMILIES = {
   vibration: { acts: "shake", needs: { volts: [0.3, 60, 3], rpm: [100, 60000, 11000], amps: [0.001, 10, 0.08], shake: [0.01, 100, 1], startV: [0.1, 60, 0, 0], grams: [0.05, 5000, 1, 0] } },
   brushless: { acts: "turn", needs: { kv: [1, 50000, 1000], ohms: [0.0005, 100, 0.1], idleAmps: [0.001, 100, 0, 0], volts: [0.5, 400, 12], maxAmps: [0.01, 2000, 20], contAmps: [0.01, 2000, 0, 0], grams: [0.5, 200000, 100, 0] } },
   car: { acts: "turn", needs: { kw: [0.1, 2000, 100], peakNm: [0.5, 20000, 250], maxRpm: [500, 100000, 12000], contKw: [0.1, 2000, 0, 0], grams: [1000, 2e6, 60000, 0] } },
-  step: { acts: "turn", needs: { stepDeg: [0.01, 30, 1.8], gear: [1, 1000, 1], amps: [0.01, 50, 1.5], ohms: [0.01, 1000, 2], mH: [0.01, 5000, 0, 0], holdNm: [0.0001, 1000, 0.4], volts: [1, 400, 24], grams: [1, 200000, 300, 0] } },
+  step: { acts: "turn", needs: { stepDeg: [0.01, 30, 1.8], gear: [1, 1000, 1], amps: [0.01, 50, 1.5], ohms: [0.01, 1000, 2], mH: [0.01, 5000, 0, 0], idleRpm: [0.01, 100000, 0, 0], holdNm: [0.0001, 1000, 0.4], volts: [1, 400, 24], grams: [1, 200000, 300, 0] } },
   servo: { acts: "swing", needs: { volts: [1, 60, 5], stallNm: [0.001, 2000, 0.2], sec60: [0.01, 10, 0.12], stallAmps: [0.02, 200, 0.8, 0], idleAmps: [0.001, 50, 0.1, 0], angle: [10, 3600, 180], grams: [0.5, 50000, 10, 0] } },
   screw: { acts: "push", needs: { volts: [1, 400, 12], far: [0.5, 5000, 100], pushN: [0.1, 1e6, 100], locksN: [0.01, 1e6, 0, 0], speedIdle: [0.01, 2000, 20], speedLoad: [0.01, 2000, 10, 0], ampsLoad: [0.005, 200, 1, 0], ampsIdle: [0.001, 200, 0.2, 0], duty: [1, 100, 25, 0], grams: [1, 1e6, 100, 0] } },
   solenoid: { acts: "push", needs: { volts: [0.5, 400, 12], ohms: [0.01, 20000, 12], far: [0.1, 200, 10], farN: [0.001, 50000, 2], midN: [0.001, 50000, 0, 0], nearN: [0.001, 100000, 0, 0], duty: [1, 100, 100], locksN: [0.01, 50000, 0, 0], grams: [0.5, 100000, 50, 0] } },
@@ -110,6 +110,18 @@ export function spinSheet(n: Record<string, number>): SpinSheet {
 /** Roughly what turns inside a motor of this weight, kg m²: a third of it, a third as wide as the body. No sheet here gives it. */
 export const inner = (grams: number) => { const kg = (grams || 100) / 1000; const across = ((4 * kg) / 5000 / Math.PI / 1.4) ** (1 / 3); return (0.33 * kg * (across * 0.33) ** 2) / 2; };
 /** With gears, only about a third of the weight is the motor itself. */
+/** Inductance of a stepper's coil: from its sheet, or what fits the fastest it turns, or as such coils usually are. */
+export function stepHenry(n: Record<string, number>): number {
+  if (n.mH > 0) return n.mH / 1000;
+  if (!(n.idleRpm > 0)) return n.ohms * 0.0017;
+  let [low, high] = [1e-7 * n.ohms, 10 * n.ohms];
+  for (let k = 0; k < 40; k += 1) {
+    const mid = Math.sqrt(low * high);
+    const { top } = stepTurner({ holdNm: n.holdNm, ohms: n.ohms, henry: mid, amps: n.amps, volts: n.volts, steps: 360 / n.stepDeg / n.gear, gear: n.gear, stands: 130, coil: { heat: 1, loses: 1 }, body: { heat: 1, loses: 1 }, inertia: 0, off: 0 }, []);
+    if (top > n.idleRpm) low = mid; else high = mid;
+  }
+  return Math.sqrt(low * high);
+}
 export const stepInner = (n: Record<string, number>) => inner((n.grams || 200) / (n.gear > 1 ? 3 : 1));
 function spinTurner(sheet: SpinSheet, supply: number, limit: number, teeth: number, notes: Turner["notes"], size: Turner["size"], inertia: number): Turner {
   const { ohms, e, rub, keeps, stands, coil, body } = sheet;
@@ -131,7 +143,7 @@ function spinTurner(sheet: SpinSheet, supply: number, limit: number, teeth: numb
     jam: () => {
       const first = stall(ohms);
       const hot = ohms * hotter(stands);
-      return { amps: first, torque: Math.max(0, first * e - rub) * keeps, takes: first ** 2 * ohms, hot: stall(hot) ** 2 * hot, warm: warmBoth(coil, body, (now) => { const r = ohms * hotter(now); return [stall(r) ** 2 * r, 0]; }, 3600, stands), safe: Number((always * 0.84).toPrecision(2)) };
+      return { amps: first, torque: Math.max(0, first * e - rub) * keeps, takes: first ** 2 * ohms, hot: stall(hot) ** 2 * hot, warm: warmBoth(coil, body, (now) => { const r = ohms * hotter(now); return [stall(r) ** 2 * r, 0]; }, FOR_GOOD, stands), safe: Number((always * 0.84).toPrecision(2)) };
     },
     flies: Infinity, inertia, magnets: null, teeth: teeth > 0 ? teeth : undefined, extra: supply > sheet.volts * 1.5 ? [{ id: "over", level: "warn", text: m("find.over", { n: a(sheet.volts, "V") }) }] : [], notes: [...notes, ...(sheet.heat === "guess" ? [m("note.guessHeat")] : sheet.heat === "none" ? [m("note.noHeat")] : [])], size, knows: { heat: sheet.heat !== "none" },
   };
@@ -155,8 +167,8 @@ export function boughtTurner({ family, n, supply, limit }: BoughtDesign): Turner
     const amps = limit > 0 ? Math.min(limit, n.amps * 1.5) : n.amps;
     const watts = 2 * n.amps ** 2 * n.ohms;
     const guess = stepSheet({ frame: 42, long: 40, steps: 200, ohms: n.ohms, amps, volts: supply, cooling: "open" });
-    const sheet: StepSheet = { ...guess, holdNm: n.holdNm * Math.min(1.15, amps / n.amps), henry: n.mH > 0 ? n.mH / 1000 : guess.henry, steps: 360 / n.stepDeg / n.gear, gear: n.gear, coil: { heat: kg * 0.12 * 385, loses: watts / 15 }, body: { heat: kg * 0.8 * 460, loses: watts / 65 }, inertia: stepInner(n) * n.gear ** 2, off: 0.2 };
-    return stepTurner(sheet, n.mH > 0 ? notes : [...notes, m("note.guessCoil")], weight, supply < amps * n.ohms ? "motion.cannot.stepVolts" : null);
+    const sheet: StepSheet = { ...guess, holdNm: n.holdNm * Math.min(1.15, amps / n.amps), henry: stepHenry(n), steps: 360 / n.stepDeg / n.gear, gear: n.gear, coil: { heat: kg * 0.12 * 385, loses: (WARM * watts) / 15 }, body: { heat: kg * 0.8 * 460, loses: (WARM * watts) / 65 }, inertia: stepInner(n) * n.gear ** 2, off: 0.2 };
+    return stepTurner(sheet, n.mH > 0 || n.idleRpm > 0 ? notes : [...notes, m("note.guessCoil")], weight, supply < amps * n.ohms ? "motion.cannot.stepVolts" : null);
   }
   return null;
 }

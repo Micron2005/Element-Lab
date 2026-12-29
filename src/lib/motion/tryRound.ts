@@ -1,4 +1,4 @@
-import { hotter, OUTSIDE as OUT, warmBoth, type Warmth } from "./heat";
+import { FOR_GOOD, hotter, OUTSIDE as OUT, warmBoth, type Warmth } from "./heat";
 import { GRADES } from "./motor";
 import { type RoundDesign, type RoundFacts, roundFacts, kvOf } from "./round";
 import { a, m, row, type Turner, TURN, tryTurner } from "./turner";
@@ -60,7 +60,7 @@ export function roundTurner(d: RoundDesign): Turner {
       const step = 10 ** (Math.floor(Math.log10(safe)) - 1);
       return {
         amps: first, torque: phases * facts.e * facts.full(first) * first, takes: phases * first ** 2 * facts.r + (facts.m === 1 ? facts.drop * first : 0), hot: phases * amps(hot) ** 2 * hot,
-        warm: warmBoth(coil, body, (now) => { const ohms = facts.r * hotter(now); return [phases * amps(ohms) ** 2 * ohms, 0]; }, 3600, STANDS), safe: Number((Math.floor(safe / step) * step).toPrecision(2)),
+        warm: warmBoth(coil, body, (now) => { const ohms = facts.r * hotter(now); return [phases * amps(ohms) ** 2 * ohms, 0]; }, FOR_GOOD, STANDS), safe: Number((Math.floor(safe / step) * step).toPrecision(2)),
       };
     },
     flies: facts.flies, inertia: facts.inertia, magnets: { hot: grade.hot, at: (warmth) => (d.drive === "brushed" ? OUT + 0.4 * (warmth.body - OUT) : OUT + 0.7 * (warmth.body - OUT)) },

@@ -1,4 +1,4 @@
-import { hotter, OUTSIDE, warmBoth } from "./heat";
+import { FOR_GOOD, hotter, OUTSIDE, warmBoth } from "./heat";
 import { COOLING } from "./motor";
 import { a, m, row, TURN, type Turner, tryTurner } from "./turner";
 import type { Design, Report, Test } from "./types";
@@ -17,6 +17,8 @@ export interface StepDesign {
 }
 export interface StepSheet { holdNm: number; ohms: number; henry: number; amps: number; volts: number; steps: number; stands: number; coil: { heat: number; loses: number }; body: { heat: number; loses: number }; gear: number; inertia: number; off: number }
 
+/** Makers rate a stepper by how warm it really gets, some 80 degrees above the room, and warm copper takes more than its cold ohms say. */
+export const WARM = hotter(105);
 /** Newton metres for each root of a watt. Fitted to what makers publish, see the plan: force grows with size, whatever the wire. */
 export const STRENGTH = { from: -16.433, frame: 2.762, long: 1.024 };
 export const stepStrength = (frame: number, long: number) => Math.exp(STRENGTH.from + STRENGTH.frame * Math.log(frame) + STRENGTH.long * Math.log(long));
@@ -34,7 +36,7 @@ export function stepSheet(d: StepDesign): StepSheet {
   const kg = stepKg(d);
   return {
     holdNm: stepStrength(d.frame, d.long) * root * (d.steps === 400 ? 0.92 : 1), ohms: d.ohms, henry: d.ohms * 0.0017 * (d.frame / 42) ** 2, amps: d.amps, volts: d.volts, steps: d.steps, stands: 130,
-    coil: { heat: kg * 0.12 * 385, loses: (0.35 * usual) / 4 }, body: { heat: kg * 0.8 * 460, loses: COOLING[d.cooling] * (4 * d.frame * d.long + 2 * d.frame ** 2) * 1e-6 }, gear: 1, inertia: 0.5 * kg * 0.25 * (d.frame * 0.3e-3) ** 2, off: STEP_OFF,
+    coil: { heat: kg * 0.12 * 385, loses: (WARM * 0.35 * usual) / 4 }, body: { heat: kg * 0.8 * 460, loses: WARM * COOLING[d.cooling] * (4 * d.frame * d.long + 2 * d.frame ** 2) * 1e-6 }, gear: 1, inertia: 0.5 * kg * 0.25 * (d.frame * 0.3e-3) ** 2, off: STEP_OFF,
   };
 }
 export function problemOfStep(d: StepDesign): string | null {
@@ -48,20 +50,22 @@ export function stepTurner(sheet: StepSheet, notes: Turner["notes"], size: Turne
   const each = sheet.holdNm / gear / (Math.SQRT2 * amps);
   const drag = 0.04 * (sheet.holdNm / gear);
   /** The current the supply can still push in at this speed (of the motor inside, radians a second). */
-  const gets = (omega: number) => {
+  const gets = (omega: number, most = amps) => {
     const [e, x] = [each * omega, teeth * omega * henry];
     const [qa, qb, qc] = [ohms ** 2 + x ** 2, 2 * ohms * e, e ** 2 - volts ** 2];
-    return qc >= 0 ? 0 : Math.min(amps, (-qb + Math.sqrt(qb ** 2 - 4 * qa * qc)) / (2 * qa));
+    return qc >= 0 ? 0 : Math.min(most, (-qb + Math.sqrt(qb ** 2 - 4 * qa * qc)) / (2 * qa));
   };
-  const most = (omega: number) => Math.max(0, (omega === 0 ? sheet.holdNm / gear : each * gets(omega * gear) - drag) * gear * (gear > 1 ? 0.9 : 1));
+  const most = (omega: number, now = amps) => Math.max(0, (omega === 0 ? (sheet.holdNm / gear) * (now / amps) : each * gets(omega * gear, now) - drag) * gear * (gear > 1 ? 0.9 : 1));
   const chain = 1 / (1 / coil.loses + 1 / body.loses);
   const copper = (hot: number) => 2 * amps ** 2 * ohms * hotter(hot);
   let [low, high] = [0, 1e5];
   for (let k = 0; k < 40; k += 1) { const mid = (low + high) / 2; if (most(mid) > 0) low = mid; else high = mid; }
   const warm = (seconds: number) => warmBoth(coil, body, (hot) => [copper(hot), 0], seconds, stands);
   const room = (stands - OUTSIDE) * chain;
+  /** The current it stands for hours: all of it, or less when that is too hot. */
+  const always = Math.min(amps, Math.sqrt(room / (2 * ohms * hotter(stands))));
   return {
-    problem, volts, limit: amps, stands, room, off: sheet.off, most, top: low / TURN, lasting: (omega) => (copper(stands) <= room ? most(omega) : 0),
+    problem, volts, limit: amps, stands, room, off: sheet.off, most: (omega) => most(omega), top: low / TURN, lasting: (omega) => most(omega, always),
     run: (torque, omega) => {
       const inner = omega * gear;
       const need = torque / gear / (gear > 1 ? 0.9 : 1) + drag;
@@ -70,7 +74,7 @@ export function stepTurner(sheet: StepSheet, notes: Turner["notes"], size: Turne
       return { amps: wants, volts: v, has: volts, copper: copper(stands), takes: copper(60) + torque * omega };
     },
     warm: (_, __, seconds) => warm(seconds),
-    jam: () => ({ amps, torque: sheet.holdNm, takes: copper(20), hot: copper(stands), warm: warm(3600), safe: Number(Math.sqrt((room * 0.7) / (2 * ohms * hotter(stands))).toPrecision(2)) }),
+    jam: () => ({ amps, torque: sheet.holdNm, takes: copper(20), hot: copper(stands), warm: warm(FOR_GOOD), safe: Number(Math.sqrt((room * 0.7) / (2 * ohms * hotter(stands))).toPrecision(2)) }),
     flies: Infinity, inertia: sheet.inertia, magnets: null, extra: [], notes: [...notes, m("note.steps")], knows: { heat: knowsHeat },
     size: [row("stepSize", 360 / (sheet.steps * gear), "°"), row("ohms", ohms, "Ω"), ...size],
   };
