@@ -169,6 +169,37 @@ export function followRest(circuit: Circuit, runs: Trial[], end: number): void {
   }
 }
 
+/**
+ * A button that switches off what another one switched on does nothing by itself, nor when both are held down.
+ * This presses and lets go of another one first, then this one or not, and tells whether that makes a difference to these parts.
+ */
+export function mattersAfter(circuit: Circuit, input: Input, others: Input[], watched: string[], end: number): boolean {
+  const all = [input, ...others];
+  const at = (down: Input | null) => withInputs(circuit, all.map((item): [Input, boolean] => [item, item === down]));
+  const after = (first: Input, second: Input | null): number[] | null => {
+    const brains = brainsFor(circuit);
+    const sim = new Sim(at(null), 0.01, brains);
+    const wakes = Math.max(0.3, ...[...brains.values()].map((brain) => brain.start + 0.4));
+    const steps = [first, null, second, null].map((down, n) => [down, wakes + n * 0.3] as const);
+    try {
+      if (!sim.run(wakes, 200000, undefined, end)) return null;
+      for (const [down, from] of steps) {
+        sim.update(at(down));
+        sim.measure();
+        if (!sim.run(from + 0.3, 200000, undefined, end)) return null;
+      }
+    } catch (error) {
+      if (error instanceof Unsettled) return null;
+      throw error;
+    }
+    return watched.map((id) => Math.abs(sim.average(id)));
+  };
+  return others.some((first) => {
+    const [plain, pressed] = [after(first, null), after(first, input)];
+    return plain !== null && pressed !== null && plain.some((amps, k) => Math.abs(amps - pressed[k]) > 0.1 * Math.max(amps, pressed[k]) + 1e-5);
+  });
+}
+
 function keep(sim: Sim, parts: Map<string, Seen>, heat = true) {
   const busy = sim.ids.some((id) => sim.state(id)?.read.speeding === 1);
   for (const [id, seen] of parts) {

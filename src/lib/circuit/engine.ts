@@ -598,15 +598,16 @@ export class Sim {
       return;
     }
     const faded = 1 - Math.exp(-item.unjudged / 0.1);
+    const soon = 1 - Math.exp(-item.unjudged / 0.01);
     item.unjudged = 0;
     const judged = new Set<string>();
     for (const limit of run.limits?.(view, amps) ?? []) {
       const id = limit.pin === undefined ? limit.id : `${limit.id}:${limit.pin}`;
-      // Current is judged over a tenth of a second: a pulse is not a load. Volts count at once.
+      // Current is judged over a tenth of a second: a pulse is not a load. Volts count at once, and on a chip's pin after a hundredth.
       let now = limit.now;
       if (!limit.breaks) {
         const old = item.slow.get(id) ?? 0;
-        now = old + (limit.now - old) * faded;
+        now = old + (limit.now - old) * (/^pin(Volts|Below)$/.test(limit.id) ? soon : faded);
         item.slow.set(id, now);
         judged.add(id);
       }
@@ -669,10 +670,10 @@ export class Sim {
     }
   }
 
-  /** Forgets the peaks and averages so far, so a new stretch can be measured. */
+  /** Forgets the peaks and averages so far, so a new stretch can be measured. Too many volts on a chip's pin do harm at any moment, so those stay. */
   measure() {
     for (const item of this.held) {
-      item.peaks.clear();
+      for (const id of item.peaks.keys()) if (!/^pin(Volts|Below)/.test(id)) item.peaks.delete(id);
       item.joules = 0;
       item.charge = 0;
       item.seconds = 0;

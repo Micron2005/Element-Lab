@@ -294,7 +294,7 @@ J16 [x] MED check.ts:75 comparator open-collector into base needs pull-up, not O
 J17 [x] MED check.ts:117 coilSplit for TB6612/driver channels, not only steppers
 J18 [x] MED BJT H-bridge: four diodes to the supply, not one across the motor
 J19 [x] MED check.ts:138 Uno relay without diode must fail for the transistor; relay COM taken as the switch
-J20 [ ] LOW knob fix bypasses knob; no fix for common overloads; Uno->PMOS needs NPN; gateLow false warn; soft-latch OFF; reg5 GND loose burn unknown; keypad slow
+J20 [x] LOW knob fix bypasses knob; no fix for common overloads; Uno->PMOS needs NPN; gateLow false warn; soft-latch OFF; reg5 GND loose burn unknown; keypad slow
 ## L = motors/machines/robots/build round 4 (scripts r4/B)
 L1 [x] HIGH circuit/fromMotion.ts:462 bridge driver bench limited to 1.5*steady -> 8/10 passing own brushed designs fail in Circuits; use ~3x up to 60 A as the ESC branch does
 L2 [x] HIGH robot/report.ts:146 arm place out of reach blamed on code; add reach check (sum of pieces + near, and least reach), blame body, offer a longer piece (robot/better.ts "short")

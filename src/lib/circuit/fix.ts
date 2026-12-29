@@ -187,6 +187,51 @@ function drafts(circuit: Circuit, finding: Finding): Draft[] {
       const ohms = standard(near.values.ohms * times);
       say("biggerResistor", { part: { part: near.id }, ohms: amount(ohms, "Ω") }, setPart(circuit, near.id, { ohms }));
     }
+    // Contacts made for more, and a resistor before a base that has none.
+    if ((def.kind === "switch" || def.kind === "button") && overloaded) for (const most of partDef(part.kind)!.options.find((item) => item.key === "most")!.values) if (Number(most) > Number(part.options.most)) say("strongerSwitch", { ...me, now: amount(Number(most), "A") }, setPart(circuit, part.id, {}, { most }));
+    if (overloaded) for (const other of graph.parts) if (["npn", "pnp"].includes(other.part.kind) && graph.netOf(other.part.id, "b") !== undefined) {
+      const net = graph.netOf(other.part.id, "b")!;
+      if ((other.part.id !== part.id && !graph.nets[net].some((node) => node.part.id === part.id)) || graph.nets[net].some((node) => node.def.kind === "resistor" && [...node.def.pins(node.part)].some((pin) => { const far = graph.netOf(node.part.id, pin.id); return far !== undefined && far !== net && far !== graph.netOf(other.part.id, "e"); }))) continue;
+      for (const ohms of [1000, 4700, 330]) say("baseResistor", { part: { part: other.part.id }, ohms: amount(ohms, "Ω") }, inSeries(circuit, `${other.part.id}.b`, "resistor", { values: { ohms } }));
+    }
+    if (def.kind === "ldr" && overloaded) {
+      const beside = def.pins(part).flatMap((pin) => { const net = graph.netOf(part.id, pin.id); return net === undefined || graph.nets[net].length !== 2 ? [] : graph.nets[net]; }).find((node) => node.def.kind === "resistor");
+      if (beside) for (const times of [2.2, 5, 10]) { const ohms = standard(beside.part.values.ohms * times); say("biggerResistor", { part: { part: beside.part.id }, ohms: amount(ohms, "Ω") }, setPart(circuit, beside.part.id, { ohms })); }
+      else for (const ohms of [220, 470, 1000]) say("addResistor", { ...me, ohms: amount(ohms, "Ω") }, inSeries(circuit, `${part.id}.1`, "resistor", { values: { ohms } }));
+    }
+    // A pin of a chip that gets more volts than it can take.
+    if (reason === "pinVolts" && overloaded && finding.pin && def.group === "board") {
+      const net = graph.netOf(part.id, finding.pin);
+      const [ref, pin] = [`${part.id}.${finding.pin}`, { part: part.id, pin: finding.pin }];
+      const rail = `${part.id}.${chipOf(part.kind).rail}`;
+      const { high } = polesOf(graph);
+      const past = (from: number, id: string) => { const way = graph.nets[from].filter((node) => node.def.kind === "resistor" && node.part.id !== id).map((node) => ({ node, far: graph.netOf(node.part.id, node.ref.endsWith(".1") ? "2" : "1") })); return way; };
+      if (net !== undefined) {
+        // It should switch something that hangs on a higher voltage: that takes a transistor in between.
+        for (const spot of [net, ...past(net, "").map((item) => item.far)]) if (spot !== undefined && !high.has(spot)) for (const gate of graph.nets[spot]) if ((gate.def.kind === "pmos" && gate.pin.id === "g") || (gate.def.kind === "pnp" && gate.pin.id === "b")) {
+          const [more, npn] = add(circuit, "npn", part.id);
+          const [next, base] = add(more, "resistor", part.id, { values: { ohms: 1000 } });
+          const move = (at: string) => (at === ref ? `${npn.id}.c` : at);
+          say("npnBetween", { pin, part: { part: gate.part.id } }, join(join(join({ ...next, wires: next.wires.map((wire) => ({ ...wire, a: move(wire.a), b: move(wire.b) })) }, ref, `${base.id}.1`), `${base.id}.2`, `${npn.id}.b`), `${npn.id}.e`, `${part.id}.${def.minus}`));
+        }
+        // The resistor that pulls it up goes to the wrong plus.
+        for (const { node, far } of past(net, "")) if (far !== undefined && high.has(far) && far !== graph.netOf(part.id, chipOf(part.kind).rail)) {
+          const end = `${node.part.id}.${node.pin.id === "1" ? "2" : "1"}`;
+          say("moveWire", { pin: { part: node.part.id, pin: end.split(".")[1] }, to: { part: part.id, pin: chipOf(part.kind).rail } }, join({ ...circuit, wires: circuit.wires.filter((wire) => wire.a !== end && wire.b !== end) }, end, rail));
+        }
+        for (const [top, bottom] of [[1000, 1800], [10000, 10000], [10000, 4700], [10000, 2200]]) {
+          const [next, low] = add(inSeries(circuit, ref, "resistor", { values: { ohms: top } }), "resistor", part.id, { values: { ohms: bottom } });
+          say("divider", { pin, ohms: amount(top, "Ω"), low: amount(bottom, "Ω") }, join(join(next, `${low.id}.1`, ref), `${low.id}.2`, `${part.id}.${def.minus}`));
+        }
+      }
+    }
+    // A chip on more volts than it can take gets its own 5 V.
+    const fed = def.pins(part).find((pin) => pin.role === "plus")?.id;
+    if (reason === "volts" && overloaded && (def.group === "chip" || def.group === "sense") && fed && graph.netOf(part.id, fed) !== undefined && minusRef) {
+      const [next, reg] = add(circuit, "reg5", part.id);
+      const move = (at: string) => (at === `${part.id}.${fed}` ? `${reg.id}.in` : at);
+      say("ownFive", me, join(join({ ...next, wires: next.wires.map((wire) => ({ ...wire, a: move(wire.a), b: move(wire.b) })) }, `${reg.id}.out`, `${part.id}.${fed}`), `${reg.id}.gnd`, minusRef));
+    }
     if (def.kind === "resistor" && overloaded) for (const watts of ["0.5", "1", "5"]) if (Number(watts) > Number(part.options.watts)) say("watts", { ...me, now: amount(Number(watts), "W") }, setPart(circuit, part.id, {}, { watts }));
     // Between two pairs of transistors the current goes both ways, and a diode across the coil would be a short in one of them.
     const bothWays = (def.coil ?? []).length === 1 && def.coil![0].every((pin) => { const net = graph.netOf(part.id, pin); return net !== undefined && graph.nets[net].filter((node) => node.def.group === "switch" && node.pin.role === "end" && node.part.id !== part.id).length > 1; });
@@ -281,6 +326,11 @@ function drafts(circuit: Circuit, finding: Finding): Draft[] {
     }
     if (reason === "volts" && overloaded && def.kind === "cap") for (const rated of [16, 25, 50, 100]) if (rated > part.values.rated) say("rated", { ...me, now: amount(rated, "V") }, setPart(circuit, part.id, { rated }));
   }
+  // A knob in line that lets too little through, even turned all the way.
+  if (["tooLittle", "tooHeavy", "dim"].includes(what)) for (const knob of circuit.parts) if (knob.kind === "knob") for (const share of [10, 100, 1000]) {
+    const ohms = Number((knob.values.ohms / share).toPrecision(2));
+    if (ohms >= 100) say("smallerKnob", { part: { part: knob.id }, ohms: amount(ohms, "Ω") }, setPart(circuit, knob.id, { ohms }));
+  }
   if (["tooLittle", "noVolts", "gateLow", "backwards"].includes(what) && plusRef) for (const nodes of graph.nets) {
     const out = nodes.find((node) => node.pin.role === "pull");
     if (!out || nodes.length < 2) continue;
@@ -322,7 +372,7 @@ const alike = (circuit: Circuit) => JSON.stringify([circuit.parts.map((part) => 
 
 function once(fixes: Fix[]): Fix[] {
   const seen = new Set<string>();
-  return fixes.filter((fix) => { const key = alike(fix.circuit); return !seen.has(key) && seen.add(key); });
+  return fixes.filter((fix) => { const keys = [alike(fix.circuit), JSON.stringify(fix.text)]; return !keys.some((key) => seen.has(key)) && keys.every((key) => seen.add(key)); });
 }
 
 const fails = (report: TestReport) => report.findings.filter((item) => item.level === "fail");
@@ -356,6 +406,8 @@ export function findFixes(circuit: Circuit, test: TestId, before: TestReport, mi
       const left = fails(after);
       // A fuse that lets more through than the rest can take protects nothing.
       if (key === "biggerFuse" && left.some((item) => /^(limit|broke):/.test(item.id))) continue;
+      // And a stronger switch is no help when the current should not be there.
+      if (key === "strongerSwitch" && left.some((item) => /^(short|fight|broke):|^limit:.*:amps$/.test(item.id))) continue;
       // It must be gone, or no longer stop anything, and nothing new may appear.
       // Unless something runs for the first time because of it: only then can be seen that it gets too much, which is the next thing to put right.
       const wakes = after.findings.some((item) => item.id.startsWith("works:") && !ran.has(item.id));

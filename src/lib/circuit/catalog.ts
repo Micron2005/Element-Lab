@@ -328,7 +328,7 @@ function fet(sign: 1 | -1): PartDef["run"] {
     return {
       stamp: (s, view) => stampFet(s, view, 1, 0, 2, spec(), sign),
       limits: (view, i) => [amps(i[1], spec().most), volts(view, 1, 2, spec().back), volts(view, 0, 2, spec().gate, "gate")],
-      read: (view, i) => ({ on: Math.abs(i[1]) > 1e-5 ? 1 : 0, drop: Math.abs(view.v(1) - view.v(2)), gate: sign * (view.v(0) - view.v(2)) }),
+      read: (view, i) => ({ on: Math.abs(i[1]) > 1e-5 ? 1 : 0, drain: Math.abs(i[1]), drop: Math.abs(view.v(1) - view.v(2)), gate: sign * (view.v(0) - view.v(2)) }),
     };
   };
 }
@@ -347,7 +347,7 @@ const switchRun = (most: number): PartDef["run"] => (part) => ({
 });
 const closed: OptionDef = { key: "closed", values: ["no", "yes"], live: true };
 const SWITCHES: PartDef[] = [
-  { kind: "button", group: "switch", pins: two, look: "button", inside: ["Ag"], values: [], options: [closed], run: switchRun(0.05), sheet: { label: "Omron B3F", url: "https://omronfs.omron.com/en_US/ecb/products/pdf/en-b3f.pdf" } },
+  { kind: "button", group: "switch", pins: two, look: "button", inside: ["Ag"], values: [], options: [closed, { key: "most", values: ["0.05", "3"], plain: true }], run: (part) => switchRun(Number(part.options.most))(part), sheet: { label: "Omron B3F", url: "https://omronfs.omron.com/en_US/ecb/products/pdf/en-b3f.pdf" } },
   { kind: "switch", group: "switch", pins: two, look: "slide", inside: ["Ag"], values: [], options: [closed, { key: "most", values: ["0.3", "3", "10"], plain: true }], run: (part) => switchRun(Number(part.options.most))(part) },
   { kind: "relay", group: "switch", pins: fixed(pin("c1", "end"), pin("c2", "end"), pin("com", "end", "COM"), pin("no", "end", "NO", true), pin("nc", "end", "NC", true)), look: "relay", inside: ["Cu", "Ag"], coil: [["c1", "c2"]], values: [], options: [], thermal: heat(60, 200, 105),
     run: () => {
@@ -844,12 +844,13 @@ function board(kind: string): PartDef {
           // With too little coming in, the 5 V pin follows it from about 1.1 V below, and 3.3 V follows the 5 V pin.
           const low = coded && uno && fiveOut() && !usb() && s.region(view.v(feed) - view.v(gnd) < 5 + DROP5 ? 1 : 0) === 1;
           if (low) source(s, view, feed, five, -DROP5, 0.3, 1.1, 0);
-          else if (fiveOut()) source(s, view, gnd, five, 5, 0.3, coded ? 1.1 : 0.75, 0, from);
+          // What the board itself runs on can swallow a little that comes back in through a pin.
+          else if (fiveOut()) source(s, view, gnd, five, 5, 0.3, coded ? 1.1 : 0.75, uno && coded ? -spec.own : 0, from);
           // A Pico's regulator can also raise the voltage, so there 3.3 V holds until its input gives out.
           const [behind, drop] = uno ? [five, DROP33] : kind === "esp32" && !usb() ? [feed, DROP5] : [-1, 0];
           const low33 = coded && behind >= 0 && (usb() || by !== "three") && s.region(view.v(behind) - view.v(gnd) < 3.3 + drop ? 1 : 0) === 1;
           if (low33) source(s, view, behind, three, -drop, 0.3, spec.out33 * 1.5, 0, from);
-          else if (usb() || by !== "three") source(s, view, gnd, three, 3.3, 0.3, spec.out33 * 1.5, 0, from);
+          else if (usb() || by !== "three") source(s, view, gnd, three, 3.3, 0.3, spec.out33 * 1.5, !uno && coded ? -spec.own : 0, from);
           if (coded) return;
           for (const [id, k] of pins) {
             if (mode(id) === "read") s.g(k, gnd, 1e-8);

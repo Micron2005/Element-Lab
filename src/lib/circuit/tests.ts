@@ -5,7 +5,7 @@ import { programOf } from "../code/brains";
 import { boards, codeDid, codeTrouble, usesOf, whyCode, type Board } from "./code";
 import { graphOf, inputsOf, reach, runsCode, supplies, type Graph } from "./graph";
 import { brokeText, limitAmount } from "./limits";
-import { between, combinations, everyWay, followRest, runTrial, type Seen, type Trial } from "./trial";
+import { between, combinations, everyWay, followRest, mattersAfter, runTrial, type Seen, type Trial } from "./trial";
 import { wayToWork } from "./whatIf";
 import { amount, msg, type Blame, type Circuit, type CircuitPart, type Finding, type Msg, type TestId, type TestReport } from "./types";
 
@@ -45,10 +45,12 @@ const BUDGET = 60000;
 const SHORTEST = 0.12;
 const PROBE = 6000;
 const budgetOf = (circuit: Circuit) => (isFast(circuit) || hasCode(circuit) ? 400000 : BUDGET);
+/** Following a program takes long, so with many buttons they are pressed one at a time and all at once. The rest is only tried when that leaves something open. */
+const many = (circuit: Circuit) => hasCode(circuit) && inputsOf(graphOf(circuit)).length > 2;
 /** One run for each way to set the switches. Stops at `end`; when there would not be time for all of them, it tries fewer ways. */
 function trials(circuit: Circuit, end: number, seconds = 1.5, budget = budgetOf(circuit), more: { few?: boolean; sets?: Trial["set"][]; exactly?: boolean; enough?: (parts: Map<string, Seen>) => boolean } = {}): Trial[] {
   const from = Date.now();
-  let sets = more.sets ?? combinations(circuit, more.few);
+  let sets = more.sets ?? combinations(circuit, more.few ?? many(circuit));
   const runs: Trial[] = [];
   let long = more.exactly ? seconds : follow(circuit, seconds);
   let cut = false;
@@ -205,6 +207,11 @@ function weak(circuit: Circuit, graph: Graph, runs: Trial[]): Finding[] {
     // One that an amplifier holds partly open, to keep a current steady, is meant to be like that.
     const steered = spec && graph.nets[graph.netOf(part.id, "g") ?? -1] !== undefined && [...reach(graph, [graph.netOf(part.id, "g")], { parts: (_, other) => other.kind !== "resistor" })].some((net) => graph.nets[net].some((node) => node.def.kind === "opamp" && node.pin.id === "out"));
     if (spec && !steered && def.group === "switch" && most("on") > 0 && most("gate") > 0 && most("gate") < spec.full - 0.3) found.push({ id: `gateLow:${part.id}`, level: "warn", part: part.id, text: c("why.gateLow", { part: { part: part.id }, switch: { part: part.id }, now: amount(most("gate"), "V"), need: amount(spec.full, "V") }) });
+    // A program tells it to stop, but the pin does not get far enough towards its S for that.
+    if (spec && [...reach(graph, [graph.netOf(part.id, "g")], { parts: (_, other) => other.kind !== "resistor" })].some((net) => graph.nets[net]?.some((node) => node.def.group === "board" && runsCode(node.part) && node.pin.role === "both"))) {
+      const [seen] = runs.map((run) => run.parts.get(part.id)).filter((one) => one && one.most.gate - one.least.gate > 1 && one.least.gate > 1 && one.most.drain > 0.001 && one.least.drain > 0.3 * one.most.drain);
+      if (seen) found.push({ id: `neverOff:${part.id}`, level: "fail", part: part.id, text: c("why.neverOff", { part: { part: part.id }, now: amount(seen.least.gate, "V") }) });
+    }
     if ((def.kind.startsWith("reg") || def.kind === "buck" || def.kind === "boost") && ["in", "out", "gnd"].every((pin) => graph.netOf(part.id, pin) !== undefined) && runs.every((run) => run.parts.get(part.id)?.most.short === 1 && run.parts.get(part.id)?.least.short === 1)) found.push({ id: `headroom:${part.id}`, level: "fail", part: part.id, text: c("why.headroom", { part: { part: part.id }, now: amount(most("volts"), "V") }) });
     if (isBattery(part) && least("volts") < 0.75 * most("volts") && most("amps") > 0.001) found.push({ id: `sags:${part.id}`, level: "warn", part: part.id, text: c("why.sags", { part: { part: part.id }, now: amount(least("volts"), "V"), from: amount(most("volts"), "V") }) });
     if (def.goal && most("settled") > 0 && most("did") > 0 && Math.max(most("rpm"), -least("rpm")) < 0.9 * def.goal) found.push({ id: `slow:${part.id}`, level: "warn", part: part.id, text: c("why.slow", { part: { part: part.id }, now: amount(Math.max(most("rpm"), -least("rpm")), "rpm"), need: amount(def.goal, "rpm") }) });
@@ -252,6 +259,14 @@ function testWork(circuit: Circuit, end: number, patient: boolean): TestReport {
     const left = stillIn(more);
     if (left.length < idle.length) [runs, idle] = [[...runs, ...more], idle.filter((item) => left.includes(item))];
   }
+  // Every other way to press them, for programs that want two at once.
+  const rest = () => { const tried = new Set(runs.map((run) => run.set.map(([, on]) => Number(on)).join(""))); return trials(circuit, end, 1.5, undefined, { sets: combinations(circuit).filter((set) => !tried.has(set.map(([, on]) => Number(on)).join(""))) }); };
+  let whole = !patient || !many(circuit);
+  if (idle.length && !whole && runs.every((run) => run.finished)) {
+    const more = rest().filter((run) => run.finished);
+    whole = true;
+    [runs, idle] = [[...runs, ...more], idle.filter((item) => stillIn(more).includes(item))];
+  }
   let filling = false;
   let longest: Trial[] = [];
   if (patient && idle.length && isSlow(circuit) && runs.every((run) => run.finished)) {
@@ -293,11 +308,12 @@ function testWork(circuit: Circuit, end: number, patient: boolean): TestReport {
       // A program can answer in other ways too: a message, or a pin that is high for longer.
       && [...a.boards].every(([id, one]) => { const two = b.boards.get(id)!; return one.said === two.said && one.use.pins.every((pin, n) => Math.abs(pin.highFor - two.use.pins[n].highFor) < 0.05 && Math.abs(pin.changes - two.use.pins[n].changes) < 2 + pin.changes * 0.05); });
     // After a longer look, that one counts: the code may not have been ready for it before.
-    const from = longest.length ? longest : runs;
-    const pairs = from.filter((run) => !run.set[k][1]).map((run) => [run, from.find((other) => other !== run && other.set.every(([one, on], n) => one === run.set[n][0] && on === (n === k ? true : run.set[n][1])))] as const);
-    if (pairs.some(([, b]) => b) && pairs.every(([a, b]) => !b || same(a, b))
+    const alone = () => { const from = longest.length ? longest : runs; const pairs = from.filter((run) => !run.set[k][1]).map((run) => [run, from.find((other) => other !== run && other.set.every(([one, on], n) => one === run.set[n][0] && on === (n === k ? true : run.set[n][1])))] as const); return pairs.some(([, b]) => b) && pairs.every(([a, b]) => !b || same(a, b)); };
+    if (alone() && !whole && !longest.length) { runs = [...runs, ...rest().filter((run) => run.finished)]; whole = true; }
+    if (alone()
       // A sensor may only count somewhere in the middle.
-      && (input.person || (() => { const middle = trials(circuit, end, 1.5, undefined, { sets: between(circuit) }).filter((run) => run.finished); return middle.length > 0 && middle.every((a) => runs.some((b) => b.set.every(([one, on]) => !one.person || a.set.some(([other, now]) => other.part === one.part && now === on)) && same(a, b))); })())) wiring.push({ id: `noEffect:${input.part}`, level: "warn", part: input.part, text: c("work.noEffect", { part: { part: input.part } }) });
+      && (input.person || (() => { const middle = trials(circuit, end, 1.5, undefined, { sets: between(circuit) }).filter((run) => run.finished); return middle.length > 0 && middle.every((a) => runs.some((b) => b.set.every(([one, on]) => !one.person || a.set.some(([other, now]) => other.part === one.part && now === on)) && same(a, b))); })())
+      && !(input.person && mattersAfter(circuit, input, inputs.filter((other) => other.person && other !== input).slice(0, 4), list.map(({ part }) => part.id), end))) wiring.push({ id: `noEffect:${input.part}`, level: "warn", part: input.part, text: c("work.noEffect", { part: { part: input.part } }) });
   }
   const seen = new Set<string>();
   // What is joined the wrong way round, or broke, comes before what did not work because of it.
@@ -351,10 +367,13 @@ function testBurn(circuit: Circuit, end: number): TestReport {
   if (!supplies(graph).length) return report("unknown", c("work.noPower"), checkWiring(circuit, graph), { blame: "design" });
   const missing = noProgram(circuit);
   if (missing) return missing;
-  const asBuilt = trials(circuit, end);
+  // With nothing to hold still, the worst case is the same thing for longer. Following a program twice would only take time.
+  const once = hasCode(circuit) && !circuit.parts.some((part) => part.options.jam !== undefined);
+  const asBuilt = once ? [] : trials(circuit, end);
   followRest(circuit, asBuilt, Math.min(end, Date.now() + 7000));
   if (!hasCode(circuit) && asBuilt.every((run) => run.finished)) asBuilt.push(...trials(circuit, end, 1.5, undefined, { sets: between(circuit) }));
   const worst = trials(worstCase(circuit), end, 12);
+  if (once) followRest(worstCase(circuit), worst, Math.min(end, Date.now() + 7000));
   const runs = [...asBuilt, ...worst];
   const all = pastLimits(circuit, runs, 0.5);
   const hot = circuit.parts.flatMap((part): Finding[] => {
