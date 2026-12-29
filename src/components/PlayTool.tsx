@@ -566,6 +566,16 @@ export default function PlayTool() {
     return () => window.removeEventListener("hashchange", openPackLink);
   }, [t]);
 
+  // "Play" at the top leads to the list of quests, also when a quest is open on this very page.
+  useEffect(() => {
+    const toList = (event: MouseEvent) => {
+      if (event.button || event.metaKey || event.ctrlKey || event.shiftKey) return;
+      if ((event.target as Element | null)?.closest?.("a")?.getAttribute("href") === "/play") setActiveId(null);
+    };
+    document.addEventListener("click", toList);
+    return () => document.removeEventListener("click", toList);
+  }, []);
+
   const activeSource = activeId
     ? weeklyChallenges.find(({ id }) => id === activeId)?.quest ?? questById(activeId, locale)
     : undefined;
