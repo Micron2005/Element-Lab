@@ -27,9 +27,15 @@ export interface Junction {
   backOhms?: number;
 }
 
+/** How softly a diode starts to give way when pushed backwards: amps at that voltage, and volts for each step up. */
+const [SOFT, KNEE] = [0.002, 0.02];
 /** Amps through a diode at a voltage, and how fast they rise. */
 export function diode({ is, n, rs, back = Infinity, backOhms = 1 }: Junction, v: number): [amps: number, slope: number] {
-  if (v < -back) return [(v + back) / backOhms - is, 1 / backOhms];
+  // Giving way starts softly. A sharp corner here would let a search for the answer stop at the corner itself.
+  if (v < -back + 1) {
+    const w = wright(Math.log((SOFT * backOhms) / KNEE) - (v + back) / KNEE);
+    return [(-KNEE / backOhms) * w - is, w / (1 + w) / backOhms + 1e-12];
+  }
   const nvt = n * VT;
   const w = wright(Math.log((is * rs) / nvt) + (v + is * rs) / nvt);
   const amps = (nvt / rs) * w - is;

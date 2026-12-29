@@ -112,6 +112,8 @@ export interface Running {
   /** Terminals beyond the pins, used only inside the part. */
   inner?: number;
   stamp: (s: Stamps, view: View) => void;
+  /** One of many alike whose output leads to the next one's input. When two would switch in the same instant, one is always a little sooner. */
+  alone?: boolean;
   /** Would a switch inside the part change over at these voltages? The step is then cut short to find the moment. */
   flips?: (view: View, amps: ArrayLike<number>) => boolean;
   /** Keeps what the next step needs. */
@@ -364,13 +366,48 @@ export class Sim {
     this.dt = 1e-6;
   }
 
-  /** One round of Newton's method after another until nothing moves. Leaves the answer in `volts`. */
-  private solve(dt: number): boolean {
+  /**
+   * Some circuits, such as two transistors that switch each other off, tip over from one state to another so fast that no step can follow.
+   * What sets the pace then is the little charge that every wire and leg holds. So with the clock stopped, each net is given
+   * such a charge, and the circuit slides from where it was to where it comes to rest.
+   */
+  private edge: -1 | 0 | 1 = 1;
+  private creep(dt: number, begin: Float64Array): boolean {
+    const { volts } = this;
+    const from = new Float64Array(begin);
+    // A nudge, as noise gives, for one that stands balanced on the edge.
+    for (let i = 0; i < this.size; i += 1) from[i] += 1e-3 * (((i * 7) % 5) - 2);
+    volts.set(from);
+    let hold = 0.1;
+    for (let round = 0; round < 600; round += 1) {
+      // Held less firmly than it tips, it would only be balanced once more.
+      if (!this.solve(dt, hold, from) || this.edge < 0) {
+        hold *= 4;
+        if (hold > 1e6) return false;
+        volts.set(from);
+        continue;
+      }
+      let moved = 0;
+      for (let i = 0; i < this.size; i += 1) moved = Math.max(moved, Math.abs(volts[i] - from[i]));
+      from.set(volts);
+      if (moved < 0.3) hold /= moved < 0.05 ? 3 : 1.5;
+      if (hold > 1e-7) continue;
+      if (this.solve(dt)) return true;
+      volts.set(from);
+      return false;
+    }
+    return false;
+  }
+
+  /** One round of Newton's method after another until nothing moves. Leaves the answer in `volts`. `hold` ties every net to where it was. */
+  private solve(dt: number, hold = 0, from?: Float64Array): boolean {
     const { size: n, A, B, X, volts } = this;
     for (let round = 0; round < 80; round += 1) {
       A.fill(0);
       B.fill(0);
       for (let i = 0; i < n; i += 1) A[i * n + i] = LEAK;
+      // Never all alike: otherwise two equal halves would stay balanced on the edge for ever.
+      if (from) for (let i = 0; i < n; i += 1) { const tie = hold * (1 + 0.1 * (i % 7)); A[i * n + i] += tie; B[i] += tie * from[i]; }
       let moving = false;
       for (const item of this.held) {
         if (item.broken) continue;
@@ -401,7 +438,8 @@ export class Sim {
           }
         }
       }
-      if (!eliminate(A, B, X, n)) return false;
+      this.edge = eliminate(A, B, X, n);
+      if (!this.edge) return false;
       let worst = 0;
       let moved = 0;
       for (let i = 0; i < n; i += 1) {
@@ -465,6 +503,15 @@ export class Sim {
         good = this.solve(dt);
       }
       const small = dt <= MIN_STEP * 1.01;
+      if (!good && small) good = this.creep(dt, start);
+      else if (good && this.edge < 0) {
+        // The equations are met, but the least noise would tip it over.
+        const found = new Float64Array(this.volts);
+        if (!this.creep(dt, found)) {
+          this.volts.set(found);
+          this.solve(dt);
+        }
+      }
       if (!good) {
         if (small) throw new Unsettled("no answer");
         dt = Math.max(MIN_STEP, dt / 8);
@@ -492,19 +539,24 @@ export class Sim {
     if (event) this.dt = Math.min(this.dt, 2e-5);
     this.t += dt;
     this.steps += 1;
+    this.switched = false;
     for (const item of this.held) this.finish(item, dt);
   }
 
+  private switched = false;
   private finish(item: Held, dt: number) {
     if (item.broken) {
       item.temp += (ROOM_C - item.temp) * (1 - Math.exp(-dt / (item.thermal?.seconds ?? 5)));
       return;
     }
     const { run, view, amps } = item;
-    if (run.flips?.(view, amps)) {
+    const flips = run.flips?.(view, amps) ?? false;
+    if (flips) {
       this.fresh = true;
       this.dt = 1e-6;
     }
+    const waits = flips && run.alone && this.switched;
+    if (flips && run.alone) this.switched = true;
     item.watts = run.heat ? run.heat(view, amps) : power(item);
     item.joules += item.watts * dt;
     item.seconds += dt;
@@ -528,7 +580,7 @@ export class Sim {
     // For something that runs for long, what each part can take is only looked at every so often and at every change.
     item.unjudged += dt;
     if (item.unjudged < this.judges && !this.fresh) {
-      if (!item.broken) run.settle?.(view, amps);
+      run.settle?.(view, amps);
       return;
     }
     const faded = 1 - Math.exp(-item.unjudged / 0.1);
@@ -552,7 +604,7 @@ export class Sim {
     // What is over for now counts for less and less.
     for (const [id, old] of item.slow) if (!judged.has(id)) item.slow.set(id, old * (1 - faded));
     if (item.thermal && item.temp > item.thermal.max) this.destroy(item, "heat", item.temp, item.thermal.max);
-    if (!item.broken) run.settle?.(view, amps);
+    if (!item.broken && !waits) run.settle?.(view, amps);
   }
 
   private destroy(item: Held, limit: string, now: number, max: number) {
@@ -688,7 +740,9 @@ function zeroNet(circuit: Circuit, of: Map<string, number>): number {
  * everything that is zero, which is most of it. False when there is no single answer.
  */
 let filled = new Int32Array(64);
-function eliminate(A: Float64Array, B: Float64Array, X: Float64Array, n: number): boolean {
+/** Gives 0 when there is no answer. Otherwise the sign tells whether the answer is one it would stay at (1) or a balance on the edge (-1). */
+function eliminate(A: Float64Array, B: Float64Array, X: Float64Array, n: number): -1 | 0 | 1 {
+  let sign: -1 | 1 = 1;
   if (filled.length < n) filled = new Int32Array(n * 2);
   const columns = filled;
   for (let p = 0; p < n; p += 1) {
@@ -702,10 +756,11 @@ function eliminate(A: Float64Array, B: Float64Array, X: Float64Array, n: number)
         best = r;
       }
     }
-    if (!(most >= 1e-14)) return false;
+    if (!(most >= 1e-14)) return 0;
     if (own >= most * 0.1) best = p;
     const row = p * n;
     if (best !== p) {
+      sign = sign > 0 ? -1 : 1;
       for (let c = p, from = best * n; c < n; c += 1) {
         const held = A[row + c];
         A[row + c] = A[from + c];
@@ -716,6 +771,7 @@ function eliminate(A: Float64Array, B: Float64Array, X: Float64Array, n: number)
       B[best] = held;
     }
     const pivot = A[row + p];
+    if (pivot < 0) sign = sign > 0 ? -1 : 1;
     let count = 0;
     for (let c = p + 1; c < n; c += 1) if (A[row + c] !== 0) columns[count++] = c;
     for (let r = p + 1; r < n; r += 1) {
@@ -731,5 +787,5 @@ function eliminate(A: Float64Array, B: Float64Array, X: Float64Array, n: number)
     for (let c = r + 1, row = r * n; c < n; c += 1) sum -= A[row + c] * X[c];
     X[r] = sum / A[r * n + r];
   }
-  return true;
+  return sign;
 }

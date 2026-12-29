@@ -257,7 +257,7 @@ const diodeRun = (spec: (part: CircuitPart) => DiodeSpec): PartDef["run"] => (pa
   stamp: (s, view) => stampDiode(s, view, 0, 1, spec(part)),
   limits: (view, i) => [amps(Math.max(0, i[0]), spec(part).most), { id: "backVolts", now: Math.max(0, view.v(1) - view.v(0)), max: spec(part).back! }],
 });
-const zener = (part: CircuitPart): DiodeSpec => ({ is: 1e-14, n: 1, rs: 1, back: part.values.zener - 0.03, backOhms: 6, most: 0.2, perWatt: 300, seconds: 5, max: 175 });
+const zener = (part: CircuitPart): DiodeSpec => ({ is: 1e-14, n: 1, rs: 1, back: part.values.zener - 0.048, backOhms: 6, most: 0.2, perWatt: 300, seconds: 5, max: 175 });
 const LIGHT: PartDef[] = [
   { kind: "led", group: "light", pins: LEGS, look: "led", inside: ["Ga", "As"], output: true, values: [], options: [{ key: "colour", values: ["red", "yellow", "green", "blue", "white"] }], thermal: heat(300, 1, 110),
     run: (part) => ({
@@ -304,7 +304,9 @@ export const FETS: Record<string, FetSpec> = {
 function bipolar(sign: 1 | -1): PartDef["run"] {
   return (part) => {
     const spec = () => BIPOLARS[part.options.model];
-    const model = new BipolarModel(spec, sign);
+    // No two transistors are quite alike. Two that take turns only get going because of that.
+    const odd = 1 + 0.02 * ([...part.id].reduce((sum, letter) => (sum * 31 + letter.charCodeAt(0)) % 101, 7) / 50 - 1);
+    const model = new BipolarModel(() => ({ ...spec(), is: spec().is * odd }), sign);
     return {
       inner: 2,
       stamp: (s, view) => {
@@ -454,7 +456,7 @@ const MOVE: PartDef[] = [
           const [a, b] = coils.map((coil) => coil.amps);
           if (Math.hypot(a, b) < 0.12 || part.options.jam === "yes") return;
           const goal = (Math.atan2(b, a) * 180) / Math.PI;
-          const turn = ((goal - electric + 540) % 360) - 180;
+          const turn = ((((goal - electric + 540) % 360) + 360) % 360) - 180;
           // Straight against where it stands it has no reason to go either way.
           if (Math.abs(turn) > 179) return;
           electric += turn;
@@ -701,7 +703,7 @@ const CHIPS: PartDef[] = [
       const inputs = new Inputs(one ? [0] : [0, 1], gnd, share(vcc, gnd, 0.6), share(vcc, gnd, 0.4));
       return {
         stamp: (s) => { s.g(vcc, gnd, 1e-6); s.g(gateRules[part.options.gate](inputs.on[0], inputs.on[1]) ? vcc : gnd, y, 1 / 17); },
-        flips: (view) => inputs.flips(view), settle: (view) => inputs.settle(view),
+        alone: true, flips: (view) => inputs.flips(view), settle: (view) => inputs.settle(view),
         limits: (view, i) => [...supply(view, vcc, gnd, 6.5), ...signals(view, one ? [0] : [0, 1], gnd, 6.5), amps(i[y], 0.032)],
         read: () => ({ high: gateRules[part.options.gate](inputs.on[0], inputs.on[1]) ? 1 : 0 }),
       };
