@@ -1,4 +1,5 @@
 import { benchById } from "./library";
+import { chalkDissolved } from "./conditions";
 import { CUSTOM_PREFIX } from "./custom";
 import { WATER_REACTIVE_METAL_IDS } from "./elementIngredients";
 import type { Locale } from "../i18n";
@@ -88,10 +89,35 @@ function enough(
 }
 
 /** Sulfur links rubber only when it is hot for long enough. */
-export function vulcanizes(ctx: ReactionContext): boolean {
+export function vulcanizes(ctx: Pick<ReactionContext, "experiment" | "present">): boolean {
   const { tempC, cureMinutes } = ctx.experiment.conditions;
   return ctx.present.has("sulfur") && tempC >= (ctx.present.has("zno") ? 120 : 140) && cureMinutes >= 10;
 }
+/** Metals that weak acid eats at once, giving hydrogen. */
+export const ACID_METALS: readonly string[] = ["iron-powder", "element-zn", "element-mg", "element-mn"];
+/** The metals in this mix that dissolve and give off hydrogen. Aluminium has a skin that only strong base opens. */
+export function gassingMetals(ctx: Pick<ReactionContext, "present" | "effectivePH" | "waterPct">): string[] {
+  const wetAcid = hasAny(ctx.present, acidIds) && ctx.effectivePH < 6.5 && (ctx.waterPct >= 1 || ctx.present.has("formic-acid"));
+  const strongBase = ctx.effectivePH > 12 && ctx.waterPct >= 1;
+  return [...(wetAcid ? ACID_METALS.filter((id) => ctx.present.has(id)) : []), ...(strongBase && ctx.present.has("element-al") ? ["element-al"] : [])];
+}
+
+/** Ions and swollen chains only meet in a liquid. Two dry powders side by side do nothing. */
+const IN_WATER = new Set(["alginate-calcium", "alginate-fe-zn", "borax-pva", "transglutaminase", "phenol-oxidase", "hrp-crosslinking", "catechol-oxidation", "catechol-iron", "chitosan-solubility", "gelatin-thermogel", "protease-digestion"]);
+const IN_LIQUID = new Set(["genipin-amine", "glutaraldehyde-amine"]);
+export function wetFactor(id: string, ctx: ReactionContext): number {
+  if (IN_WATER.has(id)) return ctx.waterPct < 1 ? 0 : clamp01(ctx.waterPct / 10);
+  if (IN_LIQUID.has(id)) {
+    const liquid = Math.max(ctx.waterPct, ctx.experiment.parts.reduce((sum, { id: part, pct }) => sum + (benchById[part]?.category === "solvent" || part === "acetic-acid" || part === "formic-acid" ? pct : 0), 0));
+    return liquid < 1 ? 0 : clamp01(liquid / 10);
+  }
+  return 1;
+}
+
+/** Parts of sulfur to 100 parts of rubber. Soft rubber has 1 to 5; from about 30 it is ebonite, hard as a comb. */
+export const sulfurPerRubber = (ctx: Pick<ReactionContext, "amount">): number =>
+  ctx.amount("latex") > 0 ? (100 * ctx.amount("sulfur")) / ctx.amount("latex") : 0;
+
 /** Water, or something that is mostly water, above a trace. */
 const wet = (ctx: ReactionContext) => ctx.waterPct >= 1;
 const proteinIds = (ctx: ReactionContext) => [...ctx.present].filter((id) => benchById[id]?.category === "protein");
@@ -273,11 +299,11 @@ export const REACTIONS: Reaction[] = [
       (present.has("cacl2") || (present.has("caco3") && present.has("alginate"))),
     fit: (ctx) => {
       const calciumCarbonateOnly = ctx.present.has("caco3") && !ctx.present.has("cacl2");
-      const calciumAvailable = ctx.present.has("cacl2") || ctx.effectivePH < 6;
+      const calciumAvailable = ctx.present.has("cacl2") || chalkDissolved(ctx.experiment) > 0.02;
       const ph = windowActivity(ctx.effectivePH, 4, 10, 1);
       let activity = calciumAvailable ? ph : 0;
       const reasons: string[] = [];
-      if (calciumCarbonateOnly && ctx.effectivePH >= 6) {
+      if (calciumCarbonateOnly && !calciumAvailable) {
         reasons.push(tr("en", "bench.reaction.reason.calciumCarbonate"));
       }
       if (ph === 0) reasons.push(tr("en", "bench.reaction.reason.alginateWindow"));
@@ -566,6 +592,8 @@ export const REACTIONS: Reaction[] = [
           ctx.experiment.conditions.tempC <= 45) ||
         ctx.present.has("glutaraldehyde");
       const temp = ctx.experiment.conditions.tempC;
+      const alive = windowActivity(ctx.effectivePH, 3, 11, 1);
+      if (alive === 0) return { activity: 0, reasons: [tr("en", "bench.reaction.reason.gelatinPH")] };
       if (temp < 25) return { activity: 1, reasons: [tr("en", "bench.reaction.reason.coolingGel")] };
       if (temp > 35 && !covalentlyCrosslinked) {
         return {
@@ -676,7 +704,7 @@ export const REACTIONS: Reaction[] = [
       const { forming, bathId } = ctx.experiment.conditions;
       const acidBath = forming === "extrude-bath" && acidIds.includes(bathId ?? "");
       // Chalk is a common filler in rubber: only acid frees its calcium.
-      if (ctx.effectivePH < 5 || acidBath || ctx.present.has("cacl2") || (ctx.present.has("caco3") && ctx.effectivePH < 6)) {
+      if (ctx.effectivePH < 5 || acidBath || ctx.present.has("cacl2") || chalkDissolved(ctx.experiment) > 0.02) {
         return { activity: 1, reasons: [tr("en", "bench.reaction.reason.latexCoagulation")] };
       }
       if (ctx.present.has("sulfur")) {
@@ -731,8 +759,12 @@ export const REACTIONS: Reaction[] = [
     id: "bicarbonate-bubbles",
     name: "Acid and bicarbonate bubbling",
     needs: (_exp, present) =>
-      present.has("sodium-bicarbonate") && hasAny(present, acidIds),
-    fit: () => ({ activity: 1, reasons: [tr("en", "bench.reaction.reason.carbonDioxideDefects")] }),
+      (present.has("sodium-bicarbonate") || present.has("caco3")) && hasAny(present, acidIds),
+    fit: (ctx) => {
+      if (ctx.waterPct < 1 && !ctx.present.has("formic-acid")) return { activity: 0, reasons: [tr("en", "bench.reaction.reason.noWater")] };
+      if (!ctx.present.has("sodium-bicarbonate") && chalkDissolved(ctx.experiment) === 0) return { activity: 0, reasons: [tr("en", "bench.reaction.reason.chalkNoAcid")] };
+      return { activity: 1, reasons: [tr("en", "bench.reaction.reason.carbonDioxideDefects")] };
+    },
     network: 0,
     setSeconds: 0,
     effects: { tensileMultiplier: 0.8 },
@@ -746,11 +778,14 @@ export const REACTIONS: Reaction[] = [
         [...present].some((id) =>
           ["protein", "polymer"].includes(benchById[id]?.category ?? ""),
         )) ||
-      (present.has("iron-powder") && hasAny(present, acidIds)),
-    fit: (ctx) =>
-      ctx.present.has("iron-powder") && hasAny(ctx.present, acidIds)
-        ? { activity: 1, reasons: [tr("en", "bench.reaction.reason.ironHydrogen")] }
-        : { activity: 1, reasons: [] },
+      (hasAny(present, ACID_METALS) && hasAny(present, acidIds)) ||
+      (present.has("element-al") && present.has("sodium-hydroxide")),
+    fit: (ctx) => {
+      if (gassingMetals(ctx).length) return { activity: 1, reasons: [tr("en", "bench.reaction.reason.metalHydrogen")] };
+      const filled = hasAny(ctx.present, fillerIds) && [...ctx.present].some((id) => ["protein", "polymer"].includes(benchById[id]?.category ?? ""));
+      if (filled) return { activity: 1, reasons: [] };
+      return { activity: 0, reasons: [tr("en", ctx.waterPct < 1 ? "bench.reaction.reason.noWater" : "bench.reaction.reason.metalCalm")] };
+    },
     network: 0,
     setSeconds: 0,
     effects: {},

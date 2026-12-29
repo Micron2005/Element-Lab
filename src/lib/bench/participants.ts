@@ -1,5 +1,6 @@
 import { WATER_REACTIVE_METAL_IDS } from "./elementIngredients";
 import { benchById } from "./library";
+import { ACID_METALS } from "./reactions";
 import type { Part } from "./types";
 
 export function isNetworkFormer(id: string): boolean {
@@ -83,10 +84,10 @@ export function eventParticipantIds(
       add(...WATER_REACTIVE_METAL_IDS, "water");
       break;
     case "bicarbonate-bubbles":
-      add("sodium-bicarbonate", "acetic-acid", "formic-acid", "citric-acid");
+      add("sodium-bicarbonate", "caco3", "acetic-acid", "formic-acid", "citric-acid");
       break;
     case "filler-reinforcement":
-      add("graphene", "cnt", "silica", "cnf", "graphene-oxide", "gold-np", "silver-np", "iron-powder");
+      add("graphene", "cnt", "silica", "cnf", "graphene-oxide", "gold-np", "silver-np", ...ACID_METALS, "element-al", "sodium-hydroxide");
       addNetworkFormers();
       add("acetic-acid", "formic-acid", "citric-acid");
       break;

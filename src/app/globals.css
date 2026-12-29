@@ -107,6 +107,7 @@
 }
 .make-element{margin:16px 0;display:grid;gap:14px}
 .make-element .fusion-headline{color:var(--text,#e8f0ee);font-size:16px;line-height:1.5;margin:10px 0}
+.make-element>*,.make-others{min-width:0}
 .make-element h3{margin:14px 0 6px}
 .make-element .small{margin:8px 0 0;line-height:1.6}
 .make-numbers{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin:0}

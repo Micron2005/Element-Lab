@@ -1,3 +1,4 @@
+import { hasWater } from "./bench/conditions";
 import { fmtCrossSection, fmtOneIn, measuredHalfLife } from "./nuclearFusion";
 import { analyzeNucleus } from "./nuclear";
 import { cureLabel, fmtTime, hazardWord, waterLabel, type Part as FormulaPart, type FormulaResult } from "./formula";
@@ -8,7 +9,7 @@ import { isNotSolid } from "./bench/compare";
 import { CUSTOM_PREFIX } from "./bench/custom";
 import type { Atmosphere, Category, EventStatus, Experiment, RunResult } from "./bench/types";
 import type { FusionReport } from "./nuclearFusion";
-import { DEFAULT_LOCALE, tr, type Locale, type MessageKey } from "./i18n";
+import { DEFAULT_LOCALE, fixed, plain, tr, type Locale, type MessageKey } from "./i18n";
 
 export interface ReportSection {
   heading: string;
@@ -125,7 +126,7 @@ export function benchReport(
   locale: Locale = DEFAULT_LOCALE,
 ): LabReportDoc {
   extra = { ...extra, locale };
-  const small = (value: number) => (value >= 1 || value === 0 ? value.toFixed(2) : String(Number(value.toPrecision(2))));
+  const small = (value: number) => (value >= 1 || value === 0 ? fixed(value, 2, locale) : plain(Number(value.toPrecision(2)), locale));
   const ifSolid = (value: string) => (isNotSolid(result.product) ? tr(locale, "bench.notSolid") : value);
   const ingredients = new Map(allBenchIngredients().map((ingredient) => [
     ingredient.id,
@@ -142,7 +143,7 @@ export function benchReport(
           return [
             `${name}${part.id.startsWith(CUSTOM_PREFIX) ? tr(locale, "report.yourIngredient") : ""}`,
             ingredientType(ingredient?.category, locale),
-            `${part.pct}%`,
+            `${plain(part.pct, locale)}%`,
           ];
         }),
       },
@@ -150,17 +151,17 @@ export function benchReport(
     {
       heading: tr(locale, "report.method"),
       rows: [
-        [tr(locale, "report.temperature"), `${experiment.conditions.tempC} °C`],
-        [tr(locale, "report.pressure"), `${experiment.conditions.pressureKPa} kPa`],
+        [tr(locale, "report.temperature"), `${plain(experiment.conditions.tempC, locale)} °C`],
+        [tr(locale, "report.pressure"), `${plain(experiment.conditions.pressureKPa, locale)} kPa`],
         [tr(locale, "report.atmosphere"), tr(locale, ATMOSPHERE_KEYS[experiment.conditions.atmosphere])],
         [tr(locale, "report.humidity"), `${experiment.conditions.humidityPct}%`],
-        [tr(locale, "report.mixing"), `${experiment.conditions.mixRpm} rpm × ${experiment.conditions.mixMinutes} min`],
-        [tr(locale, "report.cureTime"), `${experiment.conditions.cureMinutes} min`],
+        [tr(locale, "report.mixing"), `${experiment.conditions.mixRpm} rpm × ${plain(experiment.conditions.mixMinutes, locale)} min`],
+        [tr(locale, "report.cureTime"), `${plain(experiment.conditions.cureMinutes, locale)} min`],
         [tr(locale, "report.forming"), tr(locale, FORMING_KEYS[experiment.conditions.forming])],
         ...(experiment.conditions.bathId && experiment.conditions.forming === "extrude-bath"
           ? [[tr(locale, "report.bath"), ingredients.get(experiment.conditions.bathId)?.name ?? experiment.conditions.bathId] as [string, string]]
           : []),
-        [tr(locale, "report.phFromIngredients"), result.effectivePH.toFixed(1)],
+        [tr(locale, "report.phFromIngredients"), hasWater(experiment) ? fixed(result.effectivePH, 1, locale) : tr(locale, "bench.ph.dry")],
       ],
     },
     {
@@ -168,12 +169,12 @@ export function benchReport(
       paragraph: `${result.productLabel}. ${result.summary}`,
       rows: [
         [tr(locale, "report.strength"), ifSolid(`${small(result.tensileMPa)} MPa`)],
-        [tr(locale, "report.stretch"), ifSolid(`${result.elongationPct.toFixed(1)}%`)],
-        [tr(locale, "report.stickiness"), ifSolid(`${result.tack.toFixed(1)}/10`)],
+        [tr(locale, "report.stretch"), ifSolid(`${fixed(result.elongationPct, 1, locale)}%`)],
+        [tr(locale, "report.stickiness"), ifSolid(`${fixed(result.tack, 1, locale)}/10`)],
         [tr(locale, "report.toughness"), ifSolid(`${small(result.toughnessMJm3)} MJ/m³`)],
         [tr(locale, "report.setTime"), result.setSeconds > 0 ? fmtTime(result.setSeconds, locale) : tr(locale, "bench.notSet")],
         [tr(locale, "report.howDissolves"), `${waterLabel(result.water, locale)}; ${result.dissolveTime}`],
-        [tr(locale, "report.costKg"), `$${result.costPerKg.toFixed(2)}`],
+        [tr(locale, "report.costKg"), `$${fixed(result.costPerKg, 2, locale)}`],
       ],
     },
     {
@@ -262,16 +263,16 @@ export function nucleusReport(
           hypothetical ? tr(locale, "report.hypothetical") : tr(locale, "report.knownElement"),
         ],
         [tr(locale, "report.halfLife"), formatMeasuredHalfLife(z, n, nucleus.halfLife, locale)],
-        [tr(locale, "report.bindingEnergy"), `${nucleus.bindingMeV.toFixed(2)} MeV`],
-        [tr(locale, "report.bindingEnergyPerNucleon"), `${nucleus.perNucleonMeV.toFixed(2)} MeV`],
+        [tr(locale, "report.bindingEnergy"), `${fixed(nucleus.bindingMeV, 2, locale)} MeV`],
+        [tr(locale, "report.bindingEnergyPerNucleon"), `${fixed(nucleus.perNucleonMeV, 2, locale)} MeV`],
         [tr(locale, "report.modes"), nucleus.modes.length ? nucleus.modes.join("; ") : tr(locale, "report.nonePredicted")],
         [tr(locale, "report.verdict"), nucleus.verdict],
-        ["Q-alpha", `${nucleus.qAlpha.toFixed(2)} MeV`],
-        ["Q-beta−", `${nucleus.qBetaMinus.toFixed(2)} MeV`],
-        ["Q-beta+", `${nucleus.qBetaPlus.toFixed(2)} MeV`],
-        ["Sn", `${nucleus.sn.toFixed(2)} MeV`],
-        ["Sp", `${nucleus.sp.toFixed(2)} MeV`],
-        [tr(locale, "report.fissility"), nucleus.fissility.toFixed(3)],
+        ["Q-alpha", `${fixed(nucleus.qAlpha, 2, locale)} MeV`],
+        ["Q-beta−", `${fixed(nucleus.qBetaMinus, 2, locale)} MeV`],
+        ["Q-beta+", `${fixed(nucleus.qBetaPlus, 2, locale)} MeV`],
+        ["Sn", `${fixed(nucleus.sn, 2, locale)} MeV`],
+        ["Sp", `${fixed(nucleus.sp, 2, locale)} MeV`],
+        [tr(locale, "report.fissility"), fixed(nucleus.fissility, 3, locale)],
         [
           tr(locale, "report.magicNumbers"),
           [
@@ -290,17 +291,17 @@ export function nucleusReport(
       heading: tr(locale, "report.fusion"),
       rows: [
         [tr(locale, "report.projectile"), fusion.projectileLabel],
-        [tr(locale, "report.beamEnergy"), `${fusion.beamLabMeV.toPrecision(4)} MeV`],
+        [tr(locale, "report.beamEnergy"), `${plain(Number(fusion.beamLabMeV.toPrecision(4)), locale)} MeV`],
         [tr(locale, "report.reaction"), report.reaction],
         [tr(locale, "report.headline"), report.headline],
-        [tr(locale, "report.barrier"), `${report.barrierMeV.toFixed(2)} MeV`],
-        ["E_cm", `${report.ecmMeV.toFixed(2)} MeV`],
-        ["Q", `${report.qMeV.toFixed(2)} MeV`],
-        ["E*", `${report.excitationMeV.toFixed(2)} MeV`],
+        [tr(locale, "report.barrier"), `${fixed(report.barrierMeV, 2, locale)} MeV`],
+        ["E_cm", `${fixed(report.ecmMeV, 2, locale)} MeV`],
+        ["Q", `${fixed(report.qMeV, 2, locale)} MeV`],
+        ["E*", `${fixed(report.excitationMeV, 2, locale)} MeV`],
         [tr(locale, "report.emitted"), formatEmission(report, locale)],
         [
           tr(locale, report.energyReleasedMeV < 0 ? "report.energyCost" : "report.energyReleased"),
-          noResidue ? "—" : `${Math.abs(report.energyReleasedMeV).toFixed(2)} MeV`,
+          noResidue ? "—" : `${fixed(Math.abs(report.energyReleasedMeV), 2, locale)} MeV`,
         ],
         [tr(locale, "report.chanceCollision"), fmtOneIn(report.chancePerCollision)],
         [tr(locale, "report.crossSection"), report.crossSectionBarn === undefined ? "—" : fmtCrossSection(report.crossSectionBarn)],
@@ -341,21 +342,21 @@ export function formulaReport(
         rows: parts.map((part) => {
           const ingredient = byId[part.id];
           const localized = ingredient ? localizeIngredient(ingredient, locale) : undefined;
-          return [localized?.name ?? part.id, ingredientType(ingredient?.role, locale), `${part.pct}%`];
+          return [localized?.name ?? part.id, ingredientType(ingredient?.role, locale), `${plain(part.pct, locale)}%`];
         }),
       },
     },
     {
       heading: tr(locale, "report.results"),
       rows: [
-        [tr(locale, "report.solids"), `${result.solidsPct.toFixed(1)}%`],
-        [tr(locale, "report.strength"), `${result.tensileMPa.toFixed(2)} MPa`],
-        [tr(locale, "report.stretch"), `${result.elongationPct.toFixed(1)}%`],
-        [tr(locale, "report.toughness"), `${result.toughnessMJm3.toFixed(2)} MJ/m³`],
-        [tr(locale, "report.stickiness"), `${result.tack.toFixed(1)}/10`],
+        [tr(locale, "report.solids"), `${fixed(result.solidsPct, 1, locale)}%`],
+        [tr(locale, "report.strength"), `${fixed(result.tensileMPa, 2, locale)} MPa`],
+        [tr(locale, "report.stretch"), `${fixed(result.elongationPct, 1, locale)}%`],
+        [tr(locale, "report.toughness"), `${fixed(result.toughnessMJm3, 2, locale)} MJ/m³`],
+        [tr(locale, "report.stickiness"), `${fixed(result.tack, 1, locale)}/10`],
         [tr(locale, "report.setTime"), fmtTime(result.cureSeconds, locale)],
-        [tr(locale, "report.densityCured"), `${result.densityCured.toFixed(2)} g/cm³`],
-        [tr(locale, "report.costKg"), `$${result.costPerKg.toFixed(2)}`],
+        [tr(locale, "report.densityCured"), `${fixed(result.densityCured, 2, locale)} g/cm³`],
+        [tr(locale, "report.costKg"), `$${fixed(result.costPerKg, 2, locale)}`],
         [tr(locale, "report.howDissolves"), `${waterLabel(result.water, locale)}; ${result.dissolveTime}`],
       ],
     },

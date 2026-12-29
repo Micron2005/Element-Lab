@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { fixed } from "@/lib/i18n";
 import {
   beamForBarrier,
   fmtCrossSection,
@@ -239,19 +240,19 @@ export default function FusionPanel({
           <div className="fusion-metrics">
             <div className="metric-card">
               <span className="metric-label"><Term id="coulomb-barrier">{t("elements.metric.coulombBarrier")}</Term> (CM)</span>
-              <p className="metric-value">{report.barrierMeV.toFixed(2)} MeV</p>
+              <p className="metric-value">{fixed(report.barrierMeV, 2, locale)} MeV</p>
             </div>
             <div className="metric-card">
               <span className="metric-label">{t("fusion.collisionEnergy")}</span>
-              <p className="metric-value">{report.ecmMeV.toFixed(2)} MeV</p>
+              <p className="metric-value">{fixed(report.ecmMeV, 2, locale)} MeV</p>
             </div>
             <div className="metric-card">
               <span className="metric-label">{t("fusion.qValue")}</span>
-              <p className="metric-value">{report.qMeV.toFixed(2)} MeV</p>
+              <p className="metric-value">{fixed(report.qMeV, 2, locale)} MeV</p>
             </div>
             <div className="metric-card">
               <span className="metric-label">{t("fusion.excitation")}</span>
-              <p className="metric-value">{report.excitationMeV.toFixed(2)} MeV</p>
+              <p className="metric-value">{fixed(report.excitationMeV, 2, locale)} MeV</p>
             </div>
             <div className="metric-card">
               <span className="metric-label">{t("fusion.particlesOff")}</span>
@@ -268,7 +269,7 @@ export default function FusionPanel({
               <p className="metric-value">
                 {report.residue.length === 0
                   ? "—"
-                  : `${Math.abs(report.energyReleasedMeV).toFixed(2)} MeV`}
+                  : `${fixed(Math.abs(report.energyReleasedMeV), 2, locale)} MeV`}
               </p>
             </div>
             <div className="metric-card">
@@ -278,7 +279,7 @@ export default function FusionPanel({
             {report.light ? (
               <div className="metric-card">
                 <span className="metric-label">{t("fusion.plasmaTemperature")}</span>
-                <p className="metric-value">{report.plasmaMillionC?.toFixed(2)} {t("elements.metric.millionCelsius")}</p>
+                <p className="metric-value">{report.plasmaMillionC === undefined ? "" : fixed(report.plasmaMillionC, 2, locale)} {t("elements.metric.millionCelsius")}</p>
               </div>
             ) : (
               <>

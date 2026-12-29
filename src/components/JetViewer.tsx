@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { fixed } from "@/lib/i18n";
 import type { jet } from "@/lib/physics";
 import type { ShotSetup } from "@/lib/bench/shootTest";
 import { PlaybackControls, prepareCanvas, useCanvasWidth, usePlayback } from "./usePlayback";
@@ -197,7 +198,7 @@ export default function JetViewer({
   setSeconds: number;
   twoPart?: { ratioA: number; ratioB: number };
 }) {
-  const { t } = useT();
+  const { locale, t } = useT();
   const reducedMotion = useReducedMotion();
   const playback = usePlayback(4, true, reducedMotion);
   const { ref, width } = useCanvasWidth();
@@ -237,13 +238,13 @@ export default function JetViewer({
           </div>
           <div className="viewer-clock">
             <strong>{t("viewer.realTime")}</strong>
-            {realTime.toFixed(2)} s / {result.flightS.toFixed(2)} s
+            {fixed(realTime, 2, locale)} s / {fixed(result.flightS, 2, locale)} s
           </div>
         </div>
       </div>
       <PlaybackControls playback={playback} label={t("viewer.shotPath")} />
       {groundDistance !== null && (
-        <p className="viewer-caption">{t("bench.viewer.groundImpact", { distance: groundDistance.toFixed(1) })}</p>
+        <p className="viewer-caption">{t("bench.viewer.groundImpact", { distance: fixed(groundDistance, 1, locale) })}</p>
       )}
     </div>
   );

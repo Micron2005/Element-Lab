@@ -4,7 +4,7 @@ import { looseState } from "./state";
 import { benchById } from "./library";
 import { jet } from "../physics";
 import type { Experiment, RunResult } from "./types";
-import { DEFAULT_LOCALE, tr, type Locale } from "../i18n";
+import { DEFAULT_LOCALE, fixed, tr, type Locale } from "../i18n";
 
 export const LAUNCH_HEIGHT_M = 1.5;
 
@@ -53,7 +53,7 @@ export interface ShotReport {
 
 export function formatBar(pressureBar: number, locale: Locale = DEFAULT_LOCALE): string {
   if (pressureBar >= 1e6) {
-    return `${(pressureBar / 1e6).toPrecision(3)} ${tr(locale, "bench.model.shoot.million")}`;
+    return `${Number((pressureBar / 1e6).toPrecision(3)).toLocaleString(locale === "es" ? "es" : "en-US")} ${tr(locale, "bench.model.shoot.million")}`;
   }
   return Math.round(pressureBar).toLocaleString(locale === "es" ? "es" : "en-US");
 }
@@ -271,7 +271,7 @@ function shootTestCore(
     return report(
       fluid,
       "sets-in-cartridge",
-      tr(locale, "bench.model.shoot.setsCartridge", { seconds: waiting.setSeconds.toFixed(1) }),
+      tr(locale, "bench.model.shoot.setsCartridge", { seconds: fixed(waiting.setSeconds, 1, locale) }),
       [
         ...fluid.notes,
         tr(locale, "bench.model.shoot.formingHint"),
@@ -315,7 +315,7 @@ function shootTestCore(
     }
     const speedNote =
       low >= 0.1
-        ? tr(locale, "bench.model.shoot.maxSpeed", { speed: low.toFixed(1) })
+        ? tr(locale, "bench.model.shoot.maxSpeed", { speed: fixed(low, 1, locale) })
         : tr(locale, "bench.model.shoot.noSpeed");
     return {
       fluid,
@@ -354,7 +354,7 @@ function shootTestCore(
         ? tr(locale, "bench.model.shoot.cartridgeRange")
         : tr(locale, "bench.model.shoot.cartridgeBeyond"),
   );
-  notes.push(tr(locale, "bench.model.shoot.minimumSpeed", { speed: j.minSpeed.toFixed(1) }));
+  notes.push(tr(locale, "bench.model.shoot.minimumSpeed", { speed: fixed(j.minSpeed, 1, locale) }));
 
   if (fallsShort) {
     const groundM = Math.min(
@@ -366,7 +366,7 @@ function shootTestCore(
       jet: j,
       verdict: "falls-short",
       headline: tr(locale, "bench.model.shoot.fallsShort", {
-        ground: groundM.toFixed(1), target: setup.distanceM,
+        ground: fixed(groundM, 1, locale), target: setup.distanceM,
       }),
       notes,
       holdsKg,
@@ -377,7 +377,7 @@ function shootTestCore(
       fluid,
       jet: j,
       verdict: "breaks-up",
-      headline: tr(locale, "bench.model.shoot.breakup", { distance: j.breakupM.toFixed(1) }),
+      headline: tr(locale, "bench.model.shoot.breakup", { distance: fixed(j.breakupM, 1, locale) }),
       notes,
       holdsKg,
     };

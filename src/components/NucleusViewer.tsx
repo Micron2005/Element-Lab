@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { fixed } from "@/lib/i18n";
 import { decayChain, neutronHit, nucleusRef, type NuclearStep, type NucleusRef } from "../lib/nuclearScene";
 import { PlaybackControls, prepareCanvas, useCanvasWidth, usePlayback } from "./usePlayback";
 import { useReducedMotion } from "./useReducedMotion";
@@ -545,7 +546,7 @@ export default function NucleusViewer({
             </div>
             <div className="viewer-clock">
               <strong>{translate("viewer.energy")}</strong>
-              {step.kind === "stable" ? "—" : `${step.energyMeV.toFixed(1)} MeV`}
+              {step.kind === "stable" ? "—" : `${fixed(step.energyMeV, 1, locale)} MeV`}
             </div>
           </div>
         )}

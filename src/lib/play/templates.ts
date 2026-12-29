@@ -189,7 +189,7 @@ function mixChecks(targets: MixTargets, experiment: Experiment, result: RunResul
         ? tr(locale, "play.ui.status.partial")
         : tr(locale, "play.ui.status.inactive");
     add(happened, tr(locale, "play.template.eventResult", {
-      event: eventLabel(id, event?.name ?? REACTIONS.find((item) => item.id === id)?.name ?? id, locale),
+      event: eventLabel(id, event?.name ?? reactionName(id, locale), locale),
       status,
     }));
   }
@@ -254,9 +254,9 @@ export function compileTemplate(id: string, t: QuestTemplate, locale: Locale = D
     hint: t.hint?.trim() || tr(locale, "play.template.hintFallback"),
     learn: tr(locale, "play.template.learnFallback", { goals: goal }),
     starGoals: [
-      tr(locale, "play.template.meetAll"),
-      tr(locale, "play.template.meetMost"),
       tr(locale, "play.template.meetOne"),
+      tr(locale, "play.template.meetMost"),
+      tr(locale, "play.template.meetAll"),
     ] as [string, string, string],
     template: t,
   };

@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { fixed } from "@/lib/i18n";
 import { PageIntro, Panel } from "./shared";
 import NucleusViewer from "./NucleusViewer";
 import FusionPanel from "./FusionPanel";
@@ -197,8 +198,8 @@ export default function ElementsTool() {
             <div className="element-tile"><div className="element-symbol">{report.symbol}</div><div><h2 className="element-title">{report.name}</h2><p className="small muted" style={{ margin: 0 }}>Z = {report.z} <Term id="proton">{t("ui.protonPlural")}</Term></p><span className={`badge ${report.known ? "badge-good" : "badge-warn"}`} style={{ marginTop: 9 }}>{report.known ? t("ui.knownElement") : t("ui.hypotheticalElement")}</span></div></div>
             <div className="element-facts">
               <div className="fact"><span className="metric-label"><Term id="mass-number">{t("elements.label.massNumber")}</Term> A</span><strong>{report.a}</strong></div>
-              <div className="fact"><span className="metric-label"><Term id="binding-energy">{t("elements.label.binding")}</Term> / <Term id="nucleon">{t("elements.label.nucleon")}</Term></span><strong>{report.perNucleonMeV.toFixed(2)} <Term id="mev">MeV</Term></strong></div>
-              <div className="fact"><span className="metric-label"><Term id="fissility">{t("elements.label.fissility")}</Term></span><strong>{report.fissility.toFixed(2)}</strong></div>
+              <div className="fact"><span className="metric-label"><Term id="binding-energy">{t("elements.label.binding")}</Term> / <Term id="nucleon">{t("elements.label.nucleon")}</Term></span><strong>{fixed(report.perNucleonMeV, 2, locale)} <Term id="mev">MeV</Term></strong></div>
+              <div className="fact"><span className="metric-label"><Term id="fissility">{t("elements.label.fissility")}</Term></span><strong>{fixed(report.fissility, 2, locale)}</strong></div>
               <div className="fact"><span className="metric-label"><Term id="half-life">{t(report.timed ? "elements.label.measuredHalfLife" : "elements.label.estimatedHalfLife")}</Term></span><strong>{report.halfLife}</strong></div>
             </div>
             <p className={`small ${report.bound ? "good" : "bad"}`} style={{ lineHeight: 1.65 }}>{report.verdict}</p>
@@ -234,14 +235,14 @@ export default function ElementsTool() {
           <Panel title={t("ui.bindingCurve")} subtitle={t("ui.bindingCurveDescription", { z })}>
             <div className="chart-wrap" ref={chartRef}>
               <svg viewBox={`0 0 ${points.width} 260`} role="img" aria-label={t("ui.bindingCurveAria", { z, n })}>
-                {points.yTicks.map((tick) => <g key={tick}><line x1={points.plot.left} x2={points.plot.right} y1={points.y(tick)} y2={points.y(tick)} stroke="#29383a" strokeWidth="1" /><text x={points.plot.left - 10} y={points.y(tick) + 4} textAnchor="end" fill="#819391" fontSize="12">{tick.toFixed(2)}</text></g>)}
+                {points.yTicks.map((tick) => <g key={tick}><line x1={points.plot.left} x2={points.plot.right} y1={points.y(tick)} y2={points.y(tick)} stroke="#29383a" strokeWidth="1" /><text x={points.plot.left - 10} y={points.y(tick) + 4} textAnchor="end" fill="#819391" fontSize="12">{fixed(tick, 2, locale)}</text></g>)}
                 {points.xTicks.map((tick) => <g key={tick}><line x1={points.x(tick)} x2={points.x(tick)} y1={points.plot.top} y2={points.plot.bottom} stroke="#1c292b" strokeWidth="1" /><text x={points.x(tick)} y={points.plot.bottom + 18} textAnchor="middle" fill="#819391" fontSize="12">{tick}</text></g>)}
                 <line x1={points.plot.left} x2={points.plot.right} y1={points.plot.bottom} y2={points.plot.bottom} stroke="#687b79" />
                 <line x1={points.plot.left} x2={points.plot.left} y1={points.plot.top} y2={points.plot.bottom} stroke="#687b79" />
                 {n >= points.low && n <= points.high && <line x1={points.x(n)} x2={points.x(n)} y1={points.plot.top} y2={points.plot.bottom} stroke="#f0bd69" strokeWidth="1.5" strokeDasharray="6 5" />}
                 <polyline points={points.path} fill="none" stroke="#49d5c2" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />
                 {points.samples.map((point) => point.real !== null && <circle key={point.n} cx={points.x(point.n)} cy={points.y(point.real)} r="2" fill="#dbe7e5" />)}
-                {n >= points.low && n <= points.high && <circle cx={points.x(n)} cy={points.y(report.perNucleonMeV)} r="5" fill="#f0bd69" stroke="#101719" strokeWidth="2"><title>{t("elements.chart.selectedPoint", { n, value: report.perNucleonMeV.toFixed(2) })}</title></circle>}
+                {n >= points.low && n <= points.high && <circle cx={points.x(n)} cy={points.y(report.perNucleonMeV)} r="5" fill="#f0bd69" stroke="#101719" strokeWidth="2"><title>{t("elements.chart.selectedPoint", { n, value: fixed(report.perNucleonMeV, 2, locale) })}</title></circle>}
                 <text x={(points.plot.left + points.plot.right) / 2} y="252" textAnchor="middle" fill="#9aacab" fontSize="12">{t("ui.neutronCount")}</text>
                 <text x="16" y={(points.plot.top + points.plot.bottom) / 2} textAnchor="middle" fill="#9aacab" fontSize="12" transform={`rotate(-90 16 ${(points.plot.top + points.plot.bottom) / 2})`}>{t("ui.mevPerNucleon")}</text>
               </svg>

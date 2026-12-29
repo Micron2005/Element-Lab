@@ -20,7 +20,7 @@ export type LessonId =
   | "hrp-crosslinking" | "catechol-oxidation" | "catechol-iron" | "genipin-amine" | "glutaraldehyde-amine"
   | "chitosan-solubility" | "gelatin-thermogel" | "silk-beta-sheet" | "cyanoacrylate" | "pu-moisture-cure"
   | "latex-cure" | "latex-vulcanized" | "protease-digestion" | "sodium-water" | "bicarbonate-bubbles"
-  | "filler-reinforcement" | "iron-acid";
+  | "filler-reinforcement" | "iron-acid" | "metal-gas" | "chalk-acid";
 
 export interface Change {
   /** Ingredients to take out. */
@@ -53,6 +53,8 @@ export const LESSON_CHANGES: Record<LessonId, Change> = {
   "bicarbonate-bubbles": { remove: ["acetic-acid", "formic-acid", "citric-acid"] },
   "filler-reinforcement": { remove: ["graphene", "cnt", "silica", "cnf", "graphene-oxide", "gold-np", "silver-np"] },
   "iron-acid": { remove: ["acetic-acid", "formic-acid", "citric-acid"] },
+  "metal-gas": { remove: ["acetic-acid", "formic-acid", "citric-acid", "sodium-hydroxide"] },
+  "chalk-acid": { remove: ["acetic-acid", "formic-acid", "citric-acid"] },
 };
 
 export const LESSONS_EN: Record<LessonId, LessonText> = {
@@ -328,6 +330,32 @@ export const LESSONS_EN: Record<LessonId, LessonText> = {
       deeper: "Particles attract each other, and the pull per gram grows as they get smaller. Keeping them apart is the hard part of every nanocomposite.",
     },
     change: "Take out the filler.",
+  },
+  "metal-gas": {
+    what: {
+      simple: "The liquid eats into the metal and makes hydrogen gas. Hydrogen burns easily.",
+      standard: "The metal gives electrons to the hydrogen in the liquid. The metal dissolves as ions, and the hydrogen leaves as H₂ gas.",
+      deeper: "Zinc in acid: Zn + 2 H⁺ → Zn²⁺ + H₂. Magnesium does the same, faster. Aluminium is guarded by a thin skin of oxide. Strong base dissolves that skin: 2 Al + 2 OH⁻ + 6 H₂O → 2 Al(OH)₄⁻ + 3 H₂.",
+    },
+    why: {
+      simple: "The metal is being used up, the mix gets hot, and the gas can catch fire.",
+      standard: "Fine powder has a huge surface, so it goes fast. Heat and hydrogen together are dangerous in a closed bottle, which can burst.",
+      deeper: "How eager a metal is to give electrons away sets how fast it goes: magnesium first, then aluminium, zinc and iron. Copper, silver and gold hold on to theirs, so weak acids leave them alone.",
+    },
+    change: "Take out the acid or the strong base.",
+  },
+  "chalk-acid": {
+    what: {
+      simple: "The acid eats the chalk and makes carbon dioxide gas. That is the fizz.",
+      standard: "Chalk is calcium carbonate. The acid gives H⁺ to the carbonate, which falls apart into water and carbon dioxide gas. The calcium goes into the water.",
+      deeper: "CaCO₃ + 2 H⁺ → Ca²⁺ + H₂O + CO₂. Chalk hardly dissolves in plain water, so it is the acid that sets its calcium free.",
+    },
+    why: {
+      simple: "The chalk uses up the acid, so the mix gets less sour. The free calcium can link other things.",
+      standard: "While there is chalk left, it keeps eating acid, and the pH climbs to about 6. The free calcium ions can join alginate chains or clot latex.",
+      deeper: "Food makers use this to set alginate evenly: a slow acid frees the calcium everywhere at once, so there are no lumps.",
+    },
+    change: "Take out the acid.",
   },
   "iron-acid": {
     what: {

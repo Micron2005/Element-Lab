@@ -276,6 +276,32 @@ export const LESSONS_ES: Record<LessonId, LessonText> = {
     },
     change: "Quita el relleno.",
   },
+  "metal-gas": {
+    what: {
+      simple: "El líquido se come el metal y produce gas hidrógeno. El hidrógeno arde con facilidad.",
+      standard: "El metal da electrones al hidrógeno del líquido. El metal se disuelve como iones y el hidrógeno sale como gas H₂.",
+      deeper: "Zinc en ácido: Zn + 2 H⁺ → Zn²⁺ + H₂. El magnesio hace lo mismo, más rápido. Al aluminio lo protege una fina piel de óxido. Una base fuerte disuelve esa piel: 2 Al + 2 OH⁻ + 6 H₂O → 2 Al(OH)₄⁻ + 3 H₂.",
+    },
+    why: {
+      simple: "El metal se gasta, la mezcla se calienta y el gas puede prenderse.",
+      standard: "El polvo fino tiene una superficie enorme, así que va rápido. Calor e hidrógeno juntos son peligrosos en una botella cerrada, que puede reventar.",
+      deeper: "La facilidad con que un metal suelta electrones marca la rapidez: primero el magnesio, luego el aluminio, el zinc y el hierro. El cobre, la plata y el oro no los sueltan, y los ácidos débiles no los atacan.",
+    },
+    change: "Quita el ácido o la base fuerte.",
+  },
+  "chalk-acid": {
+    what: {
+      simple: "El ácido se come la tiza y produce gas dióxido de carbono. Eso es la efervescencia.",
+      standard: "La tiza es carbonato de calcio. El ácido da H⁺ al carbonato, que se separa en agua y gas dióxido de carbono. El calcio pasa al agua.",
+      deeper: "CaCO₃ + 2 H⁺ → Ca²⁺ + H₂O + CO₂. La tiza casi no se disuelve en agua sola, así que es el ácido el que libera su calcio.",
+    },
+    why: {
+      simple: "La tiza gasta el ácido, así que la mezcla queda menos ácida. El calcio libre puede unir otras cosas.",
+      standard: "Mientras quede tiza, sigue gastando ácido y el pH sube hasta cerca de 6. Los iones de calcio libres pueden unir cadenas de alginato o cuajar el látex.",
+      deeper: "Así se cuaja el alginato de forma pareja en los alimentos: un ácido lento libera el calcio en todas partes a la vez, sin grumos.",
+    },
+    change: "Quita el ácido.",
+  },
   "iron-acid": {
     what: {
       simple: "El ácido se come el hierro y produce gas hidrógeno. El hidrógeno arde con facilidad.",

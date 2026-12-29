@@ -1,6 +1,8 @@
 import { CUSTOM_PREFIX } from "../bench/custom";
 import { elementSymbolOf, WATER_REACTIVE_METAL_IDS } from "../bench/elementIngredients";
+import { effectivePH } from "../bench/conditions";
 import { benchById, localizeBenchIngredient } from "../bench/library";
+import { gassingMetals, vulcanizes } from "../bench/reactions";
 import { simulate } from "../bench/simulate";
 import type { Experiment, ReactionEvent, RunResult } from "../bench/types";
 import type { Locale } from "../i18n";
@@ -12,7 +14,6 @@ import {
 } from "./lessons";
 import { elementsIn, productStructure, structureFor, type ProductStructureId, type Structure } from "./structures";
 
-const ACIDS = ["acetic-acid", "formic-acid", "citric-acid"];
 const FILLERS = ["graphene", "cnt", "silica", "cnf", "graphene-oxide", "gold-np", "silver-np"];
 
 export interface InsideReaction {
@@ -73,13 +74,19 @@ function presentIds(experiment: Experiment): string[] {
   return [...new Set(ids)];
 }
 
-function lessonIdsFor(event: ReactionEvent, present: string[]): LessonId[] {
-  if (event.id === "latex-cure") return [present.includes("sulfur") ? "latex-vulcanized" : "latex-cure"];
+function lessonIdsFor(event: ReactionEvent, present: string[], experiment: Experiment): LessonId[] {
+  if (event.id === "latex-cure") {
+    // Sulfur in the mix does nothing until it is hot for long enough.
+    const cooked = vulcanizes({ experiment, present: new Set(present) });
+    return [cooked ? "latex-vulcanized" : "latex-cure"];
+  }
+  if (event.id === "bicarbonate-bubbles") return [present.includes("sodium-bicarbonate") ? "bicarbonate-bubbles" : "chalk-acid"];
   if (event.id === "filler-reinforcement") {
-    const ironInAcid = present.includes("iron-powder") && ACIDS.some((id) => present.includes(id));
+    const metals = gassingMetals({ present: new Set(present), effectivePH: effectivePH(experiment), waterPct: experiment.parts.reduce((sum, { id, pct }) => sum + (id === "water" || id === "acetic-acid" ? pct : 0), 0) });
+    const ironInAcid = metals.includes("iron-powder");
     const filled = FILLERS.some((id) => present.includes(id)) &&
       present.some((id) => ["protein", "polymer"].includes(benchById[id].category));
-    return [...(ironInAcid ? ["iron-acid" as const] : []), ...(filled ? ["filler-reinforcement" as const] : [])];
+    return [...(ironInAcid ? ["iron-acid" as const] : metals.length ? ["metal-gas" as const] : []), ...(filled ? ["filler-reinforcement" as const] : [])];
   }
   return Object.hasOwn(LESSONS_EN, event.id) ? [event.id as LessonId] : [];
 }
@@ -95,14 +102,17 @@ function productsOf(lessonId: LessonId, present: string[]): ProductStructureId[]
     case "transglutaminase": return ["isopeptide"];
     case "phenol-oxidase":
     case "catechol-oxidation": return ["quinone"];
-    case "hrp-crosslinking": return ["dityrosine"];
+    // Dopamine has no tyrosine: it becomes a quinone instead.
+    case "hrp-crosslinking": return present.some((id) => ["silk-fibroin", "gelatin", "mfp5"].includes(id)) ? ["dityrosine"] : ["quinone"];
     case "catechol-iron": return ["iron-catechol"];
     case "glutaraldehyde-amine": return ["imine-bridge"];
     case "cyanoacrylate": return ["cyanoacrylate-chain"];
     case "pu-moisture-cure": return ["urea-link", "carbon-dioxide"];
     case "latex-vulcanized": return ["sulfur-bridge"];
     case "sodium-water":
+    case "metal-gas":
     case "iron-acid": return ["hydrogen"];
+    case "chalk-acid":
     case "bicarbonate-bubbles": return ["carbon-dioxide"];
     default: return [];
   }
@@ -121,7 +131,7 @@ export function insideFor(experiment: Experiment, result: RunResult, locale: Loc
   const productLooks = es ? PRODUCT_LOOKS_ES : PRODUCT_LOOKS_EN;
   const present = presentIds(experiment);
   const happened = ranked(result.events.filter(({ status }) => status !== "blocked")).flatMap((event) =>
-    lessonIdsFor(event, present).map((lessonId): InsideReaction => ({
+    lessonIdsFor(event, present, experiment).map((lessonId): InsideReaction => ({
       lessonId,
       name: event.name,
       partial: event.status === "partial",
@@ -201,7 +211,7 @@ export function predictChange(
     const next = changedExperiment(experiment, lessonId);
     if (!next) continue;
     const after = simulate(next, locale);
-    const eventId = lessonId === "latex-vulcanized" ? "latex-cure" : lessonId === "iron-acid" ? "filler-reinforcement" : lessonId;
+    const eventId = lessonId === "latex-vulcanized" ? "latex-cure" : lessonId === "iron-acid" || lessonId === "metal-gas" ? "filler-reinforcement" : lessonId === "chalk-acid" ? "bicarbonate-bubbles" : lessonId;
     const stopped = after.events.find(({ id, status }) => id === eventId && status === "blocked");
     return {
       lessonId,

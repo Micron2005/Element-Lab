@@ -26,6 +26,7 @@ export interface Ingredient {
   name: string;
   role: Role;
   formula: string;
+  /** Only for single compounds: PubChem's compound list has no polymers. */
   pubchemName?: string;
   /** Tensile strength of the cured solid, MPa (polymers / fillers). */
   tensileMPa?: number;
@@ -127,7 +128,6 @@ export const INGREDIENTS: Ingredient[] = [
     name: "Polyvinyl alcohol (PVA)",
     role: "polymer",
     formula: "(C2H4O)n",
-    pubchemName: "polyvinyl alcohol",
     tensileMPa: 60,
     elongationPct: 200,
     tack: 3,
@@ -149,7 +149,6 @@ export const INGREDIENTS: Ingredient[] = [
     name: "Sodium alginate",
     role: "polymer",
     formula: "(C6H7NaO6)n",
-    pubchemName: "sodium alginate",
     tensileMPa: 40,
     elongationPct: 10,
     tack: 2,
@@ -171,7 +170,6 @@ export const INGREDIENTS: Ingredient[] = [
     name: "Gelatin",
     role: "polymer",
     formula: "Protein (collagen-derived)",
-    pubchemName: "gelatin",
     tensileMPa: 70,
     elongationPct: 8,
     tack: 4,
@@ -193,7 +191,6 @@ export const INGREDIENTS: Ingredient[] = [
     name: "Chitosan",
     role: "polymer",
     formula: "(C6H11NO4)n",
-    pubchemName: "chitosan",
     tensileMPa: 80,
     elongationPct: 15,
     tack: 3,
@@ -236,7 +233,6 @@ export const INGREDIENTS: Ingredient[] = [
     name: "Natural rubber latex",
     role: "polymer",
     formula: "(C5H8)n cis-polyisoprene",
-    pubchemName: "polyisoprene",
     tensileMPa: 25,
     elongationPct: 800,
     tack: 7,
@@ -258,7 +254,6 @@ export const INGREDIENTS: Ingredient[] = [
     name: "Nylon 6,6",
     role: "polymer",
     formula: "(C12H22N2O2)n",
-    pubchemName: "nylon 6,6",
     tensileMPa: 85,
     elongationPct: 60,
     tack: 0,
@@ -321,7 +316,6 @@ export const INGREDIENTS: Ingredient[] = [
     name: "Polyisobutylene (pressure-sensitive tack)",
     role: "adhesive",
     formula: "(C4H8)n",
-    pubchemName: "polyisobutylene",
     tensileMPa: 5,
     elongationPct: 700,
     tack: 9,
@@ -472,7 +466,6 @@ export const INGREDIENTS: Ingredient[] = [
     name: "Cellulose nanofibrils",
     role: "filler",
     formula: "(C6H10O5)n",
-    pubchemName: "cellulose",
     tensileMPa: 1500,
     tack: 0,
     density: 1.5,

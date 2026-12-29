@@ -211,6 +211,7 @@ export const benchLibrary: BenchIngredient[] = [
     biodegradable: true,
     notes: "A zinc source for the simplified alginate crosslinking rule.",
     bonding: "Zinc ions form weaker ionic junctions with alginate.",
+    acidBase: { molPerPct: 0.0734, pKas: [9] },
   }),
   added("cuso4", "Copper(II) sulfate", "salt", "CuSO₄", ["cation-2plus"], {
     density: 2.3,
@@ -221,6 +222,7 @@ export const benchLibrary: BenchIngredient[] = [
     biodegradable: true,
     notes: "Its interaction with most proteins is not modeled.",
     bonding: "No interaction is assumed unless a listed rule applies.",
+    acidBase: { molPerPct: 0.0627, pKas: [8] },
   }),
   added("nacl", "Sodium chloride", "salt", "NaCl", ["inert"], {
     density: 2.16,
@@ -243,6 +245,7 @@ export const benchLibrary: BenchIngredient[] = [
     biodegradable: true,
     notes: "Can bind calcium and reduce alginate-calcium crosslink activity.",
     bonding: "Chelates calcium; also serves as the modeled ionic bath for chitosan.",
+    acidBase: { molPerPct: 0.0387, pKas: [3.13, 4.76, 6.4], cations: 3 },
   }),
   added("kcl", "Potassium chloride", "salt", "KCl", ["inert"], {
     density: 1.98,

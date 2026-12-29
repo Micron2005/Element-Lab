@@ -16,7 +16,7 @@ import type { QuestTemplate } from "./templates";
 import { dailyFor } from "./daily";
 import { loadPacks } from "./packs";
 import { compileTemplate } from "./templates";
-import { DEFAULT_LOCALE, tr, type Locale } from "../i18n";
+import { DEFAULT_LOCALE, fixed, tr, type Locale } from "../i18n";
 import { CHAPTER_TEXT_ES, QUEST_TEXT_ES, type BuiltinQuestId } from "../i18n/data/es/quests";
 
 export type Chapter = "molecules" | "mixing" | "atoms";
@@ -394,7 +394,7 @@ const mixQuests: MixQuest[] = [
       if (result.costPerKg > MIX_THRESHOLDS.filmCostPerKg) {
         return {
           stars: 2,
-          feedback: [tr(locale, "play.grade.formedBioFilm"), tr(locale, "play.grade.lowerCost", { value: MIX_THRESHOLDS.filmCostPerKg.toFixed(2) })],
+          feedback: [tr(locale, "play.grade.formedBioFilm"), tr(locale, "play.grade.lowerCost", { value: fixed(MIX_THRESHOLDS.filmCostPerKg, 2, locale) })],
         };
       }
       return { stars: 3, feedback: [tr(locale, "play.grade.filmDissolves"), tr(locale, "play.grade.everythingBiodegradable"), tr(locale, "play.grade.costWithinBudget")] };
@@ -525,7 +525,7 @@ const mixQuests: MixQuest[] = [
           stars: 2,
           feedback: [
             tr(locale, "play.grade.enzymeInRange"),
-            tr(locale, "play.grade.movePhOptimum", { value: result.effectivePH.toFixed(1) }),
+            tr(locale, "play.grade.movePhOptimum", { value: fixed(result.effectivePH, 1, locale) }),
           ],
         };
       }
@@ -643,18 +643,18 @@ const atomQuests: AtomQuest[] = [
         }
         if (report.perNucleonMeV < MAX_BINDING_PER_NUCLEON * NUCLEAR_THRESHOLDS.bindingTwoStarFraction) {
           return { stars: 1, feedback: [
-            tr(locale, "play.grade.bindingEnergy", { value: report.perNucleonMeV.toFixed(2) }),
+            tr(locale, "play.grade.bindingEnergy", { value: fixed(report.perNucleonMeV, 2, locale) }),
             tr(locale, "play.grade.moveIronNickel"),
           ] };
         }
         if (report.perNucleonMeV < MAX_BINDING_PER_NUCLEON * NUCLEAR_THRESHOLDS.bindingThreeStarFraction) {
           return { stars: 2, feedback: [
-            tr(locale, "play.grade.bindingEnergy", { value: report.perNucleonMeV.toFixed(2) }),
+            tr(locale, "play.grade.bindingEnergy", { value: fixed(report.perNucleonMeV, 2, locale) }),
             tr(locale, "play.grade.reachIronNickel"),
           ] };
         }
         return { stars: 3, feedback: [
-          tr(locale, "play.grade.bindingEnergy", { value: report.perNucleonMeV.toFixed(2) }),
+          tr(locale, "play.grade.bindingEnergy", { value: fixed(report.perNucleonMeV, 2, locale) }),
           tr(locale, "play.grade.withinOnePercent"),
         ] };
       } catch {

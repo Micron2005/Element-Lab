@@ -1,5 +1,6 @@
 import { fmtTime } from "../formula";
-import { benchById } from "../bench/library";
+import { hasWater } from "../bench/conditions";
+import { benchById, localizeBenchIngredient } from "../bench/library";
 import type { Experiment, Product, RunResult } from "../bench/types";
 import { analyzeNucleus, localizeElementName } from "../nuclear";
 import { nuclide } from "../nuclides";
@@ -433,7 +434,7 @@ export function moleculeCard(
 function mixRunDetails(experiment: Experiment, result: RunResult, locale: Locale, includeMechanisms: boolean): string {
   const ingredients = experiment.parts
     .filter((part) => part.pct > 0)
-    .map((part) => `${benchById[part.id]?.name ?? part.id} ${formatNumber(part.pct, locale, 1)}%`)
+    .map((part) => `${benchById[part.id] ? localizeBenchIngredient(benchById[part.id], locale).name : part.id} ${formatNumber(part.pct, locale, 1)}%`)
     .join(", ");
   const events = includeMechanisms
     ? result.events
@@ -458,7 +459,7 @@ function mixRunDetails(experiment: Experiment, result: RunResult, locale: Locale
         ? events
         : [tr(locale, "play.learn.mix.noEvents")]
       : []),
-    tr(locale, "play.learn.mix.ph", { value: formatNumber(result.effectivePH, locale, 1) }),
+    hasWater(experiment) ? tr(locale, "play.learn.mix.ph", { value: formatNumber(result.effectivePH, locale, 1) }) : `${tr(locale, "bench.ph.dry")}.`,
     result.setSeconds > 0
       ? tr(locale, "play.learn.mix.setTime", { time: fmtTime(result.setSeconds, locale) })
       : tr(locale, "play.learn.mix.notSet"),
@@ -585,7 +586,7 @@ export function atomCard(
     { heading: tr(locale, "play.learn.heading.whyItMatters"), body: lesson.whyItMatters },
   ];
   return createCard(
-    `${localizedQuest.title} — ${localizeElementName(quest.reference.z, locale)}`,
+    `${localizedQuest.title} — ${localizeElementName(z, locale)}`,
     sections,
     lesson.usedFor,
     lesson.askPrompt,

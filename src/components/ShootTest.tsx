@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { fixed, plain, type Locale } from "@/lib/i18n";
 import { fmtTime } from "@/lib/formula";
 import { allBenchIngredients, benchById, localizeBenchIngredient } from "@/lib/bench/library";
 import { localizeReactionEvent } from "@/lib/bench/reactions";
@@ -35,15 +36,15 @@ const controls: { key: keyof ShotSetup; label: string; unit: string }[] = [
   { key: "cartridgeMl", label: "bench.test.cartridge", unit: "mL" },
 ];
 
-function formatNumber(value: number, digits = 2) {
+function formatNumber(value: number, digits: number, locale: Locale) {
   if (!Number.isFinite(value)) return "—";
-  return value.toLocaleString(undefined, { maximumFractionDigits: digits });
+  return value.toLocaleString(locale === "es" ? "es" : "en-US", { maximumFractionDigits: digits });
 }
 
-function formatViscosity(value: number) {
-  if (value < 0.01) return Number(value.toPrecision(2)).toString();
-  if (value < 10) return value.toFixed(2);
-  return formatNumber(value, 1);
+function formatViscosity(value: number, locale: Locale) {
+  if (value < 0.01) return plain(Number(value.toPrecision(2)), locale);
+  if (value < 10) return fixed(value, 2, locale);
+  return formatNumber(value, 1, locale);
 }
 
 function viscosityLabel(value: number) {
@@ -148,7 +149,7 @@ export default function ShootTest({
       parts.map((part) => {
         const ingredient = benchById[part.id];
         const name = ingredient ? localizeBenchIngredient(ingredient, locale).name : part.id;
-        return `${name} ${part.pct}%`;
+        return `${name} ${plain(part.pct, locale)}%`;
       }).join(", ") || t("bench.test.none");
     const setupRows: TestSummary["setup"] = [
       [t("bench.test.mode"), mode === "single" ? t("bench.test.oneCartridge") : t("bench.test.twoPart")],
@@ -179,12 +180,12 @@ export default function ShootTest({
       ...(shot?.jet
         ? [
             { label: t("bench.test.pressure"), value: `${formatBar(shot.jet.pressureBar, locale)} bar` },
-            { label: t("bench.test.flightTime"), value: `${formatNumber(shot.jet.flightS, 3)} s` },
-            { label: t("bench.test.fluidTest"), value: `${formatNumber(shot.jet.volumeMl, 3)} mL` },
+            { label: t("bench.test.flightTime"), value: `${formatNumber(shot.jet.flightS, 3, locale)} s` },
+            { label: t("bench.test.fluidTest"), value: `${formatNumber(shot.jet.volumeMl, 3, locale)} mL` },
           ]
         : []),
       { label: t("bench.test.verdict"), value: shot ? t(BENCH_TEST_STATUS_LABEL_KEYS[shot.verdict]) : t("bench.test.noExtrusionPredicted") },
-      { label: t("bench.test.holds"), value: shot?.holdsKg === null || shot?.holdsKg === undefined ? "—" : `${formatNumber(shot.holdsKg, 2)} kg` },
+      { label: t("bench.test.holds"), value: shot?.holdsKg === null || shot?.holdsKg === undefined ? "—" : `${formatNumber(shot.holdsKg, 2, locale)} kg` },
     ];
     return {
       name: t("bench.test.nozzle"),
@@ -301,7 +302,7 @@ export default function ShootTest({
                     key={`${part.id}-${index}`}
                   >
                     <span>{benchById[part.id] ? localizeBenchIngredient(benchById[part.id], locale).name : t("bench.ui.deletedIngredient")}</span>
-                    <strong>{formatNumber(part.pct, 1)}%</strong>
+                    <strong>{formatNumber(part.pct, 1, locale)}%</strong>
                   </li>
                 ))}
                 {experiment.parts.length === 0 && <li>{t("bench.test.noBenchIngredients")}</li>}
@@ -495,23 +496,23 @@ export default function ShootTest({
           <dl>
             <div>
               <dt>{t("bench.test.density")}</dt>
-              <dd>{formatNumber(fluid.densityKgM3, 0)} kg/m³</dd>
+              <dd>{formatNumber(fluid.densityKgM3, 0, locale)} kg/m³</dd>
             </div>
             <div>
               <dt>{t("bench.test.viscosity")}</dt>
               <dd>
                 {fluid.viscosityPas === null
                   ? t("bench.test.noFlowingLiquid")
-                  : `${formatViscosity(fluid.viscosityPas)} Pa·s · ${t(viscosityLabel(fluid.viscosityPas))}`}
+                  : `${formatViscosity(fluid.viscosityPas, locale)} Pa·s · ${t(viscosityLabel(fluid.viscosityPas))}`}
               </dd>
             </div>
             <div>
               <dt>{t("bench.test.surfaceTension")}</dt>
-              <dd>{formatNumber(fluid.surfaceTensionNm, 3)} N/m</dd>
+              <dd>{formatNumber(fluid.surfaceTensionNm, 3, locale)} N/m</dd>
             </div>
             <div>
               <dt>{t("bench.test.solids")}</dt>
-              <dd>{formatNumber(fluid.solidsFraction * 100, 1)}%</dd>
+              <dd>{formatNumber(fluid.solidsFraction * 100, 1, locale)}%</dd>
             </div>
             <div>
               <dt>{t("bench.test.setTime")}</dt>
@@ -552,9 +553,9 @@ export default function ShootTest({
 
       {isFiring && jetResult && (
         <div className="bench-shot-tiles">
-          <Metric label={t("bench.test.flightTime")} value={`${formatNumber(jetResult.flightS, 3)} s`} />
-          <Metric label={t("bench.test.sag")} value={`${formatNumber(jetResult.dropM, 3)} m`} />
-          <Metric label={t("bench.test.fluidTest")} value={`${formatNumber(jetResult.volumeMl, 3)} mL`} />
+          <Metric label={t("bench.test.flightTime")} value={`${formatNumber(jetResult.flightS, 3, locale)} s`} />
+          <Metric label={t("bench.test.sag")} value={`${formatNumber(jetResult.dropM, 3, locale)} m`} />
+          <Metric label={t("bench.test.fluidTest")} value={`${formatNumber(jetResult.volumeMl, 3, locale)} mL`} />
           <Metric
             label={mode === "single" ? t("bench.test.shotsCartridge") : t("bench.test.shotsRefill")}
             value={formatNumber(
@@ -562,25 +563,26 @@ export default function ShootTest({
                 ? jetResult.shots
                 : twoPartReport.shotsPerCartridge ?? 0,
               0,
+              locale,
             )}
           />
           <Metric
             label={t("bench.test.pressure")}
-            value={`${mode === "two-part" ? formatBar(jetResult.pressureBar, locale) : formatNumber(jetResult.pressureBar, 2)} bar`}
+            value={`${mode === "two-part" ? formatBar(jetResult.pressureBar, locale) : formatNumber(jetResult.pressureBar, 2, locale)} bar`}
           />
-          <Metric label={t("bench.test.recoil")} value={`${formatNumber(jetResult.recoilN, 3)} N`} />
-          <Metric label={t("bench.test.driedStrand")} value={`${formatNumber(jetResult.dryDiameterMm, 3)} mm`} />
+          <Metric label={t("bench.test.recoil")} value={`${formatNumber(jetResult.recoilN, 3, locale)} N`} />
+          <Metric label={t("bench.test.driedStrand")} value={`${formatNumber(jetResult.dryDiameterMm, 3, locale)} mm`} />
           <Metric
             label={t("bench.test.breakupLength")}
             value={
               jetResult.breakupM > 1000
                 ? t("bench.test.staysWhole")
-                : `${formatNumber(jetResult.breakupM, 2)} m`
+                : `${formatNumber(jetResult.breakupM, 2, locale)} m`
             }
           />
           <Metric
             label={t("bench.test.holds")}
-            value={holdsKg === null ? "—" : `${formatNumber(holdsKg, 2)} kg`}
+            value={holdsKg === null ? "—" : `${formatNumber(holdsKg, 2, locale)} kg`}
           />
         </div>
       )}

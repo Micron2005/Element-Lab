@@ -250,7 +250,7 @@ export const QUEST_TEXT_ES: Record<BuiltinQuestId, QuestTextOverlay> = {
     // EN learn: "Some polymer films dissolve in water; their behavior depends on the polymer and the way the film is formed."
     learn: "Algunas películas de polímero se disuelven en agua; su comportamiento depende del polímero y de cómo se forme la película.",
     // EN starGoals: ["The product is a film and dissolves in water.","Every ingredient is biodegradable.","Modeled cost is at most $1.00 per kg."]
-    starGoals: ["El producto es una película y se disuelve en agua.", "Todos los ingredientes son biodegradables.", "El costo modelado es de hasta $1.00 por kg."],
+    starGoals: ["El producto es una película y se disuelve en agua.", "Todos los ingredientes son biodegradables.", "El costo modelado es de hasta $1,00 por kg."],
   },
   "mix-sticky-situation": {
     // EN title: "Sticky situation"
@@ -264,7 +264,7 @@ export const QUEST_TEXT_ES: Record<BuiltinQuestId, QuestTextOverlay> = {
     // EN learn: "Catechol groups can oxidize into links that help some natural proteins adhere to surfaces."
     learn: "Los grupos catecol pueden oxidarse y formar enlaces que ayudan a algunas proteínas naturales a adherirse a superficies.",
     // EN starGoals: ["The product is an adhesive.","Tack is at least 4.8/10.","Skin hazard is level 1 or lower."]
-    starGoals: ["El producto es un adhesivo.", "La adherencia es de al menos 4.8/10.", "El riesgo para la piel es de nivel 1 o menor."],
+    starGoals: ["El producto es un adhesivo.", "La adherencia es de al menos 4,8/10.", "El riesgo para la piel es de nivel 1 o menor."],
   },
   "mix-strand": {
     // EN title: "Strong, stretchy fiber"
@@ -320,7 +320,7 @@ export const QUEST_TEXT_ES: Record<BuiltinQuestId, QuestTextOverlay> = {
     // EN learn: "Binding energy per nucleon is a measure of how tightly the nucleons are held together."
     learn: "La energía de enlace por nucleón mide cuán unidos están los nucleones.",
     // EN starGoals: ["Reach at least 4.43 MeV per nucleon.","Reach at least 7.98 MeV per nucleon.","Reach at least 8.78 MeV per nucleon."]
-    starGoals: ["Alcanza al menos 4.43 MeV por nucleón.", "Alcanza al menos 7.98 MeV por nucleón.", "Alcanza al menos 8.78 MeV por nucleón."],
+    starGoals: ["Alcanza al menos 4,43 MeV por nucleón.", "Alcanza al menos 7,98 MeV por nucleón.", "Alcanza al menos 8,78 MeV por nucleón."],
   },
   "atom-alpha": {
     // EN title: "Alpha particle"

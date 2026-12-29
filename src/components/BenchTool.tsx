@@ -2,7 +2,7 @@
 
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { fmtTime, hazardWord, waterLabel } from "@/lib/formula";
-import { DEFAULT_CONDITIONS, effectivePH, waterBoilingPointC } from "@/lib/bench/conditions";
+import { DEFAULT_CONDITIONS, effectivePH, hasWater, waterBoilingPointC } from "@/lib/bench/conditions";
 import { compareRuns, isNotSolid } from "@/lib/bench/compare";
 import { CUSTOM_PREFIX, CUSTOM_STORAGE, newCustomId, parseStoredCustom } from "@/lib/bench/custom";
 import { keep, readKept, type Kept } from "@/lib/keep";
@@ -28,10 +28,11 @@ import { findBestMixesAsync } from "@/lib/bench/optimize";
 import { benchPresets, localizeBenchPreset } from "@/lib/bench/presets";
 import { localizeReaction, localizeReactionEvent, REACTIONS } from "@/lib/bench/reactions";
 import { simulate } from "@/lib/bench/simulate";
-import { tr, trText, type Locale } from "@/lib/i18n";
+import { fixed, plain, tr, trText, type Locale } from "@/lib/i18n";
 import { buildMixScene } from "@/lib/bench/scene";
 import CustomIngredientForm from "./CustomIngredientForm";
 import MixViewer from "./MixViewer";
+import NumberBox from "./NumberBox";
 import RangeNumberField from "./RangeNumberField";
 import BenchTests from "./BenchTests";
 import SeeInside from "./SeeInside";
@@ -110,28 +111,6 @@ function cloneExperiment(experiment: Experiment): Experiment {
   };
 }
 
-function experimentsEqual(left: Experiment, right: Experiment): boolean {
-  const conditionKeys: (keyof Conditions)[] = [
-    "tempC",
-    "pressureKPa",
-    "atmosphere",
-    "humidityPct",
-    "mixRpm",
-    "mixMinutes",
-    "cureMinutes",
-    "forming",
-    "bathId",
-  ];
-  return (
-    left.parts.length === right.parts.length &&
-    left.parts.every(
-      (part, index) =>
-        part.id === right.parts[index].id && part.pct === right.parts[index].pct,
-    ) &&
-    conditionKeys.every((key) => left.conditions[key] === right.conditions[key])
-  );
-}
-
 function ingredientMatchesFilter(
   ingredient: BenchIngredient,
   filter: IngredientFilter,
@@ -176,24 +155,24 @@ function showTime(seconds: number, locale: "en" | "es" = "en"): string {
   return seconds > 0 ? fmtTime(seconds, locale) : tr(locale, "bench.notSet");
 }
 
-function formatMPa(value: number): string {
-  return value >= 100 ? Math.round(value).toString() : value >= 1 || value === 0 ? value.toFixed(1) : Number(value.toPrecision(2)).toString();
+function formatMPa(value: number, locale: Locale): string {
+  return value >= 100 ? Math.round(value).toString() : value >= 1 || value === 0 ? fixed(value, 1, locale) : plain(Number(value.toPrecision(2)), locale);
 }
 
 function formatPercent(value: number): string {
   return Math.round(value).toString();
 }
 
-function formatTack(value: number): string {
-  return value.toFixed(1);
+function formatTack(value: number, locale: Locale): string {
+  return fixed(value, 1, locale);
 }
 
-function formatToughness(value: number): string {
-  return Number(value.toPrecision(2)).toString();
+function formatToughness(value: number, locale: Locale): string {
+  return plain(Number(value.toPrecision(2)), locale);
 }
 
-function formatCost(value: number): string {
-  return value < 10 ? value.toFixed(2) : Math.round(value).toString();
+function formatCost(value: number, locale: Locale): string {
+  return value < 10 ? fixed(value, 2, locale) : Math.round(value).toString();
 }
 
 function formattedMechanicalValue(
@@ -263,19 +242,19 @@ function candidateTargetStatus(goal: Goal, result: RunResult, locale: "en" | "es
 } {
   const misses: string[] = [];
   if (goal.minTensileMPa && result.tensileMPa < goal.minTensileMPa) {
-    misses.push(tr(locale, "bench.candidateStrengthMiss", { need: formatMPa(goal.minTensileMPa), got: formatMPa(result.tensileMPa) }));
+    misses.push(tr(locale, "bench.candidateStrengthMiss", { need: formatMPa(goal.minTensileMPa, locale), got: formatMPa(result.tensileMPa, locale) }));
   }
   if (goal.minElongationPct && result.elongationPct < goal.minElongationPct) {
     misses.push(tr(locale, "bench.candidateStretchMiss", { need: formatPercent(goal.minElongationPct), got: formatPercent(result.elongationPct) }));
   }
   if (goal.minTack && result.tack < goal.minTack) {
-    misses.push(tr(locale, "bench.candidateTackMiss", { need: formatTack(goal.minTack), got: formatTack(result.tack) }));
+    misses.push(tr(locale, "bench.candidateTackMiss", { need: formatTack(goal.minTack, locale), got: formatTack(result.tack, locale) }));
   }
   if (goal.maxSetSeconds && result.setSeconds > goal.maxSetSeconds) {
     misses.push(tr(locale, "bench.candidateSetMiss", { max: showTime(goal.maxSetSeconds, locale), got: showTime(result.setSeconds, locale) }));
   }
   if (goal.maxCostPerKg && result.costPerKg > goal.maxCostPerKg) {
-    misses.push(tr(locale, "bench.candidateCostMiss", { max: formatCost(goal.maxCostPerKg), got: formatCost(result.costPerKg) }));
+    misses.push(tr(locale, "bench.candidateCostMiss", { max: formatCost(goal.maxCostPerKg, locale), got: formatCost(result.costPerKg, locale) }));
   }
   if (goal.skinSafe && (result.skin > 1 || result.curedToxicity > 1)) {
     misses.push(tr(locale, "bench.candidateSkinMiss"));
@@ -306,7 +285,7 @@ function partsSummary(experiment: Experiment, locale: "en" | "es"): string {
         : part.id.startsWith(CUSTOM_PREFIX)
           ? tr(locale, "bench.deletedIngredient")
           : part.id;
-      return `${name} ${part.pct}%`;
+      return `${name} ${plain(part.pct, locale)}%`;
     })
     .join(", ") || tr(locale, "bench.noIngredients");
 }
@@ -366,12 +345,8 @@ export default function BenchTool() {
       const current = readKept(CURRENT_KEY);
       if (current.value) {
         const { experiment: saved } = cleanExperiment(current.value, parseStoredCustom(readKept(CUSTOM_STORAGE).value));
-        const silkFiberPreset = benchPresets.find((preset) => preset.id === "spider-web");
-        const isLegacySilkFiber = silkFiberPreset && experimentsEqual(saved, silkFiberPreset.experiment);
-        if (!isLegacySilkFiber) {
-          setExperiment(saved);
-          setSelectedPreset("custom");
-        }
+        setExperiment(saved);
+        setSelectedPreset("custom");
       }
       const runs = readKept(NOTEBOOK_KEY);
       const good = safeNotebook(runs.value);
@@ -954,7 +929,7 @@ export default function BenchTool() {
             <div className="bench-subheading">
               <h3 id="bench-mix-heading">{t("ui.mixingOrder")}</h3>
               <span className={Math.abs(totalPct - 100) > 0.1 ? "bench-total-warn" : ""}>
-                {totalPct.toFixed(1)}%
+                {fixed(totalPct, 1, locale)}%
               </span>
             </div>
             {experiment.parts.length === 0 ? (
@@ -1013,15 +988,7 @@ export default function BenchTool() {
                         />
                         <label className="bench-percent-field">
                           <span className="sr-only">{t("bench.ui.percent", { name: localizeBenchIngredient(ingredient, locale).name })}</span>
-                          <input
-                            className="input"
-                            type="number"
-                            min="0"
-                            max="100"
-                            step="0.5"
-                            value={part.pct}
-                            onChange={(event) => setPartPct(index, Number(event.target.value) || 0)}
-                          />
+                          <NumberBox className="input" min={0} max={100} step="any" value={part.pct} onChange={(pct) => setPartPct(index, pct)} />
                           <span>%</span>
                         </label>
                       </div>
@@ -1103,9 +1070,9 @@ export default function BenchTool() {
           />
           <div className="bench-field">
             <span className="bench-field-label"><Term id="ph">pH</Term> {t("bench.phFromIngredients")}</span>
-            <output className="bench-ph-value">{livePH.toFixed(1)}</output>
+            <output className="bench-ph-value">{hasWater(experiment) ? livePH.toLocaleString(locale === "es" ? "es" : "en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) : "—"}</output>
             <span className="bench-ph-hint">
-              {t("bench.phHelp")}
+              {t(hasWater(experiment) ? "bench.phHelp" : "bench.ph.dry")}
             </span>
           </div>
           <RangeNumberField
@@ -1330,12 +1297,12 @@ export default function BenchTool() {
               </section>
             )}
             <div className="bench-metric-grid">
-              <Metric label={t("bench.tensileStrength")} value={formattedMechanicalValue(result, `${formatMPa(result.tensileMPa)} MPa`, locale)} />
+              <Metric label={t("bench.tensileStrength")} value={formattedMechanicalValue(result, `${formatMPa(result.tensileMPa, locale)} MPa`, locale)} />
               <Metric label={t("bench.stretch")} value={formattedMechanicalValue(result, `${formatPercent(result.elongationPct)}%`, locale)} />
-              <Metric label={t("bench.stickiness")} value={formattedMechanicalValue(result, `${formatTack(result.tack)}/10`, locale)} />
-              <Metric label={t("bench.toughness")} value={formattedMechanicalValue(result, `${formatToughness(result.toughnessMJm3)} MJ/m³`, locale)} />
+              <Metric label={t("bench.stickiness")} value={formattedMechanicalValue(result, `${formatTack(result.tack, locale)}/10`, locale)} />
+              <Metric label={t("bench.toughness")} value={formattedMechanicalValue(result, `${formatToughness(result.toughnessMJm3, locale)} MJ/m³`, locale)} />
               <Metric label={t("bench.setTime")} value={showTime(result.setSeconds, locale)} />
-              <Metric label={t("bench.costEstimate")} value={`$${formatCost(result.costPerKg)}/kg`} />
+              <Metric label={t("bench.costEstimate")} value={`$${formatCost(result.costPerKg, locale)}/kg`} />
             </div>
             <div className="bench-safety-grid">
               <SafetyMetric label={t("bench.toxicityMixing")} value={hazardLabel(result.wetToxicity, locale)} />
@@ -1591,9 +1558,9 @@ export default function BenchTool() {
                 <p className="bench-candidate-parts">{partsSummary(candidate.experiment, locale)}</p>
                 <p className="bench-candidate-conditions">{conditionSummary(candidate.experiment, locale)}</p>
                 <div className="bench-candidate-metrics">
-                  <span>{formattedMechanicalValue(candidate.result, `${formatMPa(candidate.result.tensileMPa)} MPa`, locale)}</span>
+                  <span>{formattedMechanicalValue(candidate.result, `${formatMPa(candidate.result.tensileMPa, locale)} MPa`, locale)}</span>
                   <span>{formattedMechanicalValue(candidate.result, `${formatPercent(candidate.result.elongationPct)}% ${t("bench.stretch")}`, locale)}</span>
-                  <span>{formattedMechanicalValue(candidate.result, `${formatTack(candidate.result.tack)}/10 ${t("bench.stickiness").toLowerCase()}`, locale)}</span>
+                  <span>{formattedMechanicalValue(candidate.result, `${formatTack(candidate.result.tack, locale)}/10 ${t("bench.stickiness").toLowerCase()}`, locale)}</span>
                   <span>{showTime(candidate.result.setSeconds, locale)}</span>
                 </div>
                 <ul>
@@ -1680,7 +1647,7 @@ export default function BenchTool() {
                         {ingredient.changed && <ChangedTag text={t("bench.changed")} />}
                       </th>
                       {ingredient.pcts.map((pct, index) => (
-                        <td key={index}>{pct === null ? "—" : `${Number.isInteger(pct) ? pct : Number(pct.toFixed(1))}%`}</td>
+                        <td key={index}>{pct === null ? "—" : `${plain(Number(pct.toFixed(1)), locale)}%`}</td>
                       ))}
                     </tr>
                   ))}
@@ -1753,7 +1720,7 @@ export default function BenchTool() {
                   <strong>{entry.name}</strong>
                   <span>{entry.createdAt && new Date(entry.createdAt).toLocaleString(locale === "es" ? "es" : "en-US")}</span>
                   <span>
-                    {t(BENCH_PRODUCT_LABEL_KEYS[entry.result.product])} · {formattedMechanicalValue(entry.result, `${formatMPa(entry.result.tensileMPa)} MPa`, locale)} · {formattedMechanicalValue(entry.result, `${formatPercent(entry.result.elongationPct)}% ${t("bench.stretch")}`, locale)}
+                    {t(BENCH_PRODUCT_LABEL_KEYS[entry.result.product])} · {formattedMechanicalValue(entry.result, `${formatMPa(entry.result.tensileMPa, locale)} MPa`, locale)} · {formattedMechanicalValue(entry.result, `${formatPercent(entry.result.elongationPct)}% ${t("bench.stretch")}`, locale)}
                   </span>
                   <small>{partsSummary(entry.experiment, locale)}</small>
                 </button>

@@ -148,3 +148,41 @@ describe("Find best mix", () => {
     expect(best.result.skin).toBeLessThanOrEqual(1);
   });
 });
+
+describe("acid, base and powder", () => {
+  const ph = (...parts: Mix) => run(parts).effectivePH;
+  it("gives the pH a meter would", () => {
+    expect(ph(["water", 97], ["citric-acid", 1], ["sodium-citrate", 2])).toBeCloseTo(5.2, 1);
+    expect(ph(["water", 90], ["zncl2", 10])).toBeCloseTo(4.6, 1);
+    expect(ph(["water", 90], ["cuso4", 10])).toBeCloseTo(4.1, 1);
+    expect(ph(["water", 99.99], ["sodium-metal", 0.01])).toBeCloseTo(11.6, 1);
+    expect(ph(["water", 95], ["element-ca", 5])).toBe(12.45);
+    expect(ph(["water", 94.5], ["citric-acid", 5], ["sodium-metal", 0.5])).toBeLessThan(4);
+    expect(ph(["water", 98], ["chitosan", 2])).toBeCloseTo(7, 1);
+  });
+  it("lets two dry powders lie side by side", () => {
+    for (const mix of [[["citric-acid", 50], ["sodium-bicarbonate", 50]], [["citric-acid", 50], ["iron-powder", 50]], [["alginate", 50], ["cacl2", 50]], [["pva", 80], ["borax", 20]], [["gelatin", 100]]] as Mix[])
+      expect(run(mix).events.every(({ status }) => status === "blocked"), JSON.stringify(mix)).toBe(true);
+    expect(run([["water", 50], ["citric-acid", 25], ["sodium-bicarbonate", 25]]).events[0].status).toBe("happened");
+  });
+  it("eats chalk and metals, and sets the calcium free", () => {
+    const chalk = run([["water", 88], ["citric-acid", 2], ["caco3", 10]]);
+    expect(chalk.effectivePH).toBeCloseTo(6, 1);
+    expect(chalk.events[0].status).toBe("happened");
+    expect(run([["water", 96], ["alginate", 2], ["caco3", 1], ["citric-acid", 1]]).product).toBe("gel");
+    expect(run([["water", 96], ["caco3", 2], ["alginate", 2]]).product).toBe("solution");
+    for (const mix of [[["water", 80], ["citric-acid", 10], ["element-zn", 10]], [["water", 80], ["sodium-hydroxide", 10], ["element-al", 10]]] as Mix[])
+      expect(run(mix).warnings.some(({ text }) => /hydrogen/i.test(text))).toBe(true);
+    expect(run([["water", 80], ["citric-acid", 10], ["element-al", 10]]).events).toHaveLength(0);
+  });
+  it("makes soft rubber with a little sulfur and ebonite with a lot", () => {
+    const rubber = (sulfur: number) => run([["latex", 100], ["sulfur", sulfur]], { ...oven, tempC: 150, cureMinutes: 30 });
+    expect(rubber(2)).toMatchObject({ tensileMPa: 30, elongationPct: 800 });
+    expect(rubber(40).elongationPct).toBeLessThan(10);
+    expect(rubber(40).tensileMPa).toBeGreaterThan(40);
+  });
+  it("needs enough polymer, and a gentle liquid, for a gel", () => {
+    expect(run([["gelatin", 0.1], ["water", 99.9]], { tempC: 5 }).product).toBe("solution");
+    expect(run([["gelatin", 10], ["sodium-hydroxide", 10], ["water", 80]], { tempC: 5 }).product).not.toBe("gel");
+  });
+});

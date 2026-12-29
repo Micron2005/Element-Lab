@@ -1,5 +1,5 @@
 import { DEFAULT_CONDITIONS } from "./conditions";
-import { DEFAULT_LOCALE, tr, type Locale, type MessageKey } from "../i18n";
+import { DEFAULT_LOCALE, fixed, tr, type Locale, type MessageKey } from "../i18n";
 import { benchById, localizeBenchIngredient } from "./library";
 import { benchLibrary } from "./library";
 import { benchPresets } from "./presets";
@@ -368,7 +368,7 @@ function explainCandidate(
   const atmosphereKey = atmosphereKeys[conditions.atmosphere];
   lines.push(tr(locale, "bench.model.optimize.conditions", {
     temperature: conditions.tempC,
-    ph: result.effectivePH.toFixed(1),
+    ph: fixed(result.effectivePH, 1, locale),
     humidity: conditions.humidityPct,
     forming: tr(locale, formingKey),
   }) + ` ${tr(locale, atmosphereKey)}.`);
@@ -380,7 +380,7 @@ function explainCandidate(
     const name = ingredient ? localizeBenchIngredient(ingredient, locale).name : part.id;
     if (solvents.has(part.id)) {
       const formers = experiment.parts
-        .filter((candidate) => isNetworkFormer(candidate.id))
+        .filter((candidate) => isNetworkFormer(candidate.id) && matchingSolventIds(candidate.id, result.effectivePH).includes(part.id))
         .map((candidate) => {
           const former = benchById[candidate.id];
           return former ? localizeBenchIngredient(former, locale).name : candidate.id;

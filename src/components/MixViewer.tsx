@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo } from "react";
+import { fixed, tr, type Locale } from "@/lib/i18n";
 import { realTimeAt, type MixScene, type ScenePhase } from "../lib/bench/scene";
 import { PlaybackControls, prepareCanvas, seededRandom, useCanvasWidth, usePlayback } from "./usePlayback";
 import { useReducedMotion } from "./useReducedMotion";
@@ -446,15 +447,15 @@ function drawMix(
   ctx.stroke();
 }
 
-function formatSeconds(seconds: number) {
+function formatSeconds(seconds: number, locale: Locale) {
   if (seconds < 60) return `${Math.round(seconds)} s`;
   if (seconds < 3600) {
     const minutes = Math.floor(seconds / 60);
     const rest = Math.round(seconds % 60);
     return rest ? `${minutes} min ${rest} s` : `${minutes} min`;
   }
-  if (seconds < 86400) return `${(seconds / 3600).toFixed(1)} h`;
-  return `${(seconds / 86400).toFixed(1)} days`;
+  if (seconds < 86400) return `${fixed(seconds / 3600, 1, locale)} h`;
+  return tr(locale, "bench.viewer.days", { days: fixed(seconds / 86400, 1, locale) });
 }
 
 export default function MixViewer({ scene, resultLabel }: { scene: MixScene; resultLabel: string }) {
@@ -495,7 +496,7 @@ export default function MixViewer({ scene, resultLabel }: { scene: MixScene; res
           </div>
           <div className="viewer-clock">
             <strong>{translate("viewer.labTime")}</strong>
-            {formatSeconds(realTimeAt(scene, t))}
+            {formatSeconds(realTimeAt(scene, t), locale)}
           </div>
         </div>
       </div>

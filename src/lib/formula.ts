@@ -13,7 +13,10 @@ export interface Check {
 
 export interface FormulaResult {
   solidsPct: number;
+  /** For a strand that has dried right through. */
   tensileMPa: number;
+  /** About how strong it is while the water is still in it, when it is mostly water. */
+  wetMPa?: number;
   elongationPct: number;
   tack: number;
   toughnessMJm3: number;
@@ -245,6 +248,12 @@ export function analyze(parts: Part[], locale: Locale = DEFAULT_LOCALE): Formula
     ? solids.reduce((s, i) => s + share(i) * i.ing.density, 0)
     : 1;
   const costPerKg = items.reduce((s, i) => s + i.w * i.ing.costPerKg, 0);
+  const waterPct = items.filter((i) => ["water", "acetic-acid"].includes(i.ing.id)).reduce((s, i) => s + i.w * 100, 0);
+  const chains = polyW * solidW;
+  // Twice as much polymer in a wet gel makes it about four times as strong. Slime never sets at all.
+  const slime = presentIds.has("pva") && presentIds.has("borax");
+  const wetMPa = waterPct >= 50 && polymers.length ? Number(Math.min(tensile, (slime ? 0.4 : 8) * chains ** 2).toPrecision(1)) : undefined;
+  if (wetMPa !== undefined) checks.push({ level: "warn", text: tr(locale, slime ? "formula.check.slimeWet" : "formula.check.driedOnly", { strength: wetMPa }) });
   const toughnessMJm3 = 0.5 * tensile * (elong / 100);
 
   const environment: string[] = [];
@@ -260,6 +269,7 @@ export function analyze(parts: Part[], locale: Locale = DEFAULT_LOCALE): Formula
   return {
     solidsPct: solidW * 100,
     tensileMPa: tensile,
+    wetMPa,
     elongationPct: elong,
     tack,
     toughnessMJm3,
