@@ -7,7 +7,8 @@ import type { Circuit, CircuitPart } from "./types";
  *
  * Each part describes itself, at the present guess, as conductances and current sources between its own terminals.
  * Those are added into one set of equations and solved again until the guess stops moving (Newton's method).
- * Steps are backward Euler: they never ring, and shrink wherever voltages bend.
+ * Steps look back twice where all goes smoothly, so that a swing keeps its size, and once right after something switched.
+ * Either way they never ring by themselves, and they shrink wherever voltages bend.
  */
 
 const [G, I, GM] = [0, 1, 2];
@@ -60,6 +61,8 @@ export interface View {
   joined: (terminal: number) => boolean;
   t: number;
   dt: number;
+  /** The step before this one. 0 when something has just changed, so that what came before says nothing about what comes next. */
+  before: number;
 }
 export type Readings = Record<string, number>;
 
@@ -297,7 +300,7 @@ export class Sim {
       this.held.push({
         part, run, felt: 0, feltMost: 0, nodes, pins: names.length, stamps: new Stamps(), amps: new Float64Array(nodes.length), temp: ROOM_C, thermal: def.thermal?.(part), broken: false, watts: 0,
         peaks: new Map(), slow: new Map(), joules: 0, charge: 0, seconds: 0, seen: new Float64Array(names.length * 2 + 1), seenFor: 0, unjudged: 0,
-        view: { t: 0, dt: this.dt, v: (k) => {
+        view: { t: 0, dt: this.dt, before: 0, v: (k) => {
           const node = nodes[k];
           if (node >= 0) return this.volts[node];
           // A pin of a chip that is joined to nothing sits at the chip's own minus, wherever that is.
@@ -373,6 +376,7 @@ export class Sim {
         if (item.broken) continue;
         item.view.t = this.t + dt;
         item.view.dt = dt;
+        item.view.before = this.fresh ? 0 : this.lastDt;
         item.stamps.clear();
         item.run.stamp(item.stamps, item.view);
         moving ||= item.stamps.moving;

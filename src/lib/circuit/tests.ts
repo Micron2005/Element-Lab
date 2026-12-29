@@ -253,7 +253,9 @@ function testWork(circuit: Circuit, end: number, patient: boolean): TestReport {
     if (pairs.some(([, b]) => b) && pairs.every(([a, b]) => !b || same(a, b))) wiring.push({ id: `noEffect:${input.part}`, level: "warn", part: input.part, text: c("work.noEffect", { part: { part: input.part } }) });
   }
   const seen = new Set<string>();
-  const all = [...reasons, ...out, ...past, ...trouble, ...(trouble.some((item) => item.id.startsWith("code.dips")) ? [] : weak(circuit, graph, runs)), ...wiring].map((item) => (code.length && !item.where && item.level !== "ok" ? { ...item, where: "wiring" as const } : item)).filter((item) => !seen.has(item.id) && seen.add(item.id));
+  // What is joined the wrong way round, or broke, comes before what did not work because of it.
+  const first = [...wiring.filter((item) => /Turned:/.test(item.id)), ...past.filter((item) => item.id.startsWith("broke") && !reasons.some((other) => other.part === item.part))];
+  const all = [...first, ...reasons, ...out, ...past, ...trouble, ...(trouble.some((item) => item.id.startsWith("code.dips")) ? [] : weak(circuit, graph, runs)), ...wiring].map((item) => (code.length && !item.where && item.level !== "ok" ? { ...item, where: "wiring" as const } : item)).filter((item) => !seen.has(item.id) && seen.add(item.id));
   const findings = [...all.filter((item) => item.level === "fail"), ...all.filter((item) => item.level === "unknown"), ...unknownParts(graph), ...all.filter((item) => item.level === "warn"), ...all.filter((item) => item.level === "ok"), ...good];
   const heavy = runs.flatMap((run) => run.speeding)[0];
   const notes = [...(runs.length > 1 ? [c("note.tried", { count: runs.length })] : []), ...(heavy ? [c("note.speeding", { part: { part: heavy } })] : []), ...byHand(graph, code)];
@@ -308,7 +310,7 @@ function testBurn(circuit: Circuit, end: number): TestReport {
     const temp = Math.max(...runs.map((run) => run.parts.get(part.id)?.hot ?? 0));
     return temp > HOT_TO_TOUCH && !all.some((item) => item.part === part.id && item.level === "fail") ? [{ id: `touch:${part.id}`, level: "warn", part: part.id, text: c("burn.touch", { part: { part: part.id }, now: amount(temp, "°C") }) }] : [];
   });
-  const coils = checkWiring(circuit, graph).filter((item) => /^(short|fight|noFlyback|noGuard|noMinus)/.test(item.id));
+  const coils = checkWiring(circuit, graph).filter((item) => /^(short|fight|noFlyback|noGuard|noMinus|regTurned|fetTurned|diodeTurned)/.test(item.id));
   const jam = circuit.tests.burn.jam && circuit.parts.some((part) => part.options.jam !== undefined);
   // With a motor held still, a fuse that goes is a fuse that did its job.
   const out = gaveOut(circuit, circuit.parts.some((part) => part.options.jam === "yes") ? [] : jam ? asBuilt : runs);

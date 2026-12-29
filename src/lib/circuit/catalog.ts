@@ -1,5 +1,5 @@
 import type { Limit, Running, Thermal, View } from "./engine";
-import { Awake, between, BipolarModel, Coil, halfBridge, hum, Inputs, motor, ServoDrive, signals, sink, source, stampDiode, stampFet, supply, volts, type Bipolar, type Fet, type Junction, type MotorSpec, type Side } from "./models";
+import { Awake, between, BipolarModel, Coil, halfBridge, hum, Inputs, motor, rate, ServoDrive, signals, sink, source, stampDiode, stampFet, supply, volts, type Bipolar, type Fet, type Junction, type MotorSpec, type Side } from "./models";
 import { chipOf } from "../code/boards";
 import { ownDef } from "./own";
 import { amplifier, converter, linear } from "./power";
@@ -176,10 +176,15 @@ const BASIC: PartDef[] = [
   { kind: "cap", group: "basic", pins: (part) => (part.options.type === "can" ? [pin("1", "end", "+"), pin("2", "end", "−")] : two()), look: "cap", inside: ["Al"], values: [value("farads", "F", 1e-7, 1e-12, 0.1), value("rated", "V", 25, 2.5, 100)], options: [{ key: "type", values: ["small", "can"] }],
     run: (part) => {
       let held = 0;
-      const g = (view: View) => part.values.farads / view.dt;
+      let earlier = 0;
       return {
-        stamp: (s, view) => { s.g(0, 1, g(view)); s.i(1, 0, g(view) * held); },
-        settle: (view) => { held = view.v(0) - view.v(1); },
+        stamp: (s, view) => {
+          const c = part.values.farads / view.dt;
+          const [now, last, first] = rate(view);
+          s.g(0, 1, c * now);
+          s.i(1, 0, c * (last * held - first * earlier));
+        },
+        settle: (view) => { earlier = held; held = view.v(0) - view.v(1); },
         heat: () => 0,
         limits: (view) => [volts(view, 0, 1, part.values.rated), ...(part.options.type === "can" ? [{ id: "backwards", now: Math.max(0, view.v(1) - view.v(0)), max: 1, breaks: true }] : [])],
         read: (view) => ({ volts: view.v(0) - view.v(1) }),
@@ -281,10 +286,10 @@ const LIGHT: PartDef[] = [
 const THREE = (a: PinDef, b: PinDef, c: PinDef) => fixed(a, b, c);
 interface BipolarSpec extends Bipolar { most: number; volts: number; perWatt: number }
 const BIPOLARS: Record<string, BipolarSpec> = {
-  "2N3904": { is: 6.7e-15, beta: 150, knee: 0.07, most: 0.2, volts: 40, perWatt: 200 },
-  PN2222A: { is: 1.4e-14, beta: 200, knee: 0.3, most: 0.6, volts: 40, perWatt: 200 },
-  "2N3906": { is: 1.4e-15, beta: 150, knee: 0.06, most: 0.2, volts: 40, perWatt: 200 },
-  PN2907A: { is: 6e-16, beta: 150, knee: 0.3, most: 0.6, volts: 60, perWatt: 200 },
+  "2N3904": { is: 6.7e-15, beta: 150, knee: 0.07, rc: 1.5, most: 0.2, volts: 40, perWatt: 200 },
+  PN2222A: { is: 1.4e-14, beta: 200, knee: 0.3, rc: 0.5, most: 0.6, volts: 40, perWatt: 200 },
+  "2N3906": { is: 1.4e-15, beta: 150, knee: 0.06, rc: 2.5, most: 0.2, volts: 40, perWatt: 200 },
+  PN2907A: { is: 6e-16, beta: 150, knee: 0.3, rc: 0.8, most: 0.6, volts: 60, perWatt: 200 },
 };
 interface FetSpec extends Fet { most: number; gate: number; full: number; perWatt: number; seconds: number; max: number }
 /** `threshold` is the worst one the maker allows for the big parts. `full` is the gate voltage it is specified to be fully on at. */
@@ -293,7 +298,7 @@ export const FETS: Record<string, FetSpec> = {
   IRLZ44N: { threshold: 2, rd: 0.018, k: 31, back: 55, most: 25, gate: 16, full: 4, perWatt: 62, seconds: 60, max: 175 },
   IRFZ44N: { threshold: 4, rd: 0.012, k: 30, back: 55, most: 25, gate: 20, full: 10, perWatt: 62, seconds: 60, max: 175 },
   AO3400A: { threshold: 1.45, rd: 0.022, k: 36, back: 30, most: 5, gate: 12, full: 2.5, perWatt: 125, seconds: 10, max: 150 },
-  AO3401A: { threshold: 1.3, rd: 0.035, k: 9, back: 30, most: 4, gate: 12, full: 2.5, perWatt: 125, seconds: 10, max: 150 },
+  AO3401A: { threshold: 1.3, rd: 0.045, k: 21, back: 30, most: 4, gate: 12, full: 2.5, perWatt: 125, seconds: 10, max: 150 },
   IRF9540N: { threshold: 4, rd: 0.09, k: 6, back: 100, most: 15, gate: 20, full: 10, perWatt: 62, seconds: 60, max: 175 },
 };
 function bipolar(sign: 1 | -1): PartDef["run"] {
@@ -301,8 +306,9 @@ function bipolar(sign: 1 | -1): PartDef["run"] {
     const spec = () => BIPOLARS[part.options.model];
     const model = new BipolarModel(spec, sign);
     return {
+      inner: 2,
       stamp: (s, view) => {
-        model.stamp(s, view, 0, 1, 2);
+        model.stamp(s, view, 0, 1, 2, 3, 4);
         // Past its limit it gives way instead of holding any voltage.
         stampDiode(s, view, sign > 0 ? 2 : 0, sign > 0 ? 0 : 2, { is: 1e-16, n: 1, rs: 1, back: spec().volts * 1.2 });
       },
@@ -479,7 +485,7 @@ const share = (plus: number, minus: number, part: number) => (view: View) => par
 const DRIVE: PartDef[] = [
   { kind: "reg5", group: "drive", pins: regulatorPins, look: "to220", inside: ["Si", "P", "B"], values: [], options: [], thermal: heat(65, 60, 125), run: () => linear(5, 2, 1, 35, 0.005), sheet: { label: "LM7805 (TI µA7805)", url: "https://www.ti.com/product/UA7805" } },
   { kind: "reg33", group: "drive", pins: regulatorPins, look: "to220", inside: ["Si", "P", "B"], values: [], options: [], thermal: heat(90, 20, 125), run: () => linear(3.3, 1.2, 0.8, 15, 0.005), sheet: { label: "TLV1117-33", url: "https://www.ti.com/product/TLV1117" } },
-  { kind: "boost", group: "drive", pins: regulatorPins, look: "module", inside: ["Si", "Cu"], values: [value("volts", "V", 5, 5, 28)], options: [], thermal: heat(40, 30, 125), run: (part) => converter(() => part.values.volts, (vin) => vin > 2, () => Infinity, 1, 24) },
+  { kind: "boost", group: "drive", pins: regulatorPins, look: "module", inside: ["Si", "Cu"], values: [value("volts", "V", 5, 5, 28)], options: [], thermal: heat(40, 30, 125), run: (part) => converter(() => part.values.volts, (vin) => vin > 2, () => Infinity, 1, 24, (vin) => Math.max(0, vin - 0.4)) },
   { kind: "buck", group: "drive", pins: regulatorPins, look: "module", inside: ["Si", "Cu"], values: [value("volts", "V", 5, 1.3, 35)], options: [], thermal: heat(35, 40, 125), run: (part) => converter(() => part.values.volts, (vin) => vin > 4.5, (vin) => vin - 1.2, 2, 40), sheet: { label: "LM2596", url: "https://www.ti.com/product/LM2596" } },
   { kind: "driver1", group: "drive", pins: fixed(pin("oa", "out", "OA"), pin("vcc", "plus", "VCC"), pin("ob", "out", "OB"), pin("gnd", "minus", "GND"), pin("ia", "in", "IA"), pin("ib", "in", "IB")), look: "chip", inside: ["Si", "Cu"], values: [], options: [], thermal: heat(110, 10, 150),
     run: () => {

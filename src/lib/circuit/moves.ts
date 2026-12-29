@@ -111,7 +111,7 @@ function turner(part: CircuitPart, num: Numbers, coils: { ends: [number, number]
   let stepped = false;
   const stepMate: StepMate = {
     against: (k, dt) => { const [push, ohms] = terms(dt, k); return [push, num("ohms") + ohms, num("henry"), wires[k].amps]; },
-    turn: (amps, view) => { stepped = true; amps.forEach((now, k) => { wires[k].amps = now; }); move(view); },
+    turn: (amps, view) => { stepped = true; amps.forEach((now, k) => { wires[k].hold(now); }); move(view); },
   };
   /** What an onlooker notes: how fast, how far, and whether that still changes. */
   const seen = (way: number, dt: number, t: number, slow: number) => {
@@ -308,7 +308,7 @@ function rod(part: CircuitPart, num: Numbers): Running {
     stamp: (s, view) => (off ? s.g(0, 1, 1e-7) : coil.stamp(s, view, 0, 1, ...terms(view.dt))),
     stride: () => (body.still ? Infinity : Math.max(1e-4, Math.min(0.02, (0.02 * far) / Math.max(1e-9, Math.abs(body.speed))))),
     settle: (view) => {
-      if (off) coil.amps = 0;
+      if (off) coil.hold(0);
       else coil.settle(view, 0, 1, ...terms(view.dt));
       const was = body.at;
       if (jam() || off) body.speed = 0;

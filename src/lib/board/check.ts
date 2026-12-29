@@ -2,6 +2,7 @@ import { apart, boundsOf, inside, insideAll, Near, padShape, type Shape } from "
 import { bridges } from "./bridges";
 import { neckWarmer, ohmsOf, viaAmps, widthFor } from "./heat";
 import { lineOf, MAKERS, thicknesses } from "./makers";
+import { shareAmps } from "./share";
 import { padOnLayer, solidsOf, type Laid, type PadOn } from "./netlist";
 import { middleLayer, type Track, type Via, type XY } from "./types";
 
@@ -80,7 +81,9 @@ export function checkBoard(laid: Laid, amps: (ref: string) => number): Checked {
 
   // ---- Layers filled with copper ----
   const isles = fillLayers(laid, (piece) => netAt(piece.k), pieces);
-  for (const isle of isles) for (let n = 1; n < isle.length; n += 1) { beside[isle[0]].push(isle[n]); beside[isle[n]].push(isle[0]); pieces[root(isle[n])].group = root(isle[0]); }
+  // Each lake of copper is a place of its own, after all the pieces.
+  for (const isle of isles) { beside.push([...isle]); for (const k of isle) { beside[k].push(beside.length - 1); pieces[root(k)].group = root(isle[0]); } }
+  for (const [a, b] of inPart) { beside[a].push(b); beside[b].push(a); }
   lump.clear();
   for (const piece of pieces) if (piece.pad) { const r = root(piece.k); let set = lump.get(r); if (!set) lump.set(r, (set = new Set())); set.add(piece.pad.net); }
   const owner = new Map<string, number>();
@@ -141,14 +144,16 @@ export function checkBoard(laid: Laid, amps: (ref: string) => number): Checked {
   const tracks: Checked["tracks"] = new Map();
   const total = new Map<number, number>();
   const pinAmps = new Map<string, number>();
+  // Two legs of one pin share its current only where both are joined to the same copper.
+  const legKey = (piece: Piece) => `${piece.id}|${top(piece.k)}`;
   const legsOf = new Map<string, number>();
-  for (const pad of pads) legsOf.set(pad.ref, (legsOf.get(pad.ref) ?? 0) + 1);
-  const padAmps = (piece: Piece) => { if (!pinAmps.has(piece.id)) pinAmps.set(piece.id, amps(piece.id)); return pinAmps.get(piece.id)! / legsOf.get(piece.id)!; };
-  for (const piece of pieces) if (piece.pad) total.set(root(piece.k), (total.get(root(piece.k)) ?? 0) + padAmps(piece));
+  for (const piece of pieces) if (piece.pad) legsOf.set(legKey(piece), (legsOf.get(legKey(piece)) ?? 0) + 1);
+  const padAmps = (piece: Piece) => { if (!pinAmps.has(piece.id)) pinAmps.set(piece.id, amps(piece.id)); return pinAmps.get(piece.id)! / legsOf.get(legKey(piece))!; };
+  for (const piece of pieces) if (piece.pad) total.set(top(piece.k), (total.get(top(piece.k)) ?? 0) + padAmps(piece));
   /** The most that can flow through these pieces: take them away, and see what is left on each side. */
   const through = (gone: Set<number>): number => {
     const start = [...gone][0];
-    const all = total.get(root(start)) ?? 0;
+    const all = total.get(top(start)) ?? 0;
     if (!all) return 0;
     const seen = new Set(gone);
     let most = 0;
@@ -157,14 +162,25 @@ export function checkBoard(laid: Laid, amps: (ref: string) => number): Checked {
       let sum = 0;
       const todo = [edge];
       seen.add(edge);
-      while (todo.length) { const k = todo.pop()!; if (pieces[k].pad) sum += padAmps(pieces[k]); for (const next of beside[k]) if (!seen.has(next)) { seen.add(next); todo.push(next); } }
+      while (todo.length) { const k = todo.pop()!; if (pieces[k]?.pad) sum += padAmps(pieces[k]); for (const next of beside[k]) if (!seen.has(next)) { seen.add(next); todo.push(next); } }
       most = Math.max(most, Math.min(sum, all - sum));
     }
     return most;
   };
   const partsOf = new Map<string, number[]>();
   for (const piece of pieces) if (piece.track || piece.via) partsOf.set(piece.id, [...(partsOf.get(piece.id) ?? []), piece.k]);
-  const flows = new Map(board.tracks.map((track) => [track.id, through(new Set(partsOf.get(track.id) ?? []))]));
+  // Where copper runs in a loop, taking one way out leaves the other. There the current divides by resistance.
+  const shared = new Map<string, number>();
+  const lumps = new Map<number, number[]>();
+  for (const piece of pieces) if (piece.kind !== "coil" && total.get(top(piece.k))) { const t = top(piece.k); lumps.set(t, [...(lumps.get(t) ?? []), piece.k]); }
+  isles.forEach((isle, n) => lumps.get(top(isle[0]))?.push(pieces.length + n));
+  for (const mine of lumps.values()) {
+    if (!mine.some((k) => pieces[k]?.track)) continue;
+    const copper = (k: number) => { const piece = pieces[k]; return piece && { shape: piece.shape, um: piece.track ? (middleLayer(board, piece.track.layer) ? board.inner : board.copper) : 0 }; };
+    for (const [k, now] of shareAmps(mine, copper, (k) => beside[k], new Map(mine.filter((k) => pieces[k]?.pad).map((k) => [k, padAmps(pieces[k])])))) if (pieces[k] && !pieces[k].pad && now > 1e-3 * total.get(top(k))!) shared.set(pieces[k].id, Math.max(shared.get(pieces[k].id) ?? 0, now));
+  }
+  const flowOf = (id: string) => Math.max(through(new Set(partsOf.get(id) ?? [])), shared.get(id) ?? 0);
+  const flows = new Map(board.tracks.map((track) => [track.id, flowOf(track.id)]));
   const trackOf = new Map(board.tracks.map((track) => [track.id, track]));
   /** Length of the whole narrow way this track is a part of. Drawn in one go or in short pieces, the copper is the same. */
   const runOf = (track: Track): number => {
@@ -175,7 +191,7 @@ export function checkBoard(laid: Laid, amps: (ref: string) => number): Checked {
       const now = todo.pop()!;
       long += lengthOf(now);
       for (const k of partsOf.get(now.id) ?? []) for (const next of beside[k]) {
-        const other = pieces[next].track;
+        const other = pieces[next]?.track;
         if (!other || seen.has(other.id) || other.layer !== track.layer || other.width > track.width * 1.3 || flows.get(other.id)! < flows.get(track.id)! * 0.7) continue;
         seen.add(other.id);
         todo.push(trackOf.get(other.id)!);
@@ -197,7 +213,7 @@ export function checkBoard(laid: Laid, amps: (ref: string) => number): Checked {
     if (track.width < line - 1e-6) problems.push({ id: `thin:${track.id}`, level: "fail", key: "thin", numbers: { now: track.width, need: line }, words: { maker: limits.name }, track: track.id, at: track.points[0], fix: { do: "width", track: track.id, width: line } });
   }
   for (const via of board.vias) {
-    const now = through(new Set(partsOf.get(via.id) ?? []));
+    const now = flowOf(via.id);
     const can = viaAmps(via.hole, board.warmer);
     if (now > can * 1.001) problems.push({ id: `via:${via.id}`, level: now > can * 2.5 ? "fail" : "warn", key: "viaAmps", numbers: { amps: now, need: can }, via: via.id, at: via.at });
   }

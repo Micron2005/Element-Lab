@@ -1,4 +1,4 @@
-import { lapsThatFit } from "../board/coil";
+import { lapsThatFit, spaceAsDrawn } from "../board/coil";
 import { lineOf } from "../board/makers";
 import type { Block, Ring } from "./field";
 import { drawn, factorOf, lineAt, lengthOf, ohmsPerMetre, type Outline, solveFlat, type Turn, wound } from "./flat";
@@ -89,7 +89,7 @@ export function coilTurns(motor: MotorDesign): { turns: Turn[]; each: number } {
   const low = motor.gap / 1000;
   if (motor.coils === "wire") return wound(coilOutline(motor), { turns: motor.turns, width: bundleWide(motor), thick: motor.tall / 1000, middle: low + motor.tall / 2000 });
   const heights = Array.from({ length: motor.layers }, (_, k) => low + ((motor.layers === 1 ? 1 : k / (motor.layers - 1)) * motor.board) / 1000);
-  return { turns: drawn(coilOutline(motor), { track: motor.track / 1000, gap: motor.space / 1000, most: turnsOnLayer(motor), heights }), each: 1 };
+  return { turns: drawn(coilOutline(motor), { track: motor.track / 1000, gap: spaceAsDrawn(motor) / 1000, most: turnsOnLayer(motor), heights }), each: 1 };
 }
 export function ringsOf(motor: MotorDesign): Ring[] {
   const ring: Ring = { magnet: blockOf(motor), poles: motor.poles, br: GRADES[motor.grade].br, thick: motor.thick / 1000, face: 0, towards: 1, steel: motor.steel };

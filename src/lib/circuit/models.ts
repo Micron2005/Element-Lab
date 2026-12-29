@@ -58,20 +58,36 @@ export function source(s: Stamps, view: View, minus: number, plus: number, volts
   s.i(from, plus, held + (free - held) * soft + g * v);
 }
 
+/**
+ * How fast something changes, from its value now and the two before it: (now × first − last × second + earlier × third) / dt.
+ * Looking back twice keeps a swing between a coil and a capacitor from dying too soon.
+ */
+export function rate({ dt, before }: View): [now: number, last: number, earlier: number] {
+  const r = before ? dt / before : 0;
+  return !r || r > 2.2 ? [1, 1, 0] : [(1 + 2 * r) / (1 + r), 1 + r, (r * r) / (1 + r)];
+}
+
 /** Resistance and inductance in series. Remembers its current. */
 export class Coil {
   amps = 0;
+  private earlier = 0;
   constructor(readonly ohms: () => number, readonly henry: () => number) {}
+  /** Something else sets its current. */
+  hold(amps: number) { [this.earlier, this.amps] = [amps, amps]; }
   /** `push` is a voltage inside the coil that works against the current, as a turning motor makes. */
   stamp(s: Stamps, view: View, a: number, b: number, push = 0, extraOhms = 0) {
     const l = this.henry() / view.dt;
-    const g = 1 / (this.ohms() + extraOhms + l);
+    const [now, last, earlier] = rate(view);
+    const g = 1 / (this.ohms() + extraOhms + l * now);
     s.g(a, b, g);
-    s.i(a, b, g * (l * this.amps - push));
+    s.i(a, b, g * (l * (last * this.amps - earlier * this.earlier) - push));
   }
   settle(view: View, a: number, b: number, push = 0, extraOhms = 0) {
     const l = this.henry() / view.dt;
-    this.amps = (view.v(a) - view.v(b) - push + l * this.amps) / (this.ohms() + extraOhms + l);
+    const [now, last, earlier] = rate(view);
+    const next = (view.v(a) - view.v(b) - push + l * (last * this.amps - earlier * this.earlier)) / (this.ohms() + extraOhms + l * now);
+    this.earlier = this.amps;
+    this.amps = next;
   }
 }
 
@@ -107,7 +123,8 @@ export class Awake {
   }
 }
 
-const BODY: Junction = { is: 1e-9, n: 1.5, rs: 0.05 };
+/** The diode that is inside most chips and transistors without being asked for. */
+export const BODY: Junction = { is: 1e-9, n: 1.5, rs: 0.05 };
 export type Side = "high" | "low" | "off";
 /** One output that can be joined to the plus side, the minus side or neither. Coil current can always find its way back. */
 export function halfBridge(s: Stamps, view: View, plus: number, minus: number, out: number, side: Side, ohms: number) {
@@ -124,21 +141,26 @@ export interface Bipolar {
   beta: number;
   /** Collector current at which the gain has halved. */
   knee: number;
+  /** Ohms on the way to the collector. */
+  rc: number;
 }
-/** Ebers-Moll. `sign` is 1 for NPN and -1 for PNP. */
+const BASE_OHMS = 10;
+/** Ebers-Moll. `sign` is 1 for NPN and -1 for PNP. Takes two terminals of its own: the base and the collector behind their resistance. */
 export class BipolarModel {
   private gain: number;
   private near = 0;
   constructor(private readonly p: () => Bipolar, private readonly sign: 1 | -1) {
     this.gain = p().beta;
   }
-  stamp(s: Stamps, view: View, c: number, b: number, e: number) {
-    const { is } = this.p();
+  stamp(s: Stamps, view: View, collector: number, base: number, e: number, c: number, b: number) {
+    const { is, rc } = this.p();
     const { sign } = this;
     const back = 4;
+    s.g(collector, c, 1 / rc);
+    s.g(base, b, 1 / BASE_OHMS);
     for (const [other, beta] of [[e, this.gain], [c, back]] as const) {
       const v = sign * (view.v(b) - view.v(other));
-      const [amps, slope] = diode({ is: is / beta, n: 1, rs: 5 }, v);
+      const [amps, slope] = diode({ is: is / beta, n: 1, rs: 0.1 }, v);
       s.curve(b, other, view.v(b) - view.v(other), sign * amps, slope);
       // The large current this small one lets through, from the far terminal to this one.
       const far = other === e ? c : e;

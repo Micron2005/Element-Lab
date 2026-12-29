@@ -387,6 +387,9 @@ export const circuitEn = {
   "circuit.check.noFlyback": "When {switch} turns off, {part} kicks back with a high voltage that can kill it. A diode across {part} gives that somewhere to go.",
   "circuit.check.noFlybackContact": "When {switch} opens, {part} makes a spark that wears it out. A diode across {part} stops that.",
   "circuit.check.noGround": "{a} and {b} do not share a minus, so the signal between them means nothing. Join their minus sides.",
+  "circuit.check.regTurned": "The supply is joined to the OUT of {part} and nothing feeds its IN, so it does not regulate at all. IN goes to the supply, OUT to what it feeds.",
+  "circuit.check.fetTurned": "The drain and source of {part} are the wrong way round. The diode inside it then lets current through all the time, so it can never switch off.",
+  "circuit.check.diodeTurned": "{part} across {coil} is the wrong way round, so it is a short whenever {coil} is on. The end with the stripe goes to plus.",
   "circuit.check.noGuard": "{part} has no protection circuit. A lithium battery that is shorted or run flat can catch fire.",
 
   "circuit.broke.heat": "{part} got too hot and broke after {after}. It reached {now} and can take {max}.",
@@ -483,6 +486,10 @@ export const circuitEn = {
 
   "circuit.fix.addResistor": "Put a {ohms} resistor in front of {part}.",
   "circuit.fix.biggerResistor": "Change {part} to {ohms}.",
+  "circuit.fix.inOut": "Swap the wires at IN and OUT of {part}.",
+  "circuit.fix.drainSource": "Swap the wires at D and S of {part}.",
+  "circuit.fix.biggerFuse": "Use a {now} fuse for {part}. Nothing else in the circuit gets too much.",
+  "circuit.fix.turnTo": "Turn {part} to {now}. Nothing is wrong with the wires.",
   "circuit.fix.swap": "Turn {part} round.",
   "circuit.fix.watts": "Use a {now} size for {part}.",
   "circuit.fix.addDiode": "Put a diode across {part}.",
@@ -1134,6 +1141,9 @@ export const circuitEs = {
   "circuit.check.noFlyback": "Cuando {switch} se apaga, {part} devuelve un golpe de alto voltaje que puede romperlo. Un diodo entre los pines de {part} le da salida.",
   "circuit.check.noFlybackContact": "Cuando {switch} se abre, {part} hace una chispa que lo desgasta. Un diodo entre los pines de {part} lo evita.",
   "circuit.check.noGround": "{a} y {b} no comparten el negativo, así que la señal entre ellos no significa nada. Une sus negativos.",
+  "circuit.check.regTurned": "La fuente está unida al OUT de {part} y nada alimenta su IN, así que no regula nada. IN va a la fuente y OUT a lo que alimenta.",
+  "circuit.check.fetTurned": "El drenador y la fuente de {part} están cambiados. El diodo que lleva dentro deja pasar corriente siempre, así que nunca se apaga.",
+  "circuit.check.diodeTurned": "{part}, en paralelo con {coil}, está al revés: es un cortocircuito cada vez que {coil} se enciende. El lado con la raya va al positivo.",
   "circuit.check.noGuard": "{part} no tiene circuito de protección. Una batería de litio en cortocircuito o agotada del todo puede arder.",
 
   "circuit.broke.heat": "{part} se calentó demasiado y se rompió tras {after}. Llegó a {now} y aguanta {max}.",
@@ -1230,6 +1240,10 @@ export const circuitEs = {
 
   "circuit.fix.addResistor": "Pon una resistencia de {ohms} delante de {part}.",
   "circuit.fix.biggerResistor": "Cambia {part} a {ohms}.",
+  "circuit.fix.inOut": "Cambia entre sí los cables de IN y OUT de {part}.",
+  "circuit.fix.drainSource": "Cambia entre sí los cables de D y S de {part}.",
+  "circuit.fix.biggerFuse": "Usa un fusible de {now} para {part}. Ninguna otra parte del circuito recibe demasiado.",
+  "circuit.fix.turnTo": "Gira {part} al {now}. Los cables están bien.",
   "circuit.fix.swap": "Dale la vuelta a {part}.",
   "circuit.fix.watts": "Usa un tamaño de {now} para {part}.",
   "circuit.fix.addDiode": "Pon un diodo entre los pines de {part}.",

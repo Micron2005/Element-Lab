@@ -23,13 +23,19 @@ export function drawCoils(spec: CoilSpec): Coils | null {
 }
 /** Where laps step inwards they come a little closer together, so they are drawn as much further apart as that takes. */
 function roomy(spec: CoilSpec): Coils | null {
-  for (let more = 1; more < 1.6; more += 0.03) {
+  // How far apart that is depends on the shape alone, not on how many laps are wanted.
+  const { laps, more } = roomFor(spec);
+  return laps ? draw(spec, more) : null;
+}
+/** As many laps as can really be drawn, and how much further apart they have to be than the makers ask for. */
+function stretch(spec: CoilSpec): { laps: number; more: number } {
+  for (let more = 1; more < 1.6; more += 0.015) {
     const made = draw(spec, more);
-    if (!made) return null;
+    if (!made) break;
     const one = { ...made, lines: made.lines.slice(0, 2 * spec.layers), dots: made.dots.slice(0, spec.layers - 1), pads: made.pads.slice(0, 2) };
-    if (closest(one) >= spec.space - 0.004) return made;
+    if (closest(one, spec.space * 1.1) >= spec.space - 0.004) return { laps: made.turns, more };
   }
-  return null;
+  return { laps: 0, more: 1 };
 }
 type Sizes = Pick<CoilSpec, "out" | "hole" | "count" | "track" | "space"> & { layers: number };
 const FINE = Math.PI / 90;
@@ -48,8 +54,12 @@ function wedge({ out, hole, count, layers, track, space }: Sizes, more = 1) {
     const side = space / 2 + inwards;
     const [far, near] = [out / 2 - inwards, Math.max(hole / 2 + inwards, side / Math.sin(half) + 1e-9)];
     const angle = (r: number) => half - Math.asin(Math.min(1, side / r));
-    return far <= near || angle(far) <= 0 ? null : { far, near, wide: angle(far), narrow: Math.max(0, angle(near)) };
+    // Its long side runs beside the edge of the wedge. This is how far out along that edge it begins and ends.
+    const along = (r: number) => Math.sqrt(Math.max(0, r * r - side * side));
+    return far <= near || angle(far) <= 0 ? null : { far, near, side, wide: angle(far), narrow: Math.max(0, angle(near)), from: along(near), to: along(far) };
   };
+  /** A place on the long side of a lap, so far out along the edge of the wedge and so far in from it. */
+  const beside = (along: number, side: number): XY => turned([along, side], -half);
   const dot = track >= 0.4 && out > 40 ? { hole: 0.3, across: 0.6 } : { hole: 0.2, across: 0.5 };
   // Boards with more layers than this have hidden holes that share a place.
   const inMiddle = Math.min(3, Math.ceil(layers / 2));
@@ -61,11 +71,12 @@ function wedge({ out, hole, count, layers, track, space }: Sizes, more = 1) {
     const rim = [...arc(-lap.wide, lap.wide, () => lap.far), ...arc(lap.narrow, -lap.narrow, () => lap.near)];
     const last: Shape[] = rim.map((p, k) => ({ a: p, b: rim[(k + 1) % rim.length], r: track / 2 }));
     const [low, high] = [lap.near * Math.cos(lap.narrow), lap.far];
+    const within = (p: XY) => { const r = Math.hypot(p[0], p[1]); return r > lap.near && r < lap.far && Math.abs(Math.atan2(p[1], p[0])) < half - Math.asin(Math.min(1, lap.side / r)); };
     const from: XY = [lap.far, 0];
     const good = (list: XY[]) => list.every((p, k) => {
       const spot: Shape = { a: p, b: p, r: dot.across / 2 };
       const way: Shape = { a: from, b: p, r: track / 2 };
-      return p[0] > low && p[0] < high && last.every((line) => apart(spot, line) >= space - 1e-9) && list.every((q, j) => j === k || (apart({ a: q, b: q, r: dot.across / 2 }, way) >= space - 1e-9 && Math.hypot(p[0] - q[0], p[1] - q[1]) >= apartDots - 1e-9));
+      return within(p) && last.every((line) => apart(spot, line) >= space - 1e-9) && list.every((q, j) => j === k || (apart({ a: q, b: q, r: dot.across / 2 }, way) >= space - 1e-9 && Math.hypot(p[0] - q[0], p[1] - q[1]) >= apartDots - 1e-9));
     });
     const row = (tilt: number, x: number): XY[] => Array.from({ length: inMiddle }, (_, k) => { const n = k - (inMiddle - 1) / 2; return [x - (k % 2 ? tilt : 0), n * Math.sqrt(Math.max(0, apartDots ** 2 - tilt ** 2))]; });
     for (let x = high; x > low; x -= Math.max(0.05, (high - low) / 80)) for (const tilt of inMiddle === 1 ? [0] : [0, 0.4, 0.6, 0.75, 0.85]) { const list = row(tilt * apartDots, x); if (good(list)) return list; }
@@ -74,19 +85,24 @@ function wedge({ out, hole, count, layers, track, space }: Sizes, more = 1) {
   let most = 0;
   while (most < 400 && lapAt(track / 2 + (most + 1) * pitch)) most += 1;
   const fit = (wanted: number) => { for (let laps = Math.min(most, Math.round(wanted)); laps >= 1; laps -= 1) { const middle = pits(laps); if (middle) return { laps, middle }; } return null; };
-  return { pitch, lapAt, dot, apartDots, fit };
+  return { pitch, lapAt, beside, dot, apartDots, fit };
 }
-const counted = new Map<string, number>();
-/** Laps on one layer that leave room for the holes which join the layers. */
-export function lapsThatFit(sizes: Sizes): number {
-  const key = [sizes.out, sizes.hole, sizes.count, Math.min(3, Math.ceil(sizes.layers / 2)), sizes.track, sizes.space].join();
-  let laps = counted.get(key);
-  if (laps === undefined) { if (counted.size > 500) counted.clear(); counted.set(key, (laps = wedge(sizes).fit(400)?.laps ?? 0)); }
-  return laps;
+const counted = new Map<string, { laps: number; more: number }>();
+function roomFor({ out, hole, count, layers, track, space }: Sizes) {
+  const pairs = Math.min(3, Math.ceil(layers / 2));
+  const key = [out, hole, count, pairs, track, space].join();
+  let room = counted.get(key);
+  // Every coil has the same shape, so any number of poles that goes with this many coils will do.
+  if (!room) { if (counted.size > 500) counted.clear(); counted.set(key, (room = stretch({ out, hole, count, poles: (count * 2) / 3, layers: (pairs * 2) as CoilSpec["layers"], track, space, copper: 35, thick: 1, turns: 400 }))); }
+  return room;
 }
+/** Laps on one layer that leave room for the holes which join the layers: just as many as are drawn on the board. */
+export const lapsThatFit = (sizes: Sizes): number => roomFor(sizes).laps;
+/** The room between two laps as they are drawn, in millimetres. A little more than asked for, as they step inwards. */
+export const spaceAsDrawn = (sizes: Sizes): number => (sizes.track + sizes.space) * roomFor(sizes).more - sizes.track;
 function draw(spec: CoilSpec, more: number): Coils | null {
   const { out, count, poles, layers, track, space } = spec;
-  const { pitch, lapAt, dot, apartDots, fit } = wedge(spec, more);
+  const { pitch, lapAt, beside, dot, apartDots, fit } = wedge(spec, more);
   const fits = fit(spec.turns);
   if (!fits) return null;
   const { laps, middle } = fits;
@@ -94,14 +110,16 @@ function draw(spec: CoilSpec, more: number): Coils | null {
   const rim = out / 2 + space + dot.across / 2 + 0.05;
   const spread = apartDots / rim;
   const begins = Math.min(((outside - 1) / 2) * spread, 0.6 * lapAt(track / 2)!.wide);
-  /** From the outer arc at an angle to the middle of the last lap. Laps lie at a fixed distance, and step inwards along one long side. */
+  /** From the outer arc at an angle to the middle of the last lap. Laps lie at a fixed distance, and step inwards along one long side, all of them over the same stretch so that they stay apart. */
   const spiral = (start: number): XY[] => {
     const points: XY[] = [];
+    const [begin, end] = [lapAt(track / 2 + (laps - 1) * pitch)!.from, lapAt(track / 2 + laps * pitch)!.to];
     for (let k = 0; k <= laps; k += 1) {
       const now = lapAt(track / 2 + k * pitch)!;
       const from = k ? -now.wide : start;
       if (k === laps) { points.push(...arc(from, 0, () => now.far)); break; }
       points.push(...arc(from, now.wide, () => now.far), ...arc(now.narrow, -now.narrow, () => now.near));
+      if (begin < end) points.push(beside(begin, now.side), beside(end, now.side + pitch));
     }
     return points.filter((p, k) => !k || Math.hypot(p[0] - points[k - 1][0], p[1] - points[k - 1][1]) > 1e-6);
   };
@@ -152,18 +170,20 @@ function draw(spec: CoilSpec, more: number): Coils | null {
   return { lines, dots, pads, turns: laps, across: out + 2 * roomAround(spec) };
 }
 /** Whether two pieces of one line are less than three quarters of a lap from each other, seen from the middle of that lap. */
-function alongside(points: XY[], a: number, b: number): boolean {
-  const [from, to] = [Math.min(a, b), Math.max(a, b)];
-  let turned = 0;
-  for (let k = from; k < to && Math.abs(turned) < 1.5 * Math.PI; k += 1) {
+const alongside = (turns: number[], a: number, b: number) => Math.abs(turns[a] - turns[b]) < 1.5 * Math.PI;
+/** How far a line has turned by each of its pieces. */
+function turnsOf(points: XY[]): number[] {
+  const list = [0];
+  for (let k = 0; k + 2 < points.length; k += 1) {
     const [p, q, r] = [points[k], points[k + 1], points[k + 2]];
-    turned += Math.atan2((q[0] - p[0]) * (r[1] - q[1]) - (q[1] - p[1]) * (r[0] - q[0]), (q[0] - p[0]) * (r[0] - q[0]) + (q[1] - p[1]) * (r[1] - q[1]));
+    list.push(list[k] + Math.atan2((q[0] - p[0]) * (r[1] - q[1]) - (q[1] - p[1]) * (r[0] - q[0]), (q[0] - p[0]) * (r[0] - q[0]) + (q[1] - p[1]) * (r[1] - q[1])));
   }
-  return Math.abs(turned) < 1.5 * Math.PI;
+  return list;
 }
-/** Least room between two laps, or a lap and a hole, that are not joined. For the check. */
-export function closest(coils: Coils): number {
-  const near = new Near<{ shape: Shape; layer: number; line: number; lap: number }>(1.5);
+/** Least room between two laps, or a lap and a hole, that are not joined. For the check. It looks no further than `far`. */
+export function closest(coils: Coils, far = 1): number {
+  const near = new Near<{ shape: Shape; layer: number; line: number; lap: number }>(Math.min(1.5, 3 * far));
+  const turns = coils.lines.map((line) => turnsOf(line.points));
   const list = coils.lines.flatMap((line, n) => line.points.slice(1).map((b, k) => ({ lap: k, shape: { a: line.points[k], b, r: line.width / 2 } as Shape, layer: line.layer, line: n })));
   const dots = [...coils.dots, ...coils.pads.filter((pad) => pad.hole !== 0.8).map((pad) => ({ at: pad.at, across: pad.size[0] }))].map((dot, n) => ({ shape: { a: dot.at, b: dot.at, r: dot.across / 2 } as Shape, layer: -1, line: -1 - n, lap: 0 }));
   for (const item of [...list, ...dots]) near.add(boundsOf(item.shape), item);
@@ -171,10 +191,10 @@ export function closest(coils: Coils): number {
   const spot = (p: XY) => p.map((n) => n.toFixed(5)).join();
   coils.lines.forEach((line, n) => ends.set(n, [spot(line.points[0]), spot(line.points[line.points.length - 1])]));
   let least = Infinity;
-  for (const p of [...list, ...dots]) for (const q of near.find(boundsOf(p.shape), 1)) {
+  for (const p of [...list, ...dots]) for (const q of near.find(boundsOf(p.shape), far)) {
     if (p === q || (p.layer >= 0 && q.layer >= 0 && p.layer !== q.layer)) continue;
     // The two sides of one lap may meet in the tip of a narrow coil. Only another lap must stay away.
-    if (p.line === q.line && alongside(coils.lines[p.line].points, p.lap, q.lap)) continue;
+    if (p.line === q.line && alongside(turns[p.line], p.lap, q.lap)) continue;
     // A line and the hole it ends in, and a lead and the lap it goes on as.
     const close = (e: XY, shape: Shape) => "a" in shape && Math.min(Math.hypot(e[0] - shape.a[0], e[1] - shape.a[1]), Math.hypot(e[0] - shape.b[0], e[1] - shape.b[1])) < 6 * Math.min(shape.r, (p.shape as { r: number }).r);
     const touch = p.line >= 0 && q.line >= 0 ? Math.abs(p.line - q.line) === 1 && ends.get(p.line)!.some((end) => { const e = end.split(",").map(Number) as XY; return ends.get(q.line)!.includes(end) && close(e, p.shape) && close(e, q.shape); })

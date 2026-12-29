@@ -34,7 +34,8 @@ export function checkWiring(circuit: Circuit, graph: Graph = graphOf(circuit)): 
     // Those of one program may well do the same thing at the same time. When they do not, far too much flows, and that is seen.
     if (own.length > 1) add(`fight:${net}`, own.every(({ part }) => runsCode(part) && part.id === own[0].part.id) ? "warn" : "fail", "fight", { a: { part: own[0].part.id, pin: own[0].pin.id }, b: { part: own[1].part.id, pin: own[1].pin.id } }, { part: owners[0].part.id });
     const gives = nodes.filter((node) => node.pin.role === "give");
-    if (gives.length > 1) add(`twoSupplies:${net}`, "warn", "twoSupplies", { a: { part: gives[0].part.id }, b: { part: gives[1].part.id } }, { part: gives[0].part.id });
+    const turned = gives.some(({ part, def }) => /^(reg|buck|boost)/.test(def.kind) && !sources.some(({ plus }) => plus !== undefined && plus === graph.netOf(part.id, "in")));
+    if (gives.length > 1 && !turned) add(`twoSupplies:${net}`, "warn", "twoSupplies", { a: { part: gives[0].part.id }, b: { part: gives[1].part.id } }, { part: gives[0].part.id });
     if (gives.length && own.length) add(`fight:${net}`, "fail", "fight", { a: { part: own[0].part.id, pin: own[0].pin.id }, b: { part: gives[0].part.id, pin: gives[0].pin.id } }, { part: own[0].part.id });
   });
 
@@ -82,9 +83,29 @@ export function checkWiring(circuit: Circuit, graph: Graph = graphOf(circuit)): 
         if (!near) add(`noCap:${part.id}.${plus.id}`, "warn", "noCap", { pin: { part: part.id, pin: plus.id } }, { part: part.id, pin: plus.id });
       }
     }
+    // Power that goes in where it should come out is not regulated at all.
+    if (/^(reg|buck|boost)/.test(def.kind)) {
+      const [into, out] = [graph.netOf(part.id, "in"), graph.netOf(part.id, "out")];
+      const fed = (net: number | undefined) => net !== undefined && [...reach(graph, [net], { parts: (item, other) => !CONTACTS.includes(other.kind) && !["fuse", "polyfuse"].includes(other.kind) })].some((n) => sources.some(({ plus }) => plus === n));
+      if (out !== undefined && fed(out) && !fed(into)) add(`regTurned:${part.id}`, "fail", "regTurned", { part: { part: part.id } }, { part: part.id, pin: "out" });
+    }
+    // The diode inside a MOSFET lets current through all the time when it is put in the other way round.
+    if (def.kind === "nmos" || def.kind === "pmos") {
+      const [gate, drain, source] = ["g", "d", "s"].map((pin) => graph.netOf(part.id, pin));
+      const [home, away] = def.kind === "nmos" ? [sources.map(({ minus }) => minus), sources.map(({ plus }) => plus)] : [sources.map(({ plus }) => plus), sources.map(({ minus }) => minus)];
+      // One that is always held on like this keeps a battery from being put in the wrong way round. That is done on purpose.
+      const guards = gate !== undefined && [...reach(graph, [gate], { parts: (_, other) => other.kind !== "resistor" })].some((net) => away.includes(net)) && !graph.nets[gate].some((node) => drives(node) || CONTACTS.includes(node.def.kind) || (TRANSISTORS.includes(node.def.kind) && node.pin.role === "end"));
+      if (drain !== undefined && source !== undefined && home.includes(drain) && !home.includes(source) && !guards) add(`fetTurned:${part.id}`, "fail", "fetTurned", { part: { part: part.id } }, { part: part.id, pin: "d" });
+    }
     for (const [a, b] of def.coil ?? []) {
       const nets = [graph.netOf(part.id, a), graph.netOf(part.id, b)];
       if (nets[0] === undefined || nets[1] === undefined || nets[0] === nets[1]) continue;
+      // A diode for the kick has to point from minus to plus. The other way round it is a short whenever the coil is on.
+      for (const { part: diode, def: kind } of graph.parts) if (kind.kind === "diode" || kind.kind === "schottky") {
+        const [from, to] = [graph.netOf(diode.id, "a"), graph.netOf(diode.id, "k")];
+        if (from === to || !nets.includes(from) || !nets.includes(to)) continue;
+        if (sources.some(({ plus, minus }) => plus === from || minus === to)) add(`diodeTurned:${diode.id}`, "fail", "diodeTurned", { part: { part: diode.id }, coil: { part: part.id } }, { part: diode.id, pin: "a" });
+      }
       for (const net of nets as number[]) {
         // A side that is always joined to a supply is not switched, and transistors to both sides carry the kick themselves.
         if (rails.has(net) || bridged(graph, net)) continue;
