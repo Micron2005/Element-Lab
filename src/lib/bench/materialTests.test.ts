@@ -266,3 +266,27 @@ describe("material bench tests", () => {
   });
 
 });
+
+describe("what is not one solid piece", () => {
+  const loose = (parts: [string, number][], tempC = 20) => { const experiment = { parts: parts.map(([id, pct]) => ({ id, pct })), conditions: { ...DEFAULT_CONDITIONS, forming: "beaker" as const, tempC } }; return { experiment, result: simulate(experiment) }; };
+  it("salt is a powder, not a liquid", () => {
+    const { experiment, result } = loose([["nacl", 100]]);
+    expect(stretchTest(experiment, result, DEFAULT_STRETCH).headline).toMatch(/powder/);
+    expect(dissolveTest(experiment, result, DEFAULT_DISSOLVE).verdict).toBe("dissolves");
+    expect(dissolveTest(experiment, result, DEFAULT_DISSOLVE).timeSeconds).toBeLessThan(600);
+    expect(dropTest(experiment, result, DEFAULT_DROP).verdict).toBe("scatters");
+    expect(stickTest(experiment, result, DEFAULT_STICK).headline).toMatch(/powder/);
+  });
+  it("water below zero is ice, salt water at −5 °C is not", () => {
+    const ice = loose([["water", 100]], -10);
+    expect(dropTest(ice.experiment, ice.result, DEFAULT_DROP).verdict).toBe("breaks");
+    const brine = loose([["water", 90], ["nacl", 10]], -5);
+    expect(dropTest(brine.experiment, brine.result, DEFAULT_DROP).verdict).toBe("splashes");
+  });
+  it("vulcanized rubber does not melt at 150 °C", () => {
+    const { experiment, result } = loose([["latex", 97], ["sulfur", 3]], 145);
+    const cured = { ...experiment, conditions: { ...experiment.conditions, cureMinutes: 30 } };
+    void result;
+    expect(heatTest(cured, simulate(cured), { ...DEFAULT_HEAT, maxTempC: 150 }).verdict).not.toBe("melts");
+  });
+});

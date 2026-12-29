@@ -14,6 +14,7 @@ import { shareUrl } from "@/lib/share";
 import { formulaReport } from "@/lib/labReport";
 import LabReportButton from "./LabReportButton";
 import { useT } from "./LocaleProvider";
+import { keep, readKept, type Kept } from "@/lib/keep";
 import { tr, type MessageKey, type MessageVars } from "@/lib/i18n";
 
 type SavedFormula = { name: string; parts: Part[] };
@@ -41,12 +42,21 @@ function safeParts(value: unknown): Part[] | null {
   ).map((part) => ({ id: part.id, pct: Math.min(100, Math.max(0, part.pct)) }));
 }
 
+function safeSaved(value: unknown): SavedFormula[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item): SavedFormula[] => {
+    const parts = item && typeof item === "object" && typeof (item as SavedFormula).name === "string" ? safeParts((item as SavedFormula).parts) : null;
+    return parts ? [{ name: (item as SavedFormula).name, parts }] : [];
+  });
+}
+
 export default function LabTool() {
   const { locale, t } = useT();
   const [parts, setParts] = useState<Part[]>(PRESETS[0].parts);
   const [ready, setReady] = useState(false);
   const [selectedPreset, setSelectedPreset] = useState("");
   const [addId, setAddId] = useState("");
+  const [kept, setKept] = useState<Kept>("saved");
   const [saveName, setSaveName] = useState("");
   const [saved, setSaved] = useState<SavedFormula[]>([]);
   const [selectedSave, setSelectedSave] = useState("");
@@ -62,27 +72,37 @@ export default function LabTool() {
     let active = true;
     queueMicrotask(() => {
       if (!active) return;
-      try {
-        const current = JSON.parse(localStorage.getItem(STORAGE_CURRENT) ?? "null");
-        const restored = safeParts(current?.parts ?? current);
-        if (restored) setParts(restored);
-        const stored = JSON.parse(localStorage.getItem(STORAGE_SAVED) ?? "[]");
-        if (Array.isArray(stored)) setSaved(stored.filter((item) => item && typeof item.name === "string" && safeParts(item.parts)).map((item) => ({ name: item.name, parts: safeParts(item.parts) ?? [] })));
-      } catch {
-        setMessage({ key: "lab.ui.error.restore" });
-      }
+      // Each is read on its own: when one is damaged the other is still there.
+      const current = readKept(STORAGE_CURRENT);
+      const restored = safeParts((current.value as { parts?: unknown } | null | undefined)?.parts ?? current.value);
+      if (restored) setParts(restored);
+      const stored = readKept(STORAGE_SAVED);
+      setSaved(safeSaved(stored.value));
+      if (current.damaged || stored.damaged) setMessage({ key: "lab.ui.error.restore" });
       setReady(true);
     });
     return () => { active = false; };
   }, []);
 
   useEffect(() => {
-    if (ready) localStorage.setItem(STORAGE_CURRENT, JSON.stringify({ parts }));
+    if (!ready) return;
+    const how = keep(STORAGE_CURRENT, { parts });
+    queueMicrotask(() => setKept(how));
   }, [parts, ready]);
 
+  // Another tab may have saved something too.
   useEffect(() => {
-    if (ready) localStorage.setItem(STORAGE_SAVED, JSON.stringify(saved));
-  }, [saved, ready]);
+    const other = (event: StorageEvent) => { if (event.key === STORAGE_SAVED) setSaved(safeSaved(readKept(STORAGE_SAVED).value)); };
+    window.addEventListener("storage", other);
+    return () => window.removeEventListener("storage", other);
+  }, []);
+  function changeSaved(make: (now: SavedFormula[]) => SavedFormula[]): boolean {
+    const next = make(saved);
+    setSaved(next);
+    const how = keep(STORAGE_SAVED, next);
+    setKept(how);
+    return how === "saved";
+  }
 
   useEffect(() => {
     if (!ready) return;
@@ -136,10 +156,10 @@ export default function LabTool() {
       setMessage({ key: "lab.ui.error.nameRequired" });
       return;
     }
-    setSaved((current) => [...current.filter((item) => item.name !== name), { name, parts }]);
+    const done = changeSaved((current) => [...current.filter((item) => item.name !== name), { name, parts }]);
     setSelectedSave(name);
     setSaveName("");
-    setMessage({ key: "lab.ui.message.saved", vars: { name } });
+    setMessage(done ? { key: "lab.ui.message.saved", vars: { name } } : null);
   };
   const downloadFormula = () => {
     const blob = new Blob([JSON.stringify({ name: tr("en", "lab.ui.exportName"), parts }, null, 2)], { type: "application/json" });
@@ -171,7 +191,7 @@ export default function LabTool() {
     }
   };
   const deleteFormula = () => {
-    setSaved((current) => current.filter((item) => item.name !== selectedSave));
+    changeSaved((current) => current.filter((item) => item.name !== selectedSave));
     setSelectedSave("");
     setMessage({ key: "lab.ui.message.deleted" });
   };
@@ -205,8 +225,9 @@ export default function LabTool() {
           <Panel title={t("lab.buildMix")} subtitle={t("lab.adjustPercentages")}>
             <div className="preset-row">
               <div><label className="field-label" htmlFor="preset-select">{t("lab.ui.startPreset")}</label><select id="preset-select" className="select" value={selectedPreset} onChange={(event) => {
-                const preset = PRESETS[Number(event.target.value)];
                 setSelectedPreset(event.target.value);
+                // "Custom formula" is the first line and keeps the mix as it is.
+                const preset = event.target.value === "" ? undefined : PRESETS[Number(event.target.value)];
                 if (preset) setParts(preset.parts.map((part) => ({ ...part })));
               }}><option value="">{t("lab.ui.customFormula")}</option>{PRESETS.map((preset, index) => <option value={index} key={preset.name}>{t(preset.nameKey)}</option>)}</select></div>
               <button className="button button-secondary button-small" type="button" onClick={() => setParts((current) => current.map((part) => ({ ...part, pct: total ? part.pct * 100 / total : 0 })))}>{t("lab.ui.normalize")}</button>
@@ -251,7 +272,7 @@ export default function LabTool() {
                     `${window.location.pathname}${window.location.search}`,
                     { v: 1, kind: "formula", parts: parts.map((part) => ({ ...part })) },
                   );
-                  return formulaReport(parts, result, { ...extra, shareUrl: url }, locale);
+                  return formulaReport(parts, result, { ...extra, shareUrl: url ?? undefined }, locale);
                 }}
               />
             </div>
@@ -267,6 +288,7 @@ export default function LabTool() {
               <button className="button button-danger button-small" type="button" onClick={deleteFormula} disabled={!selectedSave}>{t("lab.ui.deleteButton")}</button>
               <button className="button button-secondary button-small" type="button" onClick={downloadFormula}>{t("lab.ui.download")}</button>
             </div>
+            {kept !== "saved" && <p className="small bad" role="alert">{t(`keep.${kept}`)}</p>}
             {message && <p className="small muted" role="status">{tr(locale, message.key, message.vars)}</p>}
           </Panel>
         </div>

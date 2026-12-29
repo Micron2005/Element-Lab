@@ -5,28 +5,15 @@ import {
   CUSTOM_STORAGE,
   parseStoredCustom,
 } from "@/lib/bench/custom";
+import { readKept } from "@/lib/keep";
 import { setCustomIngredients } from "@/lib/bench/library";
 import type { BenchIngredient } from "@/lib/bench/types";
 
 const MAX_CUSTOM_INGREDIENTS = 100;
+export const TOO_MANY = "too-many";
 
 export function loadCustomIngredients(): BenchIngredient[] {
-  let list: BenchIngredient[] = [];
-  try {
-    const stored = localStorage.getItem(CUSTOM_STORAGE);
-    if (stored !== null) {
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(stored);
-      } catch {
-        localStorage.removeItem(CUSTOM_STORAGE);
-        parsed = [];
-      }
-      list = parseStoredCustom(parsed).slice(0, MAX_CUSTOM_INGREDIENTS);
-    }
-  } catch {
-    list = [];
-  }
+  const list = parseStoredCustom(readKept(CUSTOM_STORAGE).value).slice(0, MAX_CUSTOM_INGREDIENTS);
   setCustomIngredients(list);
   return list;
 }
@@ -62,7 +49,7 @@ export function useCustomIngredients(): {
   function save(ingredient: BenchIngredient) {
     const existing = list.some((item) => item.id === ingredient.id);
     if (!existing && list.length >= MAX_CUSTOM_INGREDIENTS) {
-      throw new Error("You can save up to 100 custom ingredients.");
+      throw new Error(TOO_MANY);
     }
     const next = existing
       ? list.map((item) => (item.id === ingredient.id ? ingredient : item))

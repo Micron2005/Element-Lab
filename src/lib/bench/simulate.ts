@@ -1,6 +1,6 @@
 import { effectivePH, solventBoilingPointC, waterBoilingPointC } from "./conditions";
 import { CUSTOM_PREFIX } from "./custom";
-import { WATER_REACTIVE_METAL_IDS } from "./elementIngredients";
+import { isGasElement, WATER_REACTIVE_METAL_IDS } from "./elementIngredients";
 import { benchById, localizeBenchIngredient } from "./library";
 import { DEFAULT_LOCALE, tr, type Locale, type MessageKey } from "../i18n";
 import {
@@ -387,6 +387,7 @@ function highestHazard(
   }, 0 as 0 | 1 | 2 | 3);
 }
 
+const staysInWater = (id: string): boolean => { const ingredient = benchById[id]; return ingredient ? ingredient.category !== "solvent" && ingredient.water === "resists" && !isGasElement(id) : false; };
 function waterBehavior(
   experiment: Experiment,
   evaluated: EvaluatedReaction[],
@@ -412,6 +413,12 @@ function waterBehavior(
   const structural = experiment.parts
     .map((part) => benchById[part.id])
     .filter((ingredient) => ingredient && ["protein", "polymer"].includes(ingredient.category));
+  if (!structural.length) {
+    // Salts, sugars, acids and liquids: what is left standing is only what water cannot take up.
+    const left = experiment.parts.reduce((sum, part) => sum + (staysInWater(part.id) ? part.pct : 0), 0);
+    const total = experiment.parts.reduce((sum, part) => sum + part.pct, 0);
+    if (total > 0 && left < total / 2) return { water: "dissolves", dissolveTime: tr(locale, experiment.parts.some((part) => benchById[part.id]?.category === "solvent") ? "bench.model.water.mixes" : "bench.model.water.seconds") };
+  }
   if (structural.some((ingredient) => ingredient.water === "dissolves")) {
     return { water: "dissolves", dissolveTime: tr(locale, "bench.model.water.minutesToHours") };
   }
@@ -428,6 +435,8 @@ function resultProduct(
   setSeconds: number,
   evaporationFast: boolean,
   missingSolvent: boolean,
+  /** An enzyme has cut the chains that would hold it together. */
+  digested: boolean,
 ): Product {
   const active = new Set(evaluated.filter((event) => event.activity > 0).map((event) => event.reaction.id));
   if (active.has("sodium-water")) return "dangerous";
@@ -444,31 +453,35 @@ function resultProduct(
   if (experiment.conditions.forming === "heat-cure") return "solid";
   if (experiment.conditions.forming === "extrude-bath") {
     const bath = experiment.conditions.bathId;
-    const alginateBath = bath === "cacl2" && active.has("alginate-calcium");
+    const alginateBath = (bath === "cacl2" && active.has("alginate-calcium")) || (["fecl3", "zncl2"].includes(bath ?? "") && active.has("alginate-fe-zn"));
     const silkBath = ["ethanol", "methanol"].includes(bath ?? "") && active.has("silk-beta-sheet");
     const chitosanBath = bath === "sodium-citrate" && active.has("chitosan-solubility");
-    if (alginateBath || silkBath || chitosanBath) return "fiber";
+    // Rubber gloves and threads are made this way: salt or acid in the bath makes latex set.
+    const latexBath = active.has("latex-cure") && !context.present.has("sulfur");
+    if (alginateBath || silkBath || chitosanBath || latexBath) return "fiber";
     return "solution";
   }
   if (experiment.conditions.forming === "extrude-air") {
     if (active.has("cyanoacrylate") && context.waterPct === 0) return "adhesive";
     if ((setSeconds > 0 && setSeconds <= 2) || evaporationFast) return "fiber";
-    if (active.has("borax-pva")) return "slime";
-    return "solution";
+    // Too slow to become a thread in the air, but it still sets where it lands.
   }
   if (active.has("cyanoacrylate")) return "adhesive";
   if (active.has("borax-pva")) return "slime";
   if (
     active.has("catechol-oxidation") ||
     active.has("catechol-iron") ||
-    (active.has("phenol-oxidase") && context.present.has("dopamine"))
+    ((active.has("phenol-oxidase") || active.has("hrp-crosslinking")) && context.present.has("dopamine"))
   ) {
     return "adhesive";
   }
-  if (active.has("gelatin-thermogel") || active.has("chitosan-solubility")) return "gel";
-  if (active.has("transglutaminase") || active.has("phenol-oxidase") || active.has("genipin-amine") || active.has("glutaraldehyde-amine")) {
-    return "gel";
-  }
+  // Stirred into a mix, ions of calcium, iron or zinc set alginate at once.
+  if (active.has("alginate-calcium") || active.has("alginate-fe-zn")) return "gel";
+  if (active.has("latex-cure")) return context.present.has("sulfur") ? "solid" : "clumps";
+  if (active.has("pu-moisture-cure")) return "solid";
+  const proteinGel = ["gelatin-thermogel", "transglutaminase", "phenol-oxidase", "hrp-crosslinking", "genipin-amine", "glutaraldehyde-amine"].some((id) => active.has(id)) ||
+    (active.has("silk-beta-sheet") && context.waterPct >= 30);
+  if (active.has("chitosan-solubility") || (proteinGel && !digested)) return "gel";
   if (active.has("bicarbonate-bubbles")) return "solution";
   const hasStructure = experiment.parts.some((part) =>
     ["protein", "polymer"].includes(benchById[part.id]?.category ?? ""),
@@ -805,6 +818,7 @@ export function simulate(experiment: Experiment, locale: Locale = DEFAULT_LOCALE
         : (hasWaterSolvent ? 2 * 60 * 60 : 20 * 60);
     }
   }
+  const proteinShare = networkFormerMass > 0 ? contributingParts.reduce((sum, part) => sum + (benchById[part.id].category === "protein" ? part.pct : 0), 0) / networkFormerMass : 0;
   const product = resultProduct(
     partsExperiment,
     context,
@@ -812,6 +826,7 @@ export function simulate(experiment: Experiment, locale: Locale = DEFAULT_LOCALE
     setSeconds,
     evaporationFast,
     missingSolvent,
+    (proteaseEvent?.activity ?? 0) >= 0.6 && proteinShare > 0.5,
   );
   if (
     !["solution", "nothing", "clumps", "dangerous"].includes(product) &&
@@ -847,7 +862,8 @@ export function simulate(experiment: Experiment, locale: Locale = DEFAULT_LOCALE
       const covalentNetwork = evaluated.some(
         (event) => covalentIds.has(event.reaction.id) && event.activity >= 0.5,
       );
-      tensile = Math.min(tensile, covalentNetwork ? 5 : 1);
+      // What an enzyme has cut is weaker than the same gel without it.
+      tensile = Math.min(tensile, (covalentNetwork ? 5 : 1) * (1 - proteinShare * (1 - proteaseStrengthFactor)));
     }
   } else {
     tensile = Math.min(tensile, 0.5);

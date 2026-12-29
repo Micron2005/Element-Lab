@@ -1,10 +1,11 @@
 "use client";
 
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { fmtTime, hazardWord, waterLabel } from "@/lib/formula";
 import { DEFAULT_CONDITIONS, effectivePH, waterBoilingPointC } from "@/lib/bench/conditions";
 import { compareRuns, isNotSolid } from "@/lib/bench/compare";
-import { CUSTOM_PREFIX, newCustomId } from "@/lib/bench/custom";
+import { CUSTOM_PREFIX, CUSTOM_STORAGE, newCustomId, parseStoredCustom } from "@/lib/bench/custom";
+import { keep, readKept, type Kept } from "@/lib/keep";
 import {
   allBenchIngredients,
   searchableBenchIngredients,
@@ -27,7 +28,7 @@ import { findBestMixesAsync } from "@/lib/bench/optimize";
 import { benchPresets, localizeBenchPreset } from "@/lib/bench/presets";
 import { localizeReaction, localizeReactionEvent, REACTIONS } from "@/lib/bench/reactions";
 import { simulate } from "@/lib/bench/simulate";
-import { tr, trText } from "@/lib/i18n";
+import { tr, trText, type Locale } from "@/lib/i18n";
 import { buildMixScene } from "@/lib/bench/scene";
 import CustomIngredientForm from "./CustomIngredientForm";
 import MixViewer from "./MixViewer";
@@ -35,12 +36,13 @@ import RangeNumberField from "./RangeNumberField";
 import BenchTests from "./BenchTests";
 import SeeInside from "./SeeInside";
 import UseInBuild from "./build/UseInBuild";
-import { useCustomIngredients } from "./useCustomIngredients";
+import { TOO_MANY, useCustomIngredients } from "./useCustomIngredients";
 import ShareButton from "./ShareButton";
 import ShareNotice from "./ShareNotice";
 import LabReportButton from "./LabReportButton";
 import { benchReport, type TestSummary } from "@/lib/labReport";
 import {
+  cleanExperiment,
   decodeShare,
   isBenchTestId,
   readShareHash,
@@ -68,6 +70,8 @@ interface NotebookEntry {
   createdAt: string;
   experiment: Experiment;
   result: RunResult;
+  /** The language its words are in. */
+  locale?: Locale;
 }
 
 interface BenchShareUndo {
@@ -80,6 +84,25 @@ interface BenchShareUndo {
 
 const CURRENT_KEY = "elementlab.bench.current";
 const NOTEBOOK_KEY = "elementlab.notebook";
+/** Older or damaged runs are left out one by one, so that the others stay. */
+function safeNotebook(raw: unknown): NotebookEntry[] {
+  if (!Array.isArray(raw)) return [];
+  const text = (value: unknown, fallback: string) => (typeof value === "string" ? value : fallback);
+  const list = (value: unknown): boolean => Array.isArray(value) && value.every((item) => typeof item === "object" && item !== null);
+  return raw.flatMap((item): NotebookEntry[] => {
+    const { experiment, result } = (item ?? {}) as Partial<NotebookEntry>;
+    if (!experiment || !Array.isArray(experiment.parts) || typeof experiment.conditions !== "object" || !result || typeof result !== "object") return [];
+    if (!(result.product in BENCH_PRODUCT_LABEL_KEYS) || !list(result.events) || !list(result.warnings) || !Array.isArray(result.notModelled)) return [];
+    if ([result.tensileMPa, result.elongationPct, result.tack, result.toughnessMJm3, result.costPerKg, result.confidence].some((n) => typeof n !== "number")) return [];
+    const parts = experiment.parts.filter((part) => part && typeof part.id === "string" && Number.isFinite(part.pct));
+    return [{ ...(item as NotebookEntry), id: text(item.id, makeNotebookId()), name: text(item.name, "?"), createdAt: text(item.createdAt, ""), experiment: { parts, conditions: { ...DEFAULT_CONDITIONS, ...experiment.conditions } } }];
+  }).slice(0, 50);
+}
+/** The words of a result belong to one language. In the other it is worked out again, unless something it was made of is gone. */
+function inLanguage(experiment: Experiment, result: RunResult, was: Locale | undefined, locale: Locale): RunResult {
+  if ((was ?? (result.productLabel === tr(locale, BENCH_PRODUCT_LABEL_KEYS[result.product]) ? locale : undefined)) === locale) return result;
+  return experiment.parts.every((part) => benchById[part.id]) ? simulate(experiment, locale) : result;
+}
 function cloneExperiment(experiment: Experiment): Experiment {
   return {
     parts: experiment.parts.map((part) => ({ ...part })),
@@ -304,12 +327,15 @@ export default function BenchTool() {
   const [ready, setReady] = useState(false);
   const [filter, setFilter] = useState<IngredientFilter>("All");
   const [query, setQuery] = useState("");
-  const [result, setResult] = useState<RunResult | null>(null);
+  const [made, setMade] = useState<{ result: RunResult; locale: Locale } | null>(null);
+  const setResult = useCallback((next: RunResult | null) => setMade(next && { result: next, locale }), [locale]);
   const [testSummary, setTestSummary] = useState<TestSummary | null>(null);
   const [runError, setRunError] = useState("");
   const [lastRunExperiment, setLastRunExperiment] = useState<Experiment | null>(null);
+  const result = useMemo(() => made && (lastRunExperiment ? inLanguage(lastRunExperiment, made.result, made.locale, locale) : made.result), [made, lastRunExperiment, locale]);
   const [runId, setRunId] = useState(0);
   const [notebook, setNotebook] = useState<NotebookEntry[]>([]);
+  const [kept, setKept] = useState<Kept | "damaged">("saved");
   const [notebookName, setNotebookName] = useState("");
   const [compareIds, setCompareIds] = useState<string[]>([]);
   const [compareVisible, setCompareVisible] = useState(false);
@@ -324,7 +350,7 @@ export default function BenchTool() {
   const [optimizing, setOptimizing] = useState(false);
   const [progress, setProgress] = useState({ completed: 0, total: 0 });
   const [searchTimeMs, setSearchTimeMs] = useState<number | null>(null);
-  const [candidates, setCandidates] = useState<Candidate[]>([]);
+  const [candidates, setCandidates] = useState<(Candidate & { locale: Locale })[]>([]);
   const [optimizerError, setOptimizerError] = useState("");
   const [customFormOpen, setCustomFormOpen] = useState(false);
   const [customFormInitial, setCustomFormInitial] = useState<BenchIngredient>();
@@ -336,33 +362,31 @@ export default function BenchTool() {
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      try {
-        const savedExperiment = localStorage.getItem(CURRENT_KEY);
-        if (savedExperiment) {
-          const parsed = JSON.parse(savedExperiment) as Experiment;
-          const silkFiberPreset = benchPresets.find((preset) => preset.id === "spider-web");
-          const isLegacySilkFiber = silkFiberPreset &&
-            Array.isArray(parsed.parts) &&
-            parsed.conditions &&
-            experimentsEqual(parsed, silkFiberPreset.experiment);
-          if (Array.isArray(parsed.parts) && parsed.conditions && !isLegacySilkFiber) {
-            setExperiment(cloneExperiment(parsed));
-            setSelectedPreset("custom");
-          }
+      // Each is read on its own: when one is damaged the other is still there.
+      const current = readKept(CURRENT_KEY);
+      if (current.value) {
+        const { experiment: saved } = cleanExperiment(current.value, parseStoredCustom(readKept(CUSTOM_STORAGE).value));
+        const silkFiberPreset = benchPresets.find((preset) => preset.id === "spider-web");
+        const isLegacySilkFiber = silkFiberPreset && experimentsEqual(saved, silkFiberPreset.experiment);
+        if (!isLegacySilkFiber) {
+          setExperiment(saved);
+          setSelectedPreset("custom");
         }
-        const savedNotebook = localStorage.getItem(NOTEBOOK_KEY);
-        if (savedNotebook) {
-          const parsed = JSON.parse(savedNotebook) as NotebookEntry[];
-          if (Array.isArray(parsed)) setNotebook(parsed.slice(0, 50));
-        }
-      } catch {
-        localStorage.removeItem(CURRENT_KEY);
-        localStorage.removeItem(NOTEBOOK_KEY);
-      } finally {
-        setReady(true);
       }
+      const runs = readKept(NOTEBOOK_KEY);
+      const good = safeNotebook(runs.value);
+      setNotebook(good);
+      if (Array.isArray(runs.value) && good.length < Math.min(50, runs.value.length)) keep(`${NOTEBOOK_KEY}.damaged`, runs.value);
+      if (current.damaged || runs.damaged || (Array.isArray(runs.value) && good.length < Math.min(50, runs.value.length))) setKept("damaged");
+      setReady(true);
     }, 0);
     return () => window.clearTimeout(timer);
+  }, []);
+  // Another tab may have run something too.
+  useEffect(() => {
+    const other = (event: StorageEvent) => { if (event.key === NOTEBOOK_KEY) setNotebook(safeNotebook(readKept(NOTEBOOK_KEY).value)); };
+    window.addEventListener("storage", other);
+    return () => window.removeEventListener("storage", other);
   }, []);
 
   useEffect(() => {
@@ -485,18 +509,21 @@ export default function BenchTool() {
     experiment,
     selectedPreset,
     result,
+    setResult,
     lastRunExperiment,
   ]);
 
   useEffect(() => {
     if (!ready) return;
-    localStorage.setItem(CURRENT_KEY, JSON.stringify(experiment));
+    const how = keep(CURRENT_KEY, experiment);
+    if (how !== "saved") queueMicrotask(() => setKept(how));
   }, [experiment, ready]);
 
-  useEffect(() => {
-    if (!ready) return;
-    localStorage.setItem(NOTEBOOK_KEY, JSON.stringify(notebook.slice(0, 50)));
-  }, [notebook, ready]);
+  /** Kept at once, so that nothing is written before what was there has been read. */
+  function changeNotebook(next: NotebookEntry[]) {
+    setNotebook(next);
+    setKept(keep(NOTEBOOK_KEY, next));
+  }
 
   const visibleIngredients = useMemo(() => {
     const normalizedQuery = query.trim().toLowerCase();
@@ -571,7 +598,7 @@ export default function BenchTool() {
       }
     } catch (error) {
       setCustomSaveError(
-        error instanceof Error ? error.message : t("bench.ui.saveIngredientFailed"),
+        error instanceof Error && error.message === TOO_MANY ? t("bench.custom.tooMany") : t("bench.ui.saveIngredientFailed"),
       );
     }
   }
@@ -581,10 +608,8 @@ export default function BenchTool() {
     const id = customFormInitial.id;
     try {
       removeCustomIngredient(id);
-    } catch (error) {
-      setCustomSaveError(
-        error instanceof Error ? error.message : t("bench.ui.deleteIngredientFailed"),
-      );
+    } catch {
+      setCustomSaveError(t("bench.ui.deleteIngredientFailed"));
       return;
     }
     if (experiment.parts.some((part) => part.id === id)) {
@@ -633,8 +658,9 @@ export default function BenchTool() {
       createdAt: new Date().toISOString(),
       experiment: snapshot,
       result: nextResult,
+      locale,
     };
-    setNotebook((previous) => [entry, ...previous].slice(0, 50));
+    changeNotebook([entry, ...notebook].slice(0, 50));
     setCompareVisible(false);
   }
 
@@ -657,7 +683,7 @@ export default function BenchTool() {
     const snapshot = cloneExperiment(entry.experiment);
     setExperiment(snapshot);
     setSelectedPreset("custom");
-    setResult(entry.result);
+    setMade({ result: inLanguage(entry.experiment, entry.result, entry.locale, locale), locale });
     setLastRunExperiment(snapshot);
     setRunId((id) => id + 1);
     setCompareVisible(false);
@@ -686,7 +712,7 @@ export default function BenchTool() {
 
   function clearNotebook() {
     if (!window.confirm(t("bench.clearConfirm"))) return;
-    setNotebook([]);
+    changeNotebook([]);
     setCompareIds([]);
     setCompareVisible(false);
   }
@@ -718,7 +744,7 @@ export default function BenchTool() {
         (completed, total) => setProgress({ completed, total }),
         locale,
       );
-      setCandidates(found);
+      setCandidates(found.map((item) => ({ ...item, locale })));
       setSearchTimeMs(performance.now() - start);
     } catch {
       setOptimizerError(t("bench.optimizerFailed"));
@@ -731,7 +757,7 @@ export default function BenchTool() {
     .map((id) => notebook.find((entry) => entry.id === id))
     .filter((entry): entry is NotebookEntry => Boolean(entry));
   const comparison = comparisonEntries.length >= 2
-    ? compareRuns(comparisonEntries.map(({ name, experiment, result }) => ({ name, experiment, result })), locale)
+    ? compareRuns(comparisonEntries.map(({ name, experiment, result, locale: was }) => ({ name, experiment, result: inLanguage(experiment, result, was, locale) })), locale)
     : null;
 
   function undoSharedExperiment() {
@@ -976,7 +1002,7 @@ export default function BenchTool() {
                       </div>
                       <div className="bench-mix-controls">
                         <input
-                          aria-label={`${localizeBenchIngredient(ingredient, locale).name} percentage slider`}
+                          aria-label={t("bench.ui.percentSlider", { name: localizeBenchIngredient(ingredient, locale).name })}
                           className="bench-range"
                           type="range"
                           min="0"
@@ -986,7 +1012,7 @@ export default function BenchTool() {
                           onChange={(event) => setPartPct(index, Number(event.target.value))}
                         />
                         <label className="bench-percent-field">
-                          <span className="sr-only">{localizeBenchIngredient(ingredient, locale).name} percentage</span>
+                          <span className="sr-only">{t("bench.ui.percent", { name: localizeBenchIngredient(ingredient, locale).name })}</span>
                           <input
                             className="input"
                             type="number"
@@ -1002,7 +1028,7 @@ export default function BenchTool() {
                       <div className="bench-row-actions">
                         <button
                           className="button button-secondary bench-icon-button"
-                          aria-label={`Move ${localizeBenchIngredient(ingredient, locale).name} up`}
+                          aria-label={t("bench.ui.up", { name: localizeBenchIngredient(ingredient, locale).name })}
                           type="button"
                           disabled={index === 0}
                           onClick={() => movePart(index, -1)}
@@ -1011,7 +1037,7 @@ export default function BenchTool() {
                         </button>
                         <button
                           className="button button-secondary bench-icon-button"
-                          aria-label={`Move ${localizeBenchIngredient(ingredient, locale).name} down`}
+                          aria-label={t("bench.ui.down", { name: localizeBenchIngredient(ingredient, locale).name })}
                           type="button"
                           disabled={index === experiment.parts.length - 1}
                           onClick={() => movePart(index, 1)}
@@ -1392,7 +1418,7 @@ export default function BenchTool() {
             );
             return benchReport(lastRunExperiment, result, testSummary ?? undefined, {
               ...extra,
-              shareUrl: url,
+              shareUrl: url ?? undefined,
             }, locale);
           }}
         />
@@ -1557,7 +1583,7 @@ export default function BenchTool() {
               <article className="bench-candidate-card" key={`${candidate.experiment.parts.map((part) => part.id).sort().join("-")}-${index}`}>
                 <div className="bench-candidate-head">
                   <span className="bench-rank">#{index + 1}</span>
-                  <span className="badge bench-category-badge">{candidate.result.productLabel}</span>
+                  <span className="badge bench-category-badge">{t(BENCH_PRODUCT_LABEL_KEYS[candidate.result.product])}</span>
                   <span className={`bench-target-status ${candidateTargetStatus(goal, candidate.result, locale).met ? "is-met" : "is-missed"}`}>
                     {candidateTargetStatus(goal, candidate.result, locale).label}
                   </span>
@@ -1571,7 +1597,7 @@ export default function BenchTool() {
                   <span>{showTime(candidate.result.setSeconds, locale)}</span>
                 </div>
                 <ul>
-                  {candidate.why.map((why) => <li key={why}>{why}</li>)}
+                  {candidate.locale === locale && candidate.why.map((why) => <li key={why}>{why}</li>)}
                 </ul>
                 <button
                   className="button button-secondary"
@@ -1704,6 +1730,7 @@ export default function BenchTool() {
             </div>
           </div>
         )}
+        {kept !== "saved" && <p className="bench-inline-error" role="alert">{t(`keep.${kept}`)}</p>}
         {notebook.length === 0 ? (
           <div className="bench-empty">{t("bench.noRuns")}</div>
         ) : (
@@ -1715,7 +1742,7 @@ export default function BenchTool() {
                     type="checkbox"
                     checked={compareIds.includes(entry.id)}
                     onChange={() => toggleCompare(entry.id)}
-                    aria-label={`Select ${entry.name} for comparison`}
+                    aria-label={t("bench.ui.compare", { name: entry.name })}
                   />
                 </label>
                 <button
@@ -1724,9 +1751,9 @@ export default function BenchTool() {
                   onClick={() => loadNotebookEntry(entry)}
                 >
                   <strong>{entry.name}</strong>
-                  <span>{new Date(entry.createdAt).toLocaleString(locale === "es" ? "es" : "en-US")}</span>
+                  <span>{entry.createdAt && new Date(entry.createdAt).toLocaleString(locale === "es" ? "es" : "en-US")}</span>
                   <span>
-                    {entry.result.productLabel} · {formattedMechanicalValue(entry.result, `${formatMPa(entry.result.tensileMPa)} MPa`, locale)} · {formattedMechanicalValue(entry.result, `${formatPercent(entry.result.elongationPct)}% ${t("bench.stretch")}`, locale)}
+                    {t(BENCH_PRODUCT_LABEL_KEYS[entry.result.product])} · {formattedMechanicalValue(entry.result, `${formatMPa(entry.result.tensileMPa)} MPa`, locale)} · {formattedMechanicalValue(entry.result, `${formatPercent(entry.result.elongationPct)}% ${t("bench.stretch")}`, locale)}
                   </span>
                   <small>{partsSummary(entry.experiment, locale)}</small>
                 </button>

@@ -3,6 +3,7 @@ import { CUSTOM_PREFIX } from "./custom";
 import { WATER_REACTIVE_METAL_IDS } from "./elementIngredients";
 import { benchById, localizeBenchIngredient } from "./library";
 import { fluidFromMix } from "./shootTest";
+import { looseState } from "./state";
 import type { BenchIngredient, Experiment, RunResult } from "./types";
 import { DEFAULT_LOCALE, tr, type Locale, type MessageKey } from "../i18n";
 
@@ -144,9 +145,10 @@ function stretchTestCore(
     );
   }
   if (result.product === "solution" || result.product === "nothing") {
+    const state = looseState(experiment);
     return emptyStretch(
       "nothing-to-test",
-      tr(locale, "bench.model.material.noSolid"),
+      tr(locale, state === "liquid" ? "bench.model.material.noSolid" : `bench.model.material.noSolid.${state}`),
       result.confidence,
       locale,
     );
@@ -375,6 +377,7 @@ function heatTestCore(
       ingredientId,
     });
   };
+  const vulcanized = active.has("latex-cure") && parts.some(({ ingredient }) => ingredient.id === "sulfur");
   const gelatinPermanent = [...active].some((id) => PERMANENT_CROSSLINKS.has(id));
   if (active.has("gelatin-thermogel") && !gelatinPermanent) {
     add({
@@ -416,7 +419,8 @@ function heatTestCore(
       continue;
     }
     const table = THERMAL[ingredient.id];
-    for (const event of table ?? []) add(event, ingredient.id);
+    // Sulfur that joined the rubber is not there as sulfur any more.
+    if (!(ingredient.id === "sulfur" && vulcanized)) for (const event of table ?? []) add(event, ingredient.id);
     if (ingredient.category === "protein") {
       add(
         {
@@ -489,6 +493,7 @@ function heatTestCore(
   if (
     setup.atmosphere === "air" &&
     setup.maxTempC >= 232 &&
+    !vulcanized &&
     parts.some(({ ingredient }) => ingredient.id === "sulfur")
   ) {
     add({
@@ -553,7 +558,11 @@ function heatTestCore(
     decompose: 4,
     burn: 5,
   };
-  const mostSevere = events.reduce<HeatEvent | null>(
+  // A pinch of something that melts does not make the whole piece melt. It is still told.
+  const solids = parts.reduce((sum, { ingredient, pct }) => sum + (ingredient.category === "solvent" ? 0 : pct), 0);
+  const minor = new Set(firedCandidates.filter(({ event, ingredientId }) => ingredientId && ["melt", "soften", "denature"].includes(event.kind) && (pctById.get(ingredientId) ?? 0) < solids * 0.2).map(({ event }) => event.text));
+  const main = new Set(firedCandidates.filter(({ event, ingredientId }) => !ingredientId || !["melt", "soften", "denature"].includes(event.kind) || (pctById.get(ingredientId) ?? 0) >= solids * 0.2).map(({ event }) => event.text));
+  const mostSevere = events.filter((event) => !minor.has(event.text) || main.has(event.text)).reduce<HeatEvent | null>(
     (current, event) =>
       !current || severity[event.kind] > severity[current.kind] ? event : current,
     null,
@@ -699,17 +708,19 @@ function dissolveTestCore(
       [],
     );
   }
-  if (result.product === "solution" || result.product === "nothing") {
+  const loose = result.product === "solution" || result.product === "nothing" ? looseState(experiment) : null;
+  if (loose && loose !== "powder") {
     return noChange(
       "already-liquid",
-      tr(locale, "bench.model.material.alreadyLiquid"),
+      tr(locale, loose === "liquid" ? "bench.model.material.alreadyLiquid" : `bench.model.material.alreadyLiquid.${loose}`),
       [],
     );
   }
 
   const active = activeEvents(result);
   let verdict: "dissolves" | "swells" | "no-change";
-  let tRef = 60;
+  // Loose grains have water all around them.
+  let tRef = loose === "powder" ? 1 : 60;
   const notes: string[] = [];
   const gelatinPresent = parts.some(({ ingredient }) => ingredient.id === "gelatin");
   const permanentlyCrosslinked = [...active].some((id) =>
@@ -870,7 +881,7 @@ export const STICK_SURFACE_LABEL_KEYS: Record<StickSurface, MessageKey> = {
 };
 
 function stickTestCore(
-  _experiment: Experiment,
+  experiment: Experiment,
   result: RunResult,
   setup: StickSetup,
   locale: Locale,
@@ -918,9 +929,9 @@ function stickTestCore(
   const bondMPa = Math.min(adhesion, cohesion);
   const holdsKg = (bondMPa * 1e6 * setup.areaCm2 * 1e-4) / 9.81;
   const cohesiveFailure = adhesion > cohesion;
-  const liquidNoStick =
-    (result.product === "solution" || result.product === "nothing") &&
-    result.tack < 1;
+  const loose = result.product === "solution" || result.product === "nothing" ? looseState(experiment) : null;
+  const liquidNoStick = loose !== null && (result.tack < 1 || loose !== "liquid");
+  const runsOff = tr(locale, loose === null || loose === "liquid" ? "bench.model.material.runsOff" : `bench.model.material.runsOff.${loose}`);
   const verdict: StickVerdict = liquidNoStick
     ? "no-stick"
     : holdsKg >= 0.1
@@ -944,13 +955,13 @@ function stickTestCore(
       tr(locale, "bench.model.material.skinCaution"),
     );
   }
-  if (liquidNoStick) notes.unshift(tr(locale, "bench.model.material.runsOff"));
+  if (liquidNoStick) notes.splice(0, notes.length, runsOff);
   const surface = tr(locale, STICK_SURFACE_LABEL_KEYS[setup.surface]);
   return {
     verdict,
     tone: verdict === "sticks" ? "good" : "warn",
     headline: liquidNoStick
-      ? tr(locale, "bench.model.material.runsOff")
+      ? runsOff
       : verdict === "sticks"
         ? tr(locale, "bench.model.material.holdsOn", { weight: displayNumber(holdsKg, 3, locale), surface })
         : tr(locale, "bench.model.material.holdsOnly", { weight: displayNumber(holdsKg, 3, locale), surface }),
@@ -1038,8 +1049,9 @@ function dropTestCore(
   let verdict: DropVerdict;
   let headline: string;
   if (result.product === "solution" || result.product === "nothing") {
-    verdict = "splashes";
-    headline = tr(locale, "bench.model.material.splashes");
+    const state = looseState(experiment);
+    verdict = state === "powder" || state === "gas" ? "scatters" : state === "frozen" ? "breaks" : "splashes";
+    headline = tr(locale, state === "liquid" ? "bench.model.material.splashes" : `bench.model.material.splashes.${state}`);
   } else if (result.product === "clumps") {
     verdict = "scatters";
     headline = tr(locale, "bench.model.material.clumpsScatter");

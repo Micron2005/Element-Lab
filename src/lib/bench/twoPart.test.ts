@@ -128,7 +128,7 @@ describe("two-part nozzle", () => {
       DEFAULT_SHOT,
     );
     expect(report.b.issue).toBe("sets-in-cartridge");
-    expect(report.b.result?.product).toBe("solution");
+    expect(report.b.result?.product).toBe("gel");
     expect(report.b.result?.setSeconds).toBe(5);
     expect(report.combined).toBeNull();
     expect(report.headline).toContain("Cartridge B");

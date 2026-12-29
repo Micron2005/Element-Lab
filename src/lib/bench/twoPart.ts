@@ -130,7 +130,7 @@ export function tipOutcome(
   locale: Locale = DEFAULT_LOCALE,
 ): string {
   if (
-    (result.product === "solution" || result.product === "nothing") &&
+    (result.product === "gel" || result.product === "solution" || result.product === "nothing") &&
     result.setSeconds > 0 &&
     hasFastNetworkFormation(result)
   ) {

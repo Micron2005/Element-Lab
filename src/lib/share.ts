@@ -314,8 +314,10 @@ export function decodeShare(
   }
 }
 
-export function shareUrl(origin: string, path: string, payload: SharePayload): string {
-  return `${origin}${path}#share=${encodeShare(payload)}`;
+/** Null when it is too much for a link: such a link would not open. */
+export function shareUrl(origin: string, path: string, payload: SharePayload): string | null {
+  const encoded = encodeShare(payload);
+  return encoded.length > MAX_ENCODED_LENGTH ? null : `${origin}${path}#share=${encoded}`;
 }
 
 export function readShareHash(hash: string): string | null {

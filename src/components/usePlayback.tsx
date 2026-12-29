@@ -128,7 +128,7 @@ export function PlaybackControls({
           playback.pause();
           playback.seek(Number(event.target.value) / 1000);
         }}
-        aria-label={`${label} timeline`}
+        aria-label={t("viewer.timeline", { label })}
       />
       <select
         className="select"

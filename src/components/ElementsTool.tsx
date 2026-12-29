@@ -180,7 +180,7 @@ export default function ElementsTool() {
                       z,
                       n,
                       { report: fusion, projectileLabel: projectile.label, beamLabMeV },
-                      { ...extra, shareUrl: url },
+                      { ...extra, shareUrl: url ?? undefined },
                       locale,
                     );
                   }}

@@ -50,6 +50,7 @@ import { benchLibrary, localizeBenchIngredient } from "@/lib/bench/library";
 import { localizeReaction, REACTIONS } from "@/lib/bench/reactions";
 import type { Product } from "@/lib/bench/types";
 import { PLAY_PRODUCT_LABEL_KEYS } from "@/lib/play/labels";
+import { peek } from "@/lib/keep";
 import { decodeShare, readShareHash } from "@/lib/share";
 import { useT } from "./LocaleProvider";
 import LearnCard from "./LearnCard";
@@ -521,7 +522,7 @@ export default function PlayTool() {
   );
   const packsStorage = useSyncExternalStore(
     subscribeToPacks,
-    () => localStorage.getItem(PACKS_KEY) ?? "",
+    () => peek(PACKS_KEY) ?? "",
     () => "",
   );
   const packs = useMemo(() => loadPacks(packsStorage), [packsStorage]);
@@ -558,7 +559,7 @@ export default function PlayTool() {
         return;
       }
       setOpenedPackId(saved.id);
-      setShareNotice({ message: t("play.ui.packAdded", { title: saved.title }) });
+      setShareNotice({ message: loadPacks().some((pack) => pack.id === saved.id) ? t("play.ui.packAdded", { title: saved.title }) : t("keep.full") });
     }
     openPackLink();
     window.addEventListener("hashchange", openPackLink);
