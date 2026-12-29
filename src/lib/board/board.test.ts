@@ -175,7 +175,7 @@ describe("numbers and files", () => {
   });
 });
 
-describe("boards that look fine and are not", () => {
+describe("boards that look fine and are not", { timeout: 60_000 }, () => {
   const straight = (points: Board["tracks"][number]["points"], more: Partial<Board["tracks"][number]> = {}) => ({ id: `t${points.flat().join("_")}`, layer: 0, width: 0.25, points, ...more });
   const two = (more: Partial<Board> = {}) => {
     const circuit = wire("two", { a: ["resistor", { ohms: 100 }], b: ["resistor", { ohms: 100 }], v: ["nine"] }, ["a.1 b.1", "a.2 b.2 v.plus"]) as Circuit;

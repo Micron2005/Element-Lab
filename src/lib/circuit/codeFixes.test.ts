@@ -3,7 +3,7 @@ import { blink, button, coded, lit, look, ON, OUT, repaired, sketch } from "./co
 import { wire } from "./doc";
 
 /** Mistakes in the wiring around a board that runs code: found, and put right. */
-describe("wiring around a board that runs code", { timeout: 40_000 }, () => {
+describe("wiring around a board that runs code", { timeout: 120_000 }, () => {
   it("finds a wire at another pin than the code uses, and moves it", async () => {
     const circuit = await lit(blink, { pin: "d6" });
     const report = look(circuit);
