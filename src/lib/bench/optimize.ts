@@ -222,7 +222,7 @@ function participatingIngredientIds(
   const participants = new Set<string>();
   for (const event of result.events) {
     if (event.status !== "blocked" && event.activity > 0) {
-      for (const id of eventParticipantIds(event.id, experiment.parts)) {
+      for (const id of eventParticipantIds(event.id, experiment)) {
         participants.add(id);
       }
     }
@@ -288,7 +288,7 @@ function scoreCandidate(
     candidate.events.some(
       (event) =>
         event.status === "blocked" &&
-        eventParticipantIds(event.id, experiment.parts).has(mainFormer.id),
+        eventParticipantIds(event.id, experiment).has(mainFormer.id),
     )
   ) {
     score += 0.5;
@@ -341,7 +341,7 @@ function explainCandidate(
     return (
       mainFormer &&
       event.status === "blocked" &&
-      eventParticipantIds(event.id, experiment.parts).has(mainFormer.id)
+      eventParticipantIds(event.id, experiment).has(mainFormer.id)
     );
   });
   if (blockedMainRule) {
@@ -390,7 +390,7 @@ function explainCandidate(
       }));
     } else if (participants.has(part.id)) {
       const involved = active
-        .filter((event) => eventParticipantIds(event.id, experiment.parts).has(part.id))
+        .filter((event) => eventParticipantIds(event.id, experiment).has(part.id))
         .map((event) => localizeReactionEvent(event, locale).name);
       lines.push(tr(locale, "bench.model.optimize.participates", {
         ingredient: name, amount: part.pct, reaction: involved.join(", "),

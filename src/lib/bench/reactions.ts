@@ -2,6 +2,7 @@ import { benchById } from "./library";
 import { chalkDissolved } from "./conditions";
 import { CUSTOM_PREFIX } from "./custom";
 import { WATER_REACTIVE_METAL_IDS } from "./elementIngredients";
+import { clashes } from "./violent";
 import type { Locale } from "../i18n";
 import { tr, trText } from "../i18n";
 import { REACTION_TEXT_ES } from "../i18n/data/es/benchReactions";
@@ -749,11 +750,27 @@ export const REACTIONS: Reaction[] = [
     needs: (_exp, present) =>
       hasAny(present, WATER_REACTIVE_METAL_IDS) &&
       hasAny(present, ["water", "acetic-acid", "formic-acid", "citric-acid"]),
-    fit: () => ({ activity: 1, reasons: [tr("en", "bench.reaction.reason.sodiumDanger")] }),
+    fit: (ctx) => {
+      const metal = WATER_REACTIVE_METAL_IDS.reduce((sum, id) => sum + ctx.amount(id), 0);
+      if (metal < 0.05) return { activity: 0, reasons: [tr("en", "bench.reaction.reason.metalTrace")] };
+      // Vinegar and formic acid are liquids. Dry citric acid needs water before anything happens.
+      if (ctx.waterPct < 0.05 && !ctx.present.has("formic-acid") && !ctx.present.has("acetic-acid")) return { activity: 0, reasons: [tr("en", "bench.reaction.reason.noWater")] };
+      return { activity: 1, reasons: [tr("en", "bench.reaction.reason.sodiumDanger")] };
+    },
     network: 0,
     setSeconds: 0,
     effects: { wetToxicity: 3, skin: 3, product: "dangerous" },
     mechanism: "The metal reacts with water, releasing hydrogen and heat and leaving a strong base.",
+  }),
+  rule({
+    id: "violent-mix",
+    name: "Violent reaction",
+    needs: (exp) => clashes(exp).length > 0,
+    fit: (ctx) => ({ activity: 1, reasons: [...new Set(clashes(ctx.experiment).map(({ why }) => tr("en", `bench.reaction.reason.violent.${why}`)))] }),
+    network: 0,
+    setSeconds: 0,
+    effects: { wetToxicity: 3, skin: 3, product: "dangerous" },
+    mechanism: "One substance takes electrons very easily and another gives them away, so much heat comes free at once.",
   }),
   rule({
     id: "bicarbonate-bubbles",

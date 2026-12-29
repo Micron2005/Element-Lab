@@ -26,6 +26,7 @@ const KIND_KEY: Record<NuclearStep["kind"], string> = {
   "beta-minus": "elements.kind.betaMinus",
   "beta-plus": "elements.kind.betaPlus",
   "neutron-capture": "elements.kind.neutronCapture",
+  "knock-out": "elements.kind.knockOut",
   bounce: "elements.kind.bounce",
   "quasi-fission": "elements.kind.quasiFission",
   "fusion-fission": "elements.kind.fusionFission",
@@ -180,6 +181,8 @@ function drawStep(ctx: CanvasRenderingContext2D, w: number, h: number, step: Nuc
     const projectile = step.projectile;
     if (!projectile) {
       drawNucleus(ctx, cx, cy, from.z, from.n, scale, { label: label(from) });
+      const near = cx - fromR - 8;
+      if (incoming) drawIncoming(ctx, p < 0.55 ? lerp(12, near, ease(p / 0.55)) : lerp(near, 12, ease((p - 0.55) / 0.45)), cy);
       return;
     }
     const projectileRadius = nucleusRadius(projectile.z + projectile.n, scale);
@@ -445,6 +448,11 @@ function drawStep(ctx: CanvasRenderingContext2D, w: number, h: number, step: Nuc
 
   const target = step.to[0] ?? from;
   const split = step.kind === "beta-minus" || step.kind === "beta-plus" ? 0.4 : 0.35;
+  if (p < split && step.kind === "knock-out") {
+    drawNucleus(ctx, cx, cy, from.z, from.n, scale, { label: label(from) });
+    drawIncoming(ctx, lerp(12, cx - fromR - 8, ease(p / split)), cy);
+    return;
+  }
   if (p < split) {
     const flip = step.kind === "beta-minus" ? p / split : undefined;
     drawNucleus(ctx, cx, cy, from.z, from.n, scale, { wobble: wobble(0.04 * (p / split)), flipLast: flip, label: label(from) });
@@ -454,7 +462,7 @@ function drawStep(ctx: CanvasRenderingContext2D, w: number, h: number, step: Nuc
   const radius = drawNucleus(ctx, cx, cy, target.z, target.n, scale, { glow: 1 - q, label: label(target) });
   const outX = (angle: number, factor = 1) => cx + Math.cos(angle) * (radius + q * reach * factor);
   const outY = (angle: number, factor = 1) => cy + Math.sin(angle) * (radius + q * reach * factor) * 0.7;
-  if (step.kind === "alpha") {
+  if (step.kind === "alpha" || (step.kind === "knock-out" && step.emitted[0]?.type === "alpha")) {
     drawNucleus(ctx, outX(-0.4), outY(-0.4), 2, 2, scale, { label: "α" });
   } else if (step.kind === "beta-minus" || step.kind === "beta-plus") {
     const positron = step.kind === "beta-plus";
@@ -462,7 +470,7 @@ function drawStep(ctx: CanvasRenderingContext2D, w: number, h: number, step: Nuc
     drawParticle(ctx, outX(2.6, 0.8), outY(2.6, 0.8), 2, "rgba(220,220,255,0.6)", "ν");
   } else if (step.kind === "neutron-drip") {
     drawParticle(ctx, outX(-0.6), outY(-0.6), 4, NEUTRON, "n");
-  } else if (step.kind === "proton-drip") {
+  } else if (step.kind === "proton-drip" || step.kind === "knock-out") {
     drawParticle(ctx, outX(-0.6), outY(-0.6), 4, PROTON, "p");
   }
 }

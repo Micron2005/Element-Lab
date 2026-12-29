@@ -18,7 +18,7 @@ function experiment(
 
 describe("bench simulation", () => {
   it("keeps the specified reaction table to twenty rules", () => {
-    expect(REACTIONS).toHaveLength(20);
+    expect(REACTIONS).toHaveLength(21);
   });
 
   it("forms alginate fiber in a calcium bath and warns about calcium-first beaker mixing", () => {

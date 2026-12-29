@@ -250,6 +250,19 @@ export const LESSONS_ES: Record<LessonId, LessonText> = {
     },
     change: "Cambia el metal por sal de mesa, donde el sodio ya perdió su electrón.",
   },
+  "violent-mix": {
+    what: {
+      simple: "Una de estas sustancias sujeta poco sus electrones y la otra tira fuerte de ellos. Se los pasan tan rápido que todo se calienta muchísimo. Nunca lo hagas de verdad.",
+      standard: "Átomos que ceden electrones con facilidad (metales, hidrógeno, combustibles) se encuentran con otros que los quieren mucho (oxígeno, cloro, flúor, azufre, peróxido). Se forman enlaces más fuertes de golpe y la energía sobrante sale como calor y luz.",
+      deeper: "Es una reacción redox que libera mucha energía. El calor la acelera, y al acelerarse da más calor, así que se dispara. En un gas o un polvo fino llega a todas partes a la vez, y explota.",
+    },
+    why: {
+      simple: "Lo que se forma puede estar caliente, ardiendo, saltando o ser venenoso, todo a la vez.",
+      standard: "El calor hace hervir los líquidos y enciende lo que puede arder. Los gases que se forman ocupan mucho más sitio que antes, así que la mezcla revienta el recipiente.",
+      deeper: "Los profesionales usan campanas, pantallas, frío y cantidades mínimas, y aun así hay accidentes. Esta aplicación no calcula la fuerza de la explosión.",
+    },
+    change: "Quita la sustancia que lo provoca.",
+  },
   "bicarbonate-bubbles": {
     what: {
       simple: "El ácido y el bicarbonato intercambian partes y forman gas dióxido de carbono. Eso es la efervescencia.",

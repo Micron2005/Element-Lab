@@ -25,6 +25,7 @@ export const REACTION_TEXT_ES: Record<Reaction["id"], ReactionText> = {
   "latex-cure": { name: "Coagulación y vulcanización del látex", mechanism: "El ácido o el calcio coagulan el látex; el azufre caliente forma enlaces cruzados de vulcanización." },
   "protease-digestion": { name: "Digestión por proteasa", mechanism: "Las proteasas cortan cadenas de proteína y también pueden digerir otras enzimas." },
   "sodium-water": { name: "Metal reactivo y agua", mechanism: "El metal reacciona con el agua, libera hidrógeno y calor y deja una base fuerte." },
+  "violent-mix": { name: "Reacción violenta", mechanism: "Una sustancia toma electrones con mucha facilidad y otra los cede, así que se libera mucho calor de golpe." },
   "bicarbonate-bubbles": { name: "Burbujas de ácido y bicarbonato", mechanism: "El ácido y el bicarbonato liberan burbujas de dióxido de carbono." },
   "filler-reinforcement": { name: "Refuerzo con cargas", mechanism: "Las cargas dispersas refuerzan una matriz hasta que predomina la aglomeración; el hierro en polvo puede liberar hidrógeno en medio ácido." },
 };

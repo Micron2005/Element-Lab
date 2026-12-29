@@ -288,6 +288,8 @@ const THERMAL: Record<string, ThermalEntry[]> = {
   cnt: [{ tempC: 550, kind: "decompose", text: "bench.model.material.thermal.nanotubes" }],
 };
 
+/** Their vapor needs only a spark, from this many degrees on. */
+const SPARK_LIGHTS: Record<string, number> = { "element-h": -273, methanol: 11, ethanol: 17, "acetic-acid": 40, "formic-acid": 50, glycerol: 160 };
 /** What only needs one plain sentence with its name in it. */
 const PLAIN_HEAT: Record<string, { tempC: number; kind: "melt" | "decompose" | "evaporate" | "burn"; airOnly?: boolean }[]> = {
   sorbitol: [{ tempC: 95, kind: "melt" }, { tempC: 200, kind: "decompose" }],
@@ -305,6 +307,13 @@ const PLAIN_HEAT: Record<string, { tempC: number; kind: "melt" | "decompose" | "
   "iron-powder": [{ tempC: 430, kind: "burn", airOnly: true }],
   "element-p": [{ tempC: 34, kind: "burn", airOnly: true }],
   "element-mg": [{ tempC: 600, kind: "burn", airOnly: true }],
+  // Where the vapor lights by itself. A flame does it far below that: see SPARK_LIGHTS.
+  "element-h": [{ tempC: 535, kind: "burn", airOnly: true }],
+  ethanol: [{ tempC: 363, kind: "burn", airOnly: true }],
+  methanol: [{ tempC: 440, kind: "burn", airOnly: true }],
+  glycerol: [{ tempC: 370, kind: "burn", airOnly: true }],
+  "acetic-acid": [{ tempC: 463, kind: "burn", airOnly: true }],
+  "formic-acid": [{ tempC: 480, kind: "burn", airOnly: true }],
 };
 const SYMBOL_OF_ALIAS = Object.fromEntries(Object.entries(ELEMENT_BENCH_ALIASES).map(([symbol, id]) => [id, symbol]));
 function plainHeat(id: string): (typeof PLAIN_HEAT)[string] {
@@ -440,7 +449,9 @@ function heatTestCore(
     });
   }
 
-  for (const { ingredient } of parts) {
+  const water = parts.find(({ ingredient }) => ingredient.id === "water")?.pct ?? 0;
+  const watered = (pct: number) => pct < 0.35 * (pct + water);
+  for (const { ingredient, pct } of parts) {
     if (ingredient.boilC !== undefined) {
       add(
         {
@@ -467,6 +478,8 @@ function heatTestCore(
     if (!(ingredient.id === "sulfur" && vulcanized)) for (const event of table ?? []) add(event, ingredient.id);
     for (const { tempC, kind, airOnly } of plainHeat(ingredient.id)) {
       if (airOnly && setup.atmosphere !== "air") continue;
+      // Too thin in water, and its vapor does not burn.
+      if (SPARK_LIGHTS[ingredient.id] !== undefined && watered(pct)) continue;
       add({ tempC, kind, text: tr(locale, PLAIN_TEXT[kind], { ingredient: ingredientName(ingredient, locale) }) }, ingredient.id, true);
     }
     if (ingredient.category === "protein") {
@@ -642,6 +655,8 @@ function heatTestCore(
   );
   const notes = events.map((event) => event.text);
   if (reversible) notes.push(tr(locale, "bench.model.material.coolsBack"));
+  const sparks = setup.atmosphere === "air" ? parts.filter(({ ingredient, pct }) => setup.maxTempC >= (SPARK_LIGHTS[ingredient.id] ?? Infinity) && !watered(pct)) : [];
+  if (sparks.length) notes.push(tr(locale, "bench.model.material.sparkLights", { ingredients: sparks.map(({ ingredient }) => ingredientName(ingredient, locale)).join(", ") }));
   for (const { ingredient } of customUnknown) {
     notes.push(tr(locale, "bench.model.material.unknownHeat", { ingredient: ingredientName(ingredient, locale) }));
   }

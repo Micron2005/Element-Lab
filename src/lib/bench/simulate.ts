@@ -1,6 +1,7 @@
 import { effectivePH, solventBoilingPointC, waterBoilingPointC } from "./conditions";
 import { CUSTOM_PREFIX } from "./custom";
-import { isGasElement, WATER_REACTIVE_METAL_IDS } from "./elementIngredients";
+import { atomicNumber, elementFacts } from "../inside/elements";
+import { elementSymbolOf, isGasElement, WATER_REACTIVE_METAL_IDS } from "./elementIngredients";
 import { benchById, localizeBenchIngredient } from "./library";
 import { fmtTime } from "../formula";
 import { DEFAULT_LOCALE, fixed, tr, type Locale, type MessageKey } from "../i18n";
@@ -18,6 +19,7 @@ import {
   type EvaluatedReaction,
   type ReactionContext,
 } from "./reactions";
+import { clashes } from "./violent";
 import type {
   Experiment,
   Product,
@@ -322,6 +324,9 @@ function recognizedPairs(
         for (const partner of ["water", ...acidIdsForPairs]) push(metal, partner);
       }
       break;
+    case "violent-mix":
+      for (const { a, b } of clashes(experiment)) push(a, b);
+      break;
     case "bicarbonate-bubbles":
       for (const acid of ["acetic-acid", "formic-acid", "citric-acid"]) {
         push("sodium-bicarbonate", acid);
@@ -403,15 +408,21 @@ function notModelledInteractions(
   return { notModelled: lines, count: unmodelledIds.length };
 }
 
-function highestHazard(
-  experiment: Experiment,
-  field: "toxicity" | "skin",
-  threshold = 0.5,
-): 0 | 1 | 2 | 3 {
+export const isRadioactive = (id: string): boolean => {
+  const symbol = elementSymbolOf(id);
+  return Boolean(symbol && symbol !== "Bi" && elementFacts(atomicNumber(symbol) as number, "en").radioactive);
+};
+/** How dangerous this much of something is. Thinned out it counts for less, but the worst things count from a tenth of a percent, as on real labels, and radiation always does. */
+export function hazardOf(id: string, pct: number, level: number): 0 | 1 | 2 | 3 {
+  if (!(pct > 0)) return 0;
+  if (isRadioactive(id)) return level as 0 | 1 | 2 | 3;
+  if (level >= 3) return pct >= 0.1 ? 3 : pct >= 0.01 ? 2 : pct >= 0.001 ? 1 : 0;
+  return (pct >= 0.5 ? level : 0) as 0 | 1 | 2;
+}
+function highestHazard(experiment: Experiment, field: "toxicity" | "skin"): 0 | 1 | 2 | 3 {
   return experiment.parts.reduce((highest, part) => {
     const ingredient = benchById[part.id];
-    if (!ingredient || part.pct < threshold) return highest;
-    return Math.max(highest, ingredient[field]) as 0 | 1 | 2 | 3;
+    return ingredient ? (Math.max(highest, hazardOf(part.id, part.pct, ingredient[field])) as 0 | 1 | 2 | 3) : highest;
   }, 0 as 0 | 1 | 2 | 3);
 }
 
@@ -473,7 +484,7 @@ function resultProduct(
   digested: boolean,
 ): Product {
   const active = new Set(evaluated.filter((event) => event.activity >= SETS_FROM).map((event) => event.reaction.id));
-  if (active.has("sodium-water")) return "dangerous";
+  if (active.has("sodium-water") || active.has("violent-mix")) return "dangerous";
   if (active.has("cyanoacrylate") && context.waterPct >= 1) {
     return "clumps";
   }
@@ -717,6 +728,12 @@ export function simulate(experiment: Experiment, locale: Locale = DEFAULT_LOCALE
   if (evaluated.some((event) => event.reaction.id === "sodium-water" && event.activity > 0)) {
     warnings.push({ level: "bad", text: tr(locale, "bench.model.warning.sodium") });
   }
+  const named = (id: string) => localizeBenchIngredient(benchById[id], locale).name;
+  for (const { why, a, b } of clashes(experiment)) warnings.push({ level: "bad", text: tr(locale, `bench.model.warning.violent.${why}`, { a: named(a), b: named(b) }) });
+  const rays = inputParts.filter(({ id }) => isRadioactive(id));
+  if (rays.length) warnings.push({ level: "bad", text: tr(locale, "bench.model.warning.radioactive", { ingredient: rays.map(({ id }) => named(id)).join(", ") }) });
+  // Mercury opens the skin of aluminium, and then the whole piece turns to powder.
+  if (present.has("element-al") && present.has("element-hg")) warnings.push({ level: "bad", text: tr(locale, "bench.model.warning.amalgam") });
 
   let tensileBase = 0;
   let elongationBase = 0;
@@ -969,10 +986,9 @@ export function simulate(experiment: Experiment, locale: Locale = DEFAULT_LOCALE
   if (activeEventIds.has("borax-pva")) consumedIds.add("borax");
   let curedToxicity = inputParts.reduce((highest, part) => {
     const ingredient = benchById[part.id];
-    if (part.pct < 0.5) return highest;
     const toxicity = Math.max(
       0,
-      ingredient.toxicity - (consumedIds.has(part.id) ? 1 : 0),
+      hazardOf(part.id, part.pct, ingredient.toxicity) - (consumedIds.has(part.id) ? 1 : 0),
     );
     return Math.max(highest, toxicity);
   }, 0);
@@ -988,7 +1004,7 @@ export function simulate(experiment: Experiment, locale: Locale = DEFAULT_LOCALE
       skin = Math.max(skin, event.reaction.effects.skin) as RunResult["skin"];
     }
   }
-  if (activeEventIds.has("sodium-water")) {
+  if (activeEventIds.has("sodium-water") || activeEventIds.has("violent-mix")) {
     wetToxicity = 3;
     curedToxicity = 3;
     skin = 3;
@@ -997,7 +1013,8 @@ export function simulate(experiment: Experiment, locale: Locale = DEFAULT_LOCALE
     inputParts.length > 0 &&
     inputParts.every((part) => benchById[part.id].edible) &&
     !activeEventIds.has("glutaraldehyde-amine") &&
-    !activeEventIds.has("sodium-water");
+    !activeEventIds.has("sodium-water") &&
+    !activeEventIds.has("violent-mix");
   if (ph <= 2 || ph >= 12.5) {
     wetToxicity = Math.max(wetToxicity, 2) as RunResult["wetToxicity"];
     skin = 3;

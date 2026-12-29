@@ -19,7 +19,7 @@ export type LessonId =
   | "alginate-calcium" | "alginate-fe-zn" | "borax-pva" | "transglutaminase" | "phenol-oxidase"
   | "hrp-crosslinking" | "catechol-oxidation" | "catechol-iron" | "genipin-amine" | "glutaraldehyde-amine"
   | "chitosan-solubility" | "gelatin-thermogel" | "silk-beta-sheet" | "cyanoacrylate" | "pu-moisture-cure"
-  | "latex-cure" | "latex-vulcanized" | "protease-digestion" | "sodium-water" | "bicarbonate-bubbles"
+  | "latex-cure" | "latex-vulcanized" | "protease-digestion" | "sodium-water" | "violent-mix" | "bicarbonate-bubbles"
   | "filler-reinforcement" | "iron-acid" | "metal-gas" | "chalk-acid";
 
 export interface Change {
@@ -50,6 +50,8 @@ export const LESSON_CHANGES: Record<LessonId, Change> = {
   "latex-vulcanized": { remove: ["sulfur"] },
   "protease-digestion": { remove: ["trypsin", "papain", "proteinase-k"] },
   "sodium-water": { swapFor: "nacl" },
+  // Which one goes depends on the mix: see changedExperiment.
+  "violent-mix": {},
   "bicarbonate-bubbles": { remove: ["acetic-acid", "formic-acid", "citric-acid"] },
   "filler-reinforcement": { remove: ["graphene", "cnt", "silica", "cnf", "graphene-oxide", "gold-np", "silver-np"] },
   "iron-acid": { remove: ["acetic-acid", "formic-acid", "citric-acid"] },
@@ -304,6 +306,19 @@ export const LESSONS_EN: Record<LessonId, LessonText> = {
       deeper: "Going down group 1, the outer electron is further from the nucleus and easier to lose, so potassium and caesium react even more violently than sodium.",
     },
     change: "Swap the metal for table salt, where the sodium has already lost its electron.",
+  },
+  "violent-mix": {
+    what: {
+      simple: "One of these holds on to its electrons loosely, and the other pulls hard at electrons. They swap them so fast that everything gets very hot. Never try this for real.",
+      standard: "Atoms that give electrons away easily (metals, hydrogen, fuels) meet atoms that want them badly (oxygen, chlorine, fluorine, sulfur, peroxide). New, stronger bonds form at once, and the energy left over comes out as heat and light.",
+      deeper: "This is a redox reaction with a large drop in energy. Heat makes it go faster, and going faster makes more heat, so it runs away. In a gas or a fine powder every grain is reached at once, and it explodes.",
+    },
+    why: {
+      simple: "What is made can be hot, burning, spraying around or poisonous, all at the same time.",
+      standard: "The heat boils liquids and lights whatever can burn. Gases that form need far more room than before, so the mix bursts out of its container.",
+      deeper: "Fume hoods, blast shields, cooling and tiny amounts are what professionals use, and accidents still happen. This app does not work out how strong the blast would be.",
+    },
+    change: "Take out the substance that sets it off.",
   },
   "bicarbonate-bubbles": {
     what: {

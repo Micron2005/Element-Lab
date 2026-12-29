@@ -251,11 +251,11 @@ G7 [x] circuit/code.ts:213 whyCode wrong pin named with two wrong pins (r6)
 K1 [x] ghsSpanish localizeGhsHazardStatement combined codes H300+H310+H330 only first
 K2 [x] pictograms Acute Toxic/Corrosive/Compressed Gas/Explosive/Environmental Hazard Spanish; route PICTOGRAM_NAMES
 K3 [x] api/chemical route:99 slice(0,15): one per H-code, drop Not Classified if real, no limit
-K4 [ ] reactions.ts:747 violent mixes: alkali+alcohol/glycerol/latex; alkali/Al + halogen; H2+O2/Cl2; F+water; P in air; conc peroxide + organic/metal/FeCl3; Zn+S; Hg+Al
-K5 [ ] simulate.ts:406 & 972 threshold 0.5% -> toxic level 3/radioactive any amount
-K6 [ ] materialTests heatTest: H2, ethanol, methanol burn in air
-K7 [ ] nuclearScene:63 no mode -> "stable" (Pt-182, Pb-193, Pu-232, Lu-151, Re-169, Fm-241, Bh-265, Na-18)
-K8 [ ] nuclearScene:199 neutronHit B-10 (n,a) Li-6 (n,a) He-3 (n,p) N-14 (n,p) He-4 bounce when energy<0
+K4 [x] reactions.ts:747 violent mixes: alkali+alcohol/glycerol/latex; alkali/Al + halogen; H2+O2/Cl2; F+water; P in air; conc peroxide + organic/metal/FeCl3; Zn+S; Hg+Al
+K5 [x] simulate.ts:406 & 972 threshold 0.5% -> toxic level 3/radioactive any amount
+K6 [x] materialTests heatTest: H2, ethanol, methanol burn in air
+K7 [x] nuclearScene:63 no mode -> "stable" (Pt-182, Pb-193, Pu-232, Lu-151, Re-169, Fm-241, Bh-265, Na-18)
+K8 [x] nuclearScene:199 neutronHit B-10 (n,a) Li-6 (n,a) He-3 (n,p) N-14 (n,p) He-4 bounce when energy<0
 K9 [ ] shelf.ts save on damaged list wipes; play/progress recordStars; packs savePack
 K10 [ ] packs.ts:214 31st pack deletes oldest; full storage says saved
 K11 [ ] cnf / graphene oxide film 0 MPa dissolves
@@ -272,7 +272,7 @@ K21 [ ] es wording lab.ts:281 Fragua; articles; "pasó de"; route 130 "Not liste
 K22 [ ] Po-214 text elements.ts:17,137
 K23 [ ] makeElement gas target foil :56,:133; Sc best route sort
 K24 [ ] formula.ts:158 tiny genipin
-K25 [ ] sodium 0.0001%; sodium + dry citric acid
+K25 [x] sodium 0.0001%; sodium + dry citric acid
 K26 [ ] keratin+NaOH dissolves; vulcanized tack; pib+CA 0.46 wet tox 0 cured 2
 ## J = circuits/boards round 4 (scripts r4/A)
 J1 [x] HIGH power.ts:17 reg+caps+switch -> "could not follow": use sink(s,view,0,1,own); 9V->reg5->reg33 still unknown

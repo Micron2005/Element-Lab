@@ -1,7 +1,8 @@
 import { WATER_REACTIVE_METAL_IDS } from "./elementIngredients";
 import { benchById } from "./library";
 import { ACID_METALS } from "./reactions";
-import type { Part } from "./types";
+import { clashes } from "./violent";
+import type { Experiment } from "./types";
 
 export function isNetworkFormer(id: string): boolean {
   const ingredient = benchById[id];
@@ -14,9 +15,9 @@ export function isNetworkFormer(id: string): boolean {
 
 export function eventParticipantIds(
   eventId: string,
-  parts: Part[],
+  experiment: Experiment,
 ): Set<string> {
-  const present = new Set(parts.map((part) => part.id));
+  const present = new Set(experiment.parts.map((part) => part.id));
   const participants = new Set<string>();
   const add = (...ids: string[]) => ids.forEach((id) => {
     if (present.has(id)) participants.add(id);
@@ -82,6 +83,9 @@ export function eventParticipantIds(
       break;
     case "sodium-water":
       add(...WATER_REACTIVE_METAL_IDS, "water");
+      break;
+    case "violent-mix":
+      add(...clashes(experiment).flatMap(({ a, b }) => [a, b]));
       break;
     case "bicarbonate-bubbles":
       add("sodium-bicarbonate", "caco3", "acetic-acid", "formic-acid", "citric-acid");

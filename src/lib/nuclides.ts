@@ -26,6 +26,8 @@ export interface Nuclide {
   decays: Decay[];
 }
 
+/** How these decay is well known, but the list gives only a half-life. */
+const KNOWN_WAYS: Record<string, string> = { "11,7": "p", "71,80": "pe", "75,94": "ea", "78,104": "ea", "82,111": "e", "94,138": "ea", "100,141": "fa", "107,158": "a" };
 let table: Map<number, Nuclide>[] | null = null;
 function rows(): Map<number, Nuclide>[] {
   if (table) return table;
@@ -45,7 +47,7 @@ function rows(): Map<number, Nuclide>[] {
         weighed: !mass.endsWith("~"),
         seconds: found ?? (time === "*" ? Infinity : time === "0" ? 0 : unit ? Number(amount) * (UNIT[unit] ? UNIT[unit] * YEAR : SECOND[unit]) : undefined),
         timed: found !== undefined || (time !== "" && !guessed),
-        decays: [...decays] as Decay[],
+        decays: [...(decays || KNOWN_WAYS[`${z},${n}`] || "")] as Decay[],
       });
     });
     return own;

@@ -127,6 +127,7 @@ describe("predictions", () => {
     "latex-vulcanized": mix({ latex: 95, sulfur: 5 }, { forming: "heat-cure", tempC: 150, cureMinutes: 30 }),
     "protease-digestion": mix({ gelatin: 10, papain: 1, water: 89 }, { tempC: 50 }),
     "sodium-water": mix({ "element-k": 5, water: 95 }),
+    "violent-mix": mix({ "element-al": 20, "element-br": 80 }),
     "bicarbonate-bubbles": mix({ "sodium-bicarbonate": 5, "citric-acid": 5, water: 90 }),
     "filler-reinforcement": mix({ pva: 10, silica: 0.5, water: 89.5 }, { forming: "cast-film" }),
     "metal-gas": mix({ "element-zn": 5, "citric-acid": 5, water: 90 }),

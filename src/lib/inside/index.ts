@@ -4,6 +4,7 @@ import { effectivePH } from "../bench/conditions";
 import { benchById, localizeBenchIngredient } from "../bench/library";
 import { gassingMetals, vulcanizes } from "../bench/reactions";
 import { simulate } from "../bench/simulate";
+import { clashes } from "../bench/violent";
 import type { Experiment, ReactionEvent, RunResult } from "../bench/types";
 import type { Locale } from "../i18n";
 import { LESSONS_ES, LOOKS_ES, PRODUCT_LESSONS_ES, PRODUCT_LOOKS_ES } from "../i18n/data/es/inside";
@@ -120,7 +121,7 @@ function productsOf(lessonId: LessonId, present: string[]): ProductStructureId[]
 
 /** Violent reactions first, then the ones that went furthest. */
 function ranked(events: ReactionEvent[]): ReactionEvent[] {
-  const rank = (event: ReactionEvent) => (event.id === "sodium-water" ? 2 : event.activity);
+  const rank = (event: ReactionEvent) => (event.id === "sodium-water" || event.id === "violent-mix" ? 2 : event.activity);
   return [...events].sort((a, b) => rank(b) - rank(a));
 }
 
@@ -192,6 +193,16 @@ export function changedExperiment(experiment: Experiment, lessonId: LessonId): E
       (change.remove.includes("water") ? undefined : parts.find(({ id }) => benchById[id]?.category === "solvent"));
     if (filler) filler.pct += gone;
     if (conditions.bathId && change.remove.includes(conditions.bathId)) conditions.bathId = "water";
+  }
+  if (lessonId === "violent-mix") {
+    // Every pair needs one of its two gone. The one that takes part in the most goes first.
+    for (let list = clashes({ ...experiment, parts, conditions }); list.length; list = clashes({ ...experiment, parts, conditions })) {
+      const times = new Map<string, number>();
+      for (const { a, b } of list) for (const id of [a, b]) if (parts.some((part) => part.id === id)) times.set(id, (times.get(id) ?? 0) + 1);
+      const worst = [...times].sort((a, b) => b[1] - a[1])[0]?.[0];
+      if (!worst) return undefined;
+      parts = parts.filter(({ id }) => id !== worst);
+    }
   }
   if (!parts.length) return undefined;
   const next = { parts, conditions };

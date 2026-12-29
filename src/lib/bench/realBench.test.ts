@@ -114,7 +114,14 @@ describe("the other tests", () => {
     expect(heat([["sorbitol", 100]], 150).verdict).toBe("melts");
     expect(heat([["sodium-hydroxide", 100]], 400).verdict).toBe("melts");
     expect(heat([["genipin", 100]], 900, 10, "nitrogen").verdict).toBe("chars");
-    expect(heat([["element-p", 100]], 100).verdict).toBe("burns");
+    // It lights by itself in air before the test even starts. Under water it is safe until that is gone.
+    expect(heat([["element-p", 100]], 100).verdict).toBe("unsafe");
+    for (const id of ["element-h", "ethanol", "methanol", "glycerol"]) {
+      expect(heat([[id, 100]], 600).verdict, id).toBe("burns");
+      expect(heat([[id, 100]], 600, 10, "nitrogen").verdict, id).not.toBe("burns");
+    }
+    expect(heat([["ethanol", 100]], 100).notes.some((note) => /sparks/.test(note))).toBe(true);
+    expect(heat([["ethanol", 5], ["water", 95]], 600).verdict).toBe("dries-out");
     expect(heat([["element-mg", 100]], 700).verdict).toBe("burns");
     expect(heat([["element-w", 100]], 700).verdict).toBe("stable");
   });
