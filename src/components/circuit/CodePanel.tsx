@@ -131,7 +131,7 @@ function OneBoard({ circuit, names, readings, code, going, edit, onGoing, onStep
       {loaded !== undefined && loaded !== text && !busy && <p className="circuit-state">{t("code.changed")}</p>}
       {loaded !== undefined && <Doing part={part} readings={readings} going={going} />}
       <Messages part={part} readings={readings} ready={loaded !== undefined} python={python} onType={onType} onClear={onClear} />
-      <p className="build-hint">{python ? t("code.real.py") : <>{t("code.real")} <a href={`${TOOLS_AT}LICENSES.txt`} target="_blank" rel="noreferrer">{t("code.source")}</a></>}</p>
+      <p className="build-hint">{python ? t("code.real.py") : <>{t("code.real")} <a href={`${TOOLS_AT}LICENSES.txt`} className="code-licences" target="_blank" rel="noreferrer">{t("code.source")}</a></>}</p>
     </>
   );
 }

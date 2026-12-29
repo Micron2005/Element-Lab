@@ -536,6 +536,7 @@ export default function PlayTool() {
     { type: "molecule", moleculeId: KNOWN_MOLECULES[0].id },
   ]);
   const [packMessage, setPackMessage] = useState("");
+  const [sure, setSure] = useState("");
   const [openedPackId, setOpenedPackId] = useState<string | null>(null);
   const [shareNotice, setShareNotice] = useState<{ invalid?: boolean; message?: string } | null>(null);
   const [rewardToast, setRewardToast] = useState("");
@@ -887,12 +888,15 @@ export default function PlayTool() {
                       <button
                         className="button button-secondary"
                         type="button"
+                        onBlur={() => setSure("")}
                         onClick={() => {
+                          if (sure !== pack.id) return setSure(pack.id);
                           deletePack(pack.id);
+                          setSure("");
                           setOpenedPackId(null);
                         }}
                       >
-                        {t("play.ui.delete")}
+                        {t(sure === pack.id ? "build.files.confirm" : "play.ui.delete")}
                       </button>
                     </div>
                   </div>

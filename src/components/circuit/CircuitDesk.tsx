@@ -19,8 +19,10 @@ import { example } from "@/lib/code/examples";
 import { download, fileName } from "@/lib/download";
 import { decodeShare, encodeShare, MAX_ENCODED_LENGTH, readShareHash, type SharePayload } from "@/lib/share";
 import { change, deviceShelf, redo, startHistory, undo, type History, type SaveResult } from "@/lib/shelf";
+import { insideOf, replaced } from "@/lib/replaced";
 import { Choice, Tick } from "../build/fields";
 import { useT } from "../LocaleProvider";
+import { useMeanwhile } from "../useMeanwhile";
 import ShareButton from "../ShareButton";
 import ToRobot from "./ToRobot";
 import BoardDesk from "./board/BoardDesk";
@@ -159,13 +161,14 @@ export default function CircuitDesk() {
   }, [circuit, saved]);
   // Closing the page, or going to another tool, inside that moment must not lose the last change.
   useEffect(() => {
-    const leave = () => { const last = latest.current; if (last.saved !== last.circuit && last.circuit.parts.length) safeSave(last.circuit); };
+    const leave = () => { const last = latest.current; if (last.saved !== last.circuit && last.circuit.parts.length) setSaved({ circuit: last.circuit, how: safeSave(last.circuit) }); };
     window.addEventListener("pagehide", leave);
     return () => {
       window.removeEventListener("pagehide", leave);
       leave();
     };
   }, []);
+  useMeanwhile(circuit.id, (key) => circuits.load(deviceShelf(), key), setTheirs);
 
   const otherVersion = useMemo(() => (theirs && JSON.stringify(theirs) !== JSON.stringify(cleanCircuit(circuit)) ? theirs : null), [theirs, circuit]);
   // The tracks of a board seldom fit in a link. The circuit alone mostly does.
@@ -382,6 +385,7 @@ function TryIt({ circuit, names, pressed, onPress, onToggle, edit }: { circuit: 
 function Files({ circuit, page, onOpen, onNew, onMake, saved, children }: { circuit: Circuit; page: string; onOpen: (circuit: Circuit) => void; onNew: () => void; onMake: () => void; saved: Circuit | null; children: React.ReactNode }) {
   const { t } = useT();
   const [problem, setProblem] = useState(false);
+  const [lost, setLost] = useState<string[]>([]);
   const [sure, setSure] = useState("");
   const [gone, setGone] = useState(0);
   // Read again after each save or delete.
@@ -396,8 +400,10 @@ function Files({ circuit, page, onOpen, onNew, onMake, saved, children }: { circ
   }, [saved, gone]);
   async function upload(file: File | undefined) {
     if (!file) return;
-    const found = file.size > 2_000_000 ? null : fromFile(await file.text().catch(() => ""));
+    const text = file.size > 2_000_000 ? "" : await file.text().catch(() => "");
+    const found = fromFile(text);
     setProblem(!found);
+    setLost(found ? replaced(insideOf(text), found) : []);
     // Always a copy: another tab may hold a newer save of the same one.
     if (found) onOpen({ ...found, id: newId() });
   }
@@ -411,6 +417,7 @@ function Files({ circuit, page, onOpen, onNew, onMake, saved, children }: { circ
         <label className="button button-secondary build-upload"><input type="file" accept=".json,application/json" onChange={(event) => { void upload(event.target.files?.[0]); event.target.value = ""; }} />{t("circuit.files.upload")}</label>
         {children}
       </div>
+      {lost.length > 0 && <p className="build-problem" role="alert">{t("build.files.replaced", { count: lost.length, list: lost.slice(0, 8).join(", ") + (lost.length > 8 ? "…" : "") })}</p>}
       {problem && <p className="build-problem" role="alert">{t("circuit.files.bad")}</p>}
       <h3>{t("circuit.files.mine")}</h3>
       {list.length === 0 ? <p className="build-hint">{t("build.files.none")}</p> : (

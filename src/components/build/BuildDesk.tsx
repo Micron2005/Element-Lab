@@ -14,7 +14,7 @@ import { HOME, resolveDesign, withFaults } from "@/lib/build/resolve";
 import { STARTERS, starter } from "@/lib/build/starters";
 import { makeStl, printPose } from "@/lib/build/stl";
 import {
-  BUILD_KEY, BUILD_MIX_KEY, BUILD_OPEN_KEY, change, clearMix, deleteDesign, designIn, deviceShelf, listDesigns, loadDesign, peekMix, redo, saveDesign, startHistory, undo,
+  BUILD_KEY, BUILD_OPEN_KEY, change, clearMix, deleteDesign, designIn, deviceShelf, listDesigns, loadDesign, peekMix, redo, saveDesign, startHistory, undo,
   type History, type SaveResult,
 } from "@/lib/build/store";
 import { runTest } from "@/lib/build/tests";
@@ -22,7 +22,9 @@ import type { Design, Msg, QuickKind, SavedMix, TestId, Vec } from "@/lib/build/
 import { download, fileName } from "@/lib/download";
 import { decodeShare, encodeShare, MAX_ENCODED_LENGTH, readShareHash, type SharePayload } from "@/lib/share";
 import { takeOver } from "@/lib/handover";
+import { insideOf, replaced } from "@/lib/replaced";
 import { useT } from "../LocaleProvider";
+import { useMeanwhile } from "../useMeanwhile";
 import ShareButton from "../ShareButton";
 import BuildView from "./BuildView";
 import type { ScenePart } from "./scene";
@@ -152,7 +154,6 @@ export default function BuildDesk() {
     take();
     if (readShareHash(window.location.hash) !== null) window.history.replaceState(null, "", window.location.pathname + window.location.search);
     const other = (event: StorageEvent) => {
-      if (event.key === BUILD_MIX_KEY && event.newValue) take();
       if (event.key === BUILD_KEY) setTheirs(designIn(event.newValue, design.id));
     };
     // A link opened while this page is already here only changes the address.
@@ -186,8 +187,9 @@ export default function BuildDesk() {
   // Nor must going to another tool, which closes no page. What was thrown away on purpose is no longer `design` by then.
   useEffect(() => () => {
     const last = latest.current;
-    if (last.saved !== last.design && last.design.parts.length) safeSave(last.design);
+    if (last.saved !== last.design && last.design.parts.length) setSaved({ design: last.design, how: safeSave(last.design) });
   }, []);
+  useMeanwhile(design.id, (key) => loadDesign(deviceShelf(), key), setTheirs);
 
   useEffect(() => {
     let made: Engine | null = null;
@@ -364,6 +366,7 @@ function safeSave(design: Design): SaveResult {
 function Files({ design, shapes, onWhole, onOpen, onNew, saved, children }: { design: Design; shapes: Shapes | null; onWhole: () => void; onOpen: (design: Design) => void; onNew: () => void; saved: Design | null; children: React.ReactNode }) {
   const { t } = useT();
   const [problem, setProblem] = useState(false);
+  const [lost, setLost] = useState<string[]>([]);
   const [sure, setSure] = useState("");
   const [gone, setGone] = useState(0);
   // Read again after each save or delete.
@@ -385,8 +388,10 @@ function Files({ design, shapes, onWhole, onOpen, onNew, saved, children }: { de
 
   async function upload(file: File | undefined) {
     if (!file) return;
-    const found = file.size > 2_000_000 ? null : fromFile(await file.text().catch(() => ""));
+    const text = file.size > 2_000_000 ? "" : await file.text().catch(() => "");
+    const found = fromFile(text);
     setProblem(!found);
+    setLost(found ? replaced(insideOf(text), found) : []);
     // Always a copy: another tab may hold a newer save of the same one.
     if (found) onOpen({ ...found, id: newId() });
   }
@@ -400,6 +405,7 @@ function Files({ design, shapes, onWhole, onOpen, onNew, saved, children }: { de
         <label className="button button-secondary build-upload"><input type="file" accept=".json,application/json" onChange={(event) => { void upload(event.target.files?.[0]); event.target.value = ""; }} />{t("build.files.upload")}</label>
         {children}
       </div>
+      {lost.length > 0 && <p className="build-problem" role="alert">{t("build.files.replaced", { count: lost.length, list: lost.slice(0, 8).join(", ") + (lost.length > 8 ? "…" : "") })}</p>}
       {problem && <p className="build-problem" role="alert">{t("build.files.bad")}</p>}
       {design.parts.length > 0 && (
         <>

@@ -10,7 +10,9 @@ import { fromFile, MOTION_KEY, MOTION_OPEN_KEY, motions, toFile } from "@/lib/mo
 import type { Change, Design, Job, Report, Test, With } from "@/lib/motion/types";
 import { decodeShare, readShareHash, type SharePayload } from "@/lib/share";
 import { change, deviceShelf, redo, startHistory, undo, type History, type SaveResult } from "@/lib/shelf";
+import { insideOf, replaced } from "@/lib/replaced";
 import { useT } from "../LocaleProvider";
+import { useMeanwhile } from "../useMeanwhile";
 import ShareButton from "../ShareButton";
 import MotionTests from "./MotionTests";
 import Panels, { type Edit } from "./Panels";
@@ -142,13 +144,14 @@ export default function MotionDesk() {
   }, [design, saved]);
   // Closing the page, or going to another tool, inside that moment must not lose the last change.
   useEffect(() => {
-    const leave = () => { const last = latest.current; if (last.design && last.saved !== last.design) safeSave(last.design); };
+    const leave = () => { const last = latest.current; if (last.design && last.saved !== last.design) setSaved({ design: last.design, how: safeSave(last.design) }); };
     window.addEventListener("pagehide", leave);
     return () => {
       window.removeEventListener("pagehide", leave);
       leave();
     };
   }, []);
+  useMeanwhile(design?.id, (key) => motions.load(deviceShelf(), key), setTheirs);
 
   const otherVersion = useMemo(() => (theirs && design && JSON.stringify(theirs) !== JSON.stringify(cleanDesign(design)) ? theirs : null), [theirs, design]);
   const share = useCallback((): SharePayload => ({ v: 1, kind: "motion", motion: slim(latest.current.design ?? emptyDesign("", "motor")) }), []);
@@ -216,6 +219,7 @@ export default function MotionDesk() {
 function Files({ design, saved, onOpen, children }: { design: Design | null; saved: Design | null; onOpen: (design: Design | null) => void; children: React.ReactNode }) {
   const { t } = useT();
   const [problem, setProblem] = useState(false);
+  const [lost, setLost] = useState<string[]>([]);
   const [sure, setSure] = useState("");
   const [gone, setGone] = useState(0);
   // Read again after each save or delete.
@@ -230,8 +234,10 @@ function Files({ design, saved, onOpen, children }: { design: Design | null; sav
   }, [saved, gone]);
   async function upload(file: File | undefined) {
     if (!file) return;
-    const found = file.size > 2_000_000 ? null : fromFile(await file.text().catch(() => ""));
+    const text = file.size > 2_000_000 ? "" : await file.text().catch(() => "");
+    const found = fromFile(text);
     setProblem(!found);
+    setLost(found ? replaced(insideOf(text), found) : []);
     // Always a copy: another tab may hold a newer save of the same one.
     if (found) onOpen({ ...found, id: newId() });
   }
@@ -244,6 +250,7 @@ function Files({ design, saved, onOpen, children }: { design: Design | null; sav
         <label className="button button-secondary build-upload"><input type="file" accept=".json,application/json" onChange={(event) => { void upload(event.target.files?.[0]); event.target.value = ""; }} />{t("build.files.upload")}</label>
         {children}
       </div>
+      {lost.length > 0 && <p className="build-problem" role="alert">{t("build.files.replaced", { count: lost.length, list: lost.slice(0, 8).join(", ") + (lost.length > 8 ? "…" : "") })}</p>}
       {problem && <p className="build-problem" role="alert">{t("build.files.bad")}</p>}
       <h3>{t("build.files.mine")}</h3>
       {list.length === 0 ? <p className="build-hint">{t("build.files.none")}</p> : (

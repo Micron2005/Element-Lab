@@ -17,8 +17,10 @@ import { fromFile, ROBOT_KEY, ROBOT_OPEN_KEY, robots, toFile } from "@/lib/robot
 import type { Frame, Ran, Robot } from "@/lib/robot/types";
 import { decodeShare, readShareHash, type SharePayload } from "@/lib/share";
 import { change, deviceShelf, redo, startHistory, undo, type History, type SaveResult } from "@/lib/shelf";
+import { insideOf, replaced } from "@/lib/replaced";
 import { useCode } from "../circuit/useCode";
 import { useT } from "../LocaleProvider";
+import { useMeanwhile } from "../useMeanwhile";
 import ShareButton from "../ShareButton";
 import Panels, { type Edit } from "./Panels";
 import RobotTests from "./RobotTests";
@@ -181,13 +183,14 @@ export default function RobotDesk() {
   }, [robot, saved]);
   // Closing the page, or going to another tool, inside that moment must not lose the last change.
   useEffect(() => {
-    const leave = () => { const last = latest.current; if (last.robot && last.saved !== last.robot) safeSave(last.robot); };
+    const leave = () => { const last = latest.current; if (last.robot && last.saved !== last.robot) setSaved({ robot: last.robot, how: safeSave(last.robot) }); };
     window.addEventListener("pagehide", leave);
     return () => {
       window.removeEventListener("pagehide", leave);
       leave();
     };
   }, []);
+  useMeanwhile(robot?.id, (key) => robots.load(deviceShelf(), key), setTheirs);
 
   const otherVersion = useMemo(() => (theirs && robot && JSON.stringify(theirs) !== JSON.stringify(cleanRobot(robot)) ? theirs : null), [theirs, robot]);
   const share = useCallback((): SharePayload => ({ v: 1, kind: "robot", robot: latest.current.robot ?? emptyRobot("", "wheels") }), []);
@@ -256,6 +259,7 @@ export default function RobotDesk() {
 function Files({ robot, saved, onOpen, children }: { robot: Robot | null; saved: Robot | null; onOpen: (robot: Robot | null) => void; children: React.ReactNode }) {
   const { t } = useT();
   const [problem, setProblem] = useState(false);
+  const [lost, setLost] = useState<string[]>([]);
   const [sure, setSure] = useState("");
   const [gone, setGone] = useState(0);
   // Read again after each save or delete.
@@ -270,8 +274,10 @@ function Files({ robot, saved, onOpen, children }: { robot: Robot | null; saved:
   }, [saved, gone]);
   async function upload(file: File | undefined) {
     if (!file) return;
-    const found = file.size > 2_000_000 ? null : fromFile(await file.text().catch(() => ""));
+    const text = file.size > 2_000_000 ? "" : await file.text().catch(() => "");
+    const found = fromFile(text);
     setProblem(!found);
+    setLost(found ? replaced(insideOf(text), found) : []);
     // Always a copy: another tab may hold a newer save of the same one.
     if (found) onOpen({ ...found, id: newId() });
   }
@@ -284,6 +290,7 @@ function Files({ robot, saved, onOpen, children }: { robot: Robot | null; saved:
         <label className="button button-secondary build-upload"><input type="file" accept=".json,application/json" onChange={(event) => { void upload(event.target.files?.[0]); event.target.value = ""; }} />{t("build.files.upload")}</label>
         {children}
       </div>
+      {lost.length > 0 && <p className="build-problem" role="alert">{t("build.files.replaced", { count: lost.length, list: lost.slice(0, 8).join(", ") + (lost.length > 8 ? "…" : "") })}</p>}
       {problem && <p className="build-problem" role="alert">{t("build.files.bad")}</p>}
       <h3>{t("build.files.mine")}</h3>
       {list.length === 0 ? <p className="build-hint">{t("build.files.none")}</p> : (

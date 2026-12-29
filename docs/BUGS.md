@@ -352,20 +352,20 @@ O7 [x] MED fix.ts: no NPN stage offered for a PMOS that never switches off
 O8 [x] LOW tests.ts neverOff: smoothed PWM gate called wrong
 O9 [x] LOW PNP on the plus side at 9 V and a servo on 9 V get no fix; ESP32 on one lithium cell at VIN no warning; _thread/dht: LED blamed first
 ## P = The app as a whole
-P1 [ ] HIGH robot/Panels.tsx codeKey: "Change the circuit" on Robots saves an older copy over the circuit and wipes its drawn board
-P2 [ ] HIGH five Desks: a design changed in another tab while this page was hidden is overwritten without a word
-P3 [ ] HIGH BenchTool/LabTool: with full storage, coming back to the page puts the older stored mix and runs over the ones on screen (also ShootTest cartridge B)
-P4 [ ] MED BenchTool loadPreset, notebook load and "try this change" replace the mix with no undo
-P5 [ ] MED BenchTool: the 51st run silently deletes the oldest
-P6 [ ] MED PlayTool: "Delete" on a saved pack deletes at the first click
-P7 [ ] MED BuildDesk: a Bench mix lands in the wrong tab
-P8 [ ] MED LabTool import cannot be reached by keyboard
-P9 [ ] MED Shift+Tab puts the focused control under the sticky top bar
-P10 [ ] MED motion/doc.ts, machine/doc.ts: damaged numbers in a file are replaced without a word (check circuits, build, robot too)
-P11 [ ] LOW Lab import says "imported" when little or nothing was read; same file twice
-P12 [ ] LOW focus falls to the body after open example, add part, New, delete, last undo, remove ingredient
-P13 [ ] LOW /elements scrolls sideways at 320 px
-P14 [ ] LOW ShootTest: damaged cartridge B text is thrown away
-P15 [ ] LOW targets under 44 px: x in saved lists, compiler licences link, display switches
-P16 [ ] LOW /elements: 7 buttons with a name that lacks their visible text
-P17 [ ] LOW /motors: a scrolling box that takes no keyboard focus
+P1 [x] HIGH robot/Panels.tsx codeKey: "Change the circuit" on Robots saves an older copy over the circuit and wipes its drawn board
+P2 [x] HIGH five Desks: a design changed in another tab while this page was hidden is overwritten without a word
+P3 [x] HIGH BenchTool/LabTool: with full storage, coming back to the page puts the older stored mix and runs over the ones on screen (also ShootTest cartridge B)
+P4 [x] MED BenchTool loadPreset, notebook load and "try this change" replace the mix with no undo
+P5 [x] MED BenchTool: the 51st run silently deletes the oldest
+P6 [x] MED PlayTool: "Delete" on a saved pack deletes at the first click
+P7 [x] MED BuildDesk: a Bench mix lands in the wrong tab
+P8 [x] MED LabTool import cannot be reached by keyboard
+P9 [x] MED Shift+Tab puts the focused control under the sticky top bar
+P10 [x] MED motion/doc.ts, machine/doc.ts: damaged numbers in a file are replaced without a word (check circuits, build, robot too)
+P11 [x] LOW Lab import says "imported" when little or nothing was read; same file twice
+P12 [x] LOW focus falls to the body after open example, add part, New, delete, last undo, remove ingredient
+P13 [x] LOW /elements scrolls sideways at 320 px
+P14 [x] LOW ShootTest: damaged cartridge B text is thrown away
+P15 [x] LOW targets under 44 px: x in saved lists, compiler licences link, display switches
+P16 [x] LOW /elements: 7 buttons with a name that lacks their visible text
+P17 [x] LOW /motors: a scrolling box that takes no keyboard focus

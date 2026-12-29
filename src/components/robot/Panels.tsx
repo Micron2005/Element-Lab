@@ -91,8 +91,10 @@ function Inside({ robot, edit, names, answers, line }: Props) {
     try {
       // What is saved there under the same name may be different by now. It is left as it is, and this one gets a place of its own.
       const there = circuits.load(deviceShelf(), circuit.id);
-      const own = there && codeKey(there) !== codeKey(circuit) ? { ...circuit, id: newId() } : circuit;
-      const how = circuits.save(deviceShelf(), own, Date.now());
+      const same = there && codeKey(there) === codeKey(circuit);
+      const own = there && !same ? { ...circuit, id: newId() } : circuit;
+      // The one there may also have a board, or parts moved about, that this copy knows nothing of.
+      const how = same ? "saved" : circuits.save(deviceShelf(), own, Date.now());
       if (how !== "saved") return setFailed(`motion.use.save.${how}`);
       if (own !== circuit) edit((now) => ({ ...now, circuit: now.circuit && { ...now.circuit, id: own.id } }));
       handOver("circuits", own.id);

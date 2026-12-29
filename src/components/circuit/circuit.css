@@ -154,3 +154,4 @@ html[data-motion="reduce"] :is(.circuit-flow, .circuit-spin) { animation: none; 
 .code-messages pre { height: 190px; }
 .code-messages pre span { color: #9db3af; }
 @media (pointer: coarse) { .code-editor { font-size: 16px; } }
+.code-licences { display: inline-flex; min-height: 44px; align-items: center; }

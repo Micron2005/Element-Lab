@@ -43,6 +43,20 @@ function safeParts(value: unknown): Part[] | null {
   ).map((part) => ({ id: part.id, pct: Math.min(100, Math.max(0, part.pct)) }));
 }
 
+/** A formula out of a file, and the names of what in it this app does not know or cannot read. */
+function readFormula(raw: unknown): { parts: Part[]; dropped: string[] } {
+  const list = Array.isArray(raw) ? raw : (raw as { parts?: unknown } | null)?.parts;
+  const dropped: string[] = [];
+  const parts = new Map<string, number>();
+  for (const item of Array.isArray(list) ? list : []) {
+    const { id, pct } = (item ?? {}) as { id?: unknown; pct?: unknown };
+    const share = typeof pct === "string" && pct.trim() ? Number(pct.replace(",", ".")) : pct;
+    if (typeof id === "string" && INGREDIENTS.some((ingredient) => ingredient.id === id) && typeof share === "number" && Number.isFinite(share) && share >= 0 && share <= 100) parts.set(id, Math.min(100, (parts.get(id) ?? 0) + share));
+    else dropped.push(typeof id === "string" && id ? id.slice(0, 40) : "?");
+  }
+  return { parts: [...parts].map(([id, pct]) => ({ id, pct })), dropped };
+}
+
 function safeSaved(value: unknown): SavedFormula[] {
   if (!Array.isArray(value)) return [];
   return value.flatMap((item): SavedFormula[] => {
@@ -66,15 +80,22 @@ export default function LabTool() {
   /** What a click just replaced or threw away. */
   const [before, setBefore] = useState<{ mix?: { parts: Part[]; selectedPreset: string }; saved?: SavedFormula[] } | null>(null);
   const [shareUndo, setShareUndo] = useState<{ parts: Part[]; selectedPreset: string } | null>(null);
-  const importRef = useRef<HTMLInputElement>(null);
   const [loadInputs, setLoadInputs] = useState({ massKg: 70, strands: 1, dynamicFactor: 2, safetyFactor: 3 });
   const result = useMemo(() => analyze(parts, locale), [parts, locale]);
   const total = parts.reduce((sum, part) => sum + part.pct, 0);
 
+  // The page stays here behind the others. What is on it is only read once, or a full device would put something old in its place.
+  const readOnce = useRef(false);
+  const unsaved = useRef(false);
   useEffect(() => {
     let active = true;
     queueMicrotask(() => {
       if (!active) return;
+      if (readOnce.current) {
+        if (!unsaved.current) setSaved(safeSaved(readKept(STORAGE_SAVED).value));
+        return;
+      }
+      readOnce.current = true;
       // Each is read on its own: when one is damaged the other is still there.
       const current = readKept(STORAGE_CURRENT);
       const restored = safeParts((current.value as { parts?: unknown } | null | undefined)?.parts ?? current.value);
@@ -95,7 +116,7 @@ export default function LabTool() {
 
   // Another tab may have saved something too.
   useEffect(() => {
-    const other = (event: StorageEvent) => { if (event.key === STORAGE_SAVED) setSaved(safeSaved(readKept(STORAGE_SAVED).value)); };
+    const other = (event: StorageEvent) => { if (event.key === STORAGE_SAVED && !unsaved.current) setSaved(safeSaved(readKept(STORAGE_SAVED).value)); };
     window.addEventListener("storage", other);
     return () => window.removeEventListener("storage", other);
   }, []);
@@ -103,6 +124,7 @@ export default function LabTool() {
     const next = make(saved);
     setSaved(next);
     const how = keep(STORAGE_SAVED, next);
+    unsaved.current = how !== "saved";
     setKept(how);
     return how === "saved";
   }
@@ -194,11 +216,10 @@ export default function LabTool() {
   const importFormula = async (file?: File) => {
     if (!file) return;
     try {
-      const imported = JSON.parse(await file.text());
-      const nextParts = safeParts(imported.parts ?? imported);
-      if (!nextParts) throw new Error("invalid_parts");
+      const { parts: nextParts, dropped } = readFormula(JSON.parse(await file.text()));
+      if (!nextParts.length) throw new Error("invalid_parts");
       swapMix(nextParts, "");
-      setMessage({ key: "lab.ui.message.imported" });
+      setMessage(dropped.length ? { key: "lab.ui.message.importedPart", vars: { names: dropped.join(", ") } } : { key: "lab.ui.message.imported" });
     } catch {
       setMessage({ key: "lab.ui.error.invalidJson" });
     }
@@ -252,9 +273,8 @@ export default function LabTool() {
                 else setSelectedPreset("");
               }}><option value="">{t("lab.ui.customFormula")}</option>{PRESETS.map((preset, index) => <option value={index} key={preset.name}>{t(preset.nameKey)}</option>)}</select></div>
               <button className="button button-secondary button-small" type="button" onClick={() => setParts((current) => current.map((part) => ({ ...part, pct: total ? part.pct * 100 / total : 0 })))}>{t("lab.ui.normalize")}</button>
-              <label className="button button-secondary button-small" htmlFor="import-formula">{t("lab.ui.import")}</label>
+              <label className="button button-secondary button-small build-upload"><input type="file" accept="application/json,.json" onChange={(event) => { void importFormula(event.target.files?.[0]); event.target.value = ""; }} />{t("lab.ui.import")}</label>
             </div>
-            <input ref={importRef} id="import-formula" className="file-input" type="file" accept="application/json,.json" onChange={(event) => importFormula(event.target.files?.[0])} />
             {before?.mix && <p className="small muted" role="status">{t("lab.ui.replaced")} <button className="button button-secondary button-small" type="button" onClick={undo}>{t("share.undo")}</button></p>}
             {parts.length === 0 && <p className="small muted">{t("lab.emptyMix")}</p>}
             {parts.map((part, index) => {

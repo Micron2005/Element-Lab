@@ -100,7 +100,7 @@ export default function MotionTests({ design, test, onTest, report, current, cha
                   </div>
                   <details className="motion-table">
                     <summary>{t("motion.chart.table")}</summary>
-                    <div><table>
+                    <div tabIndex={0} role="group" aria-label={t("motion.chart.table")}><table>
                       <thead><tr><th scope="col">{t(report.along ? "motion.chart.left" : "motion.chart.rpm", { unit: report.along ?? "" })}</th><th scope="col">{t(hold ? "motion.chart.most" : "motion.num.stallE")}</th>{hold && <th scope="col">{t("motion.chart.hold")}</th>}{!report.along && <th scope="col">{t("motion.num.power")}</th>}</tr></thead>
                       <tbody>{report.curve.filter((_, k) => k % 4 === 0).map((point) => <tr key={point.rpm}><th scope="row">{report.along ? show(point.rpm, report.along) : Math.round(point.rpm).toLocaleString(words)}</th><td>{show(point.torque, report.unit ?? "N·m")}</td>{hold && <td>{show(point.hold ?? 0, "N·m")}</td>}{!report.along && <td>{show(point.watts, "W")}</td>}</tr>)}</tbody>
                     </table></div>
@@ -111,7 +111,7 @@ export default function MotionTests({ design, test, onTest, report, current, cha
                 <div className="motion-table">
                   <h3>{t("motion.real.title")}</h3>
                   <p className="build-hint">{t("motion.real.about")}</p>
-                  <div><table>
+                  <div tabIndex={0} role="group" aria-label={t("motion.real.title")}><table>
                     <thead><tr><th scope="col">{t("motion.real.kind")}</th><th scope="col">{t("motion.num.size")}</th><th scope="col">{t("motion.num.stallE")}</th><th scope="col">{t("motion.num.power")}</th></tr></thead>
                     <tbody>{real.map((item) => <tr key={`${item.id}${item.cc}`}><th scope="row">{t(`motion.real.${item.id}`)}</th><td>{show(item.cc, "cc")}</td><td>{show(item.torque, "N·m")} ({show(item.at, "rpm")})</td><td>{show(item.kw * 1000, "W")} ({show(item.top, "rpm")})</td></tr>)}</tbody>
                   </table></div>

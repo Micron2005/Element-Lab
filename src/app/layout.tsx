@@ -5,6 +5,7 @@ import { Suspense } from "react";
 import { BetaOnly, BetaProvider } from "@/components/BetaProvider";
 import { BetaAnnouncement, BetaBadge } from "@/components/BetaStatus";
 import DisplaySettings from "@/components/DisplaySettings";
+import KeepFocus from "@/components/KeepFocus";
 import { LocaleProvider } from "@/components/LocaleProvider";
 import ReportProblemButton from "@/components/ReportProblemButton";
 import SkipLink from "@/components/SkipLink";
@@ -56,6 +57,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
           <LocaleProvider locale={locale}>
             <div className="site-shell">
               <SkipLink />
+              <KeepFocus />
               <nav className="topbar" aria-label={t("shell.navigation")}>
                 <div className="topbar-brand-actions">
                   <Link className="brand" href="/"><span className="brand-mark" aria-hidden="true">S</span><span>SCIENCE <b>LAB</b></span><BetaBadge /></Link>

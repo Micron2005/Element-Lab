@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { fmtTime, hazardWord, waterLabel } from "@/lib/formula";
 import { DEFAULT_CONDITIONS, effectivePH, hasWater, waterBoilingPointC } from "@/lib/bench/conditions";
 import { compareRuns, isNotSolid } from "@/lib/bench/compare";
@@ -85,6 +85,7 @@ interface BenchShareUndo {
 
 const CURRENT_KEY = "elementlab.bench.current";
 const NOTEBOOK_KEY = "elementlab.notebook";
+const MAX_RUNS = 50;
 /** Older or damaged runs are left out one by one, so that the others stay. */
 function safeNotebook(raw: unknown): NotebookEntry[] {
   if (!Array.isArray(raw)) return [];
@@ -97,7 +98,7 @@ function safeNotebook(raw: unknown): NotebookEntry[] {
     if ([result.tensileMPa, result.elongationPct, result.tack, result.toughnessMJm3, result.costPerKg, result.confidence].some((n) => typeof n !== "number")) return [];
     const parts = experiment.parts.filter((part) => part && typeof part.id === "string" && Number.isFinite(part.pct));
     return [{ ...(item as NotebookEntry), id: text(item.id, makeNotebookId()), name: text(item.name, "?"), createdAt: text(item.createdAt, ""), experiment: { parts, conditions: { ...DEFAULT_CONDITIONS, ...experiment.conditions } } }];
-  }).slice(0, 50);
+  }).slice(0, MAX_RUNS);
 }
 /** The words of a result belong to one language. In the other it is worked out again, unless something it was made of is gone. */
 function inLanguage(experiment: Experiment, result: RunResult, was: Locale | undefined, locale: Locale): RunResult {
@@ -336,11 +337,22 @@ export default function BenchTool() {
   const [customSaveError, setCustomSaveError] = useState("");
   const [shareNotice, setShareNotice] = useState<{ invalid: boolean; dropped: string[] } | null>(null);
   const [shareUndo, setShareUndo] = useState<BenchShareUndo | null>(null);
+  /** The mix that a click just replaced. */
+  const [swapped, setSwapped] = useState<{ experiment: Experiment; selectedPreset: string } | null>(null);
+  const [full, setFull] = useState(false);
   const [sharedTestId, setSharedTestId] = useState<BenchTestId | null>(null);
   const [shareTestVersion, setShareTestVersion] = useState(0);
 
+  // The page stays here behind the others. What is on it is only read once, or a full device would put something old in its place.
+  const readOnce = useRef(false);
+  const unsaved = useRef(false);
   useEffect(() => {
     const timer = window.setTimeout(() => {
+      if (readOnce.current) {
+        if (!unsaved.current) setNotebook(safeNotebook(readKept(NOTEBOOK_KEY).value));
+        return;
+      }
+      readOnce.current = true;
       // Each is read on its own: when one is damaged the other is still there.
       const current = readKept(CURRENT_KEY);
       if (current.value) {
@@ -359,7 +371,7 @@ export default function BenchTool() {
   }, []);
   // Another tab may have run something too.
   useEffect(() => {
-    const other = (event: StorageEvent) => { if (event.key === NOTEBOOK_KEY) setNotebook(safeNotebook(readKept(NOTEBOOK_KEY).value)); };
+    const other = (event: StorageEvent) => { if (event.key === NOTEBOOK_KEY && !unsaved.current) setNotebook(safeNotebook(readKept(NOTEBOOK_KEY).value)); };
     window.addEventListener("storage", other);
     return () => window.removeEventListener("storage", other);
   }, []);
@@ -497,7 +509,9 @@ export default function BenchTool() {
   /** Kept at once, so that nothing is written before what was there has been read. */
   function changeNotebook(next: NotebookEntry[]) {
     setNotebook(next);
-    setKept(keep(NOTEBOOK_KEY, next));
+    const how = keep(NOTEBOOK_KEY, next);
+    unsaved.current = how !== "saved";
+    setKept(how);
   }
 
   const visibleIngredients = useMemo(() => {
@@ -635,13 +649,27 @@ export default function BenchTool() {
       result: nextResult,
       locale,
     };
-    changeNotebook([entry, ...notebook].slice(0, 50));
+    // Never the oldest one thrown away without a word.
+    setFull(notebook.length >= MAX_RUNS);
+    if (notebook.length < MAX_RUNS) changeNotebook([entry, ...notebook]);
     setCompareVisible(false);
   }
 
+  /** Nothing typed is thrown away: the mix that goes can be taken back. */
+  function swapMix(next: Experiment, preset: string) {
+    setSwapped(experiment.parts.length && JSON.stringify(experiment) !== JSON.stringify(next) ? { experiment: cloneExperiment(experiment), selectedPreset } : null);
+    setExperiment(cloneExperiment(next));
+    setSelectedPreset(preset);
+  }
+  function undoSwap() {
+    if (!swapped) return;
+    setExperiment(swapped.experiment);
+    setSelectedPreset(swapped.selectedPreset);
+    setSwapped(null);
+  }
+
   function tryChange(value: Experiment) {
-    setExperiment(cloneExperiment(value));
-    setSelectedPreset("custom");
+    swapMix(value, "custom");
     runExperiment(value);
     document.getElementById("bench-results-heading")?.scrollIntoView({ block: "start" });
   }
@@ -649,15 +677,13 @@ export default function BenchTool() {
   function loadPreset(id: string) {
     const preset = benchPresets.find((item) => item.id === id);
     if (!preset) return;
-    setExperiment(cloneExperiment(preset.experiment));
-    setSelectedPreset(preset.id);
+    swapMix(preset.experiment, preset.id);
     setRunError("");
   }
 
   function loadNotebookEntry(entry: NotebookEntry) {
     const snapshot = cloneExperiment(entry.experiment);
-    setExperiment(snapshot);
-    setSelectedPreset("custom");
+    swapMix(snapshot, "custom");
     setMade({ result: inLanguage(entry.experiment, entry.result, entry.locale, locale), locale });
     setLastRunExperiment(snapshot);
     setRunId((id) => id + 1);
@@ -688,6 +714,7 @@ export default function BenchTool() {
   function clearNotebook() {
     if (!window.confirm(t("bench.clearConfirm"))) return;
     changeNotebook([]);
+    setFull(false);
     setCompareIds([]);
     setCompareVisible(false);
   }
@@ -832,6 +859,7 @@ export default function BenchTool() {
           </div>
         </div>
 
+        {swapped && <p className="small muted" role="status">{t("bench.ui.replaced")} <button className="button button-secondary" type="button" onClick={undoSwap}>{t("share.undo")}</button></p>}
         <div className="bench-builder-grid">
           <section className="bench-subpanel" aria-labelledby="bench-library-heading">
             <div className="bench-subheading bench-library-heading">
@@ -1235,6 +1263,7 @@ export default function BenchTool() {
           />
         </div>
         {runError && <p className="bench-empty" role="alert">{runError}</p>}
+        {full && <p className="bench-empty" role="alert">{t("bench.ui.notebookFull", { count: MAX_RUNS })} <button className="button button-secondary" type="button" onClick={exportNotebook}>{t("bench.exportJson")}</button></p>}
       </section>
 
       <section className="bench-panel" aria-labelledby="bench-results-heading">
