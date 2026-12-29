@@ -599,6 +599,9 @@ export class Sim {
     }
     const faded = 1 - Math.exp(-item.unjudged / 0.1);
     const soon = 1 - Math.exp(-item.unjudged / 0.01);
+    // Every pulse of too many volts does its harm, so what was seen on a pin hardly fades while the pin is low again.
+    const lasts = 1 - Math.exp(-item.unjudged / 1);
+    const onPin = (id: string) => /^pin(Volts|Below)/.test(id);
     item.unjudged = 0;
     const judged = new Set<string>();
     for (const limit of run.limits?.(view, amps) ?? []) {
@@ -607,7 +610,7 @@ export class Sim {
       let now = limit.now;
       if (!limit.breaks) {
         const old = item.slow.get(id) ?? 0;
-        now = old + (limit.now - old) * (/^pin(Volts|Below)$/.test(limit.id) ? soon : faded);
+        now = old + (limit.now - old) * (onPin(limit.id) ? (limit.now > old ? soon : lasts) : faded);
         item.slow.set(id, now);
         judged.add(id);
       }
@@ -617,7 +620,7 @@ export class Sim {
       if (limit.breaks && used > 1.0001) this.destroy(item, limit.id, limit.now, limit.max);
     }
     // What is over for now counts for less and less.
-    for (const [id, old] of item.slow) if (!judged.has(id)) item.slow.set(id, old * (1 - faded));
+    for (const [id, old] of item.slow) if (!judged.has(id)) item.slow.set(id, old * (1 - (onPin(id) ? lasts : faded)));
     if (item.thermal && item.temp > item.thermal.max) this.destroy(item, "heat", item.temp, item.thermal.max);
     if (!item.broken && !waits) run.settle?.(view, amps);
   }

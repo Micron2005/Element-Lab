@@ -26,11 +26,14 @@ export function ideas(robot: Robot, report: Report): Idea[] {
     const weak = key.endsWith("weak") || has("load");
     if (robot.load > 1) add(weak ? 0 : 3, "load", msg("robot.idea.load", { g: amount(tidy(robot.load / 2), "g") }), { ...robot, load: tidy(robot.load / 2) });
     const out = outOfReach(robot);
-    const [far, close] = [Math.max(0, ...out.filter(({ way, most }) => way > most).map(({ way }) => way * 1000)), Math.min(Infinity, ...out.filter(({ way, least }) => way < least).map(({ way }) => way * 1000))];
+    const [far, close] = [Math.max(0, ...out.filter(({ why }) => why === "reach").map(({ way }) => way * 1000)), Math.min(Infinity, ...out.filter(({ why }) => why === "reachNear").map(({ way }) => way * 1000))];
     const whole = joints.reduce((sum, item) => sum + item.long, 0);
     joints.forEach((item, k) => {
       const motor = circuit.parts.find((other) => other.id === item.motor);
       if (!motor) return;
+      // The same way round from another middle, for places its ends keep it from.
+      const turned = out.some(({ why }) => why === "reachTurn") ? [45, -45, 90, -90].map((by) => ({ low: item.low + by, high: item.high + by, rest: item.rest + by })).find(({ low, high, rest }) => low >= -180 && high <= 180 && !outOfReach(joint(k, { low, high, rest })).length) : undefined;
+      if (turned) add(-1, `mount:${item.id}`, msg("robot.idea.mount", { part: part(motor.id), from: amount(item.rest, "°"), to: amount(turned.rest, "°") }), joint(k, turned));
       add(2, `flip:${item.id}`, msg("robot.idea.flipJoint", { part: part(motor.id) }), joint(k, { flip: !item.flip }));
       if (!isServo(motor, circuit)) add(weak ? 0 : 3, `gear:${item.id}`, msg("robot.idea.gearJoint", { part: part(motor.id), n: tidy(item.gear * 3) }), joint(k, { gear: tidy(item.gear * 3) }));
       // A little more than the way there, so that it does not have to stand quite straight.

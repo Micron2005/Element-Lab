@@ -331,3 +331,41 @@ M11 [x] LOW heated latex+sulfur told it was not heated
 M12 [x] LOW salt water text names calcium for copper/iron/zinc gels
 M13 [x] LOW iron + sulfur hot: no warning, "No useful solid" 100 %
 M14 [x] LOW Elements curve "-0.00", axis title over tick labels
+## N = Motors, machines and robots
+N1 [x] HIGH machine/train.ts:106 speed a hair above the top speed (rounding): only "slow" is checked, a source far too weak passes
+N2 [x] MED robot/report.ts: hitting a wall is told as "wheels slip"
+N3 [x] MED robot/report.ts: heavier robot against a wall: headline blames the code, wall not named
+N4 [x] MED robot/report.ts roamed: spinning on the spot passes "drive around", and the app suggests it
+N5 [x] MED robot/report.ts outOfReach ignores the limits of the joints
+N6 [x] LOW machine/better.ts named.has(value): a second changed size with the same number is not told
+N7 [x] LOW motion/better.ts bestAt/squeeze: text names a value that is not the one applied
+N8 [x] LOW motion/bought.ts stepHenry: typed idle speed silently not used
+N9 [x] LOW machine/better.ts fixed ids pair10/pair7/limit15: idea offered only once
+## O = Circuits, code and boards
+O1 [x] HIGH models.ts signals / engine.ts: fast pulses of too much voltage on a chip input are averaged away (555 on 9 V into a 5 V gate passes)
+O2 [x] HIGH catalog.ts bench supply and buck module have no output capacitor: motor drivers "break" from the motor's own current
+O3 [x] HIGH fix.ts divider offered for a pin that drives an LED: passes, but the LED never goes off
+O4 [x] MED check.ts diodeTurned: a stop button across the coil makes a right diode "wrong way round"
+O5 [x] MED check.ts: board without a USB cable, fed at 3V3/5V, is told that two supplies are joined
+O6 [x] MED check.ts noFlybackContact: "a diode across the motor" for a motor that is reversed by relays makes a short
+O7 [x] MED fix.ts: no NPN stage offered for a PMOS that never switches off
+O8 [x] LOW tests.ts neverOff: smoothed PWM gate called wrong
+O9 [x] LOW PNP on the plus side at 9 V and a servo on 9 V get no fix; ESP32 on one lithium cell at VIN no warning; _thread/dht: LED blamed first
+## P = The app as a whole
+P1 [ ] HIGH robot/Panels.tsx codeKey: "Change the circuit" on Robots saves an older copy over the circuit and wipes its drawn board
+P2 [ ] HIGH five Desks: a design changed in another tab while this page was hidden is overwritten without a word
+P3 [ ] HIGH BenchTool/LabTool: with full storage, coming back to the page puts the older stored mix and runs over the ones on screen (also ShootTest cartridge B)
+P4 [ ] MED BenchTool loadPreset, notebook load and "try this change" replace the mix with no undo
+P5 [ ] MED BenchTool: the 51st run silently deletes the oldest
+P6 [ ] MED PlayTool: "Delete" on a saved pack deletes at the first click
+P7 [ ] MED BuildDesk: a Bench mix lands in the wrong tab
+P8 [ ] MED LabTool import cannot be reached by keyboard
+P9 [ ] MED Shift+Tab puts the focused control under the sticky top bar
+P10 [ ] MED motion/doc.ts, machine/doc.ts: damaged numbers in a file are replaced without a word (check circuits, build, robot too)
+P11 [ ] LOW Lab import says "imported" when little or nothing was read; same file twice
+P12 [ ] LOW focus falls to the body after open example, add part, New, delete, last undo, remove ingredient
+P13 [ ] LOW /elements scrolls sideways at 320 px
+P14 [ ] LOW ShootTest: damaged cartridge B text is thrown away
+P15 [ ] LOW targets under 44 px: x in saved lists, compiler licences link, display switches
+P16 [ ] LOW /elements: 7 buttons with a name that lacks their visible text
+P17 [ ] LOW /motors: a scrolling box that takes no keyboard focus

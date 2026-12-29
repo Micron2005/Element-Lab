@@ -1,5 +1,5 @@
-import type { Limit, Running, Thermal, View } from "./engine";
-import { Awake, between, BipolarModel, Coil, halfBridge, hum, Inputs, motor, rate, ServoDrive, signals, sink, source, stampDiode, stampFet, stampGivesWay, supply, volts, type Bipolar, type Fet, type Junction, type MotorSpec, type Side } from "./models";
+import type { Limit, Running, Stamps, Thermal, View } from "./engine";
+import { Awake, between, BipolarModel, Coil, halfBridge, hum, Inputs, motor, rate, Reserve, ServoDrive, signals, sink, source, stampDiode, stampFet, stampGivesWay, supply, volts, type Bipolar, type Fet, type Junction, type MotorSpec, type Side } from "./models";
 import { chipOf } from "../code/boards";
 import { ownDef } from "./own";
 import { amplifier, converter, linear } from "./power";
@@ -154,7 +154,14 @@ const POWER: PartDef[] = [
     } },
   { kind: "bench", group: "power", pins: poles, plus: "plus", minus: "minus", look: "bench", inside: ["Cu"], values: [value("volts", "V", 5, 0, 60, { live: true }), value("most", "A", 0.5, 0.001, 60, { live: true })], options: [],
     run: (part) => ({
-      stamp: (s, view) => source(s, view, 1, 0, part.values.volts, 0.01, part.values.most, 0),
+      ...(() => {
+        // One that can give little has little inside.
+        const inside = new Reserve(() => Math.min(4.7e-4, part.values.most * 1e-3), part.values.volts);
+        return {
+          stamp: (s: Stamps, view: View) => { source(s, view, 1, 0, part.values.volts, 0.01, part.values.most, 0); inside.stamp(s, view, 1, 0); },
+          settle: (view: View) => inside.settle(view, 1, 0),
+        };
+      })(),
       heat: () => 0,
       read: (view, i) => ({ volts: view.v(0) - view.v(1), amps: -i[0], limiting: -i[0] > part.values.most * 0.999 ? 1 : 0 }),
     }) },
@@ -885,7 +892,7 @@ function board(kind: string): PartDef {
           ...used(view, i),
           amps(pins.reduce((sum, [, k]) => sum + Math.abs(i[k]), 0), spec.all, "pins"), ...(usb() || by !== "three" ? [amps(i[three], spec.out33, "three", three)] : []), ...(fiveOut() ? [amps(i[five], 0.5, "five", five)] : []),
         ],
-        read: (view) => ({ on: (coded ? view.v(rail) - view.v(gnd) > 2.6 : usb() || by) ? 1 : 0 }),
+        read: (view) => ({ on: (coded ? view.v(rail) - view.v(gnd) > 2.6 : usb() || by) ? 1 : 0, ...(kind === "esp32" ? { vin: view.v(feed) - view.v(gnd) } : {}) }),
       };
     },
   };

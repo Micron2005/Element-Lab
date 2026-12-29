@@ -73,7 +73,7 @@ export const makeElementEn = {
   "make.others.guess": "Estimate",
   "make.others.kind": "How the app knows",
   "make.show": "Show this collision below",
-  "make.show.one": "Show {beam} on {target} below",
+  "make.show.one": "{beam} + {target}: show below",
   "make.note": "Estimates come from a simple model set on about 50 real experiments. They are for learning: a new element needs a particle accelerator.",
 } as const;
 
@@ -152,6 +152,6 @@ export const makeElementEs: Record<keyof typeof makeElementEn, string> = {
   "make.others.guess": "Estimación",
   "make.others.kind": "Cómo lo sabe la app",
   "make.show": "Ver esta colisión abajo",
-  "make.show.one": "Ver {beam} contra {target} abajo",
+  "make.show.one": "{beam} + {target}: ver abajo",
   "make.note": "Las estimaciones vienen de un modelo simple ajustado a unos 50 experimentos reales. Son para aprender: un elemento nuevo necesita un acelerador de partículas.",
 };

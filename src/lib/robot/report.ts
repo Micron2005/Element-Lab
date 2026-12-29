@@ -9,9 +9,10 @@ import { acts } from "../circuit/tests";
 import type { Trial } from "../circuit/trial";
 import { wayToWork } from "../circuit/whatIf";
 import { amount, msg, type Amount, type Circuit, type CircuitPart, type Msg } from "../circuit/types";
+import { isServo } from "./parts";
 import type { Did, Trip } from "./sim";
 import { DEG, footOf, nearLine, onLine, touches, wallsOf } from "./world";
-import type { Finding, Ran, Report, Robot, Where } from "./types";
+import type { Finding, Joint, Ran, Report, Robot, Where } from "./types";
 
 /** What a motor can turn with at most, at the voltage it is made for, in N·m. */
 export function strongest(part: CircuitPart, circuit: Circuit): number {
@@ -57,14 +58,58 @@ function codeKeeps(circuit: Circuit, trip: Trip, id: string) {
 
 const need = (level: Finding["level"], id: string, text: Msg, more: Partial<Finding> = {}): Finding => ({ id, level, text, ...more });
 
-/** Places that an arm cannot get to whatever its motors do: further away than all its pieces in line, or nearer than its longest one lets it fold. In metres. */
-export function outOfReach({ kind, joints, job }: Robot): { spot: number; way: number; least: number; most: number }[] {
-  if (kind !== "arm" || job.kind !== "spots" || !joints.length) return [];
-  const longs = joints.map((joint) => joint.long / 1000);
-  const most = longs.reduce((sum, long) => sum + long, 0);
-  const least = Math.max(0, 2 * Math.max(...longs) - most);
-  return job.spots.flatMap(([x, y], spot) => { const way = Math.hypot(x, y); return way > most + job.near / 1000 || way < least - job.near / 1000 ? [{ spot, way, least, most }] : []; });
+/** The nearest the end of an arm gets to a place when every joint may stand anywhere between its two ends, in metres. Each joint in turn takes its best angle, from many starts, as one start can get stuck. */
+export function nearestOf(joints: Joint[], [x, y]: [number, number]): number {
+  const n = joints.length;
+  const ends = joints.map(({ low, high }) => [low * DEG, high * DEG]);
+  const starts = Math.min(243, 3 ** n);
+  let best = Infinity;
+  for (let start = 0; start < starts; start += 1) {
+    const at = ends.map(([low, high], k) => low + ((high - low) * (1 + 2 * (Math.floor(start / 3 ** (k % 5)) % 3))) / 6);
+    let off = Infinity;
+    for (let round = 0; round < 60; round += 1) {
+      for (let k = n - 1; k >= 0; k -= 1) {
+        let [a, px, py, bx, by] = [0, 0, 0, 0, 0];
+        joints.forEach(({ long }, j) => { a += at[j]; if (j === k) [bx, by] = [px, py]; px += (long / 1000) * Math.cos(a); py += (long / 1000) * Math.sin(a); });
+        const turn = Math.atan2(y - by, x - bx) - Math.atan2(py - by, px - bx);
+        // The best angle, or else the end of its way that is less far from it.
+        const [low, high] = ends[k];
+        const wish = at[k] + turn;
+        const round2 = wish - 2 * Math.PI * Math.floor((wish - low) / (2 * Math.PI));
+        at[k] = round2 <= high ? round2 : round2 - high < low + 2 * Math.PI - round2 ? high : low;
+      }
+      let [a, px, py] = [0, 0, 0];
+      joints.forEach(({ long }, j) => { a += at[j]; px += (long / 1000) * Math.cos(a); py += (long / 1000) * Math.sin(a); });
+      const now = Math.hypot(px - x, py - y);
+      const still = off - now < 1e-6;
+      off = Math.min(off, now);
+      if (still) break;
+    }
+    best = Math.min(best, off);
+    if (best < 1e-4) break;
+  }
+  return best;
 }
+/** Places that an arm cannot get to whatever its motors do: too far, too near, or where its joints do not turn to. In metres. */
+export function outOfReach({ kind, joints: all, job, circuit }: Robot): { spot: number; way: number; least: number; most: number; off: number; why: "reach" | "reachNear" | "reachTurn" }[] {
+  if (kind !== "arm" || job.kind !== "spots" || !all.length) return [];
+  // A servo only turns so far to each side of its middle, whatever the piece on it could do.
+  const joints = all.map((joint) => {
+    const motor = circuit?.parts.find((part) => part.id === joint.motor);
+    if (!motor || !circuit || !isServo(motor, circuit)) return joint;
+    const half = (circuit.own.find((item) => OWN + item.id === motor.kind)?.numbers.far || 180) / 2 / Math.max(1e-6, joint.gear);
+    return { ...joint, low: Math.max(joint.low, joint.rest - half), high: Math.min(joint.high, joint.rest + half) };
+  });
+  const near = job.near / 1000 + 5e-4;
+  const missed = job.spots.flatMap((at, spot) => { const off = nearestOf(joints, at); return off > near ? [{ spot, off, way: Math.hypot(...at) }] : []; });
+  if (!missed.length) return [];
+  // How far away it gets does not depend on the first joint. The furthest is the nearest it comes to something very far off.
+  const round = joints.map((joint, k) => (k ? joint : { ...joint, low: -180, high: 180 }));
+  const [least, most] = [nearestOf(round, [0, 0]), 100 - nearestOf(round, [100, 0])];
+  return missed.map((item) => ({ ...item, least, most, why: item.way > most + near ? "reach" : item.way < least - near ? "reachNear" : "reachTurn" }));
+}
+/** How wide the room is that it drove through, corner to corner. One that turns on the spot goes a long way and gets nowhere. */
+const roomOf = ({ frames }: Trip): number => { const [xs, ys] = [0, 1].map((k) => frames.map(({ at }) => at[k])); return Math.hypot(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)); };
 export function reportOf(robot: Robot, trip: Trip): Report {
   const { job, circuit } = robot;
   const arm = robot.kind === "arm";
@@ -74,7 +119,7 @@ export function reportOf(robot: Robot, trip: Trip): Report {
   const { did } = trip;
   const done = job.kind === "spots" ? trip.reached.length >= job.spots.length : job.kind === "line" ? trip.reached.length > 0 : false;
   const bumps = robot.eyes.some((eye) => eye.sees === "bump");
-  const roamed = job.kind === "roam" && !trip.cut && !trip.tipped && (bumps || !trip.hits.length) && trip.went > Math.max(0.5, (3 * robot.body.long) / 1000) && trip.late > 0.1;
+  const roamed = job.kind === "roam" && !trip.cut && !trip.tipped && (bumps || !trip.hits.length) && trip.went > Math.max(0.5, (3 * robot.body.long) / 1000) && roomOf(trip) > Math.max(0.25, (1.5 * robot.body.long) / 1000) && trip.late > 0.1;
   const good = (done || roamed) && trip.tipped === null && !trip.breaks.length;
 
   // ---- What went wrong, the worst first ----
@@ -127,7 +172,12 @@ export function reportOf(robot: Robot, trip: Trip): Report {
       if (told(driven.filter((item) => side(item) > 0)) * told(driven.filter((item) => side(item) < 0)) > 0) blame("body", "spins"); else blame("told", "spinsTold");
     } else if (left < -3 && right < -3) { findings.push(need("fail", "back", msg("robot.find.back"))); if (told(driven) < 0) blame("told", "backTold"); else blame("body", "back"); }
   }
-  const [slid, rolled] = [did.reduce((all, item) => all + item.slid, 0), did.reduce((all, item) => all + item.rolled, 0)];
+  // Once it leans against something its wheels slip or stand still. That is not their fault.
+  // Past the place by a hand's width, and only then into the wall: the miss is what went wrong first.
+  const past = job.kind === "spots" && trip.nearest < 0.1 && trip.hits.length > 0 && trip.nearestAt < trip.hits[0].t;
+  const wall = !arm && !past && !good && trip.hits.length > 0 && trip.against > 0.2 * (trip.t - trip.hits[0].t) && !(trip.lost !== null && trip.lost < trip.hits[0].t);
+  if (wall && !(bumps && job.kind === "roam")) blame("code", "hit", { t: at(trip.hits[0].t) });
+  const [slid, rolled] = trip.free ? [trip.free.slid, trip.free.rolled] : [did.reduce((all, item) => all + item.slid, 0), did.reduce((all, item) => all + item.rolled, 0)];
   if (!arm && rolled > 0.05) {
     const share = slid / rolled;
     if (share > 0.15) findings.push(need(share > 0.4 && !good ? "fail" : "warn", "slips", msg("robot.find.slips", { share: amount(100 * Math.min(1, share), "%") })));
@@ -151,9 +201,9 @@ export function reportOf(robot: Robot, trip: Trip): Report {
     if (job.kind === "line" && trip.lost !== null) { findings.push(need("fail", "lost", msg("robot.find.lost", { t: at(trip.lost), way: amount(Math.abs(trip.along), "m") }))); blame("code", "lost", { t: at(trip.lost) }); }
     if (job.kind === "roam" && trip.hits.length && !bumps) blame("code", "hit", { t: at(trip.hits[0].t) });
     if (trip.went < 0.02 && !arm) blame("code", "still");
-    for (const { spot, way, least, most } of outOfReach(robot).slice(0, 3)) {
-      findings.push(need("fail", `reach:${spot}`, msg("robot.find.reach", { n: spot + 1, way: amount(way * 1000, "mm"), least: amount(least * 1000, "mm"), most: amount(most * 1000, "mm") })));
-      if (spot === trip.reached.length) blame("body", way > most ? "reach" : "reachNear", { n: spot + 1 });
+    for (const { spot, way, least, most, off, why } of outOfReach(robot).slice(0, 3)) {
+      findings.push(need("fail", `reach:${spot}`, why === "reachTurn" ? msg("robot.find.reachTurn", { n: spot + 1, off: amount(off * 1000, "mm") }) : msg("robot.find.reach", { n: spot + 1, way: amount(way * 1000, "mm"), least: amount(least * 1000, "mm"), most: amount(most * 1000, "mm") })));
+      if (spot === trip.reached.length) blame("body", why, { n: spot + 1 });
     }
     if (job.kind === "spots") blame("code", trip.reached.length ? "some" : "near", { n: trip.reached.length, all: job.spots.length, off: trip.nearest < 0.1 ? amount(trip.nearest * 1000, "mm") : amount(trip.nearest, "m") });
     if (job.kind === "line") blame("code", "slow", { way: amount(Math.abs(trip.along), "m"), all: amount(trip.whole, "m") });
@@ -198,7 +248,7 @@ export function progress(robot: Robot, trip: Trip): number {
   const { job, world } = robot;
   if (trip.tipped !== null || trip.breaks.length) return 0;
   if (job.kind === "line") return Math.min(1, Math.abs(trip.along) / Math.max(0.01, trip.whole));
-  if (job.kind === "roam") return Math.min(1, trip.went / 3) * (trip.hits.length ? 0.5 / trip.hits.length : 1);
+  if (job.kind === "roam") return Math.min(1, Math.min(trip.went, 3 * roomOf(trip)) / 3) * (trip.hits.length ? 0.5 / trip.hits.length : 1);
   const [px, py] = job.spots[trip.reached.length - 1] ?? (robot.kind === "arm" ? [0, 0] : [world.start.x, world.start.y]);
   const goal = job.spots[trip.reached.length];
   const far = goal ? Math.max(0.01, Math.hypot(goal[0] - px, goal[1] - py)) : 1;

@@ -183,7 +183,10 @@ export function boughtTurner({ item, family, n: given, supply, limit }: BoughtDe
     const watts = 2 * n.amps ** 2 * n.ohms;
     const guess = stepSheet({ frame: 42, long: 40, steps: 200, ohms: n.ohms, amps, volts: supply, cooling: "open" });
     const sheet: StepSheet = { ...guess, holdNm: n.holdNm * Math.min(1.15, amps / n.amps), henry: stepHenry(n), steps: 360 / n.stepDeg / n.gear, gear: n.gear, coil: { heat: kg * 0.12 * 385, loses: (WARM * watts) / 15 }, body: { heat: kg * 0.8 * 460, loses: (WARM * watts) / 65 }, inertia: stepInner(n) * n.gear ** 2, off: 0.2 };
-    return stepTurner(sheet, n.mH > 0 || n.idleRpm > 0 ? notes : [...notes, m("note.guessCoil")], weight, supply < amps * n.ohms ? "motion.cannot.stepVolts" : null);
+    // The speed it idles at only tells the coil. Where that is known, or no coil fits, the speed typed is not what comes out.
+    const { top } = stepTurner({ ...sheet, amps: n.amps, volts: n.volts, holdNm: n.holdNm }, []);
+    const missed = n.idleRpm > 0 && Math.abs(top / n.idleRpm - 1) > 0.1;
+    return stepTurner(sheet, n.mH > 0 || n.idleRpm > 0 ? (missed ? [...notes, m(n.mH > 0 ? "note.idleKnown" : "note.idleOff", { n: a(n.idleRpm, "rpm"), top: a(Number(top.toPrecision(3)), "rpm") })] : notes) : [...notes, m("note.guessCoil")], weight, supply < amps * n.ohms ? "motion.cannot.stepVolts" : null);
   }
   return null;
 }

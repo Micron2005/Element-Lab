@@ -45,13 +45,17 @@ export interface Trip {
   /** Metres it went in the last third of the time. */
   late: number;
   hits: { t: number; x: number; y: number }[];
+  /** Seconds it leaned against something, and how far its wheels had rolled and slid before it first did. */
+  against: number;
+  free: { slid: number; rolled: number } | null;
   tipped: number | null;
   /** Along the line: metres gained, and when it lost it. */
   along: number;
   whole: number;
   lost: number | null;
-  /** The nearest it came to the next spot, in metres. */
+  /** The nearest it came to the next spot, in metres, and when. */
   nearest: number;
+  nearestAt: number;
   did: Did[];
   joints: { id: string; needs: number; ended: boolean }[];
   watts: number;
@@ -85,7 +89,7 @@ export function trip(robot: Robot, { end = Infinity, onFrames }: { end?: number;
   const supplies = circuit.parts.filter((part: CircuitPart) => ["aa", "coin", "nine", "lithium", "usb", "bench"].includes(part.kind)).map((part) => part.id);
   const whole = lineLong(world.line);
   const loop = isLoop(world.line);
-  const out: Trip = { frames: [], said: [], reached: [], t: 0, cut: false, fault: "", unsettled: false, went: 0, late: 0, hits: [], tipped: null, along: 0, whole, lost: null, nearest: Infinity, did, joints: [], watts: 0, joules: 0, breaks: sim.breaks, boards, circuit };
+  const out: Trip = { frames: [], said: [], reached: [], t: 0, cut: false, fault: "", unsettled: false, went: 0, late: 0, hits: [], against: 0, free: null, tipped: null, along: 0, whole, lost: null, nearest: Infinity, nearestAt: 0, did, joints: [], watts: 0, joules: 0, breaks: sim.breaks, boards, circuit };
 
   const seen = new Map<Eye, number>();
   const turnsOf = () => (drive ? drive.live : (body as Arm).live);
@@ -176,11 +180,16 @@ export function trip(robot: Robot, { end = Infinity, onFrames }: { end?: number;
       out.went += way;
       if (t > (job.seconds * 2) / 3) out.late += way;
       if (drive?.tipped) { out.tipped = t; film(); break; }
-      if (drive?.hits.length) { if (t - touched > 0.5) out.hits.push({ t, x: drive.hits[0].x, y: drive.hits[0].y }); touched = t; }
+      if (drive?.hits.length) {
+        out.free ??= { slid: drive.live.reduce((all, item) => all + item.slid, 0), rolled: drive.live.reduce((all, item) => all + item.rolled, 0) };
+        out.against += h;
+        if (t - touched > 0.5) out.hits.push({ t, x: drive.hits[0].x, y: drive.hits[0].y });
+        touched = t;
+      }
       if (job.kind === "spots") {
         const goal = job.spots[out.reached.length];
         const off = goal ? Math.hypot(goal[0] - x, goal[1] - y) : 0;
-        if (goal) out.nearest = Math.min(out.nearest, off);
+        if (goal && off < out.nearest) [out.nearest, out.nearestAt] = [off, t];
         // An arm has to stay there for a moment. A robot on wheels only has to get there.
         stayed = goal && off <= job.near / 1000 ? stayed + h : 0;
         if (stayed > (arm ? 0.1 : 0)) { out.reached.push(t); out.nearest = Infinity; stayed = 0; }

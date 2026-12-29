@@ -258,6 +258,8 @@ export const robotEn = {
   "robot.fail.stops": "It moved too little to count.",
   "robot.fail.reach": "Place {n} is further away than the arm is long.",
   "robot.fail.reachNear": "Place {n} is so near that the arm cannot fold up enough to get there.",
+  "robot.fail.reachTurn": "Place {n} is where the joints of the arm do not turn to.",
+  "robot.find.reachTurn": "Place {n}: between the ends of its joints, the nearest the arm can get is {off}, whatever the code does.",
   "robot.find.reach": "Place {n} is {way} from the first joint. With these pieces the arm gets from {least} to {most} away, whatever the code does.",
 
   "robot.find.fault": "{part} stopped at line {line}: {words}",
@@ -293,6 +295,7 @@ export const robotEn = {
   "robot.idea.gearTimes": "Gear every wheel {n} times lower",
   "robot.idea.time": "Give it {t}",
   "robot.idea.load": "Carry only {g}",
+  "robot.idea.mount": "Mount the piece on {part} so that its middle is at {to} instead of {from}",
   "robot.idea.flipJoint": "Join {part} the other way round",
   "robot.idea.gearJoint": "Put a gear on {part}: {n} turns of the motor for one of the joint",
   "robot.idea.short": "Make the piece on {part} shorter: {mm}",
@@ -574,6 +577,8 @@ export const robotEs: Record<keyof typeof robotEn, string> = {
   "robot.fail.stops": "Se movió demasiado poco para que cuente.",
   "robot.fail.reach": "El lugar {n} está más lejos de lo que mide el brazo.",
   "robot.fail.reachNear": "El lugar {n} está tan cerca que el brazo no se puede plegar lo bastante para llegar.",
+  "robot.fail.reachTurn": "El lugar {n} está donde las articulaciones del brazo no llegan a girar.",
+  "robot.find.reachTurn": "Lugar {n}: entre los topes de sus articulaciones, lo más cerca que llega el brazo es {off}, haga lo que haga el código.",
   "robot.find.reach": "El lugar {n} está a {way} de la primera articulación. Con estas piezas el brazo llega de {least} a {most}, haga lo que haga el código.",
 
   "robot.find.fault": "{part} se paró en la línea {line}: {words}",
@@ -609,6 +614,7 @@ export const robotEs: Record<keyof typeof robotEn, string> = {
   "robot.idea.gearTimes": "Poner en cada rueda un engranaje {n} veces más corto",
   "robot.idea.time": "Darle {t}",
   "robot.idea.load": "Llevar solo {g}",
+  "robot.idea.mount": "Montar la pieza de {part} con su punto medio a {to} en vez de {from}",
   "robot.idea.flipJoint": "Unir {part} al revés",
   "robot.idea.gearJoint": "Poner un engranaje en {part}: {n} vueltas del motor por una de la articulación",
   "robot.idea.short": "Acortar la pieza de {part}: {mm}",

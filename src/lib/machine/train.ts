@@ -100,7 +100,9 @@ export function through(machine: Machine, end = workEnd(machine.work)): Shaft[] 
 function sourceChecks(source: Source, need: Shaft, minutes: number): Found[] {
   const points = giveOf(source);
   const top = points[points.length - 1]?.[0] ?? 0;
-  const [speed, wanted] = [speedOf(need), amount(need)];
+  const [asked, wanted] = [speedOf(need), amount(need)];
+  // 0.1 × 3 is a hair more than 0.3 in a computer. That is not too fast.
+  const speed = asked > top && asked <= top * (1 + 1e-9) ? top : asked;
   const u = need.turns ? "N·m" : "N";
   const says = (value: number) => (need.turns ? n(value, "rpm") : n(value * 1000, "mm/s"));
   if (speed > top) return [{ id: "slow", at: -1, used: speed / Math.max(1e-9, top), text: { key: "machine.source.slow", vars: { need: says(speed), top: says(top) } } }];

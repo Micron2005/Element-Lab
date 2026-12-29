@@ -1,4 +1,4 @@
-import { cleanMachine } from "./doc";
+import { cleanMachine, newId } from "./doc";
 import { flowTrouble, flowIdeas } from "./flow";
 import { choiceOf, labelOf } from "./labels";
 import { ENDS, holdsStill } from "./links";
@@ -128,7 +128,7 @@ function wholeIdeas(machine: Machine, test: MachineTest): Idea[] {
       const here = through(machine)[spot];
       for (const by of [1.5, 2]) if (here.turns && here.torque) {
         const slips = round(here.torque * by);
-        add(`limiter${by}`, "limiter", { slips: { n: slips, u: "N·m" }, name: nameOf(machine, spot) }, { links: [...links.slice(0, spot), { id: `limit${by * 10}`, kind: "limiter", slips }, ...links.slice(spot)] });
+        add(`limiter${by}`, "limiter", { slips: { n: slips, u: "N·m" }, name: nameOf(machine, spot) }, { links: [...links.slice(0, spot), { id: newId(), kind: "limiter", slips }, ...links.slice(spot)] });
       }
     }
     return list;
@@ -155,7 +155,7 @@ function wholeIdeas(machine: Machine, test: MachineTest): Idea[] {
         const z2 = Math.min(90, Math.round(z1 * ratio));
         const force = (need.torque * 2000) / z2;
         const size = MODULES.find((m) => force / m / (8 * m * 0.3 * 190) < 0.5) ?? 5;
-        add(`pair${by}`, "pair", { z1, z2 }, { links: [{ id: `pair${by * 10}`, kind: "gears", z1, z2, module: size, width: round(8 * size), of: "steel" }, ...links] });
+        add(`pair${by}`, "pair", { z1, z2 }, { links: [{ id: newId(), kind: "gears", z1, z2, module: size, width: round(8 * size), of: "steel" }, ...links] });
       }
     }
   }
@@ -187,16 +187,21 @@ function moved(from: Machine, { text, machine, link }: Idea): Msg[] | undefined 
   if (centre === undefined || centre === centreOf(from, link) || text.key === "machine.change.apart") return undefined;
   return [{ key: "machine.change.apart", vars: { name: nameOf(machine, machine.links.findIndex((item) => item.id === link)), to: mm(centre) } }];
 }
+/** Sizes that only follow another one. */
+const SIDE = new Set(["flow", "rod", "width", "bearing"]);
 /** Sizes that change along with the one the words name, such as the second wheel or the rod of a crank. */
 function along(from: Machine, to: Machine, texts: Msg[]): Msg[] {
-  const named = new Set(texts.flatMap(({ vars }) => Object.values(vars ?? {}).map((value) => (typeof value === "object" && "n" in value ? value.n : typeof value === "object" ? value.key.split(".").at(-1) : value))));
+  // Every value told accounts for one changed size: a flow of 25 is not told by a bore of 25.
+  const named = new Map<unknown, number>();
+  for (const value of texts.flatMap(({ vars }) => Object.values(vars ?? {}).map((value) => (typeof value === "object" && "n" in value ? value.n : typeof value === "object" ? value.key.split(".").at(-1) : value)))) named.set(value, (named.get(value) ?? 0) + 1);
+  const isTold = (value: unknown) => { const left = named.get(value) ?? 0; if (left) named.set(value, left - 1); return left > 0; };
   const out: Msg[] = [];
   const word = (label: (value: string) => string, value: unknown): Msg | string | number => (typeof value === "boolean" ? { key: value ? "ui.yes" : "ui.no" } : typeof value === "string" ? (value in BEARING && value !== "none" && value !== "plain" ? value : { key: label(value) }) : (value as number));
   const compare = (was: object, now: object, label: (key: string) => string, choice: (key: string, value: string) => string, name?: Msg) => {
-    for (const [key, value] of Object.entries(now)) {
+    for (const [key, value] of Object.entries(now).sort(([a], [b]) => Number(SIDE.has(a)) - Number(SIDE.has(b)))) {
       const before = (was as Record<string, unknown>)[key];
       if (key === "id" || key === "kind" || key === "centre" || value === before || (typeof value === "object") || before === undefined) continue;
-      if (named.has(value) || (typeof value === "number" && named.has(value * 1000)) || typeof value === "boolean") continue;
+      if (typeof value === "boolean" || isTold(value) || (typeof value === "number" && isTold(value * 1000))) continue;
       out.push({ key: name ? "machine.change.alsoOf" : "machine.change.also", vars: { ...(name ? { name } : {}), what: { key: label(key) }, from: word((one) => choice(key, one), before), to: word((one) => choice(key, one), value) } });
     }
   };

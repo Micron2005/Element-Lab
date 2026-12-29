@@ -1,6 +1,6 @@
 import { chipOf } from "../code/boards";
 import { partDef } from "./catalog";
-import { partnerOf, polesOf } from "./check";
+import { bothWays as turnsRound, partnerOf, polesOf } from "./check";
 import { fits } from "./clean";
 import { makePart, newId } from "./doc";
 import { graphOf, runsCode, type Graph, supplies } from "./graph";
@@ -214,6 +214,14 @@ function drafts(circuit: Circuit, finding: Finding): Draft[] {
           const move = (at: string) => (at === ref ? `${npn.id}.c` : at);
           say("npnBetween", { pin, part: { part: gate.part.id } }, join(join(join({ ...next, wires: next.wires.map((wire) => ({ ...wire, a: move(wire.a), b: move(wire.b) })) }, ref, `${base.id}.1`), `${base.id}.2`, `${npn.id}.b`), `${npn.id}.e`, `${part.id}.${def.minus}`));
         }
+        // A load that hangs between a higher plus and the pin itself: the transistor takes the place of the pin.
+        if (!high.has(net) && past(net, "").every(({ far }) => far === undefined || !high.has(far) || graph.nets[net].some((node) => node.def.output)) && [net, ...past(net, "").map((item) => item.far)].some((spot) => spot !== undefined && graph.nets[spot].some((node) => node.def.output))) {
+          const [more, npn] = add(circuit, "npn", part.id);
+          const [next, base] = add(more, "resistor", part.id, { values: { ohms: 1000 } });
+          const load = [net, ...past(net, "").map((item) => item.far)].flatMap((spot) => (spot === undefined ? [] : graph.nets[spot])).find((node) => node.def.output)!;
+          const move = (at: string) => (at === ref ? `${npn.id}.c` : at);
+          say("npnBetween", { pin, part: { part: load.part.id } }, join(join(join({ ...next, wires: next.wires.map((wire) => ({ ...wire, a: move(wire.a), b: move(wire.b) })) }, ref, `${base.id}.1`), `${base.id}.2`, `${npn.id}.b`), `${npn.id}.e`, `${part.id}.${def.minus}`));
+        }
         // The resistor that pulls it up goes to the wrong plus.
         for (const { node, far } of past(net, "")) if (far !== undefined && high.has(far) && far !== graph.netOf(part.id, chipOf(part.kind).rail)) {
           const end = `${node.part.id}.${node.pin.id === "1" ? "2" : "1"}`;
@@ -225,17 +233,43 @@ function drafts(circuit: Circuit, finding: Finding): Draft[] {
         }
       }
     }
+    // A P-channel or PNP on the plus side that the pin of a board cannot shut: an NPN stage pulls its gate down, and a resistor pulls it up to where its S is.
+    if (what === "neverOff" && (def.kind === "pmos" || def.kind === "pnp")) {
+      const [gate, home] = def.kind === "pmos" ? ["g", "s"] : ["b", "e"];
+      const [at, plus] = [graph.netOf(part.id, gate), graph.netOf(part.id, home)];
+      const near = at === undefined ? [] : [at, ...graph.nets[at].filter((node) => node.def.kind === "resistor").map((node) => graph.netOf(node.part.id, node.pin.id === "1" ? "2" : "1"))];
+      const from = near.flatMap((net) => (net === undefined ? [] : graph.nets[net])).find((node) => node.def.group === "board" && node.pin.role === "both");
+      if (from && plus !== undefined) {
+        const [more, npn] = add(circuit, "npn", part.id);
+        const [next, base] = add(more, "resistor", part.id, { values: { ohms: 1000 } });
+        const [all, up] = add(next, "resistor", part.id, { values: { ohms: 10000 } });
+        const move = (ref: string) => (ref === from.ref ? `${npn.id}.c` : ref);
+        const held = near[0] !== undefined && graph.nets[near[0]].some((node) => node.def.kind === "resistor" && graph.netOf(node.part.id, node.pin.id === "1" ? "2" : "1") === plus);
+        const wired = join(join(join({ ...all, wires: all.wires.map((wire) => ({ ...wire, a: move(wire.a), b: move(wire.b) })) }, from.ref, `${base.id}.1`), `${base.id}.2`, `${npn.id}.b`), `${npn.id}.e`, `${from.part.id}.${from.def.minus}`);
+        const drop = (id: string) => ({ ...wired, parts: wired.parts.filter((item) => item.id !== id) });
+        say(held ? "npnBetween" : "npnBetweenUp", { pin: { part: from.part.id, pin: from.pin.id }, part: { part: part.id } }, held ? drop(up.id) : join(join(wired, `${up.id}.1`, `${part.id}.${gate}`), `${up.id}.2`, `${part.id}.${home}`));
+      }
+    }
+    // More volts than it can take, sent back by its own motor: a big capacitor takes that up.
+    if (reason === "volts" && overloaded && def.group === "drive") {
+      const plus = def.pins(part).find((pin) => pin.role === "plus" && graph.netOf(part.id, pin.id) !== undefined);
+      const minus = def.pins(part).find((pin) => pin.role === "minus" && graph.netOf(part.id, pin.id) !== undefined);
+      if (plus && minus) for (const farads of [1e-4, 4.7e-4, 1e-3]) {
+        const [next, cap] = add(circuit, "cap", part.id, { values: { farads, rated: 50 }, options: { type: "can" } });
+        say("addBulk", { ...me, now: amount(farads, "F") }, join(join(next, `${cap.id}.1`, `${part.id}.${plus.id}`), `${cap.id}.2`, `${part.id}.${minus.id}`));
+      }
+    }
     // A chip on more volts than it can take gets its own 5 V.
     const fed = def.pins(part).find((pin) => pin.role === "plus")?.id;
-    if (reason === "volts" && overloaded && (def.group === "chip" || def.group === "sense") && fed && graph.netOf(part.id, fed) !== undefined && minusRef) {
+    if (reason === "volts" && overloaded && (def.group === "chip" || def.group === "sense" || def.kind === "servo") && fed && graph.netOf(part.id, fed) !== undefined && minusRef) {
       const [next, reg] = add(circuit, "reg5", part.id);
       const move = (at: string) => (at === `${part.id}.${fed}` ? `${reg.id}.in` : at);
       say("ownFive", me, join(join({ ...next, wires: next.wires.map((wire) => ({ ...wire, a: move(wire.a), b: move(wire.b) })) }, `${reg.id}.out`, `${part.id}.${fed}`), `${reg.id}.gnd`, minusRef));
     }
     if (def.kind === "resistor" && overloaded) for (const watts of ["0.5", "1", "5"]) if (Number(watts) > Number(part.options.watts)) say("watts", { ...me, now: amount(Number(watts), "W") }, setPart(circuit, part.id, {}, { watts }));
     // Between two pairs of transistors the current goes both ways, and a diode across the coil would be a short in one of them.
-    const bothWays = (def.coil ?? []).length === 1 && def.coil![0].every((pin) => { const net = graph.netOf(part.id, pin); return net !== undefined && graph.nets[net].filter((node) => node.def.group === "switch" && node.pin.role === "end" && node.part.id !== part.id).length > 1; });
-    if (what === "noFlyback" && bothWays && plusRef && minusRef) {
+    const bothWays = (def.coil ?? []).length === 1 && turnsRound(graph, part, def.coil![0]) || (def.coil ?? []).length === 1 && def.coil![0].every((pin) => { const net = graph.netOf(part.id, pin); return net !== undefined && graph.nets[net].filter((node) => node.def.group === "switch" && node.pin.role === "end" && node.part.id !== part.id).length > 1; });
+    if ((what === "noFlyback" || what === "noFlybackContact") && bothWays && plusRef && minusRef) {
       let next = circuit;
       for (const pin of def.coil![0]) for (const [a, k] of [[`${part.id}.${pin}`, plusRef], [minusRef, `${part.id}.${pin}`]]) {
         const [more, diode] = add(next, "schottky", part.id);
@@ -248,7 +282,7 @@ function drafts(circuit: Circuit, finding: Finding): Draft[] {
         say("addDiode", me, join(join(next, `${diode.id}.k`, `${part.id}.${k}`), `${diode.id}.a`, `${part.id}.${other}`));
       }
     }
-    if (what === "noFlybackContact") {
+    if (what === "noFlybackContact" && !bothWays) {
       const [next, diode] = add(circuit, "schottky", part.id);
       for (const [a, b] of def.coil ?? []) say("addDiode", me, join(join(next, `${diode.id}.k`, `${part.id}.${a}`), `${diode.id}.a`, `${part.id}.${b}`));
     }

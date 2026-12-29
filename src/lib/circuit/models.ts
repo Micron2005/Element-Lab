@@ -71,6 +71,27 @@ export function source(s: Stamps, view: View, minus: number, plus: number, volts
   s.i(from, plus, held + (free - held) * soft + g * v);
 }
 
+/** The capacitors at the way out of a supply. They take up what a motor sends back for a moment. */
+export class Reserve {
+  private volts: number;
+  private earlier: number;
+  constructor(private readonly farads: () => number, at: number, private readonly ohms = 0.05) { this.volts = this.earlier = at; }
+  stamp(s: Stamps, view: View, minus: number, plus: number) {
+    const [now, last, first] = rate(view);
+    const c = this.farads() / view.dt;
+    const share = 1 + this.ohms * c * now;
+    s.g(plus, minus, (c * now) / share);
+    s.i(minus, plus, (c * (last * this.volts - first * this.earlier)) / share);
+  }
+  settle(view: View, minus: number, plus: number) {
+    const [now, last, first] = rate(view);
+    const c = this.farads() / view.dt;
+    const next = ((view.v(plus) - view.v(minus)) / this.ohms + c * (last * this.volts - first * this.earlier)) / (1 / this.ohms + c * now);
+    this.earlier = this.volts;
+    this.volts = next;
+  }
+}
+
 /**
  * How fast something changes, from its value now and the two before it: (now × first − last × second + earlier × third) / dt.
  * Looking back twice keeps a swing between a coil and a capacitor from dying too soon.

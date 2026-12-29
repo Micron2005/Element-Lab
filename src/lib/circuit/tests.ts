@@ -1,7 +1,7 @@
 import { partDef, FETS } from "./catalog";
 import { checkWiring } from "./check";
-import { chipOf } from "../code/boards";
-import { programOf } from "../code/brains";
+import { chipOf, pinId } from "../code/boards";
+import { pinsOf, programOf } from "../code/brains";
 import { boards, codeDid, codeTrouble, usesOf, whyCode, type Board } from "./code";
 import { graphOf, inputsOf, reach, runsCode, supplies, type Graph } from "./graph";
 import { brokeText, limitAmount } from "./limits";
@@ -208,7 +208,8 @@ function weak(circuit: Circuit, graph: Graph, runs: Trial[]): Finding[] {
     const steered = spec && graph.nets[graph.netOf(part.id, "g") ?? -1] !== undefined && [...reach(graph, [graph.netOf(part.id, "g")], { parts: (_, other) => other.kind !== "resistor" })].some((net) => graph.nets[net].some((node) => node.def.kind === "opamp" && node.pin.id === "out"));
     if (spec && !steered && def.group === "switch" && most("on") > 0 && most("gate") > 0 && most("gate") < spec.full - 0.3) found.push({ id: `gateLow:${part.id}`, level: "warn", part: part.id, text: c("why.gateLow", { part: { part: part.id }, switch: { part: part.id }, now: amount(most("gate"), "V"), need: amount(spec.full, "V") }) });
     // A program tells it to stop, but the pin does not get far enough towards its S for that.
-    if (spec && [...reach(graph, [graph.netOf(part.id, "g")], { parts: (_, other) => other.kind !== "resistor" })].some((net) => graph.nets[net]?.some((node) => node.def.group === "board" && runsCode(node.part) && node.pin.role === "both"))) {
+    // A capacitor on the gate holds it up on purpose, as in a dimmer.
+    if (spec && !graph.nets[graph.netOf(part.id, "g") ?? -1]?.some((node) => node.def.kind === "cap") && [...reach(graph, [graph.netOf(part.id, "g")], { parts: (_, other) => other.kind !== "resistor" })].some((net) => graph.nets[net]?.some((node) => node.def.group === "board" && runsCode(node.part) && node.pin.role === "both"))) {
       const [seen] = runs.map((run) => run.parts.get(part.id)).filter((one) => one && one.most.gate - one.least.gate > 1 && one.least.gate > 1 && one.most.drain > 0.001 && one.least.drain > 0.3 * one.most.drain);
       if (seen) found.push({ id: `neverOff:${part.id}`, level: "fail", part: part.id, text: c("why.neverOff", { part: { part: part.id }, now: amount(seen.least.gate, "V") }) });
     }
@@ -216,7 +217,20 @@ function weak(circuit: Circuit, graph: Graph, runs: Trial[]): Finding[] {
     if (isBattery(part) && least("volts") < 0.75 * most("volts") && most("amps") > 0.001) found.push({ id: `sags:${part.id}`, level: "warn", part: part.id, text: c("why.sags", { part: { part: part.id }, now: amount(least("volts"), "V"), from: amount(most("volts"), "V") }) });
     if (def.goal && most("settled") > 0 && most("did") > 0 && Math.max(most("rpm"), -least("rpm")) < 0.9 * def.goal) found.push({ id: `slow:${part.id}`, level: "warn", part: part.id, text: c("why.slow", { part: { part: part.id }, now: amount(Math.max(most("rpm"), -least("rpm")), "rpm"), need: amount(def.goal, "rpm") }) });
     if (most("slips") > 0) found.push({ id: `slips:${part.id}`, level: "fail", part: part.id, text: c("why.slips", { part: { part: part.id } }) });
+    // The same for a light that hangs on a pin of a board from a higher voltage: the pin only gets as high as the board.
+    if (def.kind === "led" && most("light") > 0.02) for (const node of ["a", "k"].flatMap((pin) => [...reach(graph, [graph.netOf(part.id, pin)], { parts: (_, other) => other.kind !== "resistor" })].flatMap((net) => graph.nets[net] ?? []))) {
+      if (node.def.group !== "board" || !runsCode(node.part) || node.pin.role !== "both") continue;
+      const n = Array.from({ length: pinsOf(node.part) }, (_, k) => pinId(node.part.kind, k)).indexOf(node.pin.id);
+      const stays = runs.map((run) => ({ seen: run.parts.get(part.id), use: run.boards.get(node.part.id)?.use.pins[n] })).find(({ seen, use }) => seen && use?.output && use.wroteHigh && use.wroteLow && !use.pwmLine && !use.tone && !use.servo && use.changes > 1 && seen.least.light > 0.1 * seen.most.light && seen.least.light < 0.9 * seen.most.light);
+      if (!stays || found.some((item) => item.id === `staysLit:${part.id}`)) continue;
+      found.push({ id: `staysLit:${part.id}`, level: "fail", part: part.id, text: c("why.staysLit", { part: { part: part.id }, pin: { part: node.part.id, pin: node.pin.id }, now: amount(Math.round((100 * stays.seen!.least.light) / stays.seen!.most.light), "%") }) });
+    }
     if (def.kind === "led" && most("light") > 0.02 && most("light") < 0.05) found.push({ id: `dim:${part.id}`, level: "warn", part: part.id, text: c("why.dim", { part: { part: part.id } }) });
+    // The regulator of an ESP32 board lets about 1.1 V less through than it gets.
+    if (def.kind === "esp32" && runsCode(part) && part.options.usb !== "yes" && graph.netOf(part.id, "vin") !== undefined) {
+      const vin = Math.max(...runs.map((run) => run.parts.get(part.id)?.most.vin ?? 0));
+      if (vin > 3 && vin < 4.3) found.push({ id: `vinLow:${part.id}`, level: "warn", part: part.id, text: c("why.vinLow33", { part: { part: part.id }, now: amount(vin, "V"), three: amount(Math.max(0, vin - 1.1), "V") }) });
+    }
     // VIN is the first pin and GND the second.
     if (def.kind === "uno" && runsCode(part) && part.options.usb !== "yes" && graph.netOf(part.id, "vin") !== undefined) {
       const vin = Math.max(...runs.map((run) => run.parts.get(part.id)?.volts[1] ?? 0));
@@ -317,7 +331,7 @@ function testWork(circuit: Circuit, end: number, patient: boolean): TestReport {
   }
   const seen = new Set<string>();
   // What is joined the wrong way round, or broke, comes before what did not work because of it.
-  const first = [...wiring.filter((item) => /^(\w+Turned|noGround|coilSplit):/.test(item.id) || looseMinus(graph, item)), ...past.filter((item) => item.id.startsWith("broke") && !reasons.some((other) => other.part === item.part)),
+  const first = [...trouble.filter((item) => item.id.startsWith("code.absent")), ...wiring.filter((item) => /^(\w+Turned|noGround|coilSplit):/.test(item.id) || looseMinus(graph, item)), ...past.filter((item) => item.id.startsWith("broke") && !reasons.some((other) => other.part === item.part)),
     // A pin asked for more than it can give is why something further on gets too little.
     ...past.filter((item) => item.level === "fail" && item.id.endsWith(":pin") && reasons.length > 0 && reasons.every((other) => /^(tooLittle|tooHeavy|noVolts):/.test(other.id)))];
   const all = [...first, ...reasons, ...out, ...past, ...trouble, ...(trouble.some((item) => item.id.startsWith("code.dips")) ? [] : weak(circuit, graph, runs)), ...wiring].map((item) => (code.length && !item.where && item.level !== "ok" ? { ...item, where: "wiring" as const } : item)).filter((item) => !seen.has(item.id) && seen.add(item.id));

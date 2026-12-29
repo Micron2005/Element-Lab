@@ -176,7 +176,8 @@ function engineIdeas(design: Design): Idea[] {
   const add = (id: string, text: Msg, patch: Partial<EngineDesign>, more: Partial<Job> = {}) => out.push({ id, text, design: { ...design, engine: { ...engine, ...patch }, job: { ...job, ...more } } });
   const gear = neat((job.gear * engine.bestAt * 1.1) / Math.max(1, rpm));
   if (Math.abs(gear / job.gear - 1) > 0.15) add("gear", m("gear", { n: gear }), {}, { gear });
-  if (Math.abs(rpm / engine.bestAt - 1) > 0.2 && rpm > 500) add("bestAt", m("bestAt", { n: a(neat(rpm), "rpm") }), { bestAt: Math.min(20000, Math.max(300, neat(rpm))) });
+  const bestAt = Math.min(20000, Math.max(300, neat(rpm)));
+  if (Math.abs(bestAt / engine.bestAt - 1) > 0.2 && rpm > 500) add("bestAt", m("bestAt", { n: a(bestAt, "rpm") }), { bestAt });
   for (const by of [1.1, 1.3]) { const bore = neat(engine.bore * by); add(`bore${by}`, m("bore", { n: a(bore, "mm") }), { bore, wall: neat(engine.wall * by), rod: neat(engine.rod * by) }); }
   if (engine.cylinders < 12) { const n = engine.cylinders < 2 ? 2 : engine.cylinders + 2; add("cylinders", m("cylinders", { n }), { cylinders: n }); }
   const next = { small: "simple", simple: "good", good: "tuned", tuned: null }[engine.breathing] as EngineDesign["breathing"] | null;
@@ -184,7 +185,7 @@ function engineIdeas(design: Design): Idea[] {
   if (engine.valves === 2 && engine.strokes === 4) add("valves", m("valves"), { valves: 4 });
   if (engine.boost < 2) add("boost", m("boost", { n: a(engine.boost + 0.5, "bar") }), { boost: engine.boost + 0.5 });
   if (engine.boost > 0) add("lessBoost", m("boost", { n: a(Math.max(0, neat(engine.boost - 0.5)), "bar") }), { boost: Math.max(0, neat(engine.boost - 0.5)) });
-  for (const by of [1.5, -2]) add(`squeeze${by}`, m("squeeze", { n: engine.squeeze + by }), { squeeze: Math.min(25, Math.max(5, engine.squeeze + by)) });
+  for (const by of [1.5, -2]) { const squeeze = Math.min(25, Math.max(5, engine.squeeze + by)); if (squeeze !== engine.squeeze) add(`squeeze${by}`, m("squeeze", { n: squeeze }), { squeeze }); }
   add("stroke", m("stroke", { n: a(neat(engine.stroke * 0.8), "mm") }), { stroke: neat(engine.stroke * 0.8) });
   const firm = strong(engine, rpm);
   if (firm.wall > engine.wall * 1.05) add("wall", m("wall", { n: a(firm.wall, "mm") }), { wall: firm.wall });

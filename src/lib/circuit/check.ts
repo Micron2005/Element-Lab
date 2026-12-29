@@ -24,7 +24,7 @@ export function partnerOf(graph: Graph, net: number): { chip: string; pin: strin
  * and everything beyond a contact, a fuse, next to no resistance, or a diode that points the right way.
  * A net that can be joined to either side, as in a bridge, is neither.
  */
-export function polesOf(graph: Graph, without?: string, /** Only what is joined for good, not through a button. */ always = false): { high: Set<number>; low: Set<number> } {
+export function polesOf(graph: Graph, without?: string | readonly string[], /** Only what is joined for good, not through a button. */ always = false): { high: Set<number>; low: Set<number> } {
   const nets = (list: (number | undefined)[]) => new Set(list.filter((net): net is number => net !== undefined));
   const sources = supplies(graph);
   const pinsOf = (group: (def: PartDef) => boolean, role: string) => graph.parts.filter(({ def }) => group(def)).flatMap(({ part, pins }) => pins.filter((pin) => pin.role === role).map((pin) => graph.netOf(part.id, pin.id)));
@@ -38,7 +38,7 @@ export function polesOf(graph: Graph, without?: string, /** Only what is joined 
       if (seen.has(net)) continue;
       seen.add(net);
       for (const { part, def, pin } of graph.nets[net]) {
-        if (part.id === without || (def.kind === "relay" && /^c[12]$/.test(pin.id))) continue;
+        if (part.id === without || (Array.isArray(without) && without.includes(part.id)) || (def.kind === "relay" && /^c[12]$/.test(pin.id))) continue;
         const oneWay = def.kind === "diode" || def.kind === "schottky";
         if (oneWay ? pin.id !== (up ? "a" : "k") : !((!always && CONTACTS.includes(def.kind)) || ["fuse", "polyfuse"].includes(def.kind) || (def.kind === "resistor" && part.values.ohms <= 10))) continue;
         for (const other of def.pins(part)) if (!(def.kind === "relay" && /^c[12]$/.test(other.id))) {
@@ -73,6 +73,8 @@ export function checkWiring(circuit: Circuit, graph: Graph = graphOf(circuit)): 
     if (!found.some((item) => item.id === `short:${part.id}`) && pins.some((pin) => pin.role === "give" && graph.netOf(part.id, pin.id) !== undefined && ground.includes(graph.netOf(part.id, pin.id)))) add(`short:${part.id}`, "fail", "short", { part: { part: part.id } }, { part: part.id });
   }
 
+  /** Something other than this part gives power here. */
+  const rich = (net: number, but: string) => graph.nets[net].some((node) => node.part.id !== but && (node.pin.role === "give" || sources.some(({ part, plus }) => part.id === node.part.id && plus === net)));
   graph.nets.forEach((nodes, net) => {
     const owners = [...new Map(nodes.filter(drives).map((node) => [node.part.id, node])).values()];
     // Two pins of one board can fight as well.
@@ -83,7 +85,9 @@ export function checkWiring(circuit: Circuit, graph: Graph = graphOf(circuit)): 
     if (own.length > 1 && !twins) add(`fight:${net}`, own.every(({ part }) => runsCode(part) && part.id === own[0].part.id) ? "warn" : "fail", "fight", { a: { part: own[0].part.id, pin: own[0].pin.id }, b: { part: own[1].part.id, pin: own[1].pin.id } }, { part: owners[0].part.id });
     const gives = nodes.filter((node) => node.pin.role === "give");
     const turned = gives.some(({ part, def }) => /^(reg|buck|boost)/.test(def.kind) && !sources.some(({ plus }) => plus !== undefined && plus === graph.netOf(part.id, "in")));
-    if (gives.length > 1 && !turned) add(`twoSupplies:${net}`, "warn", "twoSupplies", { a: { part: gives[0].part.id }, b: { part: gives[1].part.id } }, { part: gives[0].part.id });
+    // A board without its cable, and with nothing on its other power pins, takes power here and gives none.
+    const alive = gives.filter(({ part, def, pin }) => def.group !== "board" || part.options.usb !== "no" || def.pins(part).some((other) => (other.role === "plus" || other.role === "give") && other.id !== pin.id && graph.netOf(part.id, other.id) !== undefined && graph.netOf(part.id, other.id) !== net && (other.role === "plus" || rich(graph.netOf(part.id, other.id)!, part.id))));
+    if (alive.length > 1 && !turned) add(`twoSupplies:${net}`, "warn", "twoSupplies", { a: { part: alive[0].part.id }, b: { part: alive[1].part.id } }, { part: alive[0].part.id });
     if (gives.length && own.length) add(`fight:${net}`, "fail", "fight", { a: { part: own[0].part.id, pin: own[0].pin.id }, b: { part: gives[0].part.id, pin: gives[0].pin.id } }, { part: own[0].part.id });
   });
 
@@ -174,12 +178,14 @@ export function checkWiring(circuit: Circuit, graph: Graph = graphOf(circuit)): 
     for (const [a, b] of def.coil ?? []) {
       const nets = [graph.netOf(part.id, a), graph.netOf(part.id, b)];
       if (nets[0] === undefined || nets[1] === undefined || nets[0] === nets[1]) continue;
+      // A stop button over the coil itself says nothing about which end is plus.
+      const beside = graph.parts.filter((item) => CONTACTS.includes(item.def.kind) && nets.every((net) => item.pins.some((pin) => graph.netOf(item.part.id, pin.id) === net))).map((item) => item.part.id);
       // A diode for the kick has to point from minus to plus. The other way round it is a short whenever the coil is on.
       for (const { part: diode, def: kind } of graph.parts) if (kind.kind === "diode" || kind.kind === "schottky") {
         const [from, to] = [graph.netOf(diode.id, "a"), graph.netOf(diode.id, "k")];
         if (from === undefined || to === undefined || from === to || !(nets.includes(from) || nets.includes(to))) continue;
         // Where the ends sit without this diode: one the wrong way round would join them itself.
-        const poles = polesOf(graph, diode.id);
+        const poles = polesOf(graph, [diode.id, ...beside]);
         const beyond = (net: number) => nets[0] === net ? nets[1]! : nets[0]!;
         const across = nets.includes(from) && nets.includes(to);
         const wrong = across ? poles.high.has(from) || poles.low.has(to)
@@ -193,7 +199,7 @@ export function checkWiring(circuit: Circuit, graph: Graph = graphOf(circuit)): 
         if (!switched || graph.nets[net].some((node) => DIODES.includes(node.def.kind))) continue;
         const silicon = !CONTACTS.includes(switched.def.kind);
         if (found.some((item) => item.id === `noFlyback:${part.id}`)) continue;
-        add(`noFlyback:${part.id}`, silicon ? "fail" : "warn", silicon ? "noFlyback" : "noFlybackContact", { part: { part: part.id }, switch: { part: switched.part.id } }, { part: part.id, pin: net === nets[0] ? a : b });
+        add(`noFlyback:${part.id}`, silicon ? "fail" : "warn", silicon ? "noFlyback" : bothWays(graph, part, [a, b]) ? "noFlybackBoth" : "noFlybackContact", { part: { part: part.id }, switch: { part: switched.part.id } }, { part: part.id, pin: net === nets[0] ? a : b });
       }
     }
     if (def.kind === "lithium" && part.options.guard === "no") add(`noGuard:${part.id}`, "fail", "noGuard", { part: { part: part.id } }, { part: part.id });
@@ -259,6 +265,18 @@ const carries = (part: CircuitPart, def: PartDef) => CONTACTS.includes(def.kind)
 function bridged(graph: Graph, net: number): boolean {
   const beyond = graph.nets[net].filter((node) => ["nmos", "pmos"].includes(node.def.kind) && ["d", "s"].includes(node.pin.id)).map((node) => graph.netOf(node.part.id, node.pin.id === "d" ? "s" : "d"));
   return new Set(beyond.filter((other) => other !== undefined && other !== net)).size > 1;
+}
+
+/** Contacts or transistors lead both ends of it to plus and to minus, so it can be turned round. One diode over it would then be a short. */
+export function bothWays(graph: Graph, part: CircuitPart, ends: readonly string[]): boolean {
+  const { high, low } = polesOf(graph, undefined, true);
+  return ends.every((pin) => {
+    const net = graph.netOf(part.id, pin);
+    if (net === undefined) return false;
+    const near = graph.nets[net].filter((node) => node.part.id !== part.id && node.pin.role === "end" && (node.def.group === "switch" || CONTACTS.includes(node.def.kind)) && !["c1", "c2", "g", "b"].includes(node.pin.id))
+      .flatMap((node) => node.def.pins(node.part).filter((other) => other.id !== node.pin.id && !["c1", "c2", "g", "b"].includes(other.id)).map((other) => graph.netOf(node.part.id, other.id)));
+    return near.some((far) => far !== undefined && high.has(far)) && near.some((far) => far !== undefined && low.has(far));
+  });
 }
 
 /** A switch that sets an input when closed: the resistor has to hold it the other way when it is open. */

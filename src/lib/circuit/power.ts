@@ -1,5 +1,5 @@
 import type { Limit, Running, Stamps, View } from "./engine";
-import { BODY, sink, source, stampDiode, supply } from "./models";
+import { BODY, Reserve, sink, source, stampDiode, supply } from "./models";
 
 /** Diodes that come with the way such a chip is made. They only matter when it is joined up wrongly: in, minus, out. */
 function strays(s: Stamps, view: View, back = true) {
@@ -42,6 +42,7 @@ export function linear(volts: number, drop: number, most: number, limit: number,
 export function converter(goal: () => number, works: (vin: number) => boolean, reach: (vin: number) => number, most: number, limit: number, leaks: (vin: number) => number = () => 0): Running {
   let drawn = 0;
   let ramp = 0;
+  const reserve = new Reserve(() => 2.2e-4, 0);
   let fed = 0;
   const target = () => (works(fed) ? Math.min(goal(), reach(fed)) : 0) * ramp;
   const given = (i: ArrayLike<number>) => Math.max(0, -i[2]);
@@ -51,12 +52,14 @@ export function converter(goal: () => number, works: (vin: number) => boolean, r
       strays(s, view, false);
       // It holds back a little above its rating, so asking for too much shows.
       source(s, view, 1, 2, Math.max(target(), leaks(fed)), 0.05, most * 1.3, 0);
+      reserve.stamp(s, view, 1, 2);
       // What goes in is kept from the step before, and fades as the supply gives way.
       s.g(0, 1, vin > 0.5 ? (drawn + 0.005) / vin : 1e-6);
     },
     settle: (view, i) => {
       const vin = view.v(0) - view.v(1);
       fed = vin;
+      reserve.settle(view, 1, 2);
       const wanted = vin > 0.5 ? (given(i) * (view.v(2) - view.v(1))) / 0.88 / vin : 0;
       drawn += (wanted - drawn) * (1 - Math.exp(-view.dt / 2e-4));
       ramp = works(vin) ? Math.min(1, ramp + view.dt / 0.002) : 0;
