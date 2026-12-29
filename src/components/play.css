@@ -102,6 +102,9 @@
 .mol-atom-hit { fill: transparent; }
 .mol-atom-body { stroke: rgb(0 0 0 / 40%); stroke-width: 1.5; }
 .mol-atom text { font-weight: 700; pointer-events: none; }
+.mol-atom:focus-visible, .mol-bond-hit:focus-visible { outline: none; }
+.mol-atom:focus-visible .mol-atom-body { stroke: #fff; stroke-width: 4; }
+.mol-bond-hit:focus-visible { stroke: rgb(255 255 255 / 45%); }
 .mol-atom-ring { fill: none; stroke: var(--accent); stroke-width: 3; stroke-dasharray: 5 4; }
 .mol-free-dot { fill: #ffd166; opacity: .9; }
 .mol-empty { fill: #6f8584; font-size: 14px; }

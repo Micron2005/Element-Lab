@@ -34,5 +34,7 @@ describe("analyze", () => {
   it("flags an empty formula as missing structural polymer", () => {
     const result = analyze([]);
     expect(result.checks.some((check) => check.text.includes("No structural polymer"))).toBe(true);
+    expect(result.edible).toBe(false);
+    expect(result.biodegradable).toBe(false);
   });
 });

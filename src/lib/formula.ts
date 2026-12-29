@@ -229,14 +229,15 @@ export function analyze(parts: Part[], locale: Locale = DEFAULT_LOCALE): Formula
     .filter((i) => i.ing.role !== "solvent")
     .reduce<number>((m, i) => Math.max(m, i.ing.role === "crosslinker" ? Math.min(i.ing.toxicity, 1) : i.ing.toxicity), 0) as Hazard;
   const skin = items.reduce<number>((m, i) => Math.max(m, i.ing.skin), 0) as Hazard;
-  const edible = items.every((i) => i.ing.edible);
+  const edible = items.length > 0 && items.every((i) => i.ing.edible);
   if (skin >= 3) checks.push({ level: "bad", text: tr(locale, "formula.check.skin") });
   if (items.some((i) => i.ing.id === "borax")) checks.push({ level: "warn", text: tr(locale, "formula.check.borax") });
 
+  const biodegradable = items.length > 0 && items.every((i) => i.ing.biodegradable);
   const dissolveTime =
     avgWater === "dissolves" ? tr(locale, "formula.waterTime.dissolves") :
     avgWater === "swells" ? tr(locale, "formula.waterTime.swells") :
-    items.every((i) => i.ing.biodegradable) ? tr(locale, "formula.waterTime.biodegradable") :
+    biodegradable ? tr(locale, "formula.waterTime.biodegradable") :
     tr(locale, "formula.waterTime.durable");
   if (avgWater === "dissolves") checks.push({ level: "warn", text: tr(locale, "formula.check.waterDissolves") });
 
@@ -270,7 +271,7 @@ export function analyze(parts: Part[], locale: Locale = DEFAULT_LOCALE): Formula
     edible,
     water: avgWater,
     dissolveTime,
-    biodegradable: items.every((i) => i.ing.biodegradable),
+    biodegradable,
     costPerKg,
     densityCured,
     environment,

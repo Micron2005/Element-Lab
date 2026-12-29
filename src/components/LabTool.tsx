@@ -316,10 +316,9 @@ export default function LabTool() {
             </div>
           </Panel>
           <Panel title={t("lab.ui.strengthContext")} subtitle={t("lab.ui.strengthContextNote")}>
-            {[[t("lab.ui.humanHair"), 200], [t("lab.ui.nylonFiber"), 900], [t("lab.ui.steelWire"), 1000], [t("lab.ui.spiderSilk"), 1100], ["Kevlar", 3600]].map(([name, value]) => (
-              <div className="strength-row" key={name}><span>{name}</span><div className="bar-track"><div className="bar-fill" style={{ width: `${Math.min(100, result.tensileMPa / Math.max(3600, Number(value)) * 100)}%`, opacity: Number(value) === 3600 ? 0.6 : 1 }} /></div><span>{value} MPa</span></div>
+            {[[t("lab.ui.yourMix"), Math.round(result.tensileMPa)], [t("lab.ui.humanHair"), 200], [t("lab.ui.nylonFiber"), 900], [t("lab.ui.steelWire"), 1000], [t("lab.ui.spiderSilk"), 1100], ["Kevlar", 3600]].map(([name, value], index) => (
+              <div className="strength-row" key={name}><span>{name}</span><div className="bar-track"><div className="bar-fill" style={{ width: `${Math.min(100, Number(value) / 36)}%`, opacity: index === 0 ? 1 : 0.45 }} /></div><span>{value} MPa</span></div>
             ))}
-            <p className="small muted" style={{ marginBottom: 0 }}>{t("lab.ui.yourEstimate")} <strong>{result.tensileMPa.toFixed(0)} MPa</strong></p>
           </Panel>
           <Panel title={t("report.checks")}>
             {sortedChecks.length ? <ul className="check-list">{sortedChecks.map((check, index) => <li key={`${check.text}-${index}`}><span className={`check-icon ${check.level}`}>{check.level === "bad" ? "×" : check.level === "warn" ? "!" : "✓"}</span>{check.text}</li>)}</ul> : <p className="small good">{t("lab.ui.noIssues")}</p>}

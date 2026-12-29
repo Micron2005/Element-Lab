@@ -47,7 +47,7 @@ describe("immutable molecule graphs", () => {
     const oSingle = cycleBond(o, "a1", "a2");
     const oDouble = cycleBond(oSingle, "a1", "a2");
     expect(bondBetween(oDouble, "a1", "a2")?.order).toBe(2);
-    expect(cycleBond(oDouble, "a1", "a2")).toEqual(oDouble);
+    expect(cycleBond(oDouble, "a1", "a2").bonds).toHaveLength(0);
     expect(bondsUsed(oDouble, "a1")).toBe(ATOMS.O.valence);
   });
 

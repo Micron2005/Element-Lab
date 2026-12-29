@@ -14,8 +14,29 @@ function hasBetaCookie(request: Request): boolean {
     });
 }
 
+// Anyone can set the beta cookie, so the number of reports is limited too: a few from one address, and not too many from everyone together.
+// Each server keeps its own count, which is enough to stop one person flooding the list.
+const WINDOW_MS = 10 * 60_000;
+const [FROM_ONE, FROM_ALL] = [5, 40];
+const sent: { from: string; at: number }[] = [];
+
+function tooMany(request: Request): boolean {
+  const now = Date.now();
+  while (sent.length && now - sent[0].at > WINDOW_MS) sent.shift();
+  const from = request.headers.get("x-forwarded-for")?.split(",")[0].trim() || "unknown";
+  if (sent.length >= FROM_ALL || sent.filter((one) => one.from === from).length >= FROM_ONE) return true;
+  sent.push({ from, at: now });
+  return false;
+}
+
+/** A browser says where a request comes from. Another website may not send reports in a visitor's name. */
+function fromElsewhere(request: Request): boolean {
+  const origin = request.headers.get("origin");
+  return origin !== null && origin !== new URL(request.url).origin && request.headers.get("sec-fetch-site") !== "same-origin";
+}
+
 export async function POST(request: Request) {
-  if (!hasBetaCookie(request)) {
+  if (!hasBetaCookie(request) || fromElsewhere(request)) {
     return Response.json({ ok: false, reason: "forbidden" }, { status: 403 });
   }
 
@@ -38,6 +59,10 @@ export async function POST(request: Request) {
   const repo = process.env.GITHUB_FEEDBACK_REPO || "Micron2005/Element-Lab";
   if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) {
     return Response.json({ ok: false, reason: "not-configured" }, { status: 503 });
+  }
+
+  if (tooMany(request)) {
+    return Response.json({ ok: false, reason: "too-many" }, { status: 429, headers: { "Retry-After": "600" } });
   }
 
   try {

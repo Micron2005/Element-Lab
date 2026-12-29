@@ -202,7 +202,7 @@ export function benchReport(
         [tr(locale, "report.biodegradable"), result.biodegradable ? tr(locale, "report.yes") : tr(locale, "report.no")],
       ],
       ...(result.warnings.length
-        ? { bullets: result.warnings.map((warning) => `${warning.level}: ${warning.text}`) }
+        ? { bullets: result.warnings.map((warning) => `${tr(locale, `report.level.${warning.level}`)}: ${warning.text}`) }
         : {}),
     },
     {
@@ -396,8 +396,10 @@ export function formulaReport(
 const DIGIT_MAP: Record<string, string> = {
   "₀": "0", "₁": "1", "₂": "2", "₃": "3", "₄": "4",
   "₅": "5", "₆": "6", "₇": "7", "₈": "8", "₉": "9",
-  "⁰": "0", "¹": "1", "²": "2", "³": "3", "⁴": "4",
-  "⁵": "5", "⁶": "6", "⁷": "7", "⁸": "8", "⁹": "9",
+};
+
+const POWER_MAP: Record<string, string> = {
+  "⁰": "0", "¹": "1", "²": "2", "³": "3", "⁴": "4", "⁵": "5", "⁶": "6", "⁷": "7", "⁸": "8", "⁹": "9", "⁻": "-", "⁺": "+",
 };
 
 const WIN_ANSI_PUNCTUATION = new Set([
@@ -419,7 +421,10 @@ function isWinAnsi(character: string): boolean {
 }
 
 export function pdfSafe(text: string): string {
-  return Array.from(text, (character) => DIGIT_MAP[character] ?? character)
+  // ² and ³ exist in the PDF font. Any other power is written out, so 10⁻¹⁷ does not turn into 10-17.
+  const powers = text.replace(/[⁺⁻]?[⁰¹²³⁴⁵⁶⁷⁸⁹]+[⁺⁻]?/g, (power) =>
+    /^[²³]$/.test(power) ? power : `^${Array.from(power, (character) => POWER_MAP[character]).join("")}`);
+  return Array.from(powers, (character) => DIGIT_MAP[character] ?? character)
     .join("")
     .replaceAll("μ", "µ")
     .replaceAll("→", "->")

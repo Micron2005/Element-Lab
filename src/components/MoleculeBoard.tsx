@@ -13,6 +13,7 @@ import {
   prettyFormula,
   removeAtom,
   type MolAtom,
+  type MolBond,
   type MolGraph,
 } from "@/lib/play/molecule";
 import { useT } from "./LocaleProvider";
@@ -90,12 +91,18 @@ export function MoleculeSvg({
   showFree = true,
   onAtomDown,
   onBondTap,
+  onAtomKey,
+  atomLabel,
+  bondLabel,
 }: {
   graph: MolGraph;
   selected?: string | null;
   showFree?: boolean;
   onAtomDown?: (event: React.PointerEvent, id: string) => void;
   onBondTap?: (a: string, b: string) => void;
+  onAtomKey?: (event: React.KeyboardEvent, id: string) => void;
+  atomLabel?: (atom: MolAtom) => string;
+  bondLabel?: (bond: MolBond) => string;
 }) {
   const byId = new Map(graph.atoms.map((atom) => [atom.id, atom]));
   return (
@@ -122,6 +129,14 @@ export function MoleculeSvg({
             {onBondTap && (
               <line
                 className="mol-bond-hit"
+                role="button"
+                tabIndex={0}
+                aria-label={bondLabel?.(bond)}
+                onKeyDown={(event) => {
+                  if (event.key !== "Enter" && event.key !== " ") return;
+                  event.preventDefault();
+                  onBondTap(bond.a, bond.b);
+                }}
                 x1={a.x}
                 y1={a.y}
                 x2={b.x}
@@ -143,6 +158,13 @@ export function MoleculeSvg({
             className={`mol-atom${selected === atom.id ? " is-selected" : ""}`}
             transform={`translate(${atom.x} ${atom.y})`}
             onPointerDown={onAtomDown ? (event) => onAtomDown(event, atom.id) : undefined}
+            {...(onAtomKey ? {
+              role: "button",
+              tabIndex: 0,
+              "aria-pressed": selected === atom.id,
+              "aria-label": atomLabel?.(atom),
+              onKeyDown: (event: React.KeyboardEvent) => onAtomKey(event, atom.id),
+            } : {})}
           >
             {onAtomDown && <circle r={info.radius + 10} className="mol-atom-hit" />}
             {selected === atom.id && <circle r={info.radius + 5} className="mol-atom-ring" />}
@@ -291,6 +313,29 @@ export default function MoleculeBoard({
     if (!current.moved) tapAtom(current.id);
   }
 
+  const STEPS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+  function onAtomKey(event: React.KeyboardEvent, id: string) {
+    const step = STEPS[event.key];
+    const atom = graph.atoms.find((item) => item.id === id);
+    if (!atom || (!step && event.key !== "Enter" && event.key !== " ")) return;
+    event.preventDefault();
+    if (!step) {
+      tapAtom(id);
+      return;
+    }
+    const size = event.shiftKey ? 30 : 10;
+    const point = clampPoint(atom.x + step[0] * size, atom.y + step[1] * size);
+    commit(moveAtom(graph, id, point.x, point.y));
+  }
+
+  /** Which of its kind an atom is, so two hydrogens can be told apart by ear. */
+  const numbered = (atom: MolAtom) => `${localizeAtom(ATOMS[atom.el], locale).name} ${graph.atoms.filter((item) => item.el === atom.el).indexOf(atom) + 1}`;
+  const atomLabel = (atom: MolAtom) => t("mol.atomLabel", { name: numbered(atom), free: freeValence(graph, atom.id) });
+  const bondLabel = (bond: MolBond) => {
+    const [a, b] = [bond.a, bond.b].map((id) => numbered(graph.atoms.find((atom) => atom.id === id)!));
+    return t(bond.order === 1 ? "mol.bondLabel.1" : bond.order === 2 ? "mol.bondLabel.2" : "mol.bondLabel.3", { a, b });
+  };
+
   function undo() {
     const previous = history[history.length - 1];
     if (!previous) return;
@@ -336,7 +381,7 @@ export default function MoleculeBoard({
           onPointerCancel={() => {
             drag.current = null;
           }}
-          role="application"
+          role="group"
           aria-label={t("mol.board")}
         >
           <MoleculeSvg
@@ -344,6 +389,9 @@ export default function MoleculeBoard({
             selected={selected}
             onAtomDown={onAtomDown}
             onBondTap={toggleBond}
+            onAtomKey={onAtomKey}
+            atomLabel={atomLabel}
+            bondLabel={bondLabel}
           />
           {!graph.atoms.length && (
             <text className="mol-empty" x={W / 2} y={H / 2} textAnchor="middle">

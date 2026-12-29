@@ -78,30 +78,14 @@ export function cycleBond(g: MolGraph, a: string, b: string): MolGraph {
     return { atoms: [...g.atoms], bonds: [...g.bonds, { a, b, order: 1 }] };
   }
 
-  if (existing.order === 3) {
-    return {
-      atoms: [...g.atoms],
-      bonds: g.bonds.filter((bond) => bond !== existing),
-    };
-  }
-
-  const nextOrder = (existing.order + 1) as BondOrder;
-  if (atomCanTake(g, a, 1) && atomCanTake(g, b, 1)) {
-    return {
-      atoms: [...g.atoms],
-      bonds: g.bonds.map((bond) =>
-        bond === existing ? { ...bond, order: nextOrder } : bond,
-      ),
-    };
-  }
-
-  if (existing.order === 1) {
-    return {
-      atoms: [...g.atoms],
-      bonds: g.bonds.filter((bond) => bond !== existing),
-    };
-  }
-  return g;
+  // One more, as long as both atoms can take it. Then back to none, so a bond can always be undone by tapping on.
+  const more = existing.order < 3 && atomCanTake(g, a, 1) && atomCanTake(g, b, 1);
+  return {
+    atoms: [...g.atoms],
+    bonds: more
+      ? g.bonds.map((bond) => (bond === existing ? { ...bond, order: (existing.order + 1) as BondOrder } : bond))
+      : g.bonds.filter((bond) => bond !== existing),
+  };
 }
 
 export function formula(g: MolGraph): string {
