@@ -215,8 +215,7 @@ export function fmtOneIn(probability: number, locale: "en" | "es" = "en"): strin
   if (probability >= 0.5) return tr(locale, "elements.fusion.mostHits");
   const odds = 1 / probability;
   if (odds >= 1e12) {
-    const exponent = Math.floor(Math.log10(odds));
-    const coefficient = Number((odds / 10 ** exponent).toPrecision(2));
+    const [coefficient, exponent] = odds.toExponential(1).split("e").map(Number);
     return coefficient === 1
       ? tr(locale, "elements.fusion.oneInPower", { exponent })
       : tr(locale, "elements.fusion.oneInScaled", {
@@ -431,6 +430,12 @@ function finishReport(
   let energyReleasedMeV = 0;
   let residueReport: NucleusReport | undefined;
 
+  // Out the way they came in is not a reaction.
+  const same = (item: Separation) => {
+    const [dz, dn] = item.type === "n" ? [0, 1] : item.type === "p" ? [1, 0] : [2, 2];
+    return (dz === projectile.z && dn === projectile.n) || (item.z === projectile.z && item.n === projectile.n);
+  };
+
   if (light) {
     const reducedMass = (a1 * a2 * AMU_MEV) / (a1 + a2);
     const egMeV =
@@ -453,11 +458,6 @@ function finishReport(
       tr(locale, "elements.fusion.lightFuelNote"),
     );
 
-    // Out the way they came in is not a reaction.
-    const same = (item: Separation) => {
-      const [dz, dn] = item.type === "n" ? [0, 1] : item.type === "p" ? [1, 0] : [2, 2];
-      return (dz === projectile.z && dn === projectile.n) || (item.z === projectile.z && item.n === projectile.n);
-    };
     const easiest = separations(compoundZ, compoundN).filter((item) => !same(item) && item.energy < excitationMeV).sort((left, right) => left.energy - right.energy)[0];
     const held = settle(compoundZ, compoundN);
     if (easiest) {
@@ -511,7 +511,10 @@ function finishReport(
       dominant = "fusion-fission";
       chancePerTouch = 0;
     } else {
-      const currentZ = compoundZ;
+      let currentZ = compoundZ;
+      // Light and middling nuclei throw off protons and helium as readily as neutrons. Heavy ones hold those in with their charge.
+      const allWays = !real && !raw && compoundZ < 84;
+      const alphas: NucleusRef[] = [];
       let currentN = compoundN;
       let remainingExcitation = excitationMeV;
       let survival = 1;
@@ -519,6 +522,21 @@ function finishReport(
       for (let index = 0; index < 10; index += 1) {
         if (currentN <= 0 || (near && neutronCount === real.neutrons)) break;
         const fissility = (currentZ ** 2) / (currentZ + currentN) / 50.9;
+        if (allWays) {
+          // What gets out easiest: held least, with the hill that its charge has to get over.
+          const hill = (item: Separation) => { const [dz, da] = item.type === "n" ? [0, 1] : item.type === "p" ? [1, 1] : [2, 4]; return (1.44 * dz * item.z) / (1.4 * (Math.cbrt(da) + Math.cbrt(item.z + item.n))); };
+          const [way] = separations(currentZ, currentN).filter((item) => item.energy + 0.8 * hill(item) < remainingExcitation && nuclide(item.z, item.n) && !(currentZ === compoundZ && currentN === compoundN && same(item))).sort((x, y) => x.energy + hill(x) - y.energy - hill(y));
+          if (!way) break;
+          if (way.type !== "n") {
+            const kinetic = Math.min(hill(way) + 2 * Math.sqrt((10 * remainingExcitation) / (currentZ + currentN)), remainingExcitation - way.energy);
+            remainingExcitation = Math.max(0, remainingExcitation - way.energy - kinetic);
+            survival *= survivalFactor(fissility);
+            [currentZ, currentN] = [way.z, way.n];
+            addEmission(emitted, way.type);
+            if (way.type === "alpha") alphas.push(nucleusRef(2, 2, locale));
+            continue;
+          }
+        }
         const neutronSeparation =
           bestBinding(currentZ, currentN) -
           bestBinding(currentZ, currentN - 1);
@@ -534,12 +552,13 @@ function finishReport(
         currentN -= 1;
         neutronCount += 1;
       }
-      if (neutronCount === 0) survival *= survivalFactor(compoundFissility);
+      if (neutronCount === 0 && currentZ === compoundZ) survival *= survivalFactor(compoundFissility);
       if (remainingExcitation > 0.1) addEmission(emitted, "gamma");
       if (neutronCount > 0) addEmission(emitted, "n", neutronCount);
-      residue = [nucleusRef(currentZ, currentN, locale)];
+      residue = [nucleusRef(currentZ, currentN, locale), ...alphas];
       energyReleasedMeV =
-        bestBinding(currentZ, currentN) -
+        bestBinding(currentZ, currentN) +
+        alphas.length * bestBinding(2, 2) -
         bestBinding(projectile.z, projectile.n) -
         bestBinding(target.z, target.n);
       if (real) {

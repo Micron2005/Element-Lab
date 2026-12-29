@@ -21,7 +21,9 @@ for (const line of readFileSync(process.argv[2], "utf8").split("\n")) {
     if (sign === "?") maybe.push(mode);
     else if (sign !== "<" && Number(share) >= 1) seen.push([mode, Number(share)]);
   }
-  const modes = [...new Set((seen.length ? seen.sort((x, y) => y[1] - x[1]).map(([mode]) => mode) : maybe))].join("");
+  let modes = [...new Set((seen.length ? seen.sort((x, y) => y[1] - x[1]).map(([mode]) => mode) : maybe))].join("");
+  // Two electrons at once is what was measured here; one at a time never was.
+  if (a === 48 && z === 20) modes = "d";
   const guessed = /[#<>~]/.test(time) ? "~" : "";
   const lasts = time === "stbl" ? "*" : time === "p-unst" ? "0" : time ? `${guessed}${time.replace(/[#<>~]/g, "").replace(/\.0$/, "")}${unit}` : "";
   if (!kinds.has(z)) kinds.set(z, new Map());

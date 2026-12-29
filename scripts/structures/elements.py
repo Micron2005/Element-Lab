@@ -17,6 +17,9 @@ NEVER_IN_BULK = {85, 87, *range(100, 119)}
 FIX_STATE = {2: "gas", 6: "solid", 15: "solid", 16: "solid", 34: "solid", 50: "solid"}
 FIX_MELT = {15: 44.2, 16: 115.2, 34: 220.8, 50: 231.9}
 FIX_BOIL = {15: 280.5, 6: None}
+# What the dataset still gives as once guessed, or leaves out: the worked out shells of Ds and Rg, and the +1 of copper and gold.
+FIX_SHELLS = {110: "[Rn] 5f14 6d8 7s2", 111: "[Rn] 5f14 6d9 7s2"}
+FIX_CHARGES = {29: [1, 2], 79: [1, 3]}
 FAMILY = {
     "Nonmetals": "nonmetal", "Noble gases": "noble", "Alkali metals": "alkali", "Alkaline earth metals": "earth",
     "Metalloids": "metalloid", "Halogens": "halogen", "Poor metals": "poor", "Transition metals": "transition",
@@ -52,11 +55,12 @@ for e in get_all_elements():
         "g": e.group_id if e.block != "f" else None,
         "p": e.period,
         "n": common_mass_number(e) - z,
-        "e": e.econf,
-        "w": round(e.atomic_weight, 3),
+        "e": FIX_SHELLS.get(z) or e.econf,
+        # Without a weight measured in nature it is that of the isotope shown.
+        "w": common_mass_number(e) if z in {103, 106, 107, 109, 115} else round(e.atomic_weight, 3),
         "r": round(e.covalent_radius_pyykko / 100, 2),
         "en": e.en_pauling,
-        "q": [] if z > 103 else e.oxistates,
+        "q": [] if z > 103 else FIX_CHARGES.get(z) or e.oxistates,
         "ra": e.is_radioactive or z == 83,
         "c": e.jmol_color,
         **({"st": state, "d": float(f"{e.density:.4g}"), "m": None if melt is None else round(melt, 1), "b": None if boil is None else round(boil, 1)} if bulk else {}),

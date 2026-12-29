@@ -194,6 +194,17 @@ describe("nuclear fusion model", () => {
     expect(out([2, 2], [6, 6], 3)).toMatchObject({ pieces: ["8,8"], loose: { gamma: 1 } });
   });
 
+  it.each([
+    // Carbon and oxygen burning in stars, copper, a tracer for scans, and the helium that makes astatine.
+    [[6, 6], [6, 6], 18, ["10,10", "2,2"], {}, 4.62], [[8, 8], [8, 8], 20, ["15,16"], { p: 1 }, 7.68], [[2, 2], [13, 14], 7, ["14,16"], { p: 1 }, 2.37],
+    [[1, 0], [29, 34], 8, ["30,33"], { n: 1 }, -4.15], [[1, 0], [28, 36], 11, ["29,35"], { n: 1 }, -2.46], [[1, 0], [42, 58], 20, ["43,56"], { n: 2 }, -7.72], [[1, 0], [30, 38], 22, ["31,36"], { n: 2 }, -11.98], [[2, 2], [83, 126], 29, ["85,126"], { n: 2 }, -20.33],
+  ] as [[number, number], [number, number], number, string[], object, number][])("%j on %j throws off what it does in a lab", (p, t, mev, pieces, loose, energy) => {
+    const report = fuse({ z: p[0], n: p[1] }, { z: t[0], n: t[1] }, mev);
+    expect(report.residue.map(({ z, n }) => `${z},${n}`).sort()).toEqual(pieces.sort());
+    expect(Object.fromEntries(report.emitted.filter(({ type }) => type === "n" || type === "p").map(({ type, count }) => [type, count]))).toEqual(loose);
+    expect(report.energyReleasedMeV).toBeCloseTo(energy, 1);
+  });
+
   it("never makes nothing new, nor loses a particle", () => {
     for (const shot of PROJECTILES) for (let z = 1; z <= 98; z += 1) for (const n of [z, Math.round(z * 1.3)]) {
       const report = fuse(shot, { z, n }, beamForBarrier(shot, { z, n }, 1.05));

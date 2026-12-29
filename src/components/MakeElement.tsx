@@ -22,7 +22,7 @@ export default function MakeElement({ onShow }: { onShow: (route: Route) => void
   const strength = 10 ** power;
   const routes = useMemo(() => routesTo(z, strength), [z, strength]);
   const words = locale === "es" ? "es" : "en-US";
-  const num = (value: number) => (value >= 1e6 || value < 1e-3 ? `${Number((value / 10 ** Math.floor(Math.log10(value))).toPrecision(2)).toLocaleString(words)}×10^${Math.floor(Math.log10(value))}` : value.toLocaleString(words, { maximumSignificantDigits: 2 }));
+  const num = (value: number) => (value >= 1e6 || value < 1e-3 ? value.toExponential(1).split("e").map((piece) => Number(piece).toLocaleString(words)).join("×10^") : value.toLocaleString(words, { maximumSignificantDigits: 2 }));
   const time = (seconds: number): string => {
     if (seconds < 1e-6) return t("make.time.tiny");
     const [unit, size] = seconds < 1e-3 ? ["us", 1e-6] : seconds < 1 ? ["ms", 1e-3] : seconds < 120 ? ["s", 1] : seconds < 7200 ? ["min", 60] : seconds < 2 * DAY ? ["h", 3600] : seconds < 730 * DAY ? ["d", DAY] : ["y", 365.25 * DAY];

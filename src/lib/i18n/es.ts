@@ -439,7 +439,7 @@ export const es: Record<MessageKey, string> = {
   "ingredient.glycerol": "Glicerol",
   "ingredient.sodiumBicarbonate": "Bicarbonato de sodio",
   "formulaPreset.silkAdhesive": "Adhesivo de seda (seda + pegamento de mejillón)",
-  "formulaPreset.budgetSilk": "Fibra de seda económica (fibroína + quitosano)",
+  "formulaPreset.budgetSilk": "Fibra de seda económica (fibroína + genipina)",
   "formulaPreset.rubberFiber": "Fibra de caucho elástica",
   "formulaPreset.slime": "Slime (PVA + bórax)",
   "ui.benchDescription": "Mezcla proteínas, enzimas, polímeros, sales y condiciones de proceso. Ejecuta un modelo, observa los cambios o busca una mezcla mejor.",

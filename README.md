@@ -62,7 +62,7 @@ Any circuit can become a board of your own. In **Circuits**, choose **Board**: s
 - **Code.** The same compiler version as in the Arduino program, built for the browser, and the Uno's chip simulated one instruction at a time with [avr8js](https://github.com/wokwi/avr8js). Python is checked line for line against MicroPython itself. Your code never leaves your device unless you share it. ([`src/lib/code`](src/lib/code), [`src/lib/python`](src/lib/python), [`scripts/uno`](scripts/uno))
 - **Nuclei.** Weights, half-lives and ways of decaying are the measured ones for about 3,300 nuclei (NUBASE2020). Beyond those a simple liquid-drop model takes over. The chance of making a new element is fitted to published experiments: usually within 5 times, at worst 50 times. ([`nuclear.ts`](src/lib/nuclear.ts), [`nuclearFusion.ts`](src/lib/nuclearFusion.ts), [`makeElement.ts`](src/lib/makeElement.ts))
 
-The models are kept separate from the interface and covered by about 970 automated tests. The app is in English and Spanish, works on phones and with a keyboard, and has reduced-motion and display settings.
+The models are kept separate from the interface and covered by about 1,560 automated tests. The app is in English and Spanish, works on phones and with a keyboard, and has reduced-motion and display settings.
 
 ## Run it on your own computer
 

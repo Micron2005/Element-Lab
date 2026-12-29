@@ -438,7 +438,7 @@ export const en = {
   "ingredient.glycerol": "Glycerol",
   "ingredient.sodiumBicarbonate": "Sodium bicarbonate",
   "formulaPreset.silkAdhesive": "Silk adhesive (silk + mussel glue)",
-  "formulaPreset.budgetSilk": "Budget silk fiber (fibroin + chitosan)",
+  "formulaPreset.budgetSilk": "Budget silk fiber (fibroin + genipin)",
   "formulaPreset.rubberFiber": "Stretchy rubber fiber",
   "formulaPreset.slime": "Slime (PVA + borax)",
   "ui.benchDescription": "Mix proteins, enzymes, polymers, salts, and process conditions. Run a model, see what changed, or search for a better mix.",
