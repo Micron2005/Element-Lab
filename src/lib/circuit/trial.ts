@@ -141,6 +141,21 @@ function keep(sim: Sim, parts: Map<string, Seen>, heat = true) {
   }
 }
 
+/** Some circuits act only while a sensor reads something in the middle. These are the setting it has now and two steps between its ends, with every switch open and closed. */
+export function between(circuit: Circuit): [Input, boolean][][] {
+  const inputs = inputsOf(graphOf(circuit));
+  const sensors = inputs.filter((input) => !input.person && typeof input.low === "number");
+  if (!sensors.length) return [];
+  const at = (input: Input, share: number | null): Input => {
+    const [low, high] = [input.low as number, input.high as number];
+    const own = circuit.parts.find((part) => part.id === input.part)!.values[input.key];
+    // Light goes by how many times more there is, everything else by how much more.
+    return { ...input, high: share === null ? own : input.key === "light" ? low * (high / low) ** share : low + (high - low) * share };
+  };
+  const hands = inputs.some((input) => !sensors.includes(input)) ? [false, true] : [false];
+  return [null, 1 / 3, 2 / 3].flatMap((share) => hands.map((on) => inputs.map((input): [Input, boolean] => (sensors.includes(input) ? [at(input, share), true] : [input, on]))));
+}
+
 /** Ways to set the switches and sensors: all of them for up to four, otherwise none, each alone, and all together. */
 export function combinations(circuit: Circuit, few = false): [Input, boolean][][] {
   const inputs = inputsOf(graphOf(circuit));

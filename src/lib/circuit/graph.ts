@@ -40,17 +40,20 @@ export function graphOf(circuit: Circuit, uses: Uses = new Map()): Graph {
   return { circuit, parts, netOf: (part, pin) => of.get(`${part}.${pin}`), nets, modeOf };
 }
 
+const COIL = /^c[12]$/;
 /** Every net that can be reached from these ones by going through parts. */
-export function reach(graph: Graph, from: (number | undefined)[], blocked: { parts?: (part: CircuitPart, def: PartDef) => boolean; nets?: number[] } = {}): Set<number> {
+export function reach(graph: Graph, from: (number | undefined)[], blocked: { parts?: (part: CircuitPart, def: PartDef) => boolean; nets?: number[]; /** Follows the current itself: the coil of a relay is not joined to its contacts, and nothing flows from a gate or base. */ current?: boolean } = {}): Set<number> {
   const seen = new Set<number>();
   const todo = from.filter((net): net is number => net !== undefined && !blocked.nets?.includes(net));
   while (todo.length) {
     const net = todo.pop()!;
     if (seen.has(net)) continue;
     seen.add(net);
-    for (const { part, def } of graph.nets[net]) {
+    for (const { part, def, pin: at } of graph.nets[net]) {
       if (blocked.parts?.(part, def)) continue;
+      if (blocked.current && def.group === "switch" && at.role === "in") continue;
       for (const pin of def.pins(part)) {
+        if (blocked.current && ((def.kind === "relay" && COIL.test(at.id) !== COIL.test(pin.id)) || (def.group === "switch" && pin.role === "in"))) continue;
         const next = graph.netOf(part.id, pin.id);
         if (next !== undefined && !seen.has(next) && !blocked.nets?.includes(next)) todo.push(next);
       }
