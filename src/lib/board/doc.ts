@@ -1,6 +1,7 @@
 import type { Circuit } from "../circuit/types";
 import { drawCoils } from "./coil";
 import { lay } from "./netlist";
+import { lineOf, MAKERS, thicknesses } from "./makers";
 import { propose } from "./place";
 import type { Board, Maker } from "./types";
 
@@ -27,8 +28,10 @@ export function coilBoard(circuit: Circuit, id: string, more: Partial<Board> = {
   if (!spec || !made) return null;
   const across = Math.ceil(made.across * 10) / 10;
   const room = Math.min(spec.track, spec.space);
+  // Not every maker can make every coil. The first that can is where it starts.
+  const can = (Object.keys(MAKERS) as Maker[]).find((name) => MAKERS[name].layers.includes(spec.layers) && MAKERS[name].copper.includes(spec.copper) && thicknesses({ maker: name, layers: spec.layers as Board["layers"] }).includes(spec.thick) && room >= Math.max(lineOf(name, spec.copper), MAKERS[name].coil ?? 0) - 1e-9);
   return startBoard({
-    only: id, shape: "round", size: [across, across], corner: 0, middle: spec.hole >= 5 ? Math.floor(spec.hole - 1.5) : 0, grows: false, layers: spec.layers, thick: spec.thick, copper: spec.copper, inner: spec.layers > 2 ? spec.copper : 17.5,
+    ...(can ? { maker: can } : {}), only: id, shape: "round", size: [across, across], corner: 0, middle: spec.hole >= 5 ? Math.floor(spec.hole - 1.5) : 0, grows: false, layers: spec.layers, thick: spec.thick, copper: spec.copper, inner: spec.layers > 2 ? spec.copper : 17.5,
     style: "small", width: Math.min(0.25, Math.max(0.1, spec.track)), gap: Math.min(0.2, room), places: { [id]: { at: [0, 0], turn: 0, side: "top", foot: "coils" } }, ...more,
   });
 }

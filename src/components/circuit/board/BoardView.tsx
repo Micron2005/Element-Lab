@@ -55,7 +55,7 @@ export default function BoardView({ circuit, board, laid, checked, names, layer,
   const [drag, setDrag] = useState<{ id: string; by: XY } | null>(null);
   const [line, setLine] = useState<Drawing | null>(null);
   const [over, setOver] = useState<XY | null>(null);
-  const hold = useRef<{ id: string; x: number; y: number; moved: boolean } | null>(null);
+  const hold = useRef<{ id: string; x: number; y: number; moved: boolean; again: boolean } | null>(null);
   const [W, H] = board.shape === "round" ? [board.size[0], board.size[0]] : board.size;
 
   const area = useMemo(() => {
@@ -127,7 +127,7 @@ export default function BoardView({ circuit, board, laid, checked, names, layer,
     const name = (key: string) => target.closest(`[data-${key}]`)?.getAttribute(`data-${key}`);
     const [item, track, via, hole] = [name("item"), name("track"), name("via"), name("hole")];
     if (item) {
-      hold.current = { id: item, x: event.clientX, y: event.clientY, moved: false };
+      hold.current = { id: item, x: event.clientX, y: event.clientY, moved: false, again: Boolean(picked && "item" in picked && picked.item === item) };
       svg.current!.setPointerCapture(event.pointerId);
       onPick({ item });
     } else onPick(track ? { track } : via ? { via } : hole ? { hole } : null);
@@ -148,6 +148,8 @@ export default function BoardView({ circuit, board, laid, checked, names, layer,
     hold.current = null;
     if (held && drag && event.type === "pointerup" && (drag.by[0] || drag.by[1])) { const { at } = laid.items.find((item) => item.id === held.id)!.place; onMove(held.id, [at[0] + drag.by[0], at[1] + drag.by[1]]); }
     setDrag(null);
+    // A second tap on a part reaches what lies under it.
+    if (held?.again && !held.moved && event.type === "pointerup") for (const under of document.elementsFromPoint(event.clientX, event.clientY)) for (const kind of ["track", "via"] as const) { const id = under.closest(`[data-${kind}]`)?.getAttribute(`data-${kind}`); if (id) return onPick(kind === "track" ? { track: id } : { via: id }); }
   }
   function key(event: KeyboardEvent, id: string, at: XY) {
     const by = { ArrowLeft: [below ? 1 : -1, 0], ArrowRight: [below ? -1 : 1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key];

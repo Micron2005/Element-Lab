@@ -1,12 +1,10 @@
-import { coilStands, factsOf, GRADES, magnetAt, type MotorFacts, mostTorque, outside, phaseVolts, running, safeAmps, topSpeed, warm } from "./motor";
+import { coilStands, factsOf, finest, GRADES, magnetAt, type MotorFacts, mostTorque, outside, phaseVolts, running, safeAmps, topSpeed, warm } from "./motor";
 import { a, m, row, type Turner, tryTurner } from "./turner";
 import type { Design, Finding, MotorDesign, Report, Test } from "./types";
 
 export { HEAT_OFF } from "./turner";
 /** Measured machines from 20 to 62 cm came out within 13 %. The one smaller board that could be compared, 4 cm, was up to 23 % off. */
 export const forceOff = (motor: MotorDesign) => (motor.out < 150 ? 0.25 : 0.15);
-/** Tracks this close can be made by most board makers, by how thick the copper is. */
-const finest = (copper: number) => (copper <= 36 ? 0.1 : copper <= 71 ? 0.16 : 0.22);
 
 /** The most force it can give at a speed for an hour without getting too hot. */
 export function lasting(motor: MotorDesign, facts: MotorFacts, omega: number): number {

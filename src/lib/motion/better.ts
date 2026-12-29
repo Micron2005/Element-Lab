@@ -3,7 +3,7 @@ import { sizeOf } from "./engine";
 import { ENGINE, ENGINE_LIMITS, MOTOR, MOTOR_LIMITS, PULL_LIMITS, ROUND_LIMITS, STEP_LIMITS, SWING_LIMITS } from "./doc";
 import { boughtIdeas, pullIdeas, roundIdeas, stepIdeas, swingIdeas, type Idea } from "./ideas";
 import { needOf } from "./job";
-import { factsOf, phaseVolts, problemOf, running, safeAmps } from "./motor";
+import { factsOf, fitTracks, phaseVolts, problemOf, running, safeAmps } from "./motor";
 import { geared, neat, suggestBought, suggestPull, suggestRound, suggestStep, suggestSwing, worst } from "./size";
 import { tryStep } from "./step";
 import { strains, tryEngine } from "./tryEngine";
@@ -45,7 +45,8 @@ function suited(motor: MotorDesign, job: Job): MotorDesign {
   return wound(motor, (motor.turns * 0.68 * phaseVolts(motor)) / now.volts);
 }
 /** How far it is from good, with everything that is wrong counted, so that mending one of two faults shows. */
-const trouble = (report: Report) => report.findings.reduce((sum, item) => sum + Math.max(0, Math.log((item.used ?? 0) / 0.75 || 1)), 0);
+// What cannot be made at all is worse than anything that can.
+const trouble = (report: Report) => report.findings.some((item) => item.text.key.startsWith("motion.cannot.")) ? 90 : report.findings.reduce((sum, item) => sum + Math.max(0, Math.log((item.used ?? 0) / 0.75 || 1)), 0);
 
 /** A motor sized for the job: the smallest of this shape that does it with some to spare. */
 export function suggestMotor(design: Design, volts: number): Design {
@@ -152,6 +153,9 @@ function motorIdeas(design: Design): Idea[] {
     add("layers", m("layers", { n: motor.layers + 2 }), { layers: motor.layers + 2 });
     if (motor.layers > 2) add("fewLayers", m("fewLayers", { n: motor.layers - 2 }), { layers: motor.layers - 2 });
     add("track", m("track", { n: a(neat(motor.track * 1.5), "mm") }), { track: neat(motor.track * 1.5) });
+    const thin = fitTracks(motor);
+    if (thin.track < motor.track) add("thin", m("thin", { n: a(thin.track, "mm"), space: a(thin.space, "mm"), copper: a(thin.copper, "µm") }), thin);
+    for (const [count, poles] of [[6, 8], [9, 8], [12, 10]]) if (count < motor.count) { const next = { ...motor, count, poles }; add(`coils${count}`, m("fewCoils", { n: count, poles }), { count, poles, ...fitTracks(next) }); }
   }
   if (motor.coils === "wire" && motor.wire > 0.2) add("strands", m("strands", { n: motor.strands * 4 }), { strands: Math.min(1000, motor.strands * 4) });
   add("size", m("size"), scaled(motor, 1.25));

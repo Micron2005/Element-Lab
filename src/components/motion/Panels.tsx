@@ -4,6 +4,7 @@ import { ELECTRIC, FAMILIES, FAMILY_NAMES, blank, fromItem, itemOf, jobsFor, nee
 import { ENGINE_LIMITS, fitJob, HOLD, MOTOR_LIMITS, PULL, PULL_LIMITS, ROUND_LIMITS, STEP_LIMITS, SWING_LIMITS, VOICE } from "@/lib/motion/doc";
 import { factorOf } from "@/lib/motion/flat";
 import { LIBRARY } from "@/lib/motion/library";
+import { fitTracks } from "@/lib/motion/motor";
 import { resized } from "@/lib/motion/size";
 import type { Design, EngineDesign, Grade, Job, MotorDesign } from "@/lib/motion/types";
 import { Choice, NumberField, Tick } from "../build/fields";
@@ -58,7 +59,7 @@ export default function Panels({ design, edit, open, onOpen }: { design: Design;
         <>
           {group("coils", (
             <div className="build-fields">
-              {pick("m.coils", motor.coils, ["wire", "board"], (coils) => setMotor({ coils }, ""))}
+              {pick("m.coils", motor.coils, ["wire", "board"], (coils) => setMotor(coils === "board" ? { coils, ...fitTracks({ ...motor, coils }) } : { coils }, ""))}
               <Choice label={t("motion.m.count")} value={String(motor.count)} options={whole(counts, motor.count)} onChange={(count) => setMotor({ count: Number(count) }, "")} />
               {m("out")}{m("hole")}
               {motor.coils === "wire" ? <>{m("turns")}{m("wire")}{m("strands", true)}{m("tall")}</> : <>{m("layers")}{m("track")}{m("space")}{m("copper", true)}{m("board")}</>}

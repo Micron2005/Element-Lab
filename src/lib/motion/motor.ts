@@ -1,4 +1,5 @@
 import { lapsThatFit } from "../board/coil";
+import { lineOf } from "../board/makers";
 import type { Block, Ring } from "./field";
 import { drawn, factorOf, lineAt, lengthOf, ohmsPerMetre, type Outline, solveFlat, type Turn, wound } from "./flat";
 import type { Grade, MotorDesign } from "./types";
@@ -72,6 +73,17 @@ export function problemOf(motor: MotorDesign): string | null {
   return null;
 }
 /** Laps of track on one layer, leaving room in the middle for the holes that join the layers. */
+/** The thinnest track and gap that board makers etch, by how thick the copper is. */
+export const finest = (copper: number): number => lineOf("pcbway", copper);
+/** Tracks thin enough for a few laps in each coil, that can still be made. The first way that does it, or else the one with the most laps. */
+export function fitTracks(motor: MotorDesign): Pick<MotorDesign, "track" | "space" | "copper"> {
+  const ways = [...new Set([motor.copper, Math.min(motor.copper, 35)])].flatMap((copper) => {
+    const least = finest(copper);
+    return [...new Set([Math.max(least, motor.track), ...[0.3, 0.2, 0.15, 0.127].filter((n) => n < motor.track && n > least), least])].map((track) => { const space = Math.max(least, Math.min(motor.space, track)); return { track, space, copper, laps: lapsThatFit({ ...motor, track, space }) }; });
+  });
+  const { track, space, copper } = ways.find((way) => way.laps >= 4) ?? ways.reduce((best, way) => (way.laps > best.laps ? way : best));
+  return { track, space, copper };
+}
 export const turnsOnLayer = (motor: MotorDesign): number => lapsThatFit(motor);
 export function coilTurns(motor: MotorDesign): { turns: Turn[]; each: number } {
   const low = motor.gap / 1000;
