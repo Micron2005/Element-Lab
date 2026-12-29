@@ -1,4 +1,4 @@
-import { partDef } from "../circuit/catalog";
+import { GEAR_MOTORS, partDef, SMALL_MOTOR } from "../circuit/catalog";
 import { OWN } from "../circuit/own";
 import type { Circuit, CircuitPart, OwnPart } from "../circuit/types";
 import type { Eye, Sees } from "./types";
@@ -48,4 +48,12 @@ export function fitted(circuit: Circuit, used: ReadonlySet<string>): Circuit {
     parts.push({ ...part, kind: OWN + id, values: { ...part.values, against: 0 }, options: { ...part.options, jam: "no", ...("pull" in part.options ? { pull: "rubs" } : {}) } });
   }
   return { ...circuit, own, parts, wires: circuit.wires.map((wire) => ({ ...wire, a: pin(wire.a), b: pin(wire.b) })) };
+}
+
+/** The wire of a plain motor, in ohms. 0 for the kinds that something else feeds. */
+export function ohmsOf(part: CircuitPart, circuit: Circuit): number {
+  const spec = part.kind === "motor" ? SMALL_MOTOR : part.kind === "gearmotor" ? GEAR_MOTORS[part.options.model] : undefined;
+  if (spec) return spec.volts / spec.stall;
+  const own = circuit.own.find((item) => OWN + item.id === part.kind);
+  return own?.behaviour === "turns" ? own.numbers.ohms || 0 : 0;
 }

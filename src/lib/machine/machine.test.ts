@@ -241,3 +241,48 @@ describe("the words", () => {
     expect(Object.keys(machineEn).length).toBeGreaterThan(400);
   });
 });
+
+describe("what a machine is told about itself is so", () => {
+  const of = (id: string) => { const item = EXAMPLES.find((one) => one.id === id)!; return exampleOf(item, id); };
+  const link = (machine: Machine, kind: LinkKind, specs: object): Machine => ({ ...machine, links: machine.links.map((item) => (item.kind === kind ? { ...item, ...specs } as Link : item)) });
+  it("a thread too steep to be turned jams, and never helps along", () => {
+    for (const dia of [6, 8]) for (const lead of [20, 60, 100]) {
+      const answer = runMachine(link(of("slide"), "screw", { dia, lead, oiled: false }), "job");
+      for (const shaft of answer.between) expect(shaft.turns ? shaft.torque : shaft.force).toBeGreaterThan(0);
+    }
+    const bad = runMachine(link(of("slide"), "screw", { dia: 6, lead: 100, oiled: false }), "job");
+    expect(bad.verdict).toBe("fail");
+    expect(bad.findings.some((item) => item.id.endsWith("steep"))).toBe(true);
+    const worm = runMachine(link(of("winch"), "worm", { starts: 6, module: 10, dia: 3, oiled: false }), "job");
+    expect(worm.verdict).toBe("fail");
+  });
+  it("a spring that sticks while it is tight pushes with all it has", () => {
+    const answer = runMachine(link(of("spring"), "lever", { of: "pom", tall: 3.5 }), "jam");
+    expect(answer.numbers[0].value.vars?.n).toEqual({ n: expect.closeTo(54, 6), u: "N" });
+    expect(answer.verdict).toBe("fail");
+  });
+  it("the most it can do is something it can do", () => {
+    const saw = runMachine(link(of("saw"), "crank", { rod: 15 }), "most");
+    expect([saw.verdict, saw.findings.length]).toEqual(["fail", 1]);
+    checkAnswer(saw);
+    for (const item of EXAMPLES.filter((one) => one.kind === "moves")) for (const hours of [50, 6000]) {
+      const machine = exampleOf(item, item.id);
+      machine.work.hours = hours;
+      const most = runMachine(machine, "most");
+      if (most.verdict !== "pass") continue;
+      const times = Number(most.numbers[1].value.vars!.n) * 0.98;
+      const work = { ...machine.work, torque: machine.work.torque * times, force: machine.work.force * times, kg: machine.work.kg * times };
+      expect(runMachine({ ...machine, work }, "job").verdict, `${item.id} ${hours}`).not.toBe("fail");
+    }
+  });
+  it("what cannot be kept up at all is told", () => {
+    const slide = of("slide");
+    expect(runMachine({ ...slide, source: { ...slide.source, hold: 0 } }, "job").findings.some((item) => item.id.endsWith("hold") && item.level === "warn")).toBe(true);
+  });
+  it("a hose at the pressure it is safe up to does not fail", () => {
+    for (const id of ["sprayer", "arm"]) for (let wall = 1; wall <= 4; wall += 0.1) {
+      const answer = runMachine({ ...of(id), flow: { ...of(id).flow, hoseWall: Number(wall.toFixed(1)) } }, "most");
+      expect(answer.findings.filter((item) => ["hose", "tank"].includes(item.id) && item.level === "fail"), `${id} ${wall}`).toEqual([]);
+    }
+  });
+});

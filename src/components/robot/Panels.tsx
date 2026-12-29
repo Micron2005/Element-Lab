@@ -178,7 +178,7 @@ function Wheels({ robot, edit, names }: Props) {
         return (
           <fieldset key={wheel.id} className="robot-part">
             <legend>{title}</legend>
-            <Choice label={t("robot.f.kind")} value={wheel.kind} options={(["wheel", "ball"] as const).map((value) => ({ value, label: t(`robot.kind.${value}`) }))} onChange={(kind) => set(wheel.id, kind === "ball" ? { kind, motor: "", steer: "" } : { kind })} />
+            <Choice label={t("robot.f.kind")} value={wheel.kind} options={(["wheel", "ball"] as const).map((value) => ({ value, label: t(`robot.kind.${value}`) }))} onChange={(kind) => set(wheel.id, kind === "ball" ? { kind, motor: "", steer: "" } : { kind, grip: wheel.grip || emptyWheel().grip })} />
             {wheel.kind === "wheel" && <MotorChoice robot={robot} names={names} value={wheel.motor} label={t("robot.f.motor")} onChange={(motor) => set(wheel.id, { motor })} />}
             <div className="build-fields">
               <Size word="x" limit="x" value={wheel.x} onChange={num("x")} />
@@ -290,7 +290,7 @@ function Room({ robot, edit }: Props) {
     const next = { ...now.world, [key]: value };
     const x = (n: number) => Math.min(next.long, n);
     const y = (n: number) => Math.min(next.wide, n);
-    return { ...now, world: { ...next, things: next.things.map((item) => ({ ...item, x: x(item.x), y: y(item.y) })), line: next.line.map(([a, b]): Spot => [x(a), y(b)]), start: { ...next.start, x: x(next.start.x), y: y(next.start.y) } } };
+    return { ...now, job: now.kind === "wheels" ? { ...now.job, spots: now.job.spots.map(([a, b]): Spot => [x(a), y(b)]) } : now.job, world: { ...next, things: next.things.map((item) => ({ ...item, x: x(item.x), y: y(item.y) })), line: next.line.map(([a, b]): Spot => [x(a), y(b)]), start: { ...next.start, x: x(next.start.x), y: y(next.start.y) } } };
   }, `room:${key}`);
   const thing = (id: string, change: Partial<Thing>, tag = "") => edit((now) => ({ ...now, world: { ...now.world, things: now.world.things.map((item) => (item.id === id ? { ...item, ...change } : item)) } }), tag && `${id}:${tag}`);
   const start = (key: "x" | "y" | "turn") => (value: number) => edit((now) => ({ ...now, world: { ...now.world, start: { ...now.world.start, [key]: value } } }), `start:${key}`);

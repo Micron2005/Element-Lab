@@ -71,17 +71,20 @@ export function ratioOf(link: Link): number {
     case "tackle": return link.lines;
   }
 }
+/** Of a thread this steep with this rubbing. From a right angle on, turning only presses it harder against its nut. */
+const through = (slope: number, rub: number) => (slope + rub >= Math.PI / 2 ? 0.001 : Math.max(0.001, Math.tan(slope) / Math.tan(slope + rub)));
+const steep = ({ slope, rub }: { slope: number; rub: number }): Check[] => (slope + rub < Math.PI / 2 ? [] : [{ id: "steep", used: 99, fixed: true, text: { key: "machine.check.steep" } }]);
 /** Share of the work that comes through. */
 export function yieldOf(link: Link): number {
   switch (link.kind) {
     case "gears": return STOCK[link.of].plastic ? 0.94 : 0.97;
     case "rack": return STOCK[link.of].plastic ? 0.92 : 0.95;
-    case "worm": { const { slope, rub } = wormOf(link); return (Math.tan(slope) / Math.tan(slope + rub)) * 0.97; }
+    case "worm": { const { slope, rub } = wormOf(link); return through(slope, rub) * 0.97; }
     case "belt": return 0.96;
     case "chain": return 0.97;
     case "shaft": return link.bearing === "none" ? 0.9 : link.bearing === "plain" ? 0.96 : 0.99;
     case "limiter": return 1;
-    case "screw": { const { slope, rub } = screwOf(link); return Math.tan(slope) / Math.tan(slope + rub); }
+    case "screw": { const { slope, rub } = screwOf(link); return through(slope, rub); }
     case "drum": case "wheel": return ROLLS;
     case "crank": return 0.93;
     case "arm": return 0.99;
@@ -167,6 +170,7 @@ export function checksOf(link: Link, into: Shaft, out: Shaft, set: Setting): Che
       break;
     }
     case "worm": {
+      list.push(...steep(wormOf(link)));
       const d2 = link.module * link.z2;
       list.push(teeth("", { z: Math.max(28, link.z2), module: link.module, width: link.width, of: link.of, force: (2000 * torqueOut) / d2, speed: 0, set }));
       // Everything rubbing takes turns into heat in one small place.
@@ -257,6 +261,7 @@ export function checksOf(link: Link, into: Shaft, out: Shaft, set: Setting): Che
     }
     case "screw": {
       const { middle, core } = screwOf(link);
+      list.push(...steep(screwOf(link)));
       const stock = STOCK[link.of];
       const load = forceOut * hit;
       // Euler, one end held and the other only steadied, with half of it kept in hand. Short ones are crushed instead.

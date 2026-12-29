@@ -74,7 +74,7 @@ export default function RobotDesk() {
   const [problem, setProblem] = useState("");
   const [film, setFilm] = useState<{ n: number; key: string; frames: Frame[] }>({ n: 0, key: "", frames: [] });
   const [ran, setRan] = useState<Ran | null>(null);
-  const [tried, setTried] = useState<{ list: Tried[]; left: number } | null>(null);
+  const [tried, setTried] = useState<{ list: Tried[]; left: number; stopped?: boolean } | null>(null);
   const [shown, setShown] = useState<Frame | null>(null);
   const code = useCode(useCallback(() => undefined, []));
   const runner = useRef<Runner | null>(null);
@@ -88,7 +88,7 @@ export default function RobotDesk() {
       fault: (why) => { setState(""); setProblem(why); },
     });
     runner.current = made;
-    return () => { made.stop(); runner.current = null; setState(""); setTried((now) => now && { ...now, left: 0 }); };
+    return () => { made.stop(); runner.current = null; setState(""); setTried((now) => now && now.left > 0 ? { ...now, left: 0, stopped: true } : now); };
   }, []);
   const clear = useCallback(() => { halt(); setProblem(""); setRan(null); setTried(null); setShown(null); setFilm((now) => ({ n: now.n + 1, key: "", frames: [] })); }, [halt]);
 

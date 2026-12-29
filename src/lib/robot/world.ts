@@ -48,6 +48,8 @@ export function onLine(line: Spot[], x: number, y: number): { off: number; along
   }
   return best;
 }
+/** How far the middle of a robot may be from the middle of the line with some part of it still over the line. */
+export const nearLine = ({ body, world }: Pick<Robot, "body" | "world">) => (body.wide + world.lineWide) / 2000;
 export const lineLong = (line: Spot[]) => line.slice(1).reduce((sum, [x, y], k) => sum + Math.hypot(x - line[k][0], y - line[k][1]), 0);
 export const isLoop = (line: Spot[]) => line.length > 3 && Math.hypot(line[0][0] - line[line.length - 1][0], line[0][1] - line[line.length - 1][1]) < 0.02;
 

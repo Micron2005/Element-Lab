@@ -12,13 +12,15 @@ interface Live extends Moving {
   needsMost: number;
   /** It ran into the end of its way. */
   ended: boolean;
+  /** Seconds it pushed against an end, in all. */
+  endedFor: number;
 }
 
 /** An arm of stiff pieces, each on a joint. Every piece pulls on every joint before it. */
 export class Arm {
   readonly live: Live[];
   constructor(private readonly robot: Robot, joints: Moving[]) {
-    this.live = joints.map((item) => ({ ...item, at: item.joint.rest * DEG, speed: 0, needs: 0, needsMost: 0, ended: false }));
+    this.live = joints.map((item) => ({ ...item, at: item.joint.rest * DEG, speed: 0, needs: 0, needsMost: 0, ended: false, endedFor: 0 }));
   }
   /** Where each joint is, and at last the end of the arm, in metres. */
   places(): Spot[] {
@@ -87,6 +89,7 @@ export class Arm {
       live.forEach((item, k) => { item.ended = stopped[k]; });
       if (past.some(Boolean)) { stopped = stopped.map((was, k) => was || past[k]); continue; }
       live.forEach((item, k) => {
+        if (item.ended) item.endedFor += h;
         item.speed = next[k];
         item.at += next[k] * h;
         if (!item.shaft) return;

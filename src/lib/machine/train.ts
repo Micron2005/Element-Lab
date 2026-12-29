@@ -110,7 +110,7 @@ function sourceChecks(source: Source, need: Shaft, minutes: number): Found[] {
   // What it can do for hours, and more when it rests before it is warm all through. The heat goes with the torque squared.
   const hours = read(points, speed, 2);
   const hold = hours === null ? null : Math.min(most, hours / Math.sqrt(1 - Math.exp(-minutes / 8)));
-  if (hold !== null && hold > 0) list.push({ id: "hold", at: -1, used: wanted / hold, text: { key: source.kind === "crank" ? "machine.source.tired" : "machine.source.hold", vars: { need: n(wanted, u), hold: n(hold, u), minutes } } });
+  if (hold !== null && most > 0) list.push({ id: "hold", at: -1, used: hold > 0 ? wanted / hold : 99, text: { key: source.kind === "crank" ? "machine.source.tired" : "machine.source.hold", vars: { need: n(wanted, u), hold: n(hold, u), minutes } } });
   return list;
 }
 const scaled = (work: Work, by: number): Work => ({ ...work, torque: work.torque * by, force: work.force * by, kg: work.kg * by });
@@ -119,8 +119,10 @@ const jobChecks = (machine: Machine) => { const between = through(machine); retu
 const LIMIT = 1 + 1e-9;
 const NEAR = 0.85;
 /** Too much warmth in the source only shows after minutes, and some signs only say how it is made: those warn, the rest fails. */
+/** Worn this many times over, it is through before the hours are done. */
+const WORN = 1.8;
 const SOFT = new Set(["hold", "few", "thin", "sharp", "tight", "bends", "twist", "sag", "rub", "wear"]);
-export const levelOf = (check: Found): Finding["level"] => (check.used > LIMIT ? (SOFT.has(check.id) && check.used < (check.id === "wear" ? 1.8 : 1e9) ? "warn" : "fail") : check.used > NEAR && !check.fixed ? "warn" : "ok");
+export const levelOf = (check: Found): Finding["level"] => (check.used > LIMIT ? (SOFT.has(check.id) && check.used < (check.id === "wear" ? WORN : 1e9) ? "warn" : "fail") : check.used > NEAR && !check.fixed ? "warn" : "ok");
 function told(machine: Machine, check: Found): Finding {
   const name: Msg = check.at < 0 ? { key: `machine.source.${machine.source.kind}` } : nameOf(machine, check.at);
   return { id: `${check.at}${check.id}`, level: levelOf(check), used: check.used, text: { key: "machine.told", vars: { name, text: check.text } } };
@@ -189,8 +191,8 @@ export function runTrain(machine: Machine, test: MachineTest): Answer {
 
   if (test === "jam") {
     const points = giveOf(source);
-    // A stuck handle is pulled harder than one that goes round.
-    const most = Math.max(...points.slice(0, Math.max(1, Math.ceil(points.length / 4))).map((point) => point[1])) * (source.kind === "crank" ? 2 : 1);
+    // A stuck handle is pulled harder than one that goes round, and a spring may stick while it is still tight.
+    const most = Math.max(...points.slice(0, Math.max(1, Math.ceil(points.length / 4))).map((point) => point[1])) * (source.kind === "crank" ? 2 : source.kind === "spring" ? Math.max(source.from, source.to) / Math.max(1e-9, Math.min(source.from, source.to)) : 1);
     const flow: Shaft[] = [turnsOf(source) ? { turns: true, torque: most, rpm: 0 } : { turns: false, force: most, speed: 0 }];
     for (const link of links) flow.push(forth(link, flow[flow.length - 1]));
     const found = allChecks(machine, flow, true).filter((check) => !check.fixed);
@@ -206,7 +208,11 @@ export function runTrain(machine: Machine, test: MachineTest): Answer {
   if (test === "most") {
     const chart = outCurve(machine);
     const asked = amount(workEnd(work));
-    const worst = (by: number) => worstOf(jobChecks({ ...machine, work: scaled(work, by) }).filter((check) => !check.fixed && (check.used > 9 || !SOFT.has(check.id) || check.id === "hold")));
+    // What is wrong whatever it carries has to be put right first.
+    const broken = worstOf(checks.filter((check) => check.fixed && levelOf(check) === "fail"));
+    if (broken) return { ...nothing(broken.at < 0 ? "machine.job.short" : "machine.job.breaks", { name: partOf(machine, broken) }), verdict: "fail", between, notes, ...chart, off: 0.25, numbers, findings: [told(machine, broken)] };
+    // The same signs that make the job fail set the limit, and so does the warmth.
+    const worst = (by: number) => worstOf(jobChecks({ ...machine, work: scaled(work, by) }).filter((check) => !check.fixed && (!SOFT.has(check.id) || check.id === "hold" || check.id === "wear")).map((check) => (check.id === "wear" ? { ...check, used: check.used / WORN } : check)));
     const soft = (check: Found | null) => check !== null && check.used <= LIMIT;
     if (!asked || !soft(worst(1e-6))) return { ...nothing("machine.most.none"), verdict: "fail", between, notes, ...chart, off: 0.25, numbers };
     let [low, high] = [1e-6, 1e6];

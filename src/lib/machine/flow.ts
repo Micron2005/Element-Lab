@@ -96,19 +96,21 @@ export function tankBar(flow: Flow): number {
   return (Math.min(round, ends) / SPARE) * 10;
 }
 export const hoseBar = (flow: Flow) => ((HOSE[flow.hose].bursts * 2 * flow.hoseWall) / (flow.hole + flow.hoseWall) / SPARE) * 10;
+/** Exactly at its limit is still allowed, whatever the last digit says. */
+const LIMIT = 1 + 1e-9;
 const hasTank = (flow: Flow) => flow.source === "tank";
 /** What the hose feels when the valve slams shut, bar on top. */
 const knockOf = (flow: Flow, fluid: Fluid, ml: number) => (flow.valve > 0 ? Math.min(1, (flow.long / 1000 / HOSE[flow.hose].knock) * 2 / 0.02) * fluid.densityKgM3 * HOSE[flow.hose].knock * ((ml * 1e-6) / area(flow.hole)) / 1e5 : 0);
 
 const nothing = (headline: Msg, verdict: Answer["verdict"] = "unknown"): Answer => ({ verdict, headline, numbers: [], findings: [], notes: [], curve: [], need: null, off: 0, between: [] });
 const strength = (flow: Flow, bar: number, knock: number): Finding[] => {
-  const level = (used: number): Finding["level"] => (used > 1 ? "fail" : used > 0.85 ? "warn" : "ok");
+  const level = (used: number): Finding["level"] => (used > LIMIT ? "fail" : used > 0.85 ? "warn" : "ok");
   const out: Finding[] = [];
   if (hasTank(flow)) { const safe = tankBar(flow); out.push({ id: "tank", used: bar / safe, level: level(bar / safe), text: { key: "machine.flow.tank", vars: { bar: n(bar, "bar"), safe: n(safe, "bar"), bursts: n(safe * SPARE, "bar") } } }); }
   const safe = hoseBar(flow);
   out.push({ id: "hose", used: bar / safe, level: level(bar / safe), text: { key: "machine.flow.hose", vars: { bar: n(bar, "bar"), safe: n(safe, "bar"), bursts: n(safe * SPARE, "bar") } } });
   // A knock is short: half of the spare may be used for it.
-  if (knock > bar * 0.2) { const used = (bar + knock) / (safe * 2); out.push({ id: "knock", used, level: used > 1 ? "warn" : "ok", text: { key: "machine.flow.knock", vars: { bar: n(bar + knock, "bar") } } }); }
+  if (knock > bar * 0.2) { const used = (bar + knock) / (safe * 2); out.push({ id: "knock", used, level: used > LIMIT ? "warn" : "ok", text: { key: "machine.flow.knock", vars: { bar: n(bar + knock, "bar") } } }); }
   return out;
 };
 
@@ -130,7 +132,7 @@ export function runFlow(machine: Machine, test: MachineTest): Answer {
     const findings = strength(flow, top, 0);
     const worst = findings.reduce((a, b) => ((b.used ?? 0) > (a.used ?? 0) ? b : a));
     const bursts = (worst.used ?? 0) > SPARE;
-    const over = (worst.used ?? 0) > 1;
+    const over = (worst.used ?? 0) > LIMIT;
     return { ...nothing({ key: bursts ? "machine.flow.jam.bursts" : over ? "machine.flow.jam.thin" : "machine.flow.jam.holds", vars: { part: { key: `machine.flow.part.${worst.id}` }, bar: n(top, "bar") } }, over ? "fail" : "pass"), findings, notes: [{ key: "machine.flow.note.ends" }], numbers: [{ label: { key: "machine.flow.num.bar" }, value: is(top, "bar") }] };
   }
 

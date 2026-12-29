@@ -6,7 +6,7 @@ import { OWN } from "../circuit/own";
 import { brokeText } from "../circuit/limits";
 import { amount, msg, type Amount, type Circuit, type CircuitPart, type Msg } from "../circuit/types";
 import type { Did, Trip } from "./sim";
-import { DEG, footOf, touches, wallsOf } from "./world";
+import { DEG, footOf, nearLine, onLine, touches, wallsOf } from "./world";
 import type { Finding, Ran, Report, Robot, Where } from "./types";
 
 /** What a motor can turn with at most, at the voltage it is made for, in N·m. */
@@ -31,6 +31,8 @@ export function missing(robot: Robot): string | null {
   if (job.kind === "spots" && !job.spots.length) return "spots";
   if (job.kind === "line" && world.line.length < 2) return "line";
   if (robot.kind === "wheels" && touches(footOf(robot, world.start.x, world.start.y, world.start.turn * DEG), wallsOf(world)).some((hit) => hit.deep > 1e-3)) return "place";
+  if (robot.kind === "wheels" && job.kind === "spots" && job.spots.some(([x, y]) => x < 0 || y < 0 || x > world.long || y > world.wide)) return "outside";
+  if (job.kind === "line" && onLine(world.line, world.start.x, world.start.y).off > nearLine(robot)) return "offLine";
   if (circuit.parts.some((part) => runsCode(part) && !(part.code ?? "").trim())) return "code";
   return null;
 }
@@ -73,6 +75,10 @@ export function reportOf(robot: Robot, trip: Trip): Report {
   if (driven.length && idle.length === driven.length) blame("circuit", trip.boards.size ? "idle" : "idleNoCode");
   for (const item of jammed) findings.push(need("fail", `stuck:${item.part}`, msg(trip.hits.length && !arm ? "robot.find.stuckWall" : "robot.find.stuck", { part: part(item.part), t: at(item.stuck) }), { about: item.part }));
   if (jammed.length && !trip.hits.length && !good) blame("body", arm ? "weak" : "heavy", { part: part(jammed[0].part) });
+  // Its wheels turn, but so slowly that nearly all of the current only pushes: that is a load, not the code.
+  const crawls = arm ? [] : driven.filter((item) => !jammed.includes(item) && item.crawl + item.stuck > 0.5 * item.fed && item.fed > 0.3 * trip.t);
+  if (!good && !trip.hits.length) for (const item of crawls) findings.push(need("fail", `stuck:${item.part}`, msg("robot.find.crawl", { part: part(item.part), t: at(item.crawl) }), { about: item.part }));
+  if (crawls.length && !trip.hits.length && !good) blame("body", "crawl", { part: part(crawls[0].part) });
   if (idle.length) blame("circuit", "one", { part: part(idle[0].part) });
 
   if (!arm && !good) {
@@ -109,7 +115,7 @@ export function reportOf(robot: Robot, trip: Trip): Report {
     if (job.kind === "line" && trip.lost !== null) { findings.push(need("fail", "lost", msg("robot.find.lost", { t: at(trip.lost), way: amount(Math.abs(trip.along), "m") }))); blame("code", "lost", { t: at(trip.lost) }); }
     if (job.kind === "roam" && trip.hits.length && !bumps) blame("code", "hit", { t: at(trip.hits[0].t) });
     if (trip.went < 0.02 && !arm) blame("code", "still");
-    if (job.kind === "spots") blame("code", trip.reached.length ? "some" : "near", { n: trip.reached.length, all: job.spots.length, off: amount(trip.nearest, trip.nearest < 0.1 ? "mm" : "m") });
+    if (job.kind === "spots") blame("code", trip.reached.length ? "some" : "near", { n: trip.reached.length, all: job.spots.length, off: trip.nearest < 0.1 ? amount(trip.nearest * 1000, "mm") : amount(trip.nearest, "m") });
     if (job.kind === "line") blame("code", "slow", { way: amount(Math.abs(trip.along), "m"), all: amount(trip.whole, "m") });
     blame("code", "stops");
   }

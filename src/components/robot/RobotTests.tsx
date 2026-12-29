@@ -14,7 +14,7 @@ export default function RobotTests({ ran, stale, busy, tried, say, onTake, onOpe
   stale: boolean;
   /** What it is doing now, in words. */
   busy: string;
-  tried: { list: Tried[]; left: number } | null;
+  tried: { list: Tried[]; left: number; stopped?: boolean } | null;
   say: (message: Msg) => string;
   onTake: (robot: Robot) => void;
   onOpen: (group: string) => void;
@@ -43,6 +43,7 @@ export default function RobotTests({ ran, stale, busy, tried, say, onTake, onOpe
             <div className="build-fixes" aria-live="polite">
               <h3>{t("machine.better")}</h3>
               {tried.left > 0 && <p className="build-hint">{t("robot.better.busy", { n: tried.left })}</p>}
+              {tried.stopped && <p className="build-hint">{t("robot.better.stopped")}</p>}
               {tried.list.length ? (
                 <ul>{tried.list.map((item) => (
                   <li key={item.id}>
@@ -50,7 +51,7 @@ export default function RobotTests({ ran, stale, busy, tried, say, onTake, onOpe
                     <button type="button" className="button button-primary" disabled={stale} aria-label={`${t("motion.test.better.do")}: ${say(item.text)}`} onClick={() => onTake(item.robot)}>{t("motion.test.better.do")}</button>
                   </li>
                 ))}</ul>
-              ) : tried.left === 0 && <p className="build-hint">{t(report.where === "body" ? "robot.better.none" : "robot.better.code")}</p>}
+              ) : tried.left === 0 && !tried.stopped && <p className="build-hint">{t(report.where === "body" ? "robot.better.none" : "robot.better.code")}</p>}
             </div>
           )}
           {ran.said.length > 0 && (
