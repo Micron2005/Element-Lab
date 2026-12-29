@@ -20,6 +20,7 @@ import { change, deviceShelf, redo, startHistory, undo, type History, type SaveR
 import { Choice, Tick } from "../build/fields";
 import { useT } from "../LocaleProvider";
 import ShareButton from "../ShareButton";
+import BoardDesk from "./board/BoardDesk";
 import CircuitTests from "./CircuitTests";
 import CodePanel from "./CodePanel";
 import CircuitView, { type Chosen } from "./CircuitView";
@@ -75,7 +76,8 @@ export default function CircuitDesk() {
   const [page, setPage] = useState<"start" | "make" | "desk">(circuit.parts.length ? "desk" : "start");
   const [picking, setPicking] = useState(false);
   const [owning, setOwning] = useState<string | null>(null);
-  const [symbols, setSymbols] = useState(false);
+  const [look, setLook] = useState<"real" | "diagram" | "board">("real");
+  const symbols = look === "diagram";
   const [volts, setVolts] = useState(true);
   const [going, setGoing] = useState(true);
   const [slower, setSlower] = useState(1);
@@ -157,8 +159,9 @@ export default function CircuitDesk() {
   }, []);
 
   const otherVersion = useMemo(() => (theirs && JSON.stringify(theirs) !== JSON.stringify(cleanCircuit(circuit)) ? theirs : null), [theirs, circuit]);
-  const link = useMemo(() => encodeShare({ v: 1, kind: "circuit", circuit }), [circuit]);
-  const share = useCallback((): SharePayload => ({ v: 1, kind: "circuit", circuit }), [circuit]);
+  // The tracks of a board seldom fit in a link. The circuit alone mostly does.
+  const [whole, link] = useMemo(() => { const all = encodeShare({ v: 1, kind: "circuit", circuit }); if (all.length <= MAX_ENCODED_LENGTH || !circuit.boards) return [circuit, all]; const bare = { ...circuit, boards: undefined }; return [bare, encodeShare({ v: 1, kind: "circuit", circuit: bare })]; }, [circuit]);
+  const share = useCallback((): SharePayload => ({ v: 1, kind: "circuit", circuit: whole }), [whole]);
 
   function add(kind: string, base = circuit) {
     if (!hasRoom(base)) return;
@@ -251,7 +254,7 @@ export default function CircuitDesk() {
               <label htmlFor="circuit-name">{t("circuit.name")}</label>
               <input id="circuit-name" className="input" value={circuit.name} maxLength={LIMITS.name} autoComplete="off" onChange={(event) => edit((now) => ({ ...now, name: event.target.value }), "name")} />
             </div>
-            <button type="button" className="button button-primary" aria-expanded={picking} onClick={() => setPicking(!picking)}>{t(picking ? "circuit.add.close" : "circuit.add")}</button>
+            <button type="button" className="button button-primary" aria-expanded={picking} onClick={() => { if (look === "board") setLook("real"); setPicking(!picking); }}>{t(picking ? "circuit.add.close" : "circuit.add")}</button>
             <button type="button" className="button button-secondary" disabled={!history.past.length} onClick={() => setHistory(undo)}>{t("build.undo")}</button>
             <button type="button" className="button button-secondary" disabled={!history.future.length} onClick={() => setHistory(redo)}>{t("build.redo")}</button>
             <span className={`build-saved${saved.how === "saved" ? "" : " is-bad"}`} role="status">{saving ? t("build.saving") : saved.how === "saved" ? t("build.saved") : t(`circuit.save.${saved.how}`)}</span>
@@ -268,32 +271,35 @@ export default function CircuitDesk() {
               onDrop={owning ? () => { edit((now) => dropOwn(now, owning)); setChosen(null); setOwning(null); } : undefined} />
           )}
 
-          <div className={`circuit-layout${picking ? " is-picking" : ""}`}>
-            {picking && <Library circuit={circuit} onAdd={(kind) => add(kind)} onAddOwn={addOwn} onOwn={() => setOwning("")} />}
-            <div className="circuit-middle">
-              <RunBar readings={readings} circuit={circuit} going={going} slower={slower} onGoing={setGoing} onSlower={setSlower} onRestart={() => { restart(); setGoing(true); }} />
-              <TryIt circuit={circuit} names={names} pressed={pressed} onPress={press} onToggle={toggle} edit={edit} />
-              <CircuitView key={circuit.id} circuit={running} names={names} readings={readings} going={going} symbols={symbols} volts={volts} chosen={chosen} onChoose={setChosen} onJoin={join} onDelete={remove} onPress={press} onToggle={toggle}
-                onMove={(id, at) => edit((now) => patch(now, id, (part) => ({ ...part, at: [Math.max(-400, Math.min(400, at[0])), Math.max(-400, Math.min(400, at[1]))] })), `${id}:at`)} />
-              <Broken readings={readings} circuit={circuit} say={say} />
-              <div className="build-row circuit-viewing">
-                <div className="circuit-looks" role="group" aria-label={t("circuit.view.label")}>
-                  <button type="button" className="button button-secondary" aria-pressed={!symbols} onClick={() => setSymbols(false)}>{t("circuit.view.real")}</button>
-                  <button type="button" className="button button-secondary" aria-pressed={symbols} onClick={() => setSymbols(true)}>{t("circuit.view.diagram")}</button>
-                </div>
-                <button type="button" className="button button-secondary" disabled={circuit.parts.length < 2} onClick={() => edit(arrange)}>{t("circuit.view.tidy")}</button>
-                <Tick label={t("circuit.view.volts")} checked={volts} onChange={setVolts} />
-              </div>
-            </div>
-            <PartPanel circuit={circuit} names={names} readings={readings} chosen={chosen} edit={edit} onChoose={setChosen} onJoin={join} onDelete={remove} onCopy={copy} onOwn={setOwning} />
+          <div className="circuit-looks" role="group" aria-label={t("circuit.view.label")}>
+            {(["real", "diagram", "board"] as const).map((id) => <button key={id} type="button" className="button button-secondary" aria-pressed={look === id} onClick={() => { setLook(id); if (id === "board") setPicking(false); }}>{t(`circuit.view.${id}`)}</button>)}
           </div>
-          <CodePanel circuit={circuit} names={names} readings={readings} code={code} going={going} chosen={chosen && "part" in chosen ? chosen.part : null} edit={edit} onGoing={setGoing} onStep={step} onType={type} onClear={clear} />
-          {circuit.parts.length > 0 && <CircuitTests circuit={loaded} programs={code.programs} test={test} onTest={setTest} say={say} edit={edit} onFault={setFault} onShow={(what) => { setChosen(what); document.querySelector(".circuit-view")?.scrollIntoView({ block: "center" }); }} onFix={(fix) => edit((now) => takeFix(now, fix.circuit))} />}
+          {look === "board" ? <BoardDesk key={circuit.id} circuit={circuit} names={names} programs={code.programs} code={code} edit={edit} /> : (
+            <>
+              <div className={`circuit-layout${picking ? " is-picking" : ""}`}>
+                {picking && <Library circuit={circuit} onAdd={(kind) => add(kind)} onAddOwn={addOwn} onOwn={() => setOwning("")} />}
+                <div className="circuit-middle">
+                  <RunBar readings={readings} circuit={circuit} going={going} slower={slower} onGoing={setGoing} onSlower={setSlower} onRestart={() => { restart(); setGoing(true); }} />
+                  <TryIt circuit={circuit} names={names} pressed={pressed} onPress={press} onToggle={toggle} edit={edit} />
+                  <CircuitView key={circuit.id} circuit={running} names={names} readings={readings} going={going} symbols={symbols} volts={volts} chosen={chosen} onChoose={setChosen} onJoin={join} onDelete={remove} onPress={press} onToggle={toggle}
+                    onMove={(id, at) => edit((now) => patch(now, id, (part) => ({ ...part, at: [Math.max(-400, Math.min(400, at[0])), Math.max(-400, Math.min(400, at[1]))] })), `${id}:at`)} />
+                  <Broken readings={readings} circuit={circuit} say={say} />
+                  <div className="build-row circuit-viewing">
+                    <button type="button" className="button button-secondary" disabled={circuit.parts.length < 2} onClick={() => edit(arrange)}>{t("circuit.view.tidy")}</button>
+                    <Tick label={t("circuit.view.volts")} checked={volts} onChange={setVolts} />
+                  </div>
+                </div>
+                <PartPanel circuit={circuit} names={names} readings={readings} chosen={chosen} edit={edit} onChoose={setChosen} onJoin={join} onDelete={remove} onCopy={copy} onOwn={setOwning} />
+              </div>
+              <CodePanel circuit={circuit} names={names} readings={readings} code={code} going={going} chosen={chosen && "part" in chosen ? chosen.part : null} edit={edit} onGoing={setGoing} onStep={step} onType={type} onClear={clear} />
+              {circuit.parts.length > 0 && <CircuitTests circuit={loaded} programs={code.programs} test={test} onTest={setTest} say={say} edit={edit} onFault={setFault} onShow={(what) => { setChosen(what); document.querySelector(".circuit-view")?.scrollIntoView({ block: "center" }); }} onFix={(fix) => edit((now) => takeFix(now, fix.circuit))} />}
+            </>
+          )}
         </>
       )}
 
       <Files circuit={circuit} page={page} onOpen={openCircuit} onNew={() => openCircuit(emptyCircuit(t("circuit.untitled")))} onMake={() => setPage("make")} saved={saved.circuit}>
-        {circuit.parts.length > 0 && <ShareButton build={share} label={t("build.share")} disabledReason={link.length > MAX_ENCODED_LENGTH ? t("build.share.long") : undefined} />}
+        {circuit.parts.length > 0 && <ShareButton build={share} label={t(whole === circuit ? "build.share" : "circuit.share.bare")} disabledReason={link.length > MAX_ENCODED_LENGTH ? t("build.share.long") : undefined} />}
       </Files>
       <p className="build-hint">{t("circuit.safety")}</p>
     </div>

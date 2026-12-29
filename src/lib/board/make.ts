@@ -1,8 +1,10 @@
 import type { Circuit } from "../circuit/types";
-import { type Checked, checkBoard } from "./check";
+import { type Checked, checkBoard, type Repair } from "./check";
 import { coilBoard, proposed, rulesFor } from "./doc";
+import { propose } from "./place";
 import { type MadeFile, makerFiles } from "./gerber";
-import { lay, type Laid } from "./netlist";
+import { apart, inside } from "./geometry";
+import { lay, solidsOf, type Laid } from "./netlist";
 import { type Proof, prove } from "./proof";
 import { type Kept, route } from "./route";
 import { MAKERS } from "./makers";
@@ -43,6 +45,80 @@ export function autoRoute(circuit: Circuit, board: Board, amps: Amps, { keep = f
 }
 /** How far a board is from finished. Smaller is better. */
 const badness = ({ checked, open }: Made) => open * 100 + checked.problems.reduce((sum, item) => sum + (item.level === "fail" ? 20 : item.level === "warn" ? 1 : 0), 0);
+
+/** Fewer layers have no room for what was on the others. */
+export function withLayers(board: Board, layers: Board["layers"]): Board {
+  const last = board.layers - 1;
+  // What was on the bottom stays on the bottom.
+  const moved = (layer: number) => (layer === last && last > 0 ? layers - 1 : layer);
+  const stays = (layer: number) => layer === 0 || (layer === last ? layers > 1 : layer < layers - 1);
+  return {
+    ...board, layers, tracks: board.tracks.filter((track) => stays(track.layer)).map((track) => ({ ...track, layer: moved(track.layer) })), fills: board.fills.filter((fill) => stays(fill.layer)).map((fill) => ({ ...fill, layer: moved(fill.layer) })),
+    vias: layers > 1 ? board.vias : [], places: layers > 1 ? board.places : Object.fromEntries(Object.entries(board.places).map(([id, place]) => [id, { ...place, side: "top" as const }])),
+  };
+}
+/** Tracks that lead to these parts are of no use once the parts have moved. */
+export function freeParts(circuit: Circuit, board: Board, parts: Set<string>): Board {
+  const laid = lay(circuit, board);
+  const nets = new Set(laid.pads.filter((pad) => parts.has(pad.item) && laid.nets[pad.net].used).map((pad) => pad.net));
+  const { owner } = checkBoard(laid, () => 0);
+  const goes = (id: string) => { const net = owner.get(id) ?? -1; return net < 0 || nets.has(net); };
+  return { ...board, tracks: board.tracks.filter((track) => !goes(track.id)), vias: board.vias.filter((via) => !goes(via.id)) };
+}
+/** Gives these parts a new place among the others, which stay, and joins them again. */
+export function placeAgain(circuit: Circuit, board: Board, parts: Set<string>, amps: Amps, seed = 1, end = Date.now() + 8000): Made {
+  const bare = freeParts(circuit, board, parts);
+  const keep = new Set(lay(circuit, bare).items.filter((item) => !parts.has(item.id)).map((item) => item.id));
+  return autoRoute(circuit, { ...bare, places: propose(circuit, { ...bare, grows: false }, { keep, seed }).places }, amps, { keep: true, end });
+}
+const bigger = (board: Board, mm: number): Board => ({ ...board, size: [Math.round((board.size[0] + mm) * 10) / 10, Math.round((board.size[1] + mm) * 10) / 10] });
+/** Does what a problem asks for, in the smallest way that really makes the board better. Null when nothing does. */
+export function repair(circuit: Circuit, board: Board, amps: Amps, fix: Repair, end = Date.now() + 20000): Made | null {
+  const now = look(circuit, board, amps);
+  const turn = (): number => Math.min(end, Date.now() + 8000);
+  const again = (from: Board) => autoRoute(circuit, from, amps, { keep: true, end: turn() });
+  const ways: (() => Made)[] = [];
+  if (fix.do === "width") {
+    ways.push(() => look(circuit, { ...board, tracks: board.tracks.map((track) => (track.id === fix.track ? { ...track, width: fix.width } : track)) }, amps));
+    ways.push(() => again({ ...board, tracks: board.tracks.filter((track) => track.id !== fix.track) }));
+  } else if (fix.do === "route") {
+    ways.push(() => again(board), () => autoRoute(circuit, board, amps, { end: turn() }));
+    if (board.grows) ways.push(() => makeBoard(circuit, board, amps, { end, tries: 3 }));
+  } else if (fix.do === "place") {
+    const parts = new Set(fix.parts);
+    for (const seed of [1, 2]) ways.push(() => placeAgain(circuit, board, parts, amps, seed, turn()));
+    if (board.grows) for (const mm of [4, 10]) ways.push(() => placeAgain(circuit, bigger(board, mm), parts, amps, 1, turn()));
+  } else if (fix.do === "thick") ways.push(() => look(circuit, { ...board, thick: fix.mm }, amps));
+  else if (fix.do === "grow") ways.push(() => look(circuit, bigger(board, fix.mm), amps));
+  else if (fix.do === "layers") ways.push(() => again(withLayers(board, fix.layers)));
+  else if (fix.do === "screw") {
+    const at = board.holes.findIndex((hole) => hole.id === fix.hole);
+    if (at < 0) return null;
+    // Too near the edge: a bit towards the middle. Then the copper goes around it, and if a part is in the way that moves.
+    let hole = board.holes[at];
+    for (let n = 0; n < 400 && inside(board, hole.at) - hole.across / 2 < 1; n += 1) { const far = Math.hypot(...hole.at); if (far < 0.3) break; hole = { ...hole, at: [hole.at[0] * (1 - 0.25 / far), hole.at[1] * (1 - 0.25 / far)] }; }
+    hole = { ...hole, at: [Math.round(hole.at[0] * 100) / 100, Math.round(hole.at[1] * 100) / 100] };
+    const from = { ...board, holes: board.holes.map((item, k) => (k === at ? hole : item)) };
+    const room = hole.across / 2 + 0.6;
+    const cuts = (track: Board["tracks"][number]) => track.points.slice(1).some((b, k) => apart({ a: track.points[k], b, r: track.width / 2 }, { a: hole.at, b: hole.at, r: room }) < 0);
+    const free: Board = { ...from, tracks: from.tracks.filter((track) => !cuts(track)), vias: from.vias.filter((via) => Math.hypot(via.at[0] - hole.at[0], via.at[1] - hole.at[1]) > via.across / 2 + room) };
+    const laid = lay(circuit, from);
+    const near = new Set(laid.items.filter((item) => !item.foot.coils && item.foot.pads.length && [...solidsOf(item), ...laid.pads.filter((pad) => pad.item === item.id).map((pad): [number, number, number, number] => [pad.at[0] - pad.size[0] / 2, pad.at[1] - pad.size[1] / 2, pad.at[0] + pad.size[0] / 2, pad.at[1] + pad.size[1] / 2])].some(([l, t, r, b]) => hole.at[0] + room > l && hole.at[0] - room < r && hole.at[1] + room > t && hole.at[1] - room < b)).map((item) => item.id));
+    if (hole !== board.holes[at]) ways.push(() => look(circuit, from, amps));
+    ways.push(() => again(free));
+    if (near.size) for (const seed of [1, 2]) ways.push(() => placeAgain(circuit, free, near, amps, seed, turn()));
+    if (board.grows && near.size) ways.push(() => placeAgain(circuit, bigger(free, 6), near, amps, 1, turn()));
+  } else ways.push(() => { const { owner } = now.checked; return look(circuit, { ...board, tracks: board.tracks.filter((track) => owner.get(track.id) !== -1), vias: board.vias.filter((via) => owner.get(via.id) !== -1) }, amps); });
+  let best: Made | null = null;
+  for (const way of ways) {
+    if (Date.now() > end) break;
+    const made = way();
+    if (badness(made) < badness(best ?? now)) best = made;
+    if (best && badness(best) === 0) break;
+    if (best && badness(now) - badness(best) >= 20) break;
+  }
+  return best;
+}
 
 /** Places all parts and draws all tracks. When something does not fit it tries other places, and then a bit more room. */
 export function makeBoard(circuit: Circuit, start: Board, amps: Amps, { end = Date.now() + 25000, tries = 8, tell }: { end?: number; tries?: number; tell?: (done: number) => void } = {}): Made {

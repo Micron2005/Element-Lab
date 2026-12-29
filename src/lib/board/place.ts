@@ -19,7 +19,7 @@ function roomFor(items: Item[], style: Board["style"]): number {
   const more = ROOM[style] * 1.6;
   return items.reduce((sum, item) => sum + item.foot.solid.reduce((all, [l, t, r, b]) => all + (r - l + more) * (b - t + more), 0), 0);
 }
-const half = (n: number) => Math.round(n * 2) / 2;
+const half = (n: number) => Math.round(n * 2) / 2 + 0;
 export function startSize(items: Item[], board: Board): XY {
   const area = roomFor(items, board.style) * (board.style === "easy" ? 1.45 : 1.35);
   const longest = Math.max(0, ...items.flatMap((item) => { const [l, t, r, b] = item.foot.body; const s = item.foot.solid; return [Math.max(r - l, ...s.map((x) => x[2] - x[0])), Math.max(b - t, s.length > 1 ? s[1][3] - s[0][1] : 0, ...s.map((x) => x[3] - x[1]))]; }));

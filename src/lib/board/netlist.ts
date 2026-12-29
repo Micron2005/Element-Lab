@@ -16,6 +16,8 @@ export interface Item {
   feet: Foot[];
   foot: Foot;
   place: Place;
+  /** New in the circuit: it waits below the board until it gets a place. */
+  waiting: boolean;
 }
 export interface PadOn {
   item: string;
@@ -50,7 +52,7 @@ const NEED_FEET = (need: Need, style: Board["style"], volts: number): Foot[] => 
 
 export const spin = ([x, y]: XY, turn: number): XY => (turn === 90 ? [-y, x] : turn === 180 ? [-x, -y] : turn === 270 ? [y, -x] : [x, y]);
 /** From the part's own drawing to the board. On the bottom it is seen through the board, so left and right change places. */
-export const onBoard = (place: Place, [x, y]: XY): XY => { const [a, b] = spin([place.side === "bottom" ? -x : x, y], place.turn); return [place.at[0] + a, place.at[1] + b]; };
+export const onBoard = (place: Place, [x, y]: XY): XY => { const [a, b] = spin([place.side === "bottom" ? -x : x, y], place.turn); return [place.at[0] + a + 0, place.at[1] + b + 0]; };
 export function rectOn(place: Place, [l, t, r, b]: Rect): Rect {
   const [p, q] = [onBoard(place, [l, t]), onBoard(place, [r, b])];
   return [Math.min(p[0], q[0]), Math.min(p[1], q[1]), Math.max(p[0], q[0]), Math.max(p[1], q[1])];
@@ -63,11 +65,19 @@ export function lay(circuit: Circuit, board: Board): Laid {
   const mark = (letter: string) => { const n = (count.get(letter) ?? 0) + 1; count.set(letter, n); return `${letter}${n}`; };
   const links = circuit.wires.map(({ a, b }) => ({ a, b }));
   const most = Math.max(5, ...circuit.parts.map((part) => part.values.volts ?? (part.kind === "nine" ? 9 : part.kind === "aa" ? 1.6 * Number(part.options.cells) : part.kind === "lithium" ? 4.2 * Number(part.options.cells) : 0)));
+  const [across, down] = board.shape === "round" ? [board.size[0], board.size[0]] : board.size;
+  let row = -across / 2;
   const add = (id: string, letter: (foot: Foot) => string, feet: Foot[], more: Partial<Item>) => {
     if (!feet.length) return null;
-    const place = board.places[id] ?? HOME;
-    const foot = footOf(feet, place.foot)!;
-    const item: Item = { id, mark: mark(letter(foot)), feet, foot, place, ...more };
+    const given = board.places[id];
+    const foot = footOf(feet, given?.foot)!;
+    let place = given ?? HOME;
+    if (!given) {
+      const [l, t, r] = foot.solid.reduce((all, one) => [Math.min(all[0], one[0]), Math.min(all[1], one[1]), Math.max(all[2], one[2]), Math.max(all[3], one[3])] as Rect);
+      place = { ...HOME, at: [Math.round((row - l) * 10) / 10, Math.round((down / 2 + 3 - t) * 10) / 10] };
+      row += r - l + 2;
+    }
+    const item: Item = { id, mark: mark(letter(foot)), feet, foot, place, waiting: !given, ...more };
     items.push(item);
     return item;
   };

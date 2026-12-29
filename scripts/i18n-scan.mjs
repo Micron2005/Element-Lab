@@ -320,7 +320,9 @@ function scanI18n({ root = DEFAULT_ROOT } = {}) {
     // Arduino code, and words that only the compiler and the chip read. The examples carry both languages themselves.
     !/^src\/lib\/code\/(?:compile|compiler|elf|examples|link|program|sketch)\.ts$/.test(relativePath) &&
     // The Arduino code written for a motor. Its comments come in both languages from the same place.
-    relativePath !== "src/lib/circuit/fromMotion.ts",
+    relativePath !== "src/lib/circuit/fromMotion.ts" &&
+    // Names from shops and the language of machines.
+    !/^src\/lib\/board\/(footprints|gerber|makers|read|zip)\.ts$/.test(relativePath),
   );
   const sourceFiles = new Map(relativeFiles.map((relativePath) => [relativePath, parseFile(root, relativePath)]));
   const { keys: messageKeys, values: englishValues } = dictionary(root, "src/lib/i18n/en.ts");

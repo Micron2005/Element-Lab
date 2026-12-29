@@ -1,0 +1,58 @@
+.board { display: grid; gap: 16px; }
+.board > * { min-width: 0; }
+.board .panel { margin: 0; }
+.board-start, .board-more { display: grid; gap: 8px; justify-items: start; }
+.board-start > *, .board-more > * { min-width: 0; max-width: 100%; margin: 0; }
+.board-more { padding: 10px 0; border-bottom: 1px solid #263b41; }
+.board-busy, .board-unloaded { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 12px 16px; border: 1px solid #2f5a55; border-radius: 12px; background: #0f1d1d; }
+.board-busy p, .board-unloaded p { flex: 1 1 220px; margin: 0; }
+.board-busy progress { flex: 1 1 160px; height: 10px; accent-color: var(--accent); }
+.board-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr)); gap: 12px; }
+.board details summary { min-height: 44px; padding: 10px 0; cursor: pointer; }
+.board .circuit-viewing { align-items: end; }
+.board .circuit-viewing .build-field { flex: 0 1 170px; }
+.board-svg.is-draw, .board-svg.is-hole { cursor: crosshair; touch-action: manipulation; }
+.board-plate { fill: #123b30; stroke: #7fb7a4; stroke-width: .12; }
+.board-copper { opacity: .82; }
+.board-copper.is-dim { opacity: .2; }
+.board-copper path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.board-svg .board-copper .board-fill { opacity: .3; stroke: none; }
+.board-copper mask path:first-child { fill: #fff; }
+.board-coil { pointer-events: none; }
+.board-track { cursor: pointer; }
+.board-track:hover { filter: brightness(1.35); }
+.board-track.is-chosen { stroke: #fff; }
+.board-print path { fill: none; stroke: #eef4f2; stroke-linecap: round; stroke-linejoin: round; opacity: .85; }
+.board-print .is-far { opacity: .16; }
+.board-print, .board-pads, .board-open, .board-new, .board-mark { pointer-events: none; }
+.board-pads rect { fill: #e3c77a; }
+.board-pads .is-far { opacity: .3; }
+.board-svg .board-bore { fill: #0b1315; stroke: none; }
+.board-via circle { fill: #c9d3d6; }
+.board-via, .board-hole { cursor: pointer; }
+.board-hole { fill: #0b1315; stroke: #9eb1b5; stroke-width: .15; }
+.board-via.is-chosen circle:first-child { fill: #fff; stroke: var(--accent); stroke-width: .25; }
+.board-hole.is-chosen { stroke: #fff; stroke-width: .35; }
+.board-item { outline: none; cursor: grab; }
+.board-room { fill: transparent; stroke: transparent; stroke-width: .15; }
+.board-item:hover .board-room { stroke: #8fd3c6; }
+.board-item.is-chosen .board-room { stroke: #fff; stroke-dasharray: .8 .5; stroke-width: .2; }
+.board-item:focus-visible .board-room { stroke: #fff; stroke-width: .35; }
+.board-svg:is(.is-draw, .is-hole) :is(.board-item, .board-track, .board-via, .board-hole) { pointer-events: none; }
+.board-open line { stroke: #ffe08a; stroke-dasharray: 1 .7; }
+.board-new { fill: none; stroke-linecap: round; stroke-linejoin: round; opacity: .9; }
+.board-mark { fill: none; stroke: #fff; }
+.board-line { margin: 0; }
+.board-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0; padding: 0; list-style: none; color: #c2d0ce; font-size: .88rem; }
+.board-legend li { display: flex; align-items: center; gap: 7px; }
+.board-legend span { width: 18px; height: 6px; border-radius: 3px; }
+.board-legend .is-open { height: 0; border-top: 2px dashed #ffe08a; border-radius: 0; }
+.board-scroll { overflow-x: auto; }
+.board-table { width: 100%; border-collapse: collapse; font-size: .92rem; }
+.board-table :is(th, td) { padding: 8px 12px 8px 0; border-bottom: 1px solid #263b41; text-align: left; vertical-align: top; }
+.board-table th { color: #9eb1b5; font-weight: 500; }
+.board-steps { display: grid; gap: 6px; margin: 12px 0; padding-left: 22px; }
+.board-canvas { width: 100%; max-height: 70vh; object-fit: contain; border: 1px solid #24403b; border-radius: 12px; background: #101a1c; }
+.board-layers { display: grid; gap: 0 16px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); width: 100%; }
+.board-layers > span { display: flex; min-width: 0; align-items: center; gap: 8px; overflow-wrap: anywhere; }
+.board-layers i { width: 12px; height: 12px; flex: 0 0 auto; border-radius: 3px; }

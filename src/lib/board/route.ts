@@ -94,8 +94,10 @@ export function route(laid: Laid, amps: (net: number) => number = () => 0, { kep
   const block = (shape: Shape, on: (l: number) => boolean, owner: number, room: number) => {
     const most = Math.max(...reach) + room;
     around(boundsOf(shape), most, (cell, p) => {
+      // Past a corner a slanted track comes a little nearer between two points of the grid than at either of them.
+      const flat = !("box" in shape) || (p[0] >= shape.box[0] && p[0] <= shape.box[2]) || (p[1] >= shape.box[1] && p[1] <= shape.box[3]);
       const d = far(p, shape);
-      for (let kind = 0; kind <= K; kind += 1) if (d < reach[kind] + room - 1e-6) for (let l = 0; l < L; l += 1) if (kind === K || on(layers[l])) claim(kind, l * cells + cell, owner);
+      for (let kind = 0; kind <= K; kind += 1) if (d < reach[kind] + room + (flat ? 0 : (step * step) / (4 * (reach[kind] + room))) - 1e-6) for (let l = 0; l < L; l += 1) if (kind === K || on(layers[l])) claim(kind, l * cells + cell, owner);
     });
   };
   for (const pad of pads) {

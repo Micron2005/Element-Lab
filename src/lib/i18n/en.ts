@@ -5,6 +5,7 @@ import { elementsEn } from "./messages/elements";
 import { labEn } from "./messages/lab";
 import { betaEn } from "./messages/beta";
 import { buildEn } from "./messages/build";
+import { boardEn } from "./messages/board";
 import { circuitEn } from "./messages/circuit";
 import { motionEn } from "./messages/motion";
 import { motionPartsEn } from "./messages/motionParts";
@@ -802,6 +803,7 @@ export const en = {
   ...insideEn,
   ...buildEn,
   ...circuitEn,
+  ...boardEn,
   ...motionEn,
   ...motionPartsEn,
   ...codeEn,
