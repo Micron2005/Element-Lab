@@ -525,7 +525,7 @@ function resultProduct(
   }
   if (experiment.conditions.forming === "extrude-bath") {
     const bath = experiment.conditions.bathId;
-    const alginateBath = (bath === "cacl2" && active.has("alginate-calcium")) || (["fecl3", "zncl2"].includes(bath ?? "") && active.has("alginate-fe-zn"));
+    const alginateBath = (bath === "cacl2" && active.has("alginate-calcium")) || (["fecl3", "zncl2", "cuso4"].includes(bath ?? "") && active.has("alginate-fe-zn"));
     const silkBath = ["ethanol", "methanol"].includes(bath ?? "") && active.has("silk-beta-sheet");
     const chitosanBath = bath === "sodium-citrate" && active.has("chitosan-solubility");
     // Rubber gloves and threads are made this way: salt or acid in the bath makes latex set.
@@ -725,7 +725,7 @@ export function simulate(experiment: Experiment, locale: Locale = DEFAULT_LOCALE
     });
   }
   if (inputParts.some((part) => part.id === "sulfur") && inputParts.some((part) => part.id === "latex") && conditions.tempC < (present.has("zno") ? 120 : 140)) {
-    warnings.push({ level: "warn", text: tr(locale, "bench.model.warning.latexCold") });
+    warnings.push({ level: "warn", text: tr(locale, conditions.tempC < 60 ? "bench.model.warning.latexCold" : "bench.model.warning.latexCool") });
   }
   if (
     evaluated.some((event) => event.reaction.id === "alginate-fe-zn" && event.activity > 0) &&

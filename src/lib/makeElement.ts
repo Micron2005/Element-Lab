@@ -25,6 +25,8 @@ export const TARGETS: Target[] = [...raw.flatMap((item, k): Target[] => (item.ra
 
 /** These have to be held in a cell, or in a compound: there is no foil of them. */
 const GASES = new Set([1, 2, 7, 8, 9, 10, 17, 18, 36, 54]);
+/** Bromine and mercury are liquids. */
+export const isLiquidTarget = (target: Target): boolean => target.supply === "plain" && (target.z === 35 || target.z === 80);
 export const isGasTarget = (target: Target): boolean => target.supply === "plain" && GASES.has(target.z);
 
 export type Machine = "cyclotron" | "light" | "heavy";

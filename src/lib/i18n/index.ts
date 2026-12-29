@@ -31,7 +31,7 @@ const spoken = (text: string, locale: Locale): string => (locale === "es" ? text
 /** A number as it is, with the decimal mark of the language. */
 export const plain = (value: number, locale: Locale): string => spoken(String(value), locale);
 /** A number with a set number of decimals, with the decimal mark of the language. */
-export const fixed = (value: number, decimals: number, locale: Locale): string => spoken(value.toFixed(decimals), locale);
+export const fixed = (value: number, decimals: number, locale: Locale): string => spoken(value.toFixed(decimals).replace(/^-(?=[0.]*$)/, ""), locale);
 
 export function tr(locale: Locale, key: MessageKey, vars?: MessageVars): string {
   const english = (en as Partial<Record<MessageKey, string>>)[key];

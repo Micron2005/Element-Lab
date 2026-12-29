@@ -86,7 +86,7 @@ export default function ElementsTool() {
       .filter((neutrons) => z + neutrons > 0)
       .map((neutrons) => ({ n: neutrons, energy: bindingEnergy(z, neutrons) / (z + neutrons), real: nuclide(z, neutrons)?.weighed ? bestBinding(z, neutrons) / (z + neutrons) : null }));
     const width = Math.max(280, chartWidth);
-    const plot = { left: 52, right: width - 18, top: 24, bottom: 208 };
+    const plot = { left: 64, right: width - 18, top: 24, bottom: 208 };
     const minimum = Math.min(...samples.map((point) => Math.min(point.energy, point.real ?? point.energy)));
     const maximum = Math.max(...samples.map((point) => Math.max(point.energy, point.real ?? point.energy)));
     const domainMin = minimum - 0.05;

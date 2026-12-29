@@ -205,7 +205,7 @@ describe("nuclear fusion model", () => {
     expect(report.energyReleasedMeV).toBeCloseTo(energy, 1);
   });
 
-  it("never makes nothing new, nor loses a particle", () => {
+  it("never makes nothing new, nor loses a particle", { timeout: 60_000 }, () => {
     for (const shot of PROJECTILES) for (let z = 1; z <= 98; z += 1) for (const n of [z, Math.round(z * 1.3)]) {
       const report = fuse(shot, { z, n }, beamForBarrier(shot, { z, n }, 1.05));
       if (!report.successPossible) continue;

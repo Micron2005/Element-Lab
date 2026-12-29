@@ -1,5 +1,5 @@
 import { benchById } from "./library";
-import type { Conditions, Experiment } from "./types";
+import type { BenchIngredient, Conditions, Experiment } from "./types";
 
 export const DEFAULT_CONDITIONS: Conditions = {
   tempC: 25,
@@ -62,10 +62,24 @@ export function effectivePH(experiment: Experiment): number {
   return Math.max(LIME_WATER_PH, balancePH(others));
 }
 
+/**
+ * Millimoles of acid groups (glutamate, aspartate) and of amines (lysine) in a gram of the proteins that dissolve.
+ * They take up acid and lye, so milk needs far more lemon than water does. All are sold close to neutral.
+ */
+const PROTEIN_GROUPS: Record<string, readonly [acids: number, amines: number]> = { casein: [1.25, 0.55], "soy-protein": [1.3, 0.4], "whey-protein": [1.4, 0.8], gelatin: [1.1, 0.3] };
+type Species = { acidBase: NonNullable<BenchIngredient["acidBase"]>; concentration: number; cations: number };
+const buffers = (id: string, pct: number): Species[] => (PROTEIN_GROUPS[id] ?? []).map((mmol, k) => {
+  const pKa = k ? 10.4 : 4.4;
+  const lost = 1 / (1 + 10 ** (pKa - 7));
+  const concentration = (mmol / 100) * pct;
+  return { acidBase: { molPerPct: mmol / 100, pKas: [pKa], chargeProtonated: k }, concentration, cations: concentration * (lost - k) };
+});
+
 function balancePH(experiment: Experiment, extraCations = 0): number {
-  const species = experiment.parts.flatMap((part) => {
+  const species = experiment.parts.flatMap((part): Species[] => {
     const acidBase = benchById[part.id]?.acidBase;
-    if (!acidBase || !Number.isFinite(part.pct) || part.pct <= 0) return [];
+    if (!Number.isFinite(part.pct) || part.pct <= 0) return [];
+    if (!acidBase) return buffers(part.id, part.pct);
     const formulaUnits = acidBase.molPerPct * part.pct;
     return [{
       acidBase,

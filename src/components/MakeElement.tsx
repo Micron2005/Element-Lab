@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { TYPICAL_MISS, WORST_MISS } from "@/lib/heavyData";
-import { answerFor, BEAMS, CAUGHT, EXISTS, FULL_SHELL, isGasTarget, missOf, originOf, routesTo, type Answer, type Route } from "@/lib/makeElement";
+import { answerFor, BEAMS, CAUGHT, EXISTS, FULL_SHELL, isGasTarget, isLiquidTarget, missOf, originOf, routesTo, type Answer, type Route } from "@/lib/makeElement";
 import { elementName, localizeElementName } from "@/lib/nuclear";
 import { fmtCrossSection, fmtOneIn } from "@/lib/nuclearFusion";
 import { useT } from "./LocaleProvider";
@@ -39,7 +39,9 @@ export default function MakeElement({ onShow }: { onShow: (route: Route) => void
   const first = route ? DAY / route.perDay : Infinity;
   const miss = route ? missOf(route) : 1;
   const pair = route && { beam: label(route.projectile), target: label(route.target) };
-  const grams = route ? (route.perDay * 365 * (route.made.z + route.made.n)) / 6.022e23 : 0;
+  // What decays while more is being made never piles up beyond a few half-lives' worth.
+  const life = route ? route.lasts / DAY / Math.LN2 : Infinity;
+  const grams = route ? (route.perDay * (life === Infinity ? 365 : life * -Math.expm1(-365 / life)) * (route.made.z + route.made.n)) / 6.022e23 : 0;
   const amount = grams >= 1 ? `${num(grams)} g` : grams >= 1e-3 ? `${num(grams * 1e3)} mg` : `${num(grams * 1e6)} µg`;
   const head = !route ? t(z <= 20 ? `make.head.light.${z <= 2 ? "first" : z === 3 ? "li" : z <= 5 ? "rays" : "stars"}` : "make.head.none", { z, name })
     : answer === "gone" ? t("make.head.gone")
@@ -81,7 +83,7 @@ export default function MakeElement({ onShow }: { onShow: (route: Route) => void
               <div><dt><Term id="cross-section">{t("make.num.cross")}</Term></dt><dd>{fmtCrossSection(route.barn, locale)}</dd></div>
               <div><dt>{t("make.num.rate")}</dt><dd>{rate(route)}</dd></div>
               {first > 1 && <div><dt>{t("make.num.first")}</dt><dd>{time(first)}</dd></div>}
-              {answer !== "buy" && <div><dt><Term id="half-life">{t(route.lastsMeasured ? "make.num.lasts" : "make.num.lasts.guess")}</Term></dt><dd>{route.lasts === Infinity ? t("make.stable") : time(route.lasts)}</dd></div>}
+              <div><dt><Term id="half-life">{t(route.lastsMeasured ? "make.num.lasts" : "make.num.lasts.guess")}</Term></dt><dd>{route.lasts === Infinity ? t("make.stable") : time(route.lasts)}</dd></div>
             </dl>
             <p className="small">{route.measured ? t("make.sure.real") : first > 1 ? t("make.sure.guess", { n: TYPICAL_MISS, worst: WORST_MISS, from: time(first / miss), to: time(first * miss) }) : ""}</p>
             {route.limit !== undefined && <p className="small">{t("make.sure.limit", { limit: fmtCrossSection(route.limit, locale) })}</p>}
@@ -89,7 +91,7 @@ export default function MakeElement({ onShow }: { onShow: (route: Route) => void
             <h3 className="section-label">{t("make.need")}</h3>
             <ul className="fusion-notes">
               <li>{t(`make.need.${route.machine}`)}</li>
-              <li>{t(`make.need.target.${isGasTarget(route.target) ? "gas" : route.target.supply}`, { target: label(route.target) })}</li>
+              <li>{t(`make.need.target.${isGasTarget(route.target) ? "gas" : isLiquidTarget(route.target) ? "liquid" : route.target.supply}`, { target: label(route.target) })}</li>
               {RARE.has(route.projectile.id) && <li>{t("make.need.rare", { beam: label(route.projectile) })}</li>}
               {route.machine === "heavy" && <><li>{t("make.need.wheel")}</li><li>{t("make.need.magnet")}</li><li>{t("make.need.detector")}</li></>}
               {z > 100 && route.lasts < CAUGHT && <li>{t("make.need.tooFast")}</li>}

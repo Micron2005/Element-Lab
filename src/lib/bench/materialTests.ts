@@ -4,6 +4,7 @@ import { atomicNumber, elementFacts } from "../inside/elements";
 import { ELEMENT_BENCH_ALIASES, elementSymbolOf, WATER_REACTIVE_METAL_IDS } from "./elementIngredients";
 import { benchById, localizeBenchIngredient } from "./library";
 import { fluidFromMix } from "./shootTest";
+import { HEAT_SETS } from "./reactions";
 import { DRY_PRODUCTS, evaporates, workShare } from "./simulate";
 import { looseState } from "./state";
 import type { BenchIngredient, Experiment, RunResult } from "./types";
@@ -496,7 +497,8 @@ function heatTestCore(
       add({ tempC, kind, text: tr(locale, PLAIN_TEXT[kind], { ingredient: ingredientName(ingredient, locale) }) }, ingredient.id, true);
     }
     if (ingredient.category === "protein") {
-      add(
+      // Casein has no folded shape to lose, gelatin lost it when it was made, and what was cooked once stays as it is.
+      if (!STAYS_WHEN_HOT.has(ingredient.id) && !(HEAT_SETS.includes(ingredient.id) && active.has("heat-gel"))) add(
         {
           tempC: 60,
           kind: "denature",
@@ -710,7 +712,8 @@ function heatTestCore(
 }
 
 /** Chalk gives off CO₂ in acid, and these metals give off hydrogen. */
-const FIZZES_IN_ACID = new Set(["caco3", "zno", "iron-powder", "element-mg", "element-al", "element-zn", "element-mn", "element-cr", "element-sn", "element-ni", "element-co", "sodium-bicarbonate"]);
+const STAYS_WHEN_HOT = new Set(["casein", "gelatin"]);
+const FIZZES_IN_ACID = new Set(["caco3", "iron-powder", "element-mg", "element-al", "element-zn", "element-mn", "element-cr", "element-sn", "element-ni", "element-co", "sodium-bicarbonate"]);
 
 /** Strong lye opens the oxide skin of these and gives off hydrogen too. Zinc takes far longer. */
 const FIZZES_IN_LYE: Record<string, number> = { "element-al": 1, "element-zn": 30 };
@@ -817,7 +820,9 @@ function dissolveTestCore(
     PERMANENT_CROSSLINKS.has(id),
   );
   if (eaten.length) notes.push(tr(locale, setup.liquid === "alkaline" ? "bench.model.material.fizzesLye" : "bench.model.material.fizzes", { ingredients: eaten.map(({ ingredient }) => ingredientName(ingredient, locale)).join(", ") }));
-  if (fizzes && !formers) {
+  const zinc = setup.liquid === "acidic" ? parts.find(({ ingredient }) => ingredient.id === "zno")?.pct ?? 0 : 0;
+  if (zinc) notes.push(tr(locale, "bench.model.material.zincOxideAcid"));
+  if ((fizzes || (zinc && zinc + eaten.reduce((sum, { pct }) => sum + pct, 0) >= solidPct / 2)) && !formers) {
     verdict = "dissolves";
     tRef = (loose === "powder" ? 5 : 300) * (setup.liquid === "alkaline" ? Math.max(...eaten.map(({ ingredient }) => FIZZES_IN_LYE[ingredient.id])) : 1);
   } else if (gelatinPresent && !permanentlyCrosslinked) {
@@ -833,7 +838,7 @@ function dissolveTestCore(
     if (setup.liquid === "salt-water") {
       verdict = "dissolves";
       tRef = 7200;
-      notes.push(tr(locale, "bench.model.material.sodiumCalcium"));
+      notes.push(tr(locale, active.has("alginate-fe-zn") ? "bench.model.material.sodiumMetal" : "bench.model.material.sodiumCalcium"));
     } else {
       verdict = "swells";
       if (setup.liquid === "acidic") {

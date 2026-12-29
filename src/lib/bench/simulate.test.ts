@@ -86,10 +86,9 @@ describe("bench simulation", () => {
   it("activates transglutaminase at its optimum and blocks it when denatured", () => {
     const ingredients = [
       { id: "gelatin", pct: 40 },
-      { id: "water", pct: 57.94937 },
+      { id: "water", pct: 55 },
       { id: "transglutaminase", pct: 2 },
-      { id: "acetic-acid", pct: 0.05 },
-      { id: "sodium-hydroxide", pct: 0.00063 },
+      { id: "acetic-acid", pct: 3 },
     ];
     const good = simulate(
       experiment(ingredients, { tempC: 50 }),

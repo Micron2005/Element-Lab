@@ -212,7 +212,8 @@ export function neutronHit(z: number, n: number, locale: Locale = DEFAULT_LOCALE
       from,
       ...fission,
       energyMeV: fission.energyMeV + compound.sn,
-      halfLife: compound.halfLife,
+      // It splits at once. Left alone, the same nucleus could last millions of years.
+      halfLife: "",
       caption: tr(locale, "elements.scene.neutronFission", { from: from.name, products: fission.to.map((fragment) => fragment.name).join(" + ") }),
     };
   }

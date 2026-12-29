@@ -128,7 +128,7 @@ describe("predictions", () => {
     "protease-digestion": mix({ gelatin: 10, papain: 1, water: 89 }, { tempC: 50 }),
     "sodium-water": mix({ "element-k": 5, water: 95 }),
     "violent-mix": mix({ "element-al": 20, "element-br": 80 }),
-    "acid-curd": mix({ casein: 5, "acetic-acid": 1, water: 94 }),
+    "acid-curd": mix({ casein: 3, "acetic-acid": 10, water: 87 }),
     "heat-gel": mix({ "whey-protein": 12, water: 88 }, { tempC: 80, cureMinutes: 30 }),
     "bicarbonate-bubbles": mix({ "sodium-bicarbonate": 5, "citric-acid": 5, water: 90 }),
     "filler-reinforcement": mix({ pva: 10, silica: 0.5, water: 89.5 }, { forming: "cast-film" }),

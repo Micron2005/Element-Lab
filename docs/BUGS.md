@@ -314,3 +314,20 @@ L15 [x] LOW motion/better.ts:52 suggestMotor 4.3-5.8 s for a 928 kg drive
 L16 [x] LOW PA-01 everyday job opens "too close to call"; TMR-060 jam warn vs "can stay jammed" headline
 L17 [x] LOW robot/report.ts ranOf: flat battery + both motors backwards blamed on code; accept battery when it goes much further
 L18 [x] LOW motor->Build housing always printed: use cut above printer size; round shaft detail up to 0.5
+
+# Round 5. Mark [x] when fixed AND tested.
+## M = Chemistry and atoms
+M1 [x] HIGH simulate.ts alginateBath leaves out cuso4: copper bath gives "Solution"
+M2 [x] MED acid-curd: no protein buffering, normal lemon/citric acid is judged "too sour"
+M3 [x] MED bench/custom.ts readNumber refuses a decimal comma
+M4 [x] MED reactions.ts localizeReactionReason: curd reasons stay English in Spanish
+M5 [x] MED materialTests.ts denature event for a gel already set by heat, and for casein
+M6 [x] LOW zinc oxide "gives off gas" in acid
+M7 [x] LOW citrate does not undo alginate-fe-zn; low activity still says Gel
+M8 [x] LOW MakeElement hides half-life when "buy"; yearly amount ignores decay
+M9 [x] LOW Br and Hg targets called foils
+M10 [x] LOW NucleusViewer fission step shows the half-life of U-236
+M11 [x] LOW heated latex+sulfur told it was not heated
+M12 [x] LOW salt water text names calcium for copper/iron/zinc gels
+M13 [x] LOW iron + sulfur hot: no warning, "No useful solid" 100 %
+M14 [x] LOW Elements curve "-0.00", axis title over tick labels

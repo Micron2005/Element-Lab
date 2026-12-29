@@ -3,7 +3,7 @@ import { benchById } from "./library";
 import type { Experiment } from "./types";
 
 /** Why two things must never meet. Each has words of its own: bench.reaction.reason.violent.<why>. */
-export type Why = "alcohol" | "halogen" | "fluorine" | "gases" | "air" | "metalAir" | "peroxideFuel" | "peroxideSplits" | "sulfur" | "wetMetal";
+export type Why = "alcohol" | "halogen" | "fluorine" | "gases" | "air" | "metalAir" | "peroxideFuel" | "peroxideSplits" | "sulfur" | "ironSulfur" | "wetMetal";
 export interface Clash { why: Why; a: string; b: string }
 
 const el = (...symbols: string[]) => symbols.map((symbol) => `element-${symbol.toLowerCase()}`);
@@ -54,5 +54,7 @@ export function clashes(experiment: Experiment): Clash[] {
   }
   if (peroxide >= 8) pairs("peroxideSplits", ["hydrogen-peroxide"], SPLITS_PEROXIDE);
   if (dry && pct("sulfur") >= 5) pairs("sulfur", BURNS_WITH_SULFUR.filter((id) => pct(id) >= 5), ["sulfur"]);
+  // Iron and sulfur need heat to start. From there they glow through by themselves.
+  if (dry && pct("sulfur") >= 5 && pct("iron-powder") >= 5 && experiment.conditions.tempC >= 200) pairs("ironSulfur", ["iron-powder"], ["sulfur"]);
   return found;
 }

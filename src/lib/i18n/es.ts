@@ -581,7 +581,7 @@ export const es: Record<MessageKey, string> = {
   "bench.mixingSpeed": "Velocidad de mezcla",
   "bench.mixTime": "Tiempo de mezcla",
   "bench.phFromIngredients": "(de tus ingredientes)",
-  "bench.phHelp": "Depende de lo que agregues. Añade un ácido (vinagre, ácido cítrico) para bajarlo o una base (bicarbonato, bórax, hidróxido de sodio) para subirlo. El modelo no incluye la capacidad amortiguadora de las proteínas.",
+  "bench.phHelp": "Depende de lo que agregues. Añade un ácido (vinagre, ácido cítrico) para bajarlo o una base (bicarbonato, bórax, hidróxido de sodio) para subirlo. Las proteínas también absorben algo de ácido o de base.",
   "bench.temperature": "Temperatura",
   "bench.cureTime": "Tiempo de curado",
   "bench.formingMethod": "Método de formado",

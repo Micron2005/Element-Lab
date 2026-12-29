@@ -67,6 +67,16 @@ const clamp01 = (value: number) => Math.max(0, Math.min(1, value));
 /** Below this share of its full effect, a reaction does not hold a mix together. */
 export const SETS_FROM = 0.1;
 
+/** Grams for a mole of each salt that links alginate. */
+const MOLAR: Record<string, number> = { cacl2: 111, caco3: 100.1, fecl3: 162.2, zncl2: 136.3, cuso4: 249.7 };
+/** Citrate holds these metals one to one, and tighter than alginate does. In a bath there is far more metal than citrate in the thread. */
+function heldByCitrate(ctx: ReactionContext, metals: readonly string[]): number {
+  const { forming, bathId } = ctx.experiment.conditions;
+  if (!ctx.present.has("sodium-citrate") || (forming === "extrude-bath" && bathId && metals.includes(bathId))) return 0;
+  const metal = metals.reduce((sum, id) => sum + ctx.amount(id) / MOLAR[id], 0);
+  return metal > 0 ? clamp01(ctx.amount("sodium-citrate") / 258 / metal) : 0;
+}
+
 /** A few links per chain do not make a network: there has to be enough of what links them. */
 function enough(
   ctx: ReactionContext,
@@ -119,7 +129,7 @@ export function wetFactor(id: string, ctx: ReactionContext): number {
 export const sulfurPerRubber = (ctx: Pick<ReactionContext, "amount">): number =>
   ctx.amount("latex") > 0 ? (100 * ctx.amount("sulfur")) / ctx.amount("latex") : 0;
 
-/** Milk casein and soy protein fall out of the water where acid takes their charge away. Whey does not. The protein itself soaks up some acid, so the mix may measure a little too sour here. */
+/** Milk casein and soy protein fall out of the water where acid takes their charge away. Whey does not. */
 const CURDLES = ["casein", "soy-protein"];
 /** Round proteins that unfold and set when they are heated, like egg white. Casein does not. */
 export const HEAT_SETS: readonly string[] = ["whey-protein", "soy-protein"];
@@ -318,8 +328,9 @@ export const REACTIONS: Reaction[] = [
           ph: reasonPH(ctx.effectivePH),
         }));
       }
-      if (ctx.present.has("sodium-citrate")) {
-        activity *= 0.2;
+      const held = heldByCitrate(ctx, calciumCarbonateOnly ? ["caco3"] : ["cacl2", "caco3"]);
+      if (held > 0 && activity > 0) {
+        activity *= 1 - held;
         reasons.push(tr("en", "bench.reaction.reason.citrate"));
       }
       const amount = enough(ctx, calciumCarbonateOnly ? ["caco3"] : ["cacl2", "caco3"], ["alginate"], 0.1);
@@ -337,7 +348,8 @@ export const REACTIONS: Reaction[] = [
     needs: (_exp, present) =>
       present.has("alginate") && hasAny(present, ["fecl3", "zncl2", "cuso4"]),
     fit: (ctx) => {
-      const ph = windowActivity(ctx.effectivePH, 4, 10, 1);
+      // Iron chloride is sour by itself, and still sets alginate at once.
+      const ph = ctx.present.has("fecl3") && ctx.effectivePH < 7 ? windowActivity(ctx.effectivePH, 1.2, 10, 0.5) : windowActivity(ctx.effectivePH, 4, 10, 1);
       const reasons = ph === 0
         ? [tr("en", "bench.reaction.reason.alginateWindow")]
         : ph < 1
@@ -346,7 +358,9 @@ export const REACTIONS: Reaction[] = [
             })]
           : [];
       const amount = enough(ctx, ["fecl3", "zncl2", "cuso4"], ["alginate"], 0.1);
-      return { activity: ph * amount.factor, reasons: ph > 0 ? [...reasons, ...amount.reasons] : reasons };
+      const held = heldByCitrate(ctx, ["fecl3", "zncl2", "cuso4"]);
+      if (held > 0 && ph > 0) reasons.push(tr("en", "bench.reaction.reason.citrateMetal"));
+      return { activity: ph * amount.factor * (1 - held), reasons: ph > 0 ? [...reasons, ...amount.reasons] : reasons };
     },
     network: 0.8,
     networkFor: (ctx) => (ctx.present.has("fecl3") ? 0.8 : ctx.present.has("cuso4") ? 0.7 : 0.5),
@@ -904,6 +918,10 @@ function localizeReactionReason(reason: string, locale: Locale): string {
   if (match) return tr(locale, "bench.reaction.reason.genipinTempEdge", { temperature: number(match[1]) });
   match = reason.match(/^humidity ([\d.]+)% gives partial moisture-cure activity/);
   if (match) return tr(locale, "bench.reaction.reason.humidityPartial", { humidity: number(match[1]) });
+  for (const key of ["curdles", "curdNotSour", "curdTooSour"] as const) {
+    const [before, after] = tr("en", `bench.reaction.reason.${key}`, { ph: "|" }).split("|");
+    if (reason.startsWith(before) && reason.endsWith(after)) return tr(locale, `bench.reaction.reason.${key}`, { ph: number(reason.slice(before.length, reason.length - after.length), true) });
+  }
   match = reason.match(/^there is too little of it to link this much polymer; about ([\d.]+)% of the mix is needed$/);
   if (match) return tr(locale, "bench.reaction.reason.tooLittle", { percent: Number(match[1]).toLocaleString("es", { maximumFractionDigits: 4 }) });
   return trText(locale, reason);

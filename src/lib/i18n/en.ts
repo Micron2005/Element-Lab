@@ -580,7 +580,7 @@ export const en = {
   "bench.mixingSpeed": "Mixing speed",
   "bench.mixTime": "Mix time",
   "bench.phFromIngredients": "(from your ingredients)",
-  "bench.phHelp": "Comes from what you add. Add an acid (vinegar, citric acid) to lower it, or a base (baking soda, borax, sodium hydroxide) to raise it. Protein buffering is not modeled.",
+  "bench.phHelp": "Comes from what you add. Add an acid (vinegar, citric acid) to lower it, or a base (baking soda, borax, sodium hydroxide) to raise it. Protein takes up some acid or lye too.",
   "bench.temperature": "Temperature",
   "bench.cureTime": "Cure time",
   "bench.formingMethod": "Forming method",
