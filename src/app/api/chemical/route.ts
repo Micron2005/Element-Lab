@@ -27,6 +27,22 @@ const PICTOGRAM_NAMES: Record<string, string> = {
   GHS09: "Environment",
 };
 
+/** The same hazard often comes from several sources. One line for each code is enough, and "not classified" only counts when there is nothing else. */
+function pickHazards(statements: string[]): string[] {
+  const best = new Map<string, string>();
+  const other: string[] = [];
+  for (const line of statements) {
+    const code = line.match(/^(H\d{3}(?:\s*\+\s*H\d{3})*)/i)?.[1]?.toUpperCase().replace(/\s+/g, "");
+    if (!code) { if (!other.includes(line)) other.push(line); continue; }
+    // The longest of them says the most, and the "(99.8%)" sort tells where it comes from.
+    const now = best.get(code);
+    if (!now || line.replace(/\s*\([^)]*\)/, "").length > now.replace(/\s*\([^)]*\)/, "").length) best.set(code, line);
+  }
+  const real = [...best.values()];
+  const list = [...real, ...other.filter((line) => !real.length || !/^not classified$/i.test(line.trim()))];
+  return list.slice(0, 40);
+}
+
 async function fetchJson(url: string): Promise<Response> {
   return fetch(url, { signal: AbortSignal.timeout(10_000), headers: { accept: "application/json" } });
 }
@@ -96,7 +112,7 @@ function collectGhs(data: unknown) {
   return {
     signalWord,
     pictograms: [...pictograms],
-    hazardStatements: [...new Set(statements)].slice(0, 15),
+    hazardStatements: pickHazards(statements),
     classificationNotes: [...new Set(notes)].slice(0, 8),
   };
 }
