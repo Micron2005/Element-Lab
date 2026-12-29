@@ -101,7 +101,7 @@ export function routesTo(z: number, share = 1): Route[] {
   // What has really been done comes first, then what lasts long enough to hold, then what gives the most.
   const lasting = originOf(z) === "nature" ? 1e9 : z <= 100 ? 86400 : EXISTS;
   const most = Math.max(...routes.map((route) => route.perDay));
-  const worth = (route: Route) => (route.measured && route.perDay > most / 1000 ? 4 : 0) + (route.lasts >= lasting ? 2 : 0) + (route.lasts >= EXISTS ? 1 : 0);
+  const worth = (route: Route) => (route.measured && route.perDay > most / 1000 ? 4 : 0) + (route.lasts >= lasting ? 2 : 0) + (route.lasts >= 3600 ? 0.5 : 0) + (route.lasts >= EXISTS ? 1 : 0);
   return routes.sort((a, b) => worth(b) - worth(a) || b.perDay - a.perDay);
 }
 

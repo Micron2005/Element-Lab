@@ -3,6 +3,7 @@
 import { useRef, type KeyboardEvent } from "react";
 import { nice } from "@/lib/build/format";
 import { beside } from "@/lib/motion/examples";
+import { differs } from "@/lib/motion/differs";
 import { showAmount } from "@/lib/motion/format";
 import { TESTS, type Change, type Design, type Msg, type Report, type Test } from "@/lib/motion/types";
 import { useT } from "../LocaleProvider";
@@ -42,7 +43,7 @@ export default function MotionTests({ design, test, onTest, report, current, cha
   const real = design.kind === "engine" && test === "most" ? beside(design.engine) : [];
   const hold = report?.curve[0]?.hold !== undefined;
   const show = (n: number, u: string) => showAmount({ n, u }, words);
-  const told = (change: Change) => !failing ? t("motion.test.better.saves", { percent: nice(Math.round((1 - change.after / change.before) * 100), locale) }) : t(change.passes ? "motion.test.better.passes" : change.close ? "motion.test.better.maybe" : "motion.test.better.closer");
+  const told = (change: Change) => !failing ? t(test === "jam" ? "motion.test.better.cooler" : "motion.test.better.saves", { percent: nice(Math.round((1 - change.after / change.before) * 100), locale) }) : t(change.passes ? "motion.test.better.passes" : change.close ? "motion.test.better.maybe" : "motion.test.better.closer");
   return (
     <section className="panel build-tests" aria-labelledby="motion-tests-title">
       <h2 id="motion-tests-title">{t("motion.test.title")}</h2>
@@ -77,7 +78,7 @@ export default function MotionTests({ design, test, onTest, report, current, cha
                       <p className="build-hint">{t("motion.test.better.checked")}</p>
                       <ul>{changes.map((change) => (
                         <li key={change.id}>
-                          <div><strong>{say(change.text)}</strong>{change.steps && <ul className="build-notes">{change.steps.map((step) => <li key={say(step)}>{say(step)}</li>)}</ul>}<span className="build-hint">{told(change)}</span></div>
+                          <div><strong>{say(change.text)}</strong>{change.many && <ul className="build-notes">{differs(design, change.design, t as (key: string) => string, words).map((step) => <li key={step}>{step}</li>)}</ul>}<span className="build-hint">{told(change)}</span></div>
                           <button type="button" className="button button-primary" aria-label={`${t("motion.test.better.do")}: ${say(change.text)}`} onClick={() => onChange(change.design)}>{t("motion.test.better.do")}</button>
                         </li>
                       ))}</ul>

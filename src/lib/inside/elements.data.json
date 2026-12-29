@@ -108,13 +108,13 @@
   {"s":"Bh","f":"superheavy","g":7,"p":7,"n":163,"e":"[Rn] 5f14 6d5 7s2","w":270,"r":1.41,"en":null,"q":[],"ra":true,"c":"#e00038"},
   {"s":"Hs","f":"superheavy","g":8,"p":7,"n":161,"e":"[Rn] 5f14 6d6 7s2","w":269.0,"r":1.34,"en":null,"q":[],"ra":true,"c":"#e6002e"},
   {"s":"Mt","f":"superheavy","g":9,"p":7,"n":168,"e":"[Rn] 5f14 6d7 7s2","w":277,"r":1.29,"en":null,"q":[],"ra":true,"c":"#eb0026"},
-  {"s":"Ds","f":"superheavy","g":10,"p":7,"n":172,"e":"[Rn] 5f14 6d8 7s2","w":281.0,"r":1.28,"en":null,"q":[],"ra":true,"c":null},
-  {"s":"Rg","f":"superheavy","g":11,"p":7,"n":171,"e":"[Rn] 5f14 6d9 7s2","w":281.0,"r":1.21,"en":null,"q":[],"ra":true,"c":null},
+  {"s":"Ds","f":"superheavy","g":10,"p":7,"n":171,"e":"[Rn] 5f14 6d8 7s2","w":281.0,"r":1.28,"en":null,"q":[],"ra":true,"c":null},
+  {"s":"Rg","f":"superheavy","g":11,"p":7,"n":170,"e":"[Rn] 5f14 6d9 7s2","w":281.0,"r":1.21,"en":null,"q":[],"ra":true,"c":null},
   {"s":"Cn","f":"superheavy","g":12,"p":7,"n":173,"e":"[Rn] 5f14 6d10 7s2","w":285.0,"r":1.22,"en":null,"q":[],"ra":true,"c":null},
   {"s":"Nh","f":"superheavy","g":13,"p":7,"n":173,"e":"[Rn] 5f14 6d10 7s2 7p1","w":286.0,"r":1.36,"en":null,"q":[],"ra":true,"c":null},
-  {"s":"Fl","f":"superheavy","g":14,"p":7,"n":176,"e":"[Rn] 5f14 6d10 7s2 7p2","w":289.0,"r":1.43,"en":null,"q":[],"ra":true,"c":null},
+  {"s":"Fl","f":"superheavy","g":14,"p":7,"n":175,"e":"[Rn] 5f14 6d10 7s2 7p2","w":289.0,"r":1.43,"en":null,"q":[],"ra":true,"c":null},
   {"s":"Mc","f":"superheavy","g":15,"p":7,"n":175,"e":"[Rn] 5f14 6d10 7s2 7p3","w":290,"r":1.62,"en":null,"q":[],"ra":true,"c":null},
   {"s":"Lv","f":"superheavy","g":16,"p":7,"n":177,"e":"[Rn] 5f14 6d10 7s2 7p4","w":293.0,"r":1.75,"en":null,"q":[],"ra":true,"c":null},
   {"s":"Ts","f":"superheavy","g":17,"p":7,"n":177,"e":"[Rn] 5f14 6d10 7s2 7p5","w":294.0,"r":1.65,"en":null,"q":[],"ra":true,"c":null},
-  {"s":"Og","f":"superheavy","g":18,"p":7,"n":177,"e":"[Rn] 5f14 6d10 7s2 7p6","w":294.0,"r":1.57,"en":null,"q":[],"ra":true,"c":null}
+  {"s":"Og","f":"superheavy","g":18,"p":7,"n":176,"e":"[Rn] 5f14 6d10 7s2 7p6","w":294.0,"r":1.57,"en":null,"q":[],"ra":true,"c":null}
 ]

@@ -458,9 +458,11 @@ function finishReport(
       tr(locale, "elements.fusion.lightFuelNote"),
     );
 
-    const easiest = separations(compoundZ, compoundN).filter((item) => !same(item) && item.energy < excitationMeV).sort((left, right) => left.energy - right.energy)[0];
+    const ways = separations(compoundZ, compoundN).filter((item) => !same(item) && item.energy < excitationMeV).sort((left, right) => left.energy - right.energy);
+    const easiest = ways[0];
     const held = settle(compoundZ, compoundN);
     if (easiest) {
+      if (ways.length > 1) notes.push(tr(locale, "elements.fusion.otherWays"));
       const rest = settle(easiest.z, easiest.n);
       addEmission(emitted, easiest.type);
       for (const type of rest.free) addEmission(emitted, type);
@@ -518,6 +520,7 @@ function finishReport(
       let currentN = compoundN;
       let remainingExcitation = excitationMeV;
       let survival = 1;
+      let onlyLight = false;
       let neutronCount = 0;
       for (let index = 0; index < 10; index += 1) {
         if (currentN <= 0 || (near && neutronCount === real.neutrons)) break;
@@ -552,7 +555,15 @@ function finishReport(
         currentN -= 1;
         neutronCount += 1;
       }
-      if (neutronCount === 0 && currentZ === compoundZ) survival *= survivalFactor(compoundFissility);
+      if (neutronCount === 0 && currentZ === compoundZ) {
+        survival *= survivalFactor(compoundFissility);
+        // Only what came in has the energy to leave again. That is quick, and shining the energy off is slow.
+        if (allWays && projectile.z > 0) {
+          survival *= 1e-4;
+          onlyLight = true;
+          notes.push(tr(locale, "elements.fusion.gammaNote"));
+        }
+      }
       if (remainingExcitation > 0.1) addEmission(emitted, "gamma");
       if (neutronCount > 0) addEmission(emitted, "n", neutronCount);
       residue = [nucleusRef(currentZ, currentN, locale), ...alphas];
@@ -573,7 +584,7 @@ function finishReport(
       if (compoundZ > 84) notes.push(tr(locale, real ? "elements.fusion.realNote" : "elements.fusion.heavyNote", { n: TYPICAL_MISS, worst: WORST_MISS }));
       atomsPerDay = crossSectionBarn * 5.184e11;
 
-      if (ecmMeV < 0.999 * barrier) dominant = "bounce";
+      if (ecmMeV < 0.999 * barrier || onlyLight) dominant = "bounce";
       else if (pCompound < 0.5) dominant = "quasi-fission";
       else if (survival < 0.5) dominant = "fusion-fission";
       else dominant = "fuses";

@@ -126,7 +126,7 @@ export function make(design: Design, how: With, volts: number): Design {
     case "voice": case "hold": return suggestPull(from, volts, how);
     case "swing": return suggestSwing(from, volts);
     case "engine": return suggestEngine(from);
-    case "bought": return suggestBought(from);
+    case "bought": return suggestBought(from, volts);
     default: return suggestMotor(from, volts);
   }
 }
@@ -199,7 +199,8 @@ const inside = (design: Design) => {
 };
 const IDEAS: Record<Kind, (design: Design, failing: boolean) => Idea[]> = { motor: motorIdeas, engine: engineIdeas, round: roundIdeas, step: stepIdeas, pull: pullIdeas, swing: swingIdeas, bought: boughtIdeas };
 
-const RANK = { fail: 2, unknown: 1, warn: 1, pass: 0 };
+// Not knowing is no improvement on failing.
+const RANK = { fail: 2, unknown: 2, warn: 1, pass: 0 };
 /** Power drawn, or the size where that is not worked out: what a better design uses less of. */
 const cost = (design: Design, report: Report) => {
   const take = ["average", "takes", "fuel", "weightAll"].map((id) => report.numbers.find((item) => item.label.key === `motion.num.${id}`)).find(Boolean);
@@ -236,7 +237,7 @@ export function* better(design: Design, test: Test): Generator<null, Change[], v
   const best = found.slice(0, 5);
   if (failing && first.verdict === "fail" && !found.some((item) => item.passes) && found.length) {
     let at: Change & { rate: number } = found[0];
-    const texts = [at.text];
+    let steps = 1;
     for (let k = 0; k < 3 && !at.passes; k += 1) {
       let next = null as (typeof found)[number] | null;
       for (const idea of ideas(at.design)) {
@@ -246,10 +247,10 @@ export function* better(design: Design, test: Test): Generator<null, Change[], v
         yield null;
       }
       if (!next) break;
-      texts.push(next.text);
+      steps += 1;
       at = next;
     }
-    if (at.passes || (at.close && texts.length > 1 && !found[0].close)) best.unshift({ ...at, id: "together", text: m("together"), steps: texts });
+    if (steps > 1 && (at.passes || (at.close && !found[0].close))) best.unshift({ ...at, id: "together", text: m("together"), many: true });
   }
-  return best.map(({ id, text, steps, design: plan, before, after, passes, close }) => ({ id, text, steps, design: plan, before, after, passes, ...(close ? { close } : {}) }));
+  return best.map(({ id, text, many, design: plan, before, after, passes, close }) => ({ id, text, design: plan, before, after, passes, ...(many ? { many } : {}), ...(close ? { close } : {}) }));
 }

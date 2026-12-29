@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { motionEn as firstEn, motionEs as firstEs } from "../i18n/messages/motion";
 import { motionPartsEn, motionPartsEs } from "../i18n/messages/motionParts";
 import { better, run } from "./better";
+import { differs } from "./differs";
 import { cleanDesign, emptyDesign, ENGINE, ENGINE_LIMITS, JOB, JOB_LIMITS, MOTOR, MOTOR_LIMITS } from "./doc";
 import { EXAMPLES, REAL } from "./examples";
 import { makeSay, showAmount } from "./format";
@@ -145,7 +146,7 @@ describe("words", () => {
       const report = run(from, test);
       for (const message of [report.headline, ...report.findings.map((item) => item.text), ...report.notes, ...report.numbers.flatMap((item) => [item.label, item.value])]) read(message);
     }
-    for (const from of [design("motor", { job: { torque: 2 } }), design("motor", { motor: { coils: "board", magnet: "arc", volts: 6, limit: 1, sides: 1, steel: false }, job: { torque: 0.4 } }), design("engine", { job: { torque: 30, rpm: 3000 } })]) for (const change of all(from, "job")) [change.text, ...(change.steps ?? [])].forEach(read);
+    for (const from of [design("motor", { job: { torque: 2 } }), design("motor", { motor: { coils: "board", magnet: "arc", volts: 6, limit: 1, sides: 1, steel: false }, job: { torque: 0.4 } }), design("engine", { job: { torque: 30, rpm: 3000 } })]) for (const change of all(from, "job")) { read(change.text); if (change.many) expect(differs(from, change.design, (key) => (key in motionEn ? (motionEn as Record<string, string>)[key] : key), "en-US").length).toBeGreaterThan(0); }
     expect([...missing]).toEqual([]);
   });
   it("names every setting, choice, change and example", () => {

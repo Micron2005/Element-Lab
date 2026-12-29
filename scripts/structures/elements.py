@@ -19,6 +19,8 @@ FIX_MELT = {15: 44.2, 16: 115.2, 34: 220.8, 50: 231.9}
 FIX_BOIL = {15: 280.5, 6: None}
 # What the dataset still gives as once guessed, or leaves out: the worked out shells of Ds and Rg, and the +1 of copper and gold.
 FIX_SHELLS = {110: "[Rn] 5f14 6d8 7s2", 111: "[Rn] 5f14 6d9 7s2"}
+# The dataset lists newer isotopes with half-lives nobody is sure of. These are the ones the weights below stand for.
+FIX_MASS = {110: 281, 111: 281, 114: 289, 118: 294}
 FIX_CHARGES = {29: [1, 2], 79: [1, 3]}
 FAMILY = {
     "Nonmetals": "nonmetal", "Noble gases": "noble", "Alkali metals": "alkali", "Alkaline earth metals": "earth",
@@ -31,6 +33,8 @@ SECONDS = {"year": 3.156e7, "day": 86400, "hour": 3600, "minute": 60, "sec": 1, 
 
 def common_mass_number(e):
     """The commonest natural isotope, or the longest-lived one when none is found in nature."""
+    if e.atomic_number in FIX_MASS:
+        return FIX_MASS[e.atomic_number]
     natural = [i for i in e.isotopes if i.abundance]
     if natural:
         return max(natural, key=lambda i: i.abundance).mass_number

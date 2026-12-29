@@ -199,8 +199,8 @@ function seconds(force: number, load: number, mass: number, way: number, top: nu
   const reach = top ** 2 / 2 / speeding;
   return reach >= way ? Math.sqrt((2 * way) / speeding) : top / speeding + (way - reach) / top;
 }
-/** Force in newtons at which a rod that is held at one end only bends away sideways. */
-export const buckles = (rod: number, free: number) => (Math.PI ** 3 * 205000 * rod ** 4) / 64 / (4 * free ** 2);
+/** Newtons that a steel rod safely pushes when it is this far out of its barrel, with both ends on pins. Fitted to a maker's chart (Prince), which keeps half in hand. */
+export const rodStands = (rod: number, stroke: number) => (Math.PI ** 3 * 205000 * rod ** 4) / 64 / (2.43 * stroke) ** 2;
 
 export function boughtMover({ family, n, supply, limit }: BoughtDesign): Mover | null {
   const weight = n.grams ? [row("weightAll", n.grams, "g")] : [];
@@ -216,7 +216,7 @@ export function boughtMover({ family, n, supply, limit }: BoughtDesign): Mover |
         go: ({ load, mass, way }) => { const speed = top * Math.max(0.02, 1 - load / force); const t = seconds(force, load, mass, (way * Math.PI) / 180, (speed * Math.PI) / 180); return { there: t, home: t }; },
         electric: n.stallAmps > 0 ? { volts: supply, amps: n.stallAmps * share, takes: supply * n.stallAmps * share, holds: supply * n.stallAmps * share * 0.35 } : null,
         heat: null, jam: "unknown", notes: [m("note.sheet"), m("note.servo")], size: [row("speed60", n.sec60 / share, "s"), ...weight],
-        extra: ({ load }) => [...(load > 0 ? [{ id: "strain", used: load / force / 0.4, level: level(load / force / 0.4, 0.25) === "ok" ? "ok" as const : "warn" as const, text: m("find.servoStrain") }] : []), ...(over ? [{ id: "over", level: "warn" as const, text: m("find.over", { n: a(n.volts, "V") }) }] : [])],
+        extra: ({ load }) => [...(load > 0 ? [{ id: "strain", used: load / force / 0.4, level: level(load / force / 0.4, 0.25) === "ok" ? "ok" as const : "warn" as const, text: m(load / force > 0.4 ? "find.servoStrain" : "find.servoSteady") }] : []), ...(over ? [{ id: "over", level: "warn" as const, text: m("find.over", { n: a(n.volts, "V") }) }] : [])],
       };
     }
     case "screw": {
@@ -251,6 +251,13 @@ export function boughtMover({ family, n, supply, limit }: BoughtDesign): Mover |
           return { there: Math.sqrt((2 * metres * (mass + own)) / (usual - load)) + 0.004 * Math.cbrt((n.grams || 50) / 20), home: 0 };
         },
         electric: side.electric, heat: side.heat, jam: "burns", safe: side.safe, size: [row("ohmsAll", n.ohms, "Ω"), ...weight], notes: [m("note.sheet"), ...(locked ? [m("note.latch")] : [])],
+        // The maker's word on how much of the time it may be on, at the current its sheet has.
+        extra: (_, job) => {
+          if (!(n.duty < 100)) return [];
+          const on = (Math.min(60, job.often * (job.within + (locked ? 0 : job.keep))) / 60) * (side.electric.amps / (n.volts / n.ohms)) ** 2;
+          const used = on / (n.duty / 100);
+          return used > 0.5 ? [{ id: "duty", used, level: level(used, 0.1), text: m(used > 1 ? "find.dutyNo" : "find.duty", { n: a(n.duty, "%") }) }] : [];
+        },
       };
     }
     case "voice": case "swing": {
@@ -283,9 +290,9 @@ export function boughtMover({ family, n, supply, limit }: BoughtDesign): Mover |
         ...base, problem: n.rod >= n.bore ? "motion.cannot.rodBore" : null, unit: "N", far: n.far, force: () => force, back: "itself", go, electric: null, heat: null, jam: "holds", locks: oil ? force : undefined,
         size: [row("pushes", push, "N"), row("pulls", pull, "N"), ...weight], notes: [m("note.sheet"), m(oil ? "note.oil" : "note.air")],
         extra: (stroke) => {
-          const bends = buckles(n.rod, 2 * n.far);
-          const [press, bend] = [n.bar / n.maxBar, (3 * stroke.load) / bends];
-          return [{ id: "burst", used: press, level: press > 1 ? "fail" : "ok", text: m(press > 1 ? "find.burstNo" : "find.burst", { n: a(n.maxBar, "bar") }) }, ...(bend > 0.3 ? [{ id: "bend", used: bend, level: level(bend, 0.1), text: m(bend > 1 ? "find.bendNo" : "find.bend", { n: a(bends / 3, "N") }) }] : [])];
+          const bends = rodStands(n.rod, n.far);
+          const [press, bend] = [n.bar / n.maxBar, stroke.load / bends];
+          return [{ id: "burst", used: press, level: press > 1 ? "fail" : "ok", text: m(press > 1 ? "find.burstNo" : "find.burst", { n: a(n.maxBar, "bar") }) }, ...(bend > 0.3 ? [{ id: "bend", used: bend, level: level(bend, 0.1), text: m(bend > 1 ? "find.bendNo" : "find.bend", { n: a(bends, "N") }) }] : [])];
         },
         uses: (stroke, job) => {
           const both = (area + area - (Math.PI / 4) * n.rod ** 2) * stroke.way * 1e-6;

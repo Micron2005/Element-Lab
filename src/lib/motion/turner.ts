@@ -63,9 +63,10 @@ export function heatUsed(at: number, stands: number, loss: number, room: number)
 const close = (findings: Finding[]) => [...findings].sort((x, y) => (y.used ?? 0) - (x.used ?? 0))[0];
 /** What the findings of a job add up to. */
 export function sumUp(findings: Finding[]): Pick<Report, "verdict" | "headline"> {
-  const worst = close(findings);
-  const used = worst?.used ?? 0;
   const failed = findings.some((item) => item.level === "fail");
+  // What to name is the worst of those that really fail.
+  const worst = close(failed ? findings.filter((item) => item.level === "fail") : findings);
+  const used = close(findings)?.used ?? 0;
   const doubt = findings.some((item) => item.level === "warn" && item.used !== undefined);
   return {
     verdict: failed ? "fail" : doubt ? "warn" : "pass",

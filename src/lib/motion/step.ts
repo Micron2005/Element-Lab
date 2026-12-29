@@ -48,14 +48,22 @@ export function stepTurner(sheet: StepSheet, notes: Turner["notes"], size: Turne
   const teeth = sheet.steps / 4;
   // Two coils a quarter apart: at its best together they pull with root two times one of them.
   const each = sheet.holdNm / gear / (Math.SQRT2 * amps);
-  const drag = 0.04 * (sheet.holdNm / gear);
-  /** The current the supply can still push in at this speed (of the motor inside, radians a second). */
-  const gets = (omega: number, most = amps) => {
+  /** Iron that swaps its magnetism this often, on top of the bearings. Fitted to the force at speed that makers publish. */
+  const drag = (omega: number) => (sheet.holdNm / gear) * (0.04 + 0.15 * ((teeth * omega) / (50 * 20 * Math.PI)));
+  /** Current that comes a little early eats up some of the volts the turning magnet makes. The driver lets it, so a stepper goes on past the speed where its own volts equal the supply. */
+  const asks = (iq: number, omega: number, now: number) => {
     const [e, x] = [each * omega, teeth * omega * henry];
-    const [qa, qb, qc] = [ohms ** 2 + x ** 2, 2 * ohms * e, e ** 2 - volts ** 2];
-    return qc >= 0 ? 0 : Math.min(most, (-qb + Math.sqrt(qb ** 2 - 4 * qa * qc)) / (2 * qa));
+    const early = Math.min((x * e) / (ohms ** 2 + x ** 2), Math.sqrt(Math.max(0, now ** 2 - iq ** 2)));
+    return Math.hypot(ohms * early + x * iq, ohms * iq - x * early + e);
   };
-  const most = (omega: number, now = amps) => Math.max(0, (omega === 0 ? (sheet.holdNm / gear) * (now / amps) : each * gets(omega * gear, now) - drag) * gear * (gear > 1 ? 0.9 : 1));
+  /** The working current the supply can still push in at this speed (of the motor inside, radians a second). */
+  const gets = (omega: number, now = amps) => {
+    if (asks(now, omega, now) <= volts) return now;
+    let [low, high] = [0, now];
+    for (let k = 0; k < 24; k += 1) { const mid = (low + high) / 2; if (asks(mid, omega, now) <= volts) low = mid; else high = mid; }
+    return low;
+  };
+  const most = (omega: number, now = amps) => Math.max(0, (omega === 0 ? (sheet.holdNm / gear) * (now / amps) : each * gets(omega * gear, now) - drag(omega * gear)) * gear * (gear > 1 ? 0.9 : 1));
   const chain = 1 / (1 / coil.loses + 1 / body.loses);
   const copper = (hot: number) => 2 * amps ** 2 * ohms * hotter(hot);
   let [low, high] = [0, 1e5];
@@ -68,10 +76,11 @@ export function stepTurner(sheet: StepSheet, notes: Turner["notes"], size: Turne
     problem, volts, limit: amps, stands, room, off: sheet.off, most: (omega) => most(omega), top: low / TURN, lasting: (omega) => most(omega, always),
     run: (torque, omega) => {
       const inner = omega * gear;
-      const need = torque / gear / (gear > 1 ? 0.9 : 1) + drag;
+      const need = torque / gear / (gear > 1 ? 0.9 : 1) + drag(inner);
       const wants = omega === 0 ? (torque / Math.max(1e-12, sheet.holdNm)) * amps : need / each;
-      const v = Math.hypot(wants * ohms + each * inner, teeth * inner * henry * wants);
-      return { amps: wants, volts: v, has: volts, copper: copper(stands), takes: copper(60) + torque * omega };
+      const can = gets(inner);
+      // Where the supply sets the most it can do, the volts it asks for are the share of that.
+      return { amps: wants, volts: can < amps ? (volts * wants) / Math.max(1e-9, can) : asks(wants, inner, amps), has: volts, copper: copper(stands), takes: copper(60) + torque * omega };
     },
     warm: (_, __, seconds) => warm(seconds),
     jam: () => ({ amps, torque: sheet.holdNm, takes: copper(20), hot: copper(stands), warm: warm(FOR_GOOD), safe: Number(Math.sqrt((room * 0.7) / (2 * ohms * hotter(stands))).toPrecision(2)) }),

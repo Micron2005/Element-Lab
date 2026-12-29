@@ -144,4 +144,4 @@ export interface Report {
   /** How far off force can be, as a share. */
   off: number;
 }
-export interface Change { id: string; text: Msg; /** Several changes put together. */ steps?: Msg[]; design: Design; /** Share used by the worst thing, before and after. */ before: number; after: number; passes: boolean; /** Near enough that the app cannot tell. */ close?: boolean }
+export interface Change { id: string; text: Msg; /** Several changes put together. */ many?: true; design: Design; /** Share used by the worst thing, before and after. */ before: number; after: number; passes: boolean; /** Near enough that the app cannot tell. */ close?: boolean }

@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { en } from "../i18n/en";
 import { better, make, run } from "./better";
-import { FAMILY_NAMES, FAMILIES, blank, fromItem, jobsFor, needsOf } from "./bought";
+import { FAMILY_NAMES, FAMILIES, blank, boughtTurner, fromItem, jobsFor, needsOf, rodStands } from "./bought";
 import { BRUSHED, cleanDesign as cleaned, emptyDesign, fitJob, HOLD, JOB, JOB_LIMITS, PULL_LIMITS, ROUND_LIMITS, slim, startOf, STEP_LIMITS, SWING_LIMITS, VOICE } from "./doc";
+import { factorOf } from "./flat";
 import { makeSay } from "./format";
 import { LIBRARY } from "./library";
 import { lookOf } from "./look";
@@ -85,9 +86,41 @@ const JOBS: Record<Job["kind"], Partial<Job>> = {
   spin: { torque: 0.05, rpm: 3000, minutes: 30 }, lift: { liftKg: 2, drum: 40, liftSpeed: 0.1, minutes: 5 }, drive: { driveKg: 4, wheel: 70, kmh: 5, slope: 8, front: 0.05, minutes: 60 },
   push: { force: 5, travel: 6, moveKg: 0.05, within: 0.15, often: 5, keep: 0.5, screw: 4, minutes: 60 }, turn: { angle: 60, armKg: 0.05, arm: 60, within: 0.3, often: 10, keep: 0.5, minutes: 60 }, hold: { force: 100, apart: 0.1, minutes: 600 },
 };
+describe("what makers publish", () => {
+  const sheet = (id: string) => fromItem(LIBRARY.find((item) => item.id === id)!);
+  it("gives steppers the force at speed that their curves show", () => {
+    const at = (id: string, rpm: number) => boughtTurner(sheet(id))!.most((rpm * Math.PI) / 30);
+    for (const [rpm, torque] of [[150, 1.29], [240, 1.15], [315, 1.08], [420, 0.95], [510, 0.8], [675, 0.65]]) expect(Math.abs(at("soyo-sy57sth76-2804a", rpm) / torque - 1), `${rpm} rpm`).toBeLessThan(0.2);
+    for (const [rpm, torque] of [[180, 0.24], [450, 0.22], [600, 0.197], [750, 0.185]]) expect(Math.abs(at("soyo-sy42sth38-1684a", rpm) / torque - 1), `${rpm} rpm`).toBeLessThan(0.2);
+  });
+  it("lets rods carry what Prince says, 2 inches thick", () => {
+    for (const [inches, kn] of [[36, 128], [48, 75], [60, 50]]) expect(rodStands(50.8, inches * 25.4) / 1000 / kn).toBeCloseTo(1, 0);
+  });
+  it("holds a coil to the share of the time its maker allows", () => {
+    const pulls = (keep: number) => run({ ...emptyDesign("x", "bought"), bought: sheet("sol-adafruit-413-12v"), job: { ...JOB, kind: "push", force: 3, travel: 8, moveKg: 0.05, within: 1, often: 1, keep, minutes: 120 } }, "job");
+    expect(pulls(40).verdict).toBe("fail");
+    expect(pulls(15).verdict).toBe("pass");
+  });
+  it("counts coils and magnets that go together", () => {
+    expect(factorOf(36, 30, 3)).toBeCloseTo(0.966, 3);
+    expect(factorOf(12, 14, 3)).toBeCloseTo(0.966, 3);
+    expect(factorOf(9, 6, 3)).toBeCloseTo(1, 3);
+    expect(factorOf(9, 9, 3)).toBe(0);
+  });
+  it("looks for a part that runs on the volts there are", () => {
+    for (const volts of [6, 12, 24]) {
+      const { bought } = make({ ...emptyDesign("x", "round"), job: { ...JOB, kind: "spin", torque: 0.02, rpm: 200, minutes: 30 } }, "bought", volts);
+      expect(bought.supply / volts).toBeGreaterThan(0.3);
+      expect(bought.supply / volts).toBeLessThan(1.5);
+    }
+  });
+});
+
 describe("a start from a job alone", () => {
   it.each(Object.entries(WITH).flatMap(([kind, ways]) => ways.map((how) => [kind, how] as const)))("to %s with %s", { timeout: 30_000 }, (kind, how) => {
-    const design = make({ ...startOf("x", how, { ...JOB, ...JOBS[kind as Job["kind"]], kind: kind as Job["kind"] }) }, how, 12);
+    // On 12 volts no stepper gives 16 watts, so it gets half the speed.
+    const slower = how === "step" && kind === "spin" ? { rpm: 1500 } : {};
+    const design = make({ ...startOf("x", how, { ...JOB, ...JOBS[kind as Job["kind"]], ...slower, kind: kind as Job["kind"] }) }, how, 12);
     const report = run(design, "job");
     sound(design, report, `${kind} ${how}`);
     expect(report.verdict, `${kind} ${how} ${say(report.headline)}`).toBe("pass");

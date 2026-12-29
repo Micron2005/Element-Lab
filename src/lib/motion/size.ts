@@ -1,4 +1,4 @@
-import { boughtMover, boughtTurner, cleanBought, FAMILIES, fromItem, jobsFor, needsOf } from "./bought";
+import { boughtMover, boughtTurner, cleanBought, ELECTRIC, FAMILIES, fromItem, jobsFor, needsOf } from "./bought";
 import { BRUSHED, ENGINE_LIMITS, HOLD, MOTOR_LIMITS, PULL, PULL_LIMITS, ROUND, ROUND_LIMITS, STEP, STEP_LIMITS, SWING, SWING_LIMITS, VOICE } from "./doc";
 import { ohmsPerMetre } from "./flat";
 import { gearKeeps, needOf } from "./job";
@@ -119,8 +119,11 @@ export function suggestRound(design: Design, volts: number, drive: RoundDesign["
 
 // ---- Steppers ------------------------------------------------------------------------------------------------------------
 export function suggestStep(design: Design, volts: number): Design {
-  // Steppers pull best when slow.
-  const job = geared(design.job, 1, 600);
+  // Steppers pull best when slow. How slow depends on the volts.
+  const tries = [600, 300, 150].map((fastest) => stepAt(design, volts, geared(design.job, 1, fastest)));
+  return (tries.find((one) => one.good) ?? tries.reduce((x, y) => (y.used < x.used ? y : x))).plan;
+}
+function stepAt(design: Design, volts: number, job: Job) {
   const plans: Design[] = [];
   for (const frame of [20, 28, 35, 42, 57, 86, 110]) for (const long of [0.7, 0.95, 1.35, 1.9]) for (const share of [1, 0.6, 0.35]) {
     const size = { frame, long: Math.round(frame * long) };
@@ -133,7 +136,9 @@ export function suggestStep(design: Design, volts: number): Design {
   }
   plans.sort((x, y) => stepKg(x.step) - stepKg(y.step));
   const tried = plans.map((plan) => ({ plan, report: tryStep(plan, "job") }));
-  return (tried.find(({ report }) => report.verdict === "pass" && worst(report) < 0.8) ?? tried.reduce((x, y) => (worst(y.report) < worst(x.report) ? y : x))).plan;
+  const good = tried.find(({ report }) => report.verdict === "pass" && worst(report) < 0.8);
+  const { plan, report } = good ?? tried.reduce((x, y) => (worst(y.report) < worst(x.report) ? y : x));
+  return { plan, good: Boolean(good), used: worst(report) };
 }
 
 // ---- Coils that pull, slide, hold and swing -----------------------------------------------------------------------------------
@@ -223,6 +228,8 @@ export function* tryLibrary(design: Design): Generator<{ design: Design; report:
       const wish = (top * (item.family === "step" ? 0.15 : 0.7)) / Math.max(1e-6, rpm);
       // A motor that already has gears, or only just turns too fast, needs no more of them.
       if (wish > 1.7 || wish < 1) job = { ...job, gear: held(neat(wish), [0.02, 1000]) };
+      // Gears past these are a machine of their own. Then it is the wrong motor.
+      if (job.gear < 0.2 || job.gear > 60) continue;
       if (gearKeeps(job.gear) < 0.7 && item.family === "engine") continue;
     }
     // A part that does the whole job by itself beats one that still needs a screw or a tall gearbox built around it.
@@ -230,9 +237,14 @@ export function* tryLibrary(design: Design): Generator<{ design: Design; report:
     yield { design: { ...plan, job }, report: tryBought({ ...plan, job }, "job"), name: item.name, grams: extra * (item.n.grams || (needsOf(item.family).grams ? needsOf(item.family).grams[2] : 5)) };
   }
 }
-export function suggestBought(design: Design): Design {
-  const all = [...tryLibrary(design)];
-  if (!all.length) return design;
+/** Runs on about these volts. */
+export const suits = (bought: Design["bought"], volts: number, loose = 1) => ELECTRIC(bought.family) && bought.supply <= volts * 1.35 * loose && bought.supply >= (volts * 0.7) / loose;
+export function suggestBought(design: Design, volts: number): Design {
+  const every = [...tryLibrary(design)];
+  if (!every.length) return design;
+  // One for the supply that is there, when any of those can do it.
+  const wired = every.filter((one) => ELECTRIC(one.design.bought.family));
+  const all = [...[1, 2].map((loose) => wired.filter((one) => suits(one.design.bought, volts, loose))), wired].find((some) => some.some(({ report }) => report.verdict === "pass")) ?? every;
   const good = all.filter(({ report }) => report.verdict === "pass" && worst(report) < 0.9);
   return (good.length ? good.reduce((x, y) => (y.grams < x.grams ? y : x)) : all.reduce((x, y) => (worst(y.report) < worst(x.report) ? y : x))).design;
 }

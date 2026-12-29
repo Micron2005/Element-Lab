@@ -33,7 +33,7 @@ export default function StartForm({ making, onMake, onOwn, onOpen }: { making: b
         <JobFields job={job} turns={TURNS.includes(now)} set={(patch) => setJob({ ...job, ...patch })} />
         <div className="build-fields">
           <Choice label={t("motion.start.with")} value={now} hint={t(`motion.start.with.${now}.copy`)} options={ways.map((value) => ({ value, label: t(`motion.start.with.${value}`) }))} onChange={setHow} />
-          {now !== "engine" && now !== "bought" && <NumberField label={t("motion.m.volts")} value={volts} min={0.5} max={400} onChange={setVolts} />}
+          {now !== "engine" && <NumberField label={t("motion.m.volts")} value={volts} min={0.5} max={400} onChange={setVolts} />}
         </div>
         <div className="build-row">
           <button type="button" className="button button-primary" disabled={making} onClick={() => onMake(job, now, volts, t(`motion.start.job.${job.kind}`))}>{t(now === "bought" ? "motion.start.find" : "motion.start.make")}</button>

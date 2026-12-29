@@ -1,7 +1,7 @@
-import { boughtMover, boughtTurner, ELECTRIC, FAMILIES } from "./bought";
+import { boughtMover, boughtTurner, ELECTRIC, FAMILIES, needsOf } from "./bought";
 import { problemOfPull, type PullDesign, pullFacts, type SwingDesign, swingFacts, swingWide } from "./pull";
 import { problemOfRound, type RoundDesign, slotOf } from "./round";
-import { biggerPull, biggerRound, biggerSwing, neat, tryLibrary, woundPull, woundRound } from "./size";
+import { biggerPull, biggerRound, biggerSwing, neat, suits, tryLibrary, woundPull, woundRound } from "./size";
 import type { StepDesign } from "./step";
 import { pullMover, swingMover } from "./tryPull";
 import { roundTurner } from "./tryRound";
@@ -118,12 +118,20 @@ export function boughtIdeas(design: Design, failing: boolean): Idea[] {
   }
   // Another real part is the most useful answer when this one is wrong for the job.
   if (failing) {
-    const others = [...tryLibrary(design)].filter((other) => other.design.bought.item !== bought.item && other.report.verdict === "pass").sort((x, y) => x.grams - y.grams);
+    const burns = (one: string) => one === "engine";
+    const heavy = 20 * Math.max(50, n.grams || needsOf(family).grams?.[2] || 0);
+    const others = [...tryLibrary(design)].filter((other) => other.design.bought.item !== bought.item && other.report.verdict === "pass" && burns(other.design.bought.family) === burns(family) && (other.design.bought.n.grams || 0) <= heavy)
+      // First those that run on the supply that is there.
+      .sort((x, y) => Number(suits(y.design.bought, supply)) - Number(suits(x.design.bought, supply)) || x.grams - y.grams);
     // The lightest of the same sort, and the lightest of two other sorts.
     const sorts = new Map<string, (typeof others)[number]>();
     for (const other of others) if (!sorts.has(other.design.bought.family)) sorts.set(other.design.bought.family, other);
     const picks = [sorts.get(family), ...[...sorts.values()].filter((other) => other.design.bought.family !== family).slice(0, 2)];
-    for (const other of picks) if (other) { const { gear } = other.design.job; out.push({ id: `swap-${other.design.bought.item}`, text: gear === 1 ? m("swap", { name: other.name }) : m("swapGear", { name: other.name, n: gear }), design: other.design }); }
+    for (const other of picks) if (other) {
+      const { bought: next, job: { gear } } = other.design;
+      const name = other.name + (ELECTRIC(next.family) && next.supply !== supply ? ` · ${next.supply} V` : "");
+      out.push({ id: `swap-${next.item}`, text: gear === 1 ? m("swap", { name }) : m("swapGear", { name, n: gear }), design: other.design });
+    }
   }
   return out;
 }

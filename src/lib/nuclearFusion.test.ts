@@ -217,6 +217,14 @@ describe("nuclear fusion model", () => {
     }
   });
 
+  it("keeps a proton only rarely when nothing but light can leave", () => {
+    for (const [z, n] of [[28, 30], [20, 20], [26, 28]]) {
+      const report = fuse({ z: 1, n: 0 }, { z, n }, 8);
+      expect(report.dominant).toBe("bounce");
+      expect(report.crossSectionBarn).toBeLessThan(1e-3);
+    }
+    expect(fuse({ z: 1, n: 0 }, { z: 29, n: 36 }, 10).crossSectionBarn).toBeGreaterThan(0.1);
+  });
   it("does not say one hit in most hits", () => {
     const { report } = { report: fuse(projectile("d"), { z: 1, n: 2 }, 3) };
     expect(report.steps.map((step) => step.caption).join(" ")).toContain("Most hits: He-4 + n.");
