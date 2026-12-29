@@ -50,15 +50,15 @@ const LONGEST_MS = 6000;
 
 /**
  * The way of holding these pins that makes the part work and asks the least that the code did not do already.
- * "none" when there is none, null when there was no telling.
+ * "none" when there is none, null when there was no telling. With `still` nobody touches a switch meanwhile.
  */
-export function wayToWork(circuit: Circuit, part: CircuitPart, spots: Spot[], lacks: (k: number, level: Level) => boolean, works: (part: CircuitPart, seen: Seen) => boolean, end: number): Setting | "none" | null {
+export function wayToWork(circuit: Circuit, part: CircuitPart, spots: Spot[], lacks: (k: number, level: Level) => boolean, works: (part: CircuitPart, seen: Seen) => boolean, end: number, still = false): Setting | "none" | null {
   if (spots.length > MOST) return null;
   const until = Math.min(end, Date.now() + LONGEST_MS);
   const levels: Level[] = part.kind === "servo" ? ["servo", "high", "low"] : ["high", "low"];
   const ways = Array.from({ length: levels.length ** spots.length }, (_, k): Setting => spots.map((__, n) => levels[Math.floor(k / levels.length ** n) % levels.length]));
   const asks = (way: Setting) => way.filter((level, k) => lacks(k, level)).length;
-  const inputs = inputsOf(graphOf(circuit));
+  const inputs = still ? [] : inputsOf(graphOf(circuit));
   const sets = [inputs.map(() => false), ...(inputs.length ? [inputs.map(() => true)] : []), ...(inputs.length > 1 && inputs.length < 4 ? inputs.map((one) => inputs.map((input) => input === one)) : [])];
   // What only fills up slowly gets the time for it.
   const seconds = circuit.parts.some((item) => item.kind === "cap" || item.kind === "own") ? 1 : 0.3;

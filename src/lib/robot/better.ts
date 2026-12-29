@@ -1,6 +1,7 @@
 import { amount, msg, type Msg } from "../circuit/types";
 import { MAX, emptyWheel } from "./doc";
 import { isServo } from "./parts";
+import { flatOnes, freshOnes } from "./report";
 import type { Eye, Report, Robot, Wheel } from "./types";
 
 export interface Idea { id: string; text: Msg; robot: Robot }
@@ -17,6 +18,8 @@ export function ideas(robot: Robot, report: Report): Idea[] {
   const part = (id: string) => ({ part: id });
   const more = Math.min(60, Math.ceil(job.seconds * 2));
   if (more > job.seconds && ["near", "some", "slow"].some((end) => key.endsWith(end))) add(has("stuck") ? 3 : 1, "time", msg("robot.idea.time", { t: amount(more, "s") }), { ...robot, job: { ...job, seconds: more } });
+
+  if (flatOnes(robot).length) add(key.endsWith("battery") ? -1 : 0.4, "fresh", msg("robot.idea.fresh"), freshOnes(robot));
 
   if (robot.kind === "arm") {
     const joint = (k: number, change: Partial<Robot["joints"][number]>) => ({ ...robot, joints: joints.map((item, n) => (n === k ? { ...item, ...change } : item)) });
@@ -37,10 +40,13 @@ export function ideas(robot: Robot, report: Report): Idea[] {
     if (driven.length) add(key.endsWith("back") ? 0 : 3, "flipAll", msg("robot.idea.flipAll"), wheel((item) => ({ flip: !item.flip })));
     for (const item of driven) add(key.endsWith("spins") ? 0 : 3.5, `flip:${item.id}`, msg("robot.idea.flip", { part: part(item.motor) }), wheel((other) => (other.id === item.id ? { flip: !item.flip } : {})));
     const size = driven[0]?.size ?? 65;
+    // Each wheel keeps its own size and gears, so with different ones only the change can be told.
+    const alike = (of: (item: Wheel) => number) => driven.every((item) => of(item) === of(driven[0]));
+    const sized = (times: number) => (alike((item) => item.size) ? msg("robot.idea.size", { mm: amount(tidy(size * times), "mm") }) : msg("robot.idea.sizeTimes", { n: times }));
     if (driven.length) {
-      add(heavy ? 0 : 2.5, "small", msg("robot.idea.size", { mm: amount(tidy(size * 0.6), "mm") }), wheel((item) => ({ size: tidy(item.size * 0.6) })));
-      add(key.endsWith("slow") || key.endsWith("near") ? 1.5 : 4, "large", msg("robot.idea.size", { mm: amount(tidy(size * 1.5), "mm") }), wheel((item) => ({ size: tidy(item.size * 1.5) })));
-      add(heavy ? 0.5 : 4, "gear", msg("robot.idea.gear", { n: tidy(driven[0].gear * 3) }), wheel((item) => ({ gear: tidy(item.gear * 3) })));
+      add(heavy ? 0 : 2.5, "small", sized(0.6), wheel((item) => ({ size: tidy(item.size * 0.6) })));
+      add(key.endsWith("slow") || key.endsWith("near") ? 1.5 : 4, "large", sized(1.5), wheel((item) => ({ size: tidy(item.size * 1.5) })));
+      add(heavy ? 0.5 : 4, "gear", alike((item) => item.gear) ? msg("robot.idea.gear", { n: tidy(driven[0].gear * 3) }) : msg("robot.idea.gearTimes", { n: 3 }), wheel((item) => ({ gear: tidy(item.gear * 3) })));
     }
     add(heavy || slips ? 1 : 3.5, "light", msg("robot.idea.light", { g: amount(tidy(body.grams * 0.6), "g") }), { ...robot, body: { ...body, grams: tidy(body.grams * 0.6) } });
     // In the middle of what it stands on, the weight tips over the least.

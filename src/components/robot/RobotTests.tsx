@@ -32,7 +32,7 @@ export default function RobotTests({ ran, stale, busy, tried, say, onTake, onOpe
             <p className="build-headline">{say(report.headline)}</p>
             {report.where && <p className="robot-where">{t(`robot.where.${report.where}`)}</p>}
           </div>
-          {(report.where === "code" || report.where === "circuit") && <button type="button" className="button button-secondary" onClick={() => onOpen("circuit")}>{t("robot.where.open")}</button>}
+          {["code", "circuit", "told"].includes(report.where ?? "") && <button type="button" className="button button-secondary" onClick={() => onOpen("circuit")}>{t("robot.where.open")}</button>}
           {report.numbers.length > 0 && <dl className="build-facts">{report.numbers.map((item) => <div key={item.label.key}><dt>{say(item.label)}</dt><dd>{say(item.value)}</dd></div>)}</dl>}
           {report.findings.length > 0 && (
             <ul className="build-findings">

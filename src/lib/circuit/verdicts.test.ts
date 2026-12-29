@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { makePart, wire as join } from "./doc";
 import { cleanCircuit, cut } from "./clean";
+import { Sim } from "./engine";
 import { findFixes, fixesFor } from "./fix";
 import { starter } from "./starters";
 import { runTest } from "./tests";
@@ -145,4 +146,42 @@ describe("amounts as people write them", () => {
     expect(["10.000", "1.000.000", "0.330", "2.2"].map((text) => readAmount(text, "es"))).toEqual([10000, 1e6, 0.33, 2.2]);
   });
   it("what the box shows is read back the same", () => { for (const locale of ["en", "es"]) for (const value of [1.234, 9.999, 1234, 4700, 0.123, 1e-7]) expect(readAmount(writeAmount(value, locale), locale)).toBeCloseTo(value, 12); });
+});
+
+describe("names the part that is the wrong way round, and puts it right", { timeout: 30_000 }, () => {
+  const SWITCHED = { b: ["usb"], s: ["button"], p: ["resistor", { ohms: 10000 }], m: ["motor"], d: ["schottky"] } as Record<string, [string, Set?]>;
+  const LAMP = { b: ["bench", { volts: 9 }], u: ["reg5"], r: ["resistor", { ohms: 330 }], l: ["led"], c: ["cap"], e: ["cap"] } as Record<string, [string, Set?]>;
+  const joins = (into: string, out: string) => [`b.plus u.${into} c.1`, "b.minus u.gnd l.k c.2 e.2", "r.2 l.a", `u.${out} e.1 r.1`];
+  it.each([
+    ["regTurned:u", "Out", LAMP, joins("out", "in")],
+    ["fetTurned:q", "Source", { ...SWITCHED, q: ["nmos"] }, ["b.plus s.1 m.1 d.k", "s.2 q.g p.1", "q.s m.2 d.a", "q.d b.minus p.2"]],
+    ["fetTurned:q", "Source", { ...SWITCHED, q: ["pmos"] }, ["b.plus q.d p.1", "s.1 q.g p.2", "q.s m.1 d.k", "m.2 d.a s.2 b.minus"]],
+    ["diodeTurned:d", "swap", { ...SWITCHED, q: ["nmos"] }, ["b.plus s.1 m.1 d.a", "s.2 q.g p.1", "q.d m.2 d.k", "q.s b.minus p.2"]],
+  ] as [string, string, Record<string, [string, Set?]>, string[]][])("%s", (id, key, parts, wires) => {
+    const circuit = wire(parts, wires);
+    const report = runTest(circuit, "work");
+    expect([report.verdict, report.findings[0].id]).toEqual(["fail", id]);
+    const [fix] = findFixes(circuit, "work", report, 4000).fixes;
+    expect(fix.text.key).toContain(key);
+    expect(runTest(fix.circuit, "work").verdict).toBe("pass");
+  });
+  it("but not a MOSFET that guards against a battery put in backwards", () => {
+    expect(verdicts(wire({ b: ["aa", { cells: "4" }], q: ["pmos"], r: ["resistor", { ohms: 330 }], l: ["led"] }, ["b.plus q.d", "q.s r.1", "r.2 l.a", "l.k q.g b.minus"]))).toEqual(["pass", "pass"]);
+  });
+  it("a knob at the end of its way is no missing wire", () => {
+    const circuit = wire({ b: ["usb"], k: ["knob", { turn: 0 }], q: ["nmos"], r: ["resistor", { ohms: 330 }], l: ["led"] }, ["b.plus k.2 r.1", "r.2 l.a", "l.k q.d", "k.wiper q.g", "k.1 q.s b.minus"]);
+    const { fixes } = findFixes(circuit, "work", runTest(circuit, "work"), 4000);
+    expect(fixes.map((fix) => fix.text.key)).toEqual(["circuit.fix.turnTo"]);
+  });
+  it("a fuse that is too small gets a bigger one, and the power is never just taken away", () => {
+    const circuit = wire({ b: ["aa", { cells: "4" }], f: ["fuse", { rated: 0.1 }], m: ["motor"] }, ["b.plus f.1", "f.2 m.1", "m.2 b.minus"]);
+    for (const test of ["work", "burn"] as const) expect(findFixes(circuit, test, runTest(circuit, test), 4000).fixes.map((fix) => fix.text.key)).toEqual(["circuit.fix.biggerFuse"]);
+  });
+  it.each(["reg5", "reg33", "buck", "boost"])("a %s joined any way round never makes volts out of nothing", (kind) => {
+    for (const [x, y, z] of [["gnd", "out", "in"], ["out", "in", "gnd"], ["in", "gnd", "out"], ["gnd", "in", "out"], ["out", "gnd", "in"]]) {
+      const sim = new Sim(wire({ b: ["bench", { volts: 5 }], u: [kind], r: ["resistor", { ohms: 1000 }] }, [`b.plus u.${x} r.1`, `b.minus u.${y} r.2`, `u.${z}`].slice(0, 2)), 1e-3);
+      sim.run(0.05);
+      expect(Math.max(...sim.state("u")!.volts.map(Math.abs))).toBeLessThan(15);
+    }
+  });
 });

@@ -1,9 +1,13 @@
 import { GEAR_MOTORS, SMALL_MOTOR } from "../circuit/catalog";
 import { langOf } from "../code/boards";
 import { programOf } from "../code/brains";
-import { runsCode } from "../circuit/graph";
+import { boards as boardsOf, usesOf, whyCode } from "../circuit/code";
+import { graphOf, runsCode } from "../circuit/graph";
 import { OWN } from "../circuit/own";
 import { brokeText } from "../circuit/limits";
+import { acts } from "../circuit/tests";
+import type { Trial } from "../circuit/trial";
+import { wayToWork } from "../circuit/whatIf";
 import { amount, msg, type Amount, type Circuit, type CircuitPart, type Msg } from "../circuit/types";
 import type { Did, Trip } from "./sim";
 import { DEG, footOf, nearLine, onLine, touches, wallsOf } from "./world";
@@ -35,6 +39,19 @@ export function missing(robot: Robot): string | null {
   if (job.kind === "line" && onLine(world.line, world.start.x, world.start.y).off > nearLine(robot)) return "offLine";
   if (circuit.parts.some((part) => runsCode(part) && !(part.code ?? "").trim())) return "code";
   return null;
+}
+
+/** Batteries of the robot that are far from full. */
+export const flatOnes = (robot: Robot) => robot.circuit?.parts.filter((part) => (part.values.charge ?? 100) < 60) ?? [];
+export const freshOnes = (robot: Robot): Robot => (robot.circuit ? { ...robot, circuit: { ...robot.circuit, parts: robot.circuit.parts.map((part) => (part.values.charge === undefined ? part : { ...part, values: { ...part.values, charge: 100 } })) } } : robot);
+
+/** What in the code keeps a motor from getting power, if it is the code. Compares what each pin did with what is joined to it. */
+function codeKeeps(circuit: Circuit, trip: Trip, id: string) {
+  if (!trip.boards.size) return null;
+  const run = { boards: new Map([...trip.boards].map(([board, brain]) => [board, { use: brain.finish(), seconds: trip.t, said: "" }])) } as unknown as Trial;
+  const code = boardsOf(circuit, [run]);
+  const motor = circuit.parts.find((item) => item.id === id)!;
+  return whyCode(graphOf(circuit, usesOf(code)), motor, code, (spots, lacks) => wayToWork(circuit, motor, spots, lacks, acts, Date.now() + 4000, true));
 }
 
 const need = (level: Finding["level"], id: string, text: Msg, more: Partial<Finding> = {}): Finding => ({ id, level, text, ...more });
@@ -71,15 +88,17 @@ export function reportOf(robot: Robot, trip: Trip): Report {
   const driven = trip.t > 0.3 ? did : [];
   const idle = driven.filter((item) => item.fed < 0.05);
   const jammed = driven.filter((item) => item.stuck > 0.3 * trip.t && item.fed >= 0.05);
-  for (const item of idle) findings.push(need("fail", `idle:${item.part}`, msg("robot.find.idle", { part: part(item.part) }), { about: item.part }));
-  if (driven.length && idle.length === driven.length) blame("circuit", trip.boards.size ? "idle" : "idleNoCode");
+  const kept = new Map(idle.flatMap((item) => { const why = !cause && circuit ? codeKeeps(circuit, trip, item.part) : null; return why ? [[item.part, why] as const] : []; }));
+  const inCode = (item: Did) => kept.get(item.part)?.where === "code";
+  for (const item of idle) { const why = kept.get(item.part); findings.push(need("fail", `idle:${item.part}`, why ? why.text : msg("robot.find.idle", { part: part(item.part) }), { about: item.part })); }
+  if (driven.length && idle.length === driven.length) { if (idle.every(inCode)) blame("code", "idleCode"); else blame("circuit", trip.boards.size ? "idle" : "idleNoCode"); }
   for (const item of jammed) findings.push(need("fail", `stuck:${item.part}`, msg(trip.hits.length && !arm ? "robot.find.stuckWall" : "robot.find.stuck", { part: part(item.part), t: at(item.stuck) }), { about: item.part }));
   if (jammed.length && !trip.hits.length && !good) blame("body", arm ? "weak" : "heavy", { part: part(jammed[0].part) });
   // Its wheels turn, but so slowly that nearly all of the current only pushes: that is a load, not the code.
   const crawls = arm ? [] : driven.filter((item) => !jammed.includes(item) && item.crawl + item.stuck > 0.5 * item.fed && item.fed > 0.3 * trip.t);
   if (!good && !trip.hits.length) for (const item of crawls) findings.push(need("fail", `stuck:${item.part}`, msg("robot.find.crawl", { part: part(item.part), t: at(item.crawl) }), { about: item.part }));
   if (crawls.length && !trip.hits.length && !good) blame("body", "crawl", { part: part(crawls[0].part) });
-  if (idle.length) blame("circuit", "one", { part: part(idle[0].part) });
+  if (idle.length) { if (inCode(idle[0])) blame("code", "oneCode", { part: part(idle[0].part) }); else blame("circuit", "one", { part: part(idle[0].part) }); }
 
   if (!arm && !good) {
     const net = (item: Did) => item.ahead - item.back;
@@ -88,7 +107,9 @@ export function reportOf(robot: Robot, trip: Trip): Report {
     const [left, right] = [sum(driven.filter((item) => side(item) > 0)), sum(driven.filter((item) => side(item) < 0))];
     if (left * right < 0 && Math.min(Math.abs(left), Math.abs(right)) > 3 && Math.min(Math.abs(left), Math.abs(right)) > 0.5 * Math.max(Math.abs(left), Math.abs(right))) {
       findings.push(need("fail", "spins", msg("robot.find.spins", { part: part((left < 0 ? driven.find((item) => side(item) > 0) : driven.find((item) => side(item) < 0))!.part) })));
-      blame("body", "spins");
+      // Turned round at the wheel, or already told to turn against each other? The second can be the code, two swapped wires or what a sensor says.
+      const told = (from: Did[]) => from.reduce((all, item) => all + net(item) * (robot.wheels.find((wheel) => wheel.id === item.id)?.flip ? -1 : 1), 0);
+      if (told(driven.filter((item) => side(item) > 0)) * told(driven.filter((item) => side(item) < 0)) > 0) blame("body", "spins"); else blame("told", "spinsTold");
     } else if (left < -3 && right < -3) { findings.push(need("fail", "back", msg("robot.find.back"))); blame("body", "back"); }
   }
   const [slid, rolled] = [did.reduce((all, item) => all + item.slid, 0), did.reduce((all, item) => all + item.rolled, 0)];
@@ -97,7 +118,7 @@ export function reportOf(robot: Robot, trip: Trip): Report {
     if (share > 0.15) findings.push(need(share > 0.4 && !good ? "fail" : "warn", "slips", msg("robot.find.slips", { share: amount(100 * Math.min(1, share), "%") })));
     if (share > 0.4) blame("body", "slips");
   }
-  if (!arm) for (const [k, hit] of trip.hits.entries()) if (k < 3) findings.push(need(bumps || good ? "warn" : "fail", `hit:${k}`, msg("robot.find.hit", { t: at(hit.t), x: amount(hit.x, "m"), y: amount(hit.y, "m") })));
+  if (!arm) for (const [k, hit] of trip.hits.entries()) if (k < 3) findings.push(need(bumps || good ? "warn" : "fail", `hit:${k}`, msg("robot.find.hit", { t: at(hit.t), x: amount(Math.max(0, Math.round(hit.x * 1000) / 1000), "m"), y: amount(Math.max(0, Math.round(hit.y * 1000) / 1000), "m") })));
   if (arm) for (const joint of trip.joints) {
     const own = robot.joints.find((item) => item.id === joint.id)!;
     const motor = circuit?.parts.find((item) => item.id === own.motor);
@@ -127,7 +148,7 @@ export function reportOf(robot: Robot, trip: Trip): Report {
   add("watts", amount(trip.watts, "W"));
 
   const notes = [msg(arm ? "robot.note.arm" : "robot.note.wheels")];
-  if (!arm && robot.eyes.some((eye) => eye.sees === "ahead")) notes.push(msg("robot.note.ahead"));
+  if (!arm && robot.eyes.some((eye) => eye.sees === "ahead" && circuit?.parts.some((item) => item.id === eye.part && item.kind === "distance"))) notes.push(msg("robot.note.ahead"));
   if (circuit?.parts.some((item) => runsCode(item) && langOf(item.kind) === "python")) notes.push(msg("robot.note.python"));
   if (trip.fault) return { verdict: "unknown", where: "fault", headline: msg("robot.fault", { detail: trip.fault }), findings: [], notes: [], numbers: [] };
   if (trip.unsettled) return { verdict: "unknown", where: "fault", headline: msg("robot.unsettled", { t: at(trip.t) }), findings, notes, numbers };
@@ -138,7 +159,17 @@ export function reportOf(robot: Robot, trip: Trip): Report {
   const { key, vars, where } = cause!;
   return { verdict: where === "limit" ? "unknown" : "fail", where, headline: msg(key, vars), findings, notes, numbers };
 }
-export const ranOf = (robot: Robot, trip: Trip): Ran => ({ frames: trip.frames, said: trip.said, reached: trip.reached, report: reportOf(robot, trip) });
+/** `again` tries the robot with one thing changed, to be sure of the cause before it is told. */
+export function ranOf(robot: Robot, trip: Trip, again?: (robot: Robot) => Trip): Ran {
+  let report = reportOf(robot, trip);
+  const helps = (other: Robot) => { const out = again!(other); return reportOf(other, out).verdict === "pass" || progress(other, out) > progress(robot, trip) + 0.2; };
+  const [flat] = flatOnes(robot);
+  if (again && report.verdict === "fail" && flat && helps(freshOnes(robot))) {
+    const vars = { part: { part: flat.id }, now: amount(flat.values.charge, "%") };
+    report = { ...report, where: "circuit", headline: msg("robot.fail.battery", vars), findings: [need("fail", `battery:${flat.id}`, msg("robot.find.battery", vars), { about: flat.id }), ...report.findings] };
+  }
+  return { frames: trip.frames, said: trip.said, reached: trip.reached, report };
+}
 
 /** How far it got with its job, to tell which of two tries was closer: 1 is all of it. */
 export function progress(robot: Robot, trip: Trip): number {

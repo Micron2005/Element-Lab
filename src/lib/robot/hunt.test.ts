@@ -4,7 +4,7 @@ import { build } from "../code/testing";
 import { check } from "../python/check";
 import { ideas } from "./better";
 import { exampleOf } from "./examples";
-import { missing, reportOf } from "./report";
+import { missing, ranOf, reportOf } from "./report";
 import { trip } from "./sim";
 import type { Robot, Spot } from "./types";
 
@@ -53,4 +53,32 @@ describe("what a try of a robot says is so", () => {
     const { report } = run({ ...arm, joints: arm.joints.map((joint, k) => (k ? joint : { ...joint, low: 60, rest: Math.max(60, joint.rest) })), job: { ...arm.job, seconds: 6 } });
     expect(report.findings.some((item) => item.id.startsWith("ended:"))).toBe(true);
   }, 60_000);
+});
+
+describe("blames what is really to blame", () => {
+  const flat = async (change: (code: string) => string, more: (robot: Robot) => Robot = (robot) => robot) => {
+    const ramp = exampleOf("ramp", "ramp");
+    const robot = more({ ...ramp, world: { ...ramp.world, things: [] }, circuit: { ...ramp.circuit!, parts: ramp.circuit!.parts.map((part) => (part.code ? { ...part, code: change(part.code) } : part)) } });
+    await load(robot);
+    const { report } = ranOf(robot, trip(robot), trip);
+    return [report.headline.key, report.where];
+  };
+  const drive = (now: string) => (code: string) => code.replace("drive(100, 100)", now);
+  it("code that never turns a motor on, or only one", async () => {
+    expect(await flat(drive("print('hi')"))).toEqual(["robot.fail.idleCode", "code"]);
+    expect(await flat(drive("drive(100, 0)"))).toEqual(["robot.fail.oneCode", "code"]);
+  }, 60_000);
+  it("wheels that work against each other, by the code or by the wiring", async () => {
+    expect(await flat(drive("drive(60, -60)"))).toEqual(["robot.fail.spinsTold", "told"]);
+    expect(await flat((code) => code, (robot) => ({ ...robot, wheels: robot.wheels.map((wheel) => (wheel.motor === "l" ? { ...wheel, flip: !wheel.flip } : wheel)) }))).toEqual(["robot.fail.spins", "body"]);
+  }, 90_000);
+  it("a battery that is nearly empty", async () => {
+    const robot = await load(exampleOf("ramp", "ramp"));
+    const low = { ...robot, circuit: { ...robot.circuit!, parts: robot.circuit!.parts.map((part) => (part.id === "b" ? { ...part, values: { ...part.values, charge: 10 } } : part)) } };
+    const { report } = ranOf(low, trip(low), trip);
+    expect([report.headline.key, report.where]).toEqual(["robot.fail.battery", "circuit"]);
+    const idea = ideas(low, report)[0];
+    expect(idea.text.key).toBe("robot.idea.fresh");
+    expect(run(idea.robot).report.verdict).toBe("pass");
+  }, 90_000);
 });

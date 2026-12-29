@@ -11,14 +11,15 @@ import { startOf } from "../motion/doc";
 import { easyJob } from "../motion/size";
 import { pinAmps } from "./amps";
 import { checkBoard } from "./check";
-import { closest, drawCoils } from "./coil";
+import { closest, drawCoils, lapsThatFit } from "./coil";
 import { coilBoard, startBoard } from "./doc";
 import { warmer, widthFor } from "./heat";
 import { finish, freeParts, look, makeBoard, repair, suggest, withLayers } from "./make";
 import { lay } from "./netlist";
 import { placement, shopping, table } from "./parts";
 import { readGerber } from "./read";
-import type { Board } from "./types";
+import type { Board, XY } from "./types";
+import { shareAmps } from "./share";
 import { unzip, zip } from "./zip";
 
 const built = (id: (typeof STARTERS)[number], more: Partial<Board> = {}) => {
@@ -261,5 +262,25 @@ describe("boards that look fine and are not", () => {
     const oval = file("%LMX*%%LR90*%").marks[1] as { a: [number, number]; b: [number, number]; r: number };
     expect(Math.abs(oval.a[1] - oval.b[1])).toBeCloseTo(3, 9);
     expect(oval.r).toBe(0.5);
+  });
+});
+
+describe("what is counted is what is drawn", () => {
+  it.each([[18, 6, 9, 4, 0.15], [40, 12, 12, 6, 0.2], [40, 12, 3, 4, 0.127], [68, 12, 3, 6, 0.1], [25, 8, 6, 2, 0.15]] as const)("a ring of %d mm with a hole of %d and %d coils", (out, hole, count, layers, gap) => {
+    const sizes = { out, hole, count, poles: 8, layers, track: gap, space: gap, copper: 35, thick: 1 };
+    const laps = lapsThatFit(sizes);
+    expect(laps).toBeGreaterThan(0);
+    const drawn = drawCoils({ ...sizes, turns: laps })!;
+    expect(drawn.turns).toBe(laps);
+    expect(closest(drawn)).toBeGreaterThanOrEqual(gap - 0.004);
+  }, 30_000);
+  it("two ways side by side share the current as their resistance asks", () => {
+    const line = (a: XY, b: XY, um: number) => ({ shape: { a, b, r: 0.25 }, um });
+    // Two pads, a straight track of 10 mm between them, and one of 30 mm that goes round.
+    const pieces = [line([0, 0], [0, 0], 0), line([10, 0], [10, 0], 0), line([0, 0], [10, 0], 35), line([0, 0], [0, 10], 35), line([0, 10], [10, 10], 35), line([10, 10], [10, 0], 35)];
+    const next: Record<number, number[]> = { 0: [2, 3], 1: [2, 5], 2: [0, 1], 3: [0, 4], 4: [3, 5], 5: [4, 1] };
+    const shared = shareAmps(pieces.map((_, k) => k), (k) => pieces[k], (k) => next[k], new Map([[0, 2], [1, 2]]));
+    expect(shared.get(2)).toBeCloseTo(1.5, 2);
+    for (const k of [3, 4, 5]) expect(shared.get(k)).toBeCloseTo(0.5, 2);
   });
 });

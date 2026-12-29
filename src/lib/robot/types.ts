@@ -116,7 +116,7 @@ export interface Frame {
   line: number;
 }
 export interface Finding { id: string; level: "ok" | "warn" | "fail" | "unknown"; text: Msg; used?: number; about?: string }
-export type Where = "body" | "code" | "circuit" | "limit" | "fault";
+export type Where = "body" | "code" | "circuit" | "told" | "limit" | "fault";
 export interface Report {
   verdict: "pass" | "fail" | "unknown";
   /** Where to look for the cause. */
