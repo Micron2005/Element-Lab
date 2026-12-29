@@ -1,0 +1,316 @@
+# Bugs found by review rounds
+
+Each line: file, what is wrong, how to fix it. [x] means fixed and tested.
+
+# Round 1. Mark [x] when fixed AND tested.
+## R = Robots and Machines (reviewer a199)
+R1 [x] robot/report.ts:112 nearest in mm must be x1000
+R2 [x] robot/sim.ts line job passes without moving (start near end, line shorter than body, start off the line)
+R3 [x] robot too heavy (6000 g ramp) creeps -> blames code; should blame body
+R4 [x] machine/links.ts screw/worm slope+rub>=90 negative torque -> "passes"
+R5 [x] RobotDesk cleanup left:0 reads "no change helps" after leaving page
+R6 [x] train.ts jam uses spring weakest; use max(from,to)
+R7 [x] train.ts "most" ignores fixed failures and failing wear (1.8)
+R8 [x] Room shrink leaves job.spots outside; missing() should say outside
+R9 [x] flow.ts used 1.0000000002 -> fail; LIMIT
+R10 [x] ball->wheel grip 0
+R11 [x] arm `ended` only from last step
+R12 [x] train hold=0 skips heat check; es "En una pieza durante" -> "Entero hasta"
+## C = Chemistry, elements, shell (reviewer aa69)
+C1 [x] LabTool.tsx:60-84 damaged elementlab.current wipes elementlab.saved
+C2 [x] BenchTool.tsx:357 same wipes elementlab.notebook
+C3 [x] BenchTool.tsx:340 wrong-shape JSON crashes /bench ({"parts":[{}]...}, notebook [{}])
+C4 [x] full/blocked localStorage kills /lab /bench /play /elements (LabTool 79,83; BenchTool 493,498; usePlayProgress; PlayTool 524)
+C5 [x] LabTool:208 "Custom formula" wipes the mix (Number("")=0)
+C6 [x] ShareButton makes links decodeShare refuses (12000 limit share.ts:76,97)
+C7 [x] bench/simulate.ts ~459 beaker: ca/zn alginate, HRP, PU moisture cure, latex+S 140C, silk+40% ethanol called "solution"
+C8 [x] makeElement.ts:119 101 and 103 said unseen
+C9 [x] makeElement.ts:116 U, Th, Bi "made by shooting" -> in the ground
+C10 [x] make.head.light text wrong for H, Li, Be, B
+C11 [x] lastsMeasured unused: model half-lives shown as fact
+C12 [x] make.sure.real: wrong product isotope / shown value outside factor 2 of measured
+C13 [x] nuclearFusion light branch: "fuses" with nothing changed; Q wrong (p+p, p+He4, p+O16, d+He3)
+C14 [x] nuclear.ts:130 bound: H-1 "can't exist", H-2 drips
+C15 [x] ElementsTool 198 verdict contradicts measured (C-14, Be-8, Ra-226, H-3 stable; N-14 radioactive)
+C16 [x] stable nuclei table (Ca-40, Ni-58, K-39, I-127, Cs-133, Ho-165...), Cs-137, Co-60, I-131, Po-210
+C17 [x] nuclearScene.ts:62 modeIds[0] not fastest mode
+C18 [x] simulate.ts:838 enzyme breaks a gel does nothing (1 MPa cap)
+C19 [x] simulate.ts:422 waterBehavior: KCl, NaOH, ethanol, water "resists"
+C20 [x] materialTests.ts:146,702,922,1040 dry solids treated as liquid (salt, ice)
+C21 [x] materialTests.ts:268 vulcanized latex melts at 150
+C22 [x] FusionPanel.tsx:219 energy field cannot be typed (draft like RangeNumberField)
+C23 [x] ElementsTool.tsx:157 proton/neutron field same
+C24 [x] MoleculeBoard.tsx:129 no keyboard
+C25 [x] play/molecule.ts cycleBond double bond cannot go back
+C26 [x] LabTool:298 strength bars all same length
+C27 [x] formula.ts:232,273 empty mix edible/safe
+C28 [x] labReport pdfSafe superscripts "10-17" -> 10^-17
+C29 [x] labReport:226 measuredHalfLife without locale
+C30 [x] labReport:205 "bad:" "warn:" raw
+C31 [x] BenchTool:625 results stay in old language
+C32 [x] BenchTool 979,1005,1014,1718; ElementsTool 157 English aria labels
+C33 [x] nuclearFusion 384,671 "1 hit in most hits"
+C34 [x] ui.elementsEyebrow TOOL 04 vs tile 09
+C35 [x] /api/feedback: no rate limit, spoofable cookie
+## Still to report: aa7a315682d6306cd (Python/code/circuits), ae9ca421351b65b9c (Motors/boards)
+## P = Python, code, circuits (reviewer aa7a; scripts hunt-code m1-m4.ts uno.ts fuzz.ts)
+P1 [x] wrong arg type = JS crash -> must be Python TypeError with line (machine.ts:615 time_pulse_us(2,1); vm.ts known()); Pin.on(5) on class, struct, binascii, sys.print_exception(5), type('ab',5)
+P2 [x] uno.ts:190 Serial UTF-8 garbled (stream decode)
+P3 [x] machine.ts:596-602 reset causes: ESP32 deepsleep=4, reset()=2, soft_reset()=5; Pico reset()=3 deepsleep()=3
+P4 [x] ESP32 Timer() id default -1, Timer(period=..), Timer.value(), hard=True ValueError on ESP32
+P5 [x] Pico PWM(Pin(15),1000) freq positional ok
+P6 [x] ESP32 PWM(Pin(18),1000,512) -> TypeError (max 2 positional)
+P7 [x] Pico two PWM pins same slice+channel: warn (GP0 & GP16), follow last duty
+P8 [x] Pico Pin OPEN_DRAIN no value -> released (1)
+P9 [x] known-but-missing functions -> "cannot run yet" or implement: gc.threshold, heapq, platform, cmath, math.gamma frexp ldexp erf, json.load/dump, os.*, binascii.crc32, micropython.heap_lock, complex, RTC.memory, machine.wake_reason
+P10 [x] f"{d["a"]}" same quotes
+P11 [x] only __lt__: a > b TypeError
+P12 [x] float(None); f"{None:5}"; "{:s}".format(5); "{:5}".format([1]); "%x"%1.5; "%c"%"ab"; mixed {}/{0}; *a,*b=c; bare except not last; f"{a = }"
+P13 [x] json.loads('[1,]')->[1]; json.dumps(separators); print(array) type; (-8)**0.5 complex unsupported msg
+P14 [x] duty_u16 without freq message; deinit stops slice partner; Pin.IRQ_LOW_LEVEL/HIGH_LEVEL; ADC(-1) ValueError
+## M = Motors and boards (reviewer ae9c; scripts hunt-motion, ./go.sh <name>)
+M1 [x] board/check.ts:76,99 proof.ts:97 same-named pins count as joined inside the chip (LM393 dummy "vn" pads 5,6; L9110S vcc, TB6612/DRV8313 vm)
+M2 [x] check.ts:185 corners: track crossing middle hole unnoticed (only ends tested); proof.ts too
+M3 [x] one-layer board: copper on top with through-hole parts on top -> copper should be bottom (netlist.ts:116, gerber.ts, :145)
+M4 [x] check.ts:131 close tracks: only first place judged; must be worst
+M5 [x] gap round filled layer not compared with maker (gerber.ts:67, check.ts:274; lineOf)
+M6 [x] coil vias not compared with maker's smallest hole (check.ts:202)
+M7 [x] neckWarmer per track id not run (check.ts:164)
+M8 [x] motion/better.ts:229,243 "Then it does the job" for verdict warn; MotionTests.tsx:86
+M9 [x] MotionDesk stays "Trying sizes" after leaving page
+M10 [x] motion/live.ts editing while working out: answer dropped, button locked
+M11 [x] BoardDesk:92 busy stays after leaving
+M12 [x] board/parts.ts:11 capacitors without voltage
+M13 [x] BoardDesk:216 draw on a layer that no longer exists
+M14 [x] BoardParts shape onChange keeps middle hole on rect
+M15 [x] read.ts %LM %LR %LS ignored silently
+
+# ROUND 2 — A (bench/play). [ ] open
+A1 [x] simulate.ts:31-47,508 vinegar(acetic-acid=98% water) & formic acid not solvents: chitosan2+acetic98 cast film -> clumps/dry powder. Count acetic-acid as water; formic for nylon66, silk
+A2 [x] simulate.ts:452-466 film/solid/fiber returned before hasStructure: water 100 film -> "Film"; heat cure; ethanol fiber; iron powder cured solid
+A3 [x] same: uncured glue strong film: pu 100 nitrogen film 45MPa; cyanoacrylate nitrogen; latex+sulfur -20C or 0 min -> require cure event active
+A4 [x] reactions.ts:545, simulate.ts:156 bathId acts when forming != extrude-bath; clear at top of simulate, labReport ~157, optimizer
+A5 [x] simulate.ts:508 solvent rule uses raw pct not share: gelatin5+water25. scale to 100
+A6 [x] materialTests.ts:571-609 heat test "Stays stable" for missing table: genipin/dopamine 900C, sorbitol 200 (95), P 100, Ga 60, I 300, NaOH 400(318), Mg 700 air. Use element mp/bp; else "not in model"
+A7 [x] materialTests.ts:528,534 heating time ignored; :274 vinegar boils 118 -> ~100
+A8 [x] simulate.ts:730,865,983 soft gels brittle: gelatin10 stretch .8%; alginate .22%; toughness rounded 0.00; gel strength 1MPa for all shares
+A9 [x] simulate.ts:727,730 shootTest 308-319 dried film keeps dilution; use solids of dry product; shoot solids counted twice
+A10 [x] reactions.ts:234-300,508 crosslinker amount: activity*min(1, amount/needed)
+A11 [x] reactions.ts:613-633 latex: acid/Ca before sulfur branch; caco3 only below pH6
+A12 [x] reactions.ts:563 formic acid triggers cyanoacrylate -> remove, low pH lowers activity
+A13 [x] reactions.ts:586 PU ignores water in mix -> full moisture
+A14 [x] jumps: activity cut .5 (enzyme-gelatin 38/39C, 53/54; H2O2 1.00/1.01; silk 799/800rpm 30->252MPa); set time = slowest -> fastest gelling; cure time no effect
+A15 [x] shootTest 94-153 viscosity ignores undissolved solids; frozen refuse
+A16 [x] simulate.ts:446 twoPart A/B swap changes (calcium added first rule skip for tip mix)
+A17 [x] shootTest ~252 clog advice: judge by cartridge contents; advise bath/two-part
+A18 [x] materialTests 725-770, simulate 410: caco3 & Fe in acid; latex film+.5 gelatin dissolves; crosslinked chitosan; text "about more than a week"
+A19 [x] state.ts:9 pib is soft solid not powder
+A20 [x] materialTests 179-185 stretch energy != curve area
+A21 [x] BenchTool.tsx:741 optimize.ts:406 default search misses; more seeds; penalise protease on protein
+A22 [x] geometry3d 133,232 H2O2 flat (twist 115, OOH 100; COC 111)
+A23 [x] rewards.ts:80 streak badge disappears -> longest ever
+A24 [x] quests.ts:686 counts stable as a step
+A25 [x] labReport:167 liquid strength/set time; templates.ts:101,147 Spanish has English "or", names; daily.ts dailyFor repeats 2026-11-30/12-01
+A26 [ ] layout.tsx:64 Play link reloads page
+M1 [x] /machines 390px sideways 143 after Pressure sprayer, "Show the numbers"
+
+# ROUND 2 — B (build/machines) scripts in r2/B
+B1 [x] better.ts:42 worm "2 threads+twice teeth" removes brake of a lift silently -> warn/not offer (like ball screw warning)
+B2 [x] train.ts:192-206, links.ts:106,296-298 jam test ignores wheel grip; clutch does not cap parts before it. Find smallest cap, work back.
+   A: motor stall3 free300 hold1 -> gears15/60 m1 w8 POM -> wheel100mm 2kg good grip push 8N .3m/s: should max 13.7N ; B: ->clutch slip 1Nm, gears never >1Nm (14.2MPa)
+B3 [x] better.ts:177,194 suggestions judged on sizes not allowed; run cleanMachine before judging; drop no-ops
+B4 [x] BuildDesk.tsx no hashchange listener; copy from MachineDesk
+B5 [x] vessel.ts:111-121 two plugs overlap -> neg volume; refuse
+B6 [x] spray.ts:220,92 "Yes reaches 8m" vs 4.77 with air; use reachInAir when drops allowed
+B7 [x] flow.ts:176,174 open hose stops said to be empty: tank 900mL liquid 100 gas .5bar open end hole6 hose300 -> "stops with liquid left"
+B8 [x] train.ts:237 crank one-way time = 30/rpm of crank
+B9 [x] fix.ts:249 closed tank offered cut/mould though make test refuses
+B10 [x] better.ts:176 "Nothing has to change" with a warning verdict (hand crane)
+B11 [x] train.ts:217 most with 0 asked -> "cannot do anything"
+B12 [x] better.ts:173 jam tab for liquids offers for a different question
+B13 [x] spray.ts:213,218 "most it stays whole is about" is at asked speed; search max
+B14 [x] better.ts:189-199 "4 changes together" same size repeated -> keep last
+B15 [x] flow.ts:37-40 valve loss jump: scale (1-(d/D)^2)
+B16 [x] machine.check.sag, nutHot: consequence only when over limit
+B17 [x] making.ts:25 key always height; "width" when smaller
+B18 [x] train.ts:205 blocked crank mid-stroke only: rod near ends / say mid-stroke
+B19 [x] build.spray.torn text says cannot work out how far drops carry, but shows: drop sentence
+
+# ROUND 2 — C (circuits/boards/robots), scripts in r2/C. paths src/lib
+C1 [x] robot/report.ts still/near `if(!good)`: flat battery (ramp example charge 25%/10%; arm 3%) blamed on code. Look at supply sag, driver `low`, servo below volts first -> where=circuit battery too weak
+C2 [x] board/coil.ts:25 roomy vs :81 lapsThatFit, motion/motor.ts:87: drawn coil fewer laps (21 vs 16; 12c4L 16/12; 40mm6L 13/11) -> 24% less torque. lapsThatFit must equal drawing
+C3 [x] board/check.ts:149 through(167,200): track in a loop carries 0A: share by resistance or full
+C4 [x] board/check.ts:144 legsOf/padAmps two legs per pin halve current when one leg wired (fuse clip, button) -> full current each wired leg
+C5 [x] circuit/fix.ts:55-67 missing: wire bypassing transistor offered (D–− ). never join D–S/C–E; try knobs at both ends (first fail false: knob at 0%)
+C6 [x] circuit/fix.ts:212 cut fix for burn takes power away; fix must keep work test; offer bigger fuse
+C7 [x] circuit/tests.ts:247 same: MOSFET D/S swapped passes (body diode) N and P -> warn
+C8 [x] robot/report.ts idle/one: code never drives motor blamed on wiring (print('hi'); drive(100,0)) -> check pin record
+C9 [x] robot/report.ts spins: always "motor wrong way": drive(60,-60) code, or line follower left resistor 100Ω
+C10 [x] tests.ts:160-177 flyback diode reversed: names gate volts; should name diode across coil + turn round fix
+C11 [x] circuit/power.ts:7-16 linear: rotated pins 1.5MV; clamp, no output unless in>gnd; list broken part cause first
+C12 [x] same IN/OUT swapped -> "could not follow"; model diode OUT->IN
+C13 [x] circuit/limits.ts:4-5 unit: pinBelow in volts
+C14 [x] models.ts:129-141 BipolarModel Vce sat negative; base resistance once, add .3-1Ω collector
+C15 [x] catalog.ts:296 AO3401A k raise (60mΩ@4.5,85@2.5 max)
+C16 [x] robot/report.ts:130 parts.ts setting: near-7cm note only for Sharp
+C17 [x] engine.ts LC swing damped too fast (8.70 vs 9.73: 100mH 100uF 1.1Ω 5V step)
+C18 [x] robot/better.ts idea texts gear n / wheel mm quote first wheel while scaled per wheel
+C19 [x] "-0.000026 m from the bottom wall" robot/report hit
+
+# ROUND 2 — D (elements/motors/texts), scripts r2/D, paths src/
+D1 [x] motion/turner.ts:96,105 step.ts:64,73 bought.ts:158: steppers "will not burn" at 3600s only; judge jam at final temp; `loses` from hot watts (ATO FY86EL400A, SY57STH76 ; 6 library steppers 0 N·m for hours at rated current)
+D2 [x] step.ts:64 all or nothing -> min(amps, lasting amps)
+D3 [x] round.ts:94 text motionParts.ts:386/808 "ring too thin make thicker" -> ring leaves no room for wire, make thinner
+D4 [x] round.ts:93 brushed slots<=poles refuse
+D5 [x] motion/ideas.ts:29,64 texts motion.ts:331: thicker/thinner words from real change in wire; strands; "fewerTurns" may be more
+D6 [x] nuclearFusion.ts:419,515-540 light compounds only emit n; choose cheapest n/p/α incl barrier. C12+C12 -> Ne20+α/Na23+p ; O16+O16 -> P31+p / Si28+α
+D7 [x] nuclides Ca-48 code b -> d; scripts/nuclides.mjs + data
+D8 [x] formula.ts:319 preset name "fibroin + chitosan" -> genipin; lab.ts:47,284; en.ts:441 es.ts:442
+D9 [x] mover.ts:55 negative force while stuck: max(0) and say doesn't pull in
+D10 [x] motion/better.ts "Closer" though worst fault gets worse -> require worst falls
+D11 [x] "10×10^n": MakeElement.tsx num, nuclearFusion.ts:213 fmtOneIn
+D12 [x] turner.ts:14 "1 seconds" text for 1 (motion.ts:227,591)
+D13 [x] PlayTool.tsx:725 "Streak: 1 days"
+D14 [x] play/learn.ts:538 "Estimated half-life" when timed -> measured
+D15 [x] Spanish "vida media" -> semivida (24 lines)
+D16 [x] elements.data.json Lr 262/266, Sg, Bh, Mc; Ds Rg configs 6d8 7s2, 6d9 7s2; Cu 1+,2+ ; Au 1+,3+
+
+# ROUND 3 — H (chemistry, learning, pages)
+H1 [x] LabTool.tsx:336 load boxes clamp while typing (85 -> 185); clamp on blur, also max
+H2 [x] 8 polymers pubchemName always 404 on /chemicals (ingredients.ts:130,152,174,196,239,261,324,475)
+H3 [x] play/templates.ts:237,256 star goals reversed vs QuestBanner:123, PlayTool:258
+H4 [x] play/learn.ts:588 card names reference element (Hydrogen) not the solved z
+H5 [x] bench/library.ts:236 sodium citrate no acidBase (pH 2.23 vs 5.15); ZnCl2, CuSO4 acidic
+H6 [x] reactions in dry powder (bicarbonate 731, alginate-ca 269, borax-pva 326, gelatin 557, iron+acid; NaOH powder pH 14)
+H7 [x] latex sulfur >10 parts still stretchy; preset 25 sulfur/68 latex -> 2%
+H8 [x] inside/index.ts:77 cold latex lesson vulcanized -> vulcanizes(context)
+H9 [x] formula.ts slime 81 MPa vs bench 0.0058: water content / wet label, hide load
+H10 [x] simulate.ts:1036 reactive metals always pH14
+H11 [x] optimize.ts:382 water "supplies compatible solvent for PIB"
+H12 [x] BenchTool.tsx:370 silk preset lost on reload
+H13 [x] LabTool.tsx:153-193 save over silently, delete no undo, preset replaces
+H14 [x] learn.ts:436, templates.ts:192 English names in Spanish
+H15 [x] Spanish numbers mixed formats LabTool:253-338, ShootTest 181 "millón bar"
+H16 [x] missing reactions chalk+acid CO2, Zn/Mg + acid, Al + NaOH hydrogen
+H17 [x] simulate.ts:474,666 clumps though blocked
+H18 [x] simulate.ts:649 protein warning without protein
+H19 [x] simulate.ts:623 "Dry powder" for 90% water mixes
+H20 [x] inside/index.ts:98 HRP dityrosine with no tyrosine
+H21 [x] trace polymer = gel (0.1% gelatin, 0.005% alginate); gelatin gels in 10% NaOH
+H22 [x] LabTool:186 load keeps preset name; empty mix says Safe
+H23 [x] percent boxes "012.5"
+H24 [x] ES: learn.ts:429 "sp² e trigonal"->y; :303 horneado y fermentación; bench.ts:531 "El agua"
+
+# ROUND 3 — F (motors, elements)  scripts r3/F
+F1 [x] HIGH bought.ts:203 buckles: 4x stroke x3 too strict. Prince 4in bore 2in rod: 24in 140kN full, 36in 128, 48in 75, 60in 50 kN (SF 2). Air cylinders same code.
+F2 [x] HIGH step.ts gets/most/run: field weakening (current lead). SY57STH76-2804A 30V 2.8A: rpm/Nm 150 1.29, 420 .95, 510 .80, 675 .65, 840 .20. F/pull.mjs
+F3 [x] HIGH nuclearFusion.ts ~528: A>20, only incoming particle can leave -> 1e-4 factor + note "bounce" (Ni58+p gamma, Ca40+p, Fe54+p, Al27+p); makeElement scandium
+F4 [x] HIGH flat.ts:182 factorOf rounding: Math.floor((2*k*poles*phases+coils)/(2*coils))%(2*phases)  36/30/3 = .966
+F5 [x] better.ts stacked steps repeat/contradict -> diff first vs final
+F6 [x] better.ts RANK unknown better than fail -> no
+F7 [x] ideas.ts:121 silly replacements: engine for motor, gears 0.028, weight
+F8 [x] size.ts:213 bought part changes supply volts silently; example "Small robot car" says 6 V gives 20 V
+F9 [x] bought.ts solenoid: sheet duty limit ignored (Adafruit 413 50%, ZHO-0420S 25%)
+F10 [x] turner.ts:65 sumUp: cause from warn finding though another fails
+F11 [x] servoStrain text shown when passing "asks for more"; third vs 0.4
+F12 [x] p+O-18: note other ways compete
+F13 [x] elements.data.json n: Ds 171, Rg 170, Fl 175, Og 176 (match weights)
+F14 [x] MotionTests told: jam test "uses less for the same job"
+
+# ROUND 3 — E (circuits, code, boards)  scripts r3/E
+E1 [x] HIGH catalog.ts:457 stepper DIR HIGH: JS % negative
+E2 [x] HIGH no common minus: check.ts:120 noGround follow resistors, bases/gates/analog; fix.ts missing: join minuses first; never wire to base/gate (a11,a8,a7,z1)
+E3 [x] HIGH regTurned false: IN fed through diode/coil..., OUT not c1/c2->com (a1)
+E4 [x] HIGH coil.ts:66 apartDots wide tracks -> max(dot.across+space, dot.across/2+track/2+space, dot.hole+.25) (c3,c4)
+E5 [x] HIGH engine.ts:469 multivibrator, Schmitt, BJT H-bridge "no answer" (b1,b3,b5): junction limiting, gmin, capacitances
+E6 [x] HIGH SR latch gates race (a3,b2): one gate per step / different delay
+E7 [x] HIGH sensors only at extremes: window comparator (a5,z1) also try set value + between
+E8 [x] diodeTurned false for middle tap (a1,a6)
+E9 [x] fetTurned false: middle tap; back-to-back PMOS + floating gate (holds) (a1,a11)
+E10 [x] biggerFuse only if no other limit left (a10)
+E11 [x] unconnected regulator fails a working circuit tests.ts:178 (a6)
+E12 [x] stepper coil pairs wrong: pass / wrong reason (b7)
+E13 [x] code.ts:228 loops<3: after one full loop never writes level -> fail code (a11)
+E14 [x] STBY to GND useless fix (a11)
+E15 [x] turnTo knob in series with LED contradictory (a10)
+E16 [x] relay from pin: first cause should be pin overload (a7)
+E17 [x] slow: fixes 25-46 s; lapsThatFit 8.5 s for .09 tracks Ø115
+MK1 [x] /elements es 390 sideways 271 after "Otras maneras"
+
+# ROUND 3 — G (machines, robots, build)  scripts r3/G
+G1 [x] load.ts:118-139 names strength but safeKg from sag: safe from strength checks only / + sag sentence (c2)
+G2 [x] machine/better.ts:203-215 combined steps wrong wheels: one "wheels z1 and z2" step from final link (m3)
+G3 [x] robot/report.ts ranOf two batteries: refill one at a time, emptiest first, skip unconnected (r4)
+G4 [x] spray.ts:146 note "no air drag" while drag counted; build.ts:512,1131
+G5 [x] robot/report.ts blame body back though code told to reverse -> told (r5)
+G6 [x] build/fix.ts:247 strong enough not passed through makes() (b4)
+G7 [x] circuit/code.ts:213 whyCode wrong pin named with two wrong pins (r6)
+
+# ROUND 4
+## K = chemistry (scripts r4/C)
+K1 [ ] ghsSpanish localizeGhsHazardStatement combined codes H300+H310+H330 only first
+K2 [ ] pictograms Acute Toxic/Corrosive/Compressed Gas/Explosive/Environmental Hazard Spanish; route PICTOGRAM_NAMES
+K3 [ ] api/chemical route:99 slice(0,15): one per H-code, drop Not Classified if real, no limit
+K4 [ ] reactions.ts:747 violent mixes: alkali+alcohol/glycerol/latex; alkali/Al + halogen; H2+O2/Cl2; F+water; P in air; conc peroxide + organic/metal/FeCl3; Zn+S; Hg+Al
+K5 [ ] simulate.ts:406 & 972 threshold 0.5% -> toxic level 3/radioactive any amount
+K6 [ ] materialTests heatTest: H2, ethanol, methanol burn in air
+K7 [ ] nuclearScene:63 no mode -> "stable" (Pt-182, Pb-193, Pu-232, Lu-151, Re-169, Fm-241, Bh-265, Na-18)
+K8 [ ] nuclearScene:199 neutronHit B-10 (n,a) Li-6 (n,a) He-3 (n,p) N-14 (n,p) He-4 bounce when energy<0
+K9 [ ] shelf.ts save on damaged list wipes; play/progress recordStars; packs savePack
+K10 [ ] packs.ts:214 31st pack deletes oldest; full storage says saved
+K11 [ ] cnf / graphene oxide film 0 MPa dissolves
+K12 [ ] silk film w/o trigger: low strength, dissolves
+K13 [ ] simulate:639 "Dry powder" for latex+pva, PU+gelatin, CA+nylon
+K14 [ ] casein pH 4.6 curdles; alginate+Cu gels; whey 12% 80C sets
+K15 [ ] materialTests:587 baking soda 37% loss, H2O2; dry PVA film loses 90%; nylon+formic after cast
+K16 [ ] materialTests:895 dissolve: Al/Zn alkaline; dopamine
+K17 [ ] formula.ts lab: nylon+water strengths, plain water, alginate w/o Ca 1 s
+K18 [ ] compare.ts:68 0.0 MPa
+K19 [ ] molecule formula order NH3 HCl HF HCN PH3
+K20 [ ] es decimals compare:196 twoPart:118 materialTests:674 ghsSpanish notes
+K21 [ ] es wording lab.ts:281 Fragua; articles; "pasó de"; route 130 "Not listed"
+K22 [ ] Po-214 text elements.ts:17,137
+K23 [ ] makeElement gas target foil :56,:133; Sc best route sort
+K24 [ ] formula.ts:158 tiny genipin
+K25 [ ] sodium 0.0001%; sodium + dry citric acid
+K26 [ ] keratin+NaOH dissolves; vulcanized tack; pib+CA 0.46 wet tox 0 cured 2
+## J = circuits/boards round 4 (scripts r4/A)
+J1 [ ] HIGH power.ts:17 reg+caps+switch -> "could not follow": use sink(s,view,0,1,own); 9V->reg5->reg33 still unknown
+J2 [ ] HIGH catalog.ts:315 bipolar() breakdown diode conducts forward: C/E swapped "works"; add swapped-CE message
+J3 [ ] HIGH engine.ts:539 first step after a pin switches not checked (fresh skips off): boost 10.7 V vs ngspice 38.7; burn wrongly passes
+J4 [ ] HIGH check.ts:57,132 highest/lowest must follow contacts/fuses/diodes + reg OUT + board 5V/3V3/VBUS/GND (backwards flyback diode missed)
+J5 [ ] HIGH check.ts:112,115 guards: count "pull" pins as driving; same net-following (backwards MOSFETs pass / wrong reason)
+J6 [ ] HIGH check.ts:172 pull-down hides no-shared-minus; fix.ts:56 must never join collector to a signal pin
+J7 [ ] MED fix.ts:56,172-179 + tests.ts:244 reject drafts that add noEffect or leave an output always on; noEffect for sensors too
+J8 [ ] MED tests.ts:244 sensor that changes nothing passes silently
+J9 [ ] MED check.ts:103 straight: allow diodes (reg turned behind Schottky)
+J10 [ ] MED trial.ts:160 >4 switches: try each against all-others-on, and pairs
+J11 [ ] MED tests.ts:43 BUDGET 60000 too small: 555 from ~100 Hz "could not follow"
+J12 [ ] MED board/coil.ts:31-39 fixed middle spot ignores asked gap: 0.1 mm track "does not fit" on 2/6 layers
+J13 [ ] MED add "turn the battery round" fix draft
+J14 [ ] MED check.ts:112 contact on gate net cancels guards (USB/battery sharing false alarm)
+J15 [ ] MED fix.ts:176 555 RESET loose -> offers minus, should be plus
+J16 [ ] MED check.ts:75 comparator open-collector into base needs pull-up, not OUT-to-plus
+J17 [ ] MED check.ts:117 coilSplit for TB6612/driver channels, not only steppers
+J18 [ ] MED BJT H-bridge: four diodes to the supply, not one across the motor
+J19 [ ] MED check.ts:138 Uno relay without diode must fail for the transistor; relay COM taken as the switch
+J20 [ ] LOW knob fix bypasses knob; no fix for common overloads; Uno->PMOS needs NPN; gateLow false warn; soft-latch OFF; reg5 GND loose burn unknown; keypad slow
+## L = motors/machines/robots/build round 4 (scripts r4/B)
+L1 [ ] HIGH circuit/fromMotion.ts:462 bridge driver bench limited to 1.5*steady -> 8/10 passing own brushed designs fail in Circuits; use ~3x up to 60 A as the ESC branch does
+L2 [ ] HIGH robot/report.ts:146 arm place out of reach blamed on code; add reach check (sum of pieces + near, and least reach), blame body, offer a longer piece (robot/better.ts "short")
+L3 [ ] MED motion/tryRound.ts:49 heat/lasting leave out brush drop*amps (12/88 hand-overs fail); add to heat, lasting, jam and sizing
+L4 [ ] MED motion/library.ts:31 EM57 and the two 6374 have no grams -> car motor suggested for FA-130; bought.ts:96 cools takes 100 g; unknown weight -> family's usual
+L5 [ ] MED motion/better.ts:203,219,233 ideas with verdict unknown offered as "closer"
+L6 [ ] MED motion/bought.ts screw (224) no volts check; servo (219) and spinning (148) warn without used -> 100 V passes; never suggest above rated volts
+L7 [ ] MED motion/bought.ts:257 solenoid uses job.within+keep -> more time fails; use real time to get there + keep
+L8 [ ] MED circuit/fromMotion.ts:159 bought solenoid far/farN ignore shorter travel
+L9 [ ] MED circuit/fromMotion.ts:400 rest capped at 10 s, ignores job.often -> bought screws overheat in Circuits
+L10 [ ] MED build/fix.ts:189,192 spray fixes not wrapped in makes() -> 0.21 mm hole, 341 mm printed body
+L11 [ ] MED machine/better.ts:43,238 worm "twice the teeth" is 4x; tell the final tooth number
+L12 [ ] MED machine/better.ts:238 two gear pairs share one Map key; use idea.id for link-less ideas
+L13 [ ] MED robot/better.ts:39,49 heavy should also match "crawl" so gearing is offered
+L14 [ ] LOW suggestions change a second value silently (machine 71,109, hose valve, cylinder flow, worm width; motion stepper/swing/teeth/coil/engine) - show differs whenever >1 value changes
+L15 [ ] LOW motion/better.ts:52 suggestMotor 4.3-5.8 s for a 928 kg drive
+L16 [ ] LOW PA-01 everyday job opens "too close to call"; TMR-060 jam warn vs "can stay jammed" headline
+L17 [ ] LOW robot/report.ts ranOf: flat battery + both motors backwards blamed on code; accept battery when it goes much further
+L18 [ ] LOW motor->Build housing always printed: use cut above printer size; round shaft detail up to 0.5
