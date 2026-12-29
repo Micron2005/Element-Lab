@@ -23,7 +23,7 @@ each of the others gets its own design first.
 2. **Built:** "See inside" teaching panel, and all 118 elements. Grade levels were removed: the app is no longer aimed at schools. The AI assistant is switched off for now (`src/lib/features.ts`).
 3. *Stage 1 built:* **Build**: parametric 3D parts from real materials, including ones made on the Bench; weight, cost, load tests; STL.
    Design: `docs/superpowers/specs/2026-12-27-build-page-design.md`.
-4. **Moving parts and fluids**: gears, springs, valves, pressurised reservoirs, nozzles, bearings. Anything that holds
+4. **Built (Machines page):** **Moving parts and fluids**: gears, springs, valves, pressurised reservoirs, nozzles, bearings. Anything that holds
    or moves a fluid can use one from the Bench: force, range, capacity, and safe pressure for the walls.
 5. **Electronics**, in the owner's words (2026-12-27): "all the parts and electronics and chips and drivers are just that, virtual parts you can test
    with, like a more advanced Tinkercad." Every one can be placed, connected, powered and tested before anything is bought. A parts library (passives, sensors, drivers, motors, batteries, microcontrollers), circuits that
@@ -34,9 +34,9 @@ each of the others gets its own design first.
    *Asked for by the owner on 2026-12-27:* they do not know how to design circuit boards, so the app must teach and guide: say what
    the job needs, suggest the chips and why, help place and connect them, and check each step. "So much better than KiCad."
    Approved on 2026-12-27, in this order: circuits, your own code, coils and motors, circuit boards. *Built:* stage 1, **Circuits**, and stage 2, **your own Arduino code** on a virtual Uno.
-   *Being built:* making your own motors and engines (**Motors** page, first version done: flat motors and piston engines). Then the other kinds of motor and actuator, the full library, and any circuit board (`docs/superpowers/plans/2026-12-28-motors-actuators-boards.md`).
-   Each later stage needs its own plan, shown to the owner first. Design: `docs/superpowers/specs/2026-12-27-electronics-and-motors-design.md`.
-6. **Robotics**: parts, motors and code together.
+   Since then also built: Python on the Pico and the ESP32, every kind of motor, actuator and engine with a library of real ones (**Motors** page), and any circuit board, up to the files for the maker (`docs/superpowers/plans/2026-12-28-motors-actuators-boards.md`).
+   Not built: I2C, SPI, Wi-Fi and light strips in code, more boards that run code, radio and fast signals on circuit boards. Design: `docs/superpowers/specs/2026-12-27-electronics-and-motors-design.md`.
+6. **Built (Robots page):** **Robotics**: parts, motors and code together, on wheels or as an arm. Not built: legs, drones, balancing.
 
 ### What the owner's projects teach us
 
@@ -45,7 +45,7 @@ help you with how this software needs to work." So a project they describe is tu
 check that the tools are good enough. Nothing in the app is named after, or limited to, one of them.
 
 A thin motor built into a circuit board (11 mm across, 6 copper layers, under 1 mm) with its magnets, bearings, housing, driver and code
-showed that steps 4 to 6 need these, for any size and any job. None is designed or approved yet:
+showed that steps 4 to 6 need these, for any size and any job. All are built except bringing in a design made elsewhere:
 
 - **Coils and magnets of any kind**: wound or drawn on a board. From turns, width, gap, layers and copper weight: resistance, pull, turning force, heat.
 - **Motors and actuators**, bought or designed: turning force against speed, power used, how hot and for how long, and what a power limit does.
@@ -58,6 +58,6 @@ showed that steps 4 to 6 need these, for any size and any job. None is designed 
 
 ## New elements
 
-The Elements page already estimates binding energy, decay and half-life for any nucleus. The next version asks "could I
+The Elements page already estimates binding energy, decay and half-life for any nucleus. **Built:** it also answers "could I
 make this?": which beam and target, what energy, how likely, how long it would last, and what equipment is needed.
 These are predictions for study. Making a new element takes a particle accelerator, and the app must say so.

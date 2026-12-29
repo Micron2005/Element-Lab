@@ -132,11 +132,11 @@ Each part is shown to the owner before the next begins.
 
 **Part B: the full library, and everything joined**
 - [x] **B1.** All families in the table, and "add your own from a data sheet". *Proof:* each entry gives back its own data sheet within 10 %.
-- [ ] **B2.** Electric ones into Circuits with a driver and code; shafts, housings and pistons into Build.
+- [x] **B2.** Electric ones into Circuits with a driver and code; shafts, housings and pistons into Build.
 
 **Part C: any circuit board**
-- [ ] **C1.** The Board look: shape, layers, placing parts, tracks by hand, with help for simple boards. Coils from part A as real copper.
-- [ ] **C2.** Checks: track width against current and heat, gaps, holes, edges, the board against its circuit, and the board maker's limits.
-- [ ] **C3.** Guidance: what the job needs, which chips and why.
-- [ ] **C4.** Files for the maker (Gerber, drill, parts list), read back in and compared before the download is offered. *Proof:* a separate free
+- [x] **C1.** The Board look: shape, layers, placing parts, tracks by hand, with help for simple boards. Coils from part A as real copper.
+- [x] **C2.** Checks: track width against current and heat, gaps, holes, edges, the board against its circuit, and the board maker's limits.
+- [x] **C3.** Guidance: what the job needs, which chips and why.
+- [x] **C4.** Files for the maker (Gerber, drill, parts list), read back in and compared before the download is offered. *Proof:* a separate free
   Gerber viewer shows the same board.
