@@ -101,7 +101,7 @@ export const es: Record<MessageKey, string> = {
   "home.chemicalsAction": "Buscar sustancias",
   "home.elementsTitle": "Explorador de elementos",
   "home.elementsLabel": "FÍSICA NUCLEAR",
-  "home.elementsCopy": "Explora estimaciones de energía de enlace, estabilidad y decaimiento de núcleos conocidos e hipotéticos.",
+  "home.elementsCopy": "Explora cómo se mantienen unidos y decaen los núcleos, y averigua si podrías crear un elemento que nadie ha creado.",
   "home.elementsAction": "Explorar núcleos",
   "home.assistantTitle": "Asistente de laboratorio",
   "home.assistantLabel": "PREGUNTA A UN ASISTENTE",

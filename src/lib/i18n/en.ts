@@ -100,7 +100,7 @@ export const en = {
   "home.chemicalsAction": "Search chemicals",
   "home.elementsTitle": "Element explorer",
   "home.elementsLabel": "NUCLEAR PHYSICS",
-  "home.elementsCopy": "Explore binding energy, stability, and decay estimates for known and hypothetical nuclei.",
+  "home.elementsCopy": "Explore how nuclei hold together and decay, and find out if you could make an element nobody has made yet.",
   "home.elementsAction": "Explore nuclei",
   "home.assistantTitle": "Lab assistant",
   "home.assistantLabel": "ASK A LAB PARTNER",
