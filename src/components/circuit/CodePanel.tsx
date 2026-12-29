@@ -139,7 +139,7 @@ function OneBoard({ circuit, names, readings, code, going, edit, onGoing, onStep
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
 /** These say something else when there is no better word to name. */
 const ALONE = new Set(["py.name", "py.sign", "py.closing"]);
-const wordsFor = (item: Mistake, t: Translate) => t(`code.mistake.${item.id}${ALONE.has(item.id) && !item.better ? "Alone" : ""}`, { name: item.name ?? "", better: item.better ?? "", raw: item.raw.replace(/^\S+: /, "").slice(0, 200) });
+export const wordsFor = (item: Mistake, t: Translate) => t(`code.mistake.${item.id}${ALONE.has(item.id) && !item.better ? "Alone" : ""}`, { name: item.name ?? "", better: item.better ?? "", raw: item.raw.replace(/^\S+: /, "").slice(0, 200) });
 
 /** Where it is now, and anything that went wrong while it ran. */
 function Doing({ part, readings, going }: { part: CircuitPart; readings: Readings; going: boolean }) {

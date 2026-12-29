@@ -1,5 +1,5 @@
 import type { Limit, Mate, Running, StepMate, Stamps, View } from "./engine";
-import { Awake, Coil, halfBridge, Inputs, signals, sink, supply } from "./models";
+import { Awake, Coil, halfBridge, Inputs, ServoDrive, signals, sink, supply } from "./models";
 import type { CircuitPart, OwnBehaviour } from "./types";
 
 /**
@@ -124,6 +124,14 @@ function turner(part: CircuitPart, num: Numbers, coils: { ends: [number, number]
     ...(kind === "three" ? { mate } : kind === "steps" ? { stepMate } : {}),
     inner: kind === "three" ? 1 : 0,
     stamp: (s, view) => coils.forEach(({ ends }, k) => (led || stepped ? s.g(ends[0], ends[1], 1e-3) : wires[k].stamp(s, view, ends[0], ends[1], ...terms(view.dt, k)))),
+    shaft: () => ({
+      get speed() { return body.speed / gear; },
+      set speed(next) { if (!jam()) body.speed = next * gear; },
+      get at() { return turned / gear; },
+      set at(next) { const way = next * gear - turned; turned += way; body.at += way; },
+      get inertia() { return mass() * gear ** 2; },
+      keeps,
+    }),
     // Coils that take turns have to be followed around: a fifteenth of one round of the magnets at a time.
     stride: () => (led ? Infinity : most && !body.still ? Math.max(2e-6, 0.42 / most / Math.max(1, Math.abs(body.speed))) : Infinity),
     settle: (view) => {
@@ -241,9 +249,12 @@ function servo(part: CircuitPart, num: Numbers): Running {
   const moving = () => Math.abs(goal - angle) > 1;
   const strong = () => num("stallNm") * share;
   const stuck = () => jam() || load() >= strong();
+  /** What it carries is something real, which tells it by itself how heavy it is. */
+  let real: ServoDrive | null = null;
   return {
     stamp: (s, view) => {
       s.g(2, 1, 1e-5);
+      if (real) return sink(s, view, 0, 1, (alive.on ? num("idleAmps") * 0.1 + num("stallAmps") * real.used * share : 0) + 1e-6);
       const used = Math.min(1, load() / Math.max(1e-9, strong()));
       sink(s, view, 0, 1, (!alive.on ? 0 : !moving() ? 0.01 + used * 0.5 * num("stallAmps") : stuck() ? num("stallAmps") * share : num("idleAmps") + (num("stallAmps") - num("idleAmps")) * used) + 1e-6);
     },
@@ -260,14 +271,19 @@ function servo(part: CircuitPart, num: Numbers): Running {
         // The usual library sends 0.544 to 2.4 thousandths of a second for its whole range.
         if (told) goal = Math.max(0, Math.min(range, ((wide - 0.000544) / 0.001856) * range));
       }
-      if (alive.on && moving() && !stuck()) {
+      if (real) {
+        real.go(view.dt, goal * DEG, alive.on && told, share);
+        travelled += Math.abs(real.at / DEG - angle);
+        angle = real.at / DEG;
+      } else if (alive.on && moving() && !stuck()) {
         const step = Math.min(Math.abs(goal - angle), (60 / num("sec60")) * share * (1 - load() / strong()) * view.dt);
         angle += Math.sign(goal - angle) * step;
         travelled += step;
       }
     },
     stride: () => (moving() ? 0.005 : Infinity),
-    heat: (view, i) => Math.max(0, (view.v(0) - view.v(1)) * i[0]) * (stuck() ? 1 : 0.6),
+    shaft: () => (real ??= new ServoDrive(num("stallNm"), (60 * DEG) / num("sec60"), angle * DEG)),
+    heat: (view, i) => Math.max(0, (view.v(0) - view.v(1)) * i[0]) * (real ? 0.6 + 0.4 * real.used : stuck() ? 1 : 0.6),
     limits: (view) => [...supply(view, 0, 1, num("maxVolts") * 1.4), ...signals(view, [2], 1, 7)],
     read: () => ({ did: travelled > 1 || (told && alive.on && !stuck()) ? 1 : 0, angle, moved: travelled, holds: told && alive.on && !stuck() ? 1 : 0, jammed: stuck() && moving() && alive.on ? 1 : 0, push: strong(), needs: load() }),
   };

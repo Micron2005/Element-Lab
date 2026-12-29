@@ -87,8 +87,21 @@ export interface StepMate {
   against: (coil: number, dt: number) => [volts: number, ohms: number, henry: number, amps: number];
   turn: (amps: [number, number], view: View) => void;
 }
+/** The turning end of a motor, for something fixed to it that follows laws of its own, such as a robot on its wheels. */
+export interface Shaft {
+  /** Radians a second after its own gears. Whatever is fixed to it may change this. */
+  speed: number;
+  /** Radians turned since the start. It moves on by itself, and whatever is fixed to it corrects it. */
+  at: number;
+  /** What turns inside, as it is felt after the gears, in kg·m². */
+  readonly inertia: number;
+  /** The share its gears pass on. */
+  readonly keeps: number;
+}
 /** A part while it runs. */
 export interface Running {
+  /** Asking for it takes the place of the load that is set by hand. */
+  shaft?: () => Shaft;
   mate?: Mate;
   stepMate?: StepMate;
   /** Told once, before it starts, what each of its pins is joined to. */
@@ -189,6 +202,8 @@ interface Held {
   /** Volts, amps and watts times time since the last look: a pulse too fast to see shows as its average. */
   seen: Float64Array;
   seenFor: number;
+  /** Seconds since its limits were last looked at. */
+  unjudged: number;
 }
 
 export interface PartState {
@@ -216,6 +231,8 @@ export class Sim {
   private size = 0;
   private volts = new Float64Array(0);
   private before = new Float64Array(0);
+  private start = new Float64Array(0);
+  private guess = new Float64Array(0);
   private lastDt = 0;
   private dt = 1e-6;
   private fresh = true;
@@ -228,7 +245,7 @@ export class Sim {
   private end = Infinity;
   private each?: (switched: boolean) => void;
 
-  constructor(circuit: Circuit, private readonly most = 0.02, brains: ReadonlyMap<string, Brain> = new Map()) {
+  constructor(circuit: Circuit, private readonly most = 0.02, brains: ReadonlyMap<string, Brain> = new Map(), private readonly judges = 0) {
     this.load(circuit);
     for (const [id, brain] of brains) this.employ(id, brain, circuit);
   }
@@ -279,7 +296,7 @@ export class Sim {
       const base = names.findIndex((pin) => pin.id === def.minus);
       this.held.push({
         part, run, felt: 0, feltMost: 0, nodes, pins: names.length, stamps: new Stamps(), amps: new Float64Array(nodes.length), temp: ROOM_C, thermal: def.thermal?.(part), broken: false, watts: 0,
-        peaks: new Map(), slow: new Map(), joules: 0, charge: 0, seconds: 0, seen: new Float64Array(names.length * 2 + 1), seenFor: 0,
+        peaks: new Map(), slow: new Map(), joules: 0, charge: 0, seconds: 0, seen: new Float64Array(names.length * 2 + 1), seenFor: 0, unjudged: 0,
         view: { t: 0, dt: this.dt, v: (k) => {
           const node = nodes[k];
           if (node >= 0) return this.volts[node];
@@ -292,6 +309,8 @@ export class Sim {
     this.order();
     this.volts = new Float64Array(this.size);
     this.before = new Float64Array(this.size);
+    this.start = new Float64Array(this.size);
+    this.guess = new Float64Array(this.size);
     this.A = new Float64Array(this.size * this.size);
     this.B = new Float64Array(this.size);
     this.X = new Float64Array(this.size);
@@ -325,6 +344,19 @@ export class Sim {
       Object.assign(item.part.options, now.options);
       item.run.change?.();
     }
+    this.fresh = true;
+    this.dt = 1e-6;
+  }
+
+  shaft(id: string): Shaft | undefined { return this.held.find((item) => item.part.id === id)?.run.shaft?.(); }
+  /** What a sensor sees now. Unlike `update` this is for many times a second, as things around it move. */
+  sense(id: string, values: Record<string, number>, options: Record<string, string> = {}) {
+    const item = this.held.find((entry) => entry.part.id === id);
+    if (!item) return;
+    Object.assign(item.part.values, values);
+    if (!Object.entries(options).some(([key, value]) => item.part.options[key] !== value)) return;
+    Object.assign(item.part.options, options);
+    item.run.change?.();
     this.fresh = true;
     this.dt = 1e-6;
   }
@@ -416,12 +448,13 @@ export class Sim {
       }
     }
     for (const item of this.held) if (!item.broken && item.run.stride) dt = Math.min(dt, Math.max(MIN_STEP, item.run.stride()));
-    const start = this.volts.slice();
+    const { start, guess } = this;
+    start.set(this.volts);
     for (;;) {
       // The first guess carries on in a straight line.
       const slope = this.fresh || !this.lastDt ? 0 : dt / this.lastDt;
       for (let i = 0; i < this.size; i += 1) this.volts[i] = start[i] + slope * (start[i] - this.before[i]);
-      const guess = this.volts.slice();
+      guess.set(this.volts);
       let good = this.solve(dt);
       if (!good) {
         this.volts.set(start);
@@ -488,6 +521,14 @@ export class Sim {
       const goal = ROOM_C + Math.max(0, item.watts) * item.thermal.perWatt;
       item.temp += (goal - item.temp) * (1 - Math.exp(-dt / item.thermal.seconds));
     }
+    // For something that runs for long, what each part can take is only looked at every so often and at every change.
+    item.unjudged += dt;
+    if (item.unjudged < this.judges && !this.fresh) {
+      if (!item.broken) run.settle?.(view, amps);
+      return;
+    }
+    const faded = 1 - Math.exp(-item.unjudged / 0.1);
+    item.unjudged = 0;
     const judged = new Set<string>();
     for (const limit of run.limits?.(view, amps) ?? []) {
       const id = limit.pin === undefined ? limit.id : `${limit.id}:${limit.pin}`;
@@ -495,7 +536,7 @@ export class Sim {
       let now = limit.now;
       if (!limit.breaks) {
         const old = item.slow.get(id) ?? 0;
-        now = old + (limit.now - old) * fade;
+        now = old + (limit.now - old) * faded;
         item.slow.set(id, now);
         judged.add(id);
       }
@@ -505,7 +546,7 @@ export class Sim {
       if (limit.breaks && used > 1.0001) this.destroy(item, limit.id, limit.now, limit.max);
     }
     // What is over for now counts for less and less.
-    for (const [id, old] of item.slow) if (!judged.has(id)) item.slow.set(id, old * (1 - fade));
+    for (const [id, old] of item.slow) if (!judged.has(id)) item.slow.set(id, old * (1 - faded));
     if (item.thermal && item.temp > item.thermal.max) this.destroy(item, "heat", item.temp, item.thermal.max);
     if (!item.broken) run.settle?.(view, amps);
   }

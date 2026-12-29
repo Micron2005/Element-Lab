@@ -68,6 +68,7 @@ mN·m/A
 .circuit.json
 .motion.json
 .machine.json
+.robot.json
 ./testWorker.ts
 translateY(px)
 .build.json
@@ -322,6 +323,7 @@ function scanI18n({ root = DEFAULT_ROOT } = {}) {
     // Names of real motors and actuators, as their makers write them.
     relativePath !== "src/lib/motion/library.ts" &&
     // Arduino code, and words that only the compiler and the chip read. The examples carry both languages themselves.
+    relativePath !== "src/lib/robot/examples.ts" &&
     !/^src\/lib\/code\/(?:compile|compiler|elf|examples|link|program|sketch)\.ts$/.test(relativePath) &&
     // Python code, and MicroPython's own words. The page explains each mistake in its own language.
     !relativePath.startsWith("src/lib/python/") &&

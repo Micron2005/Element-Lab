@@ -13,6 +13,7 @@ import { starter, STARTERS } from "@/lib/circuit/starters";
 import { CIRCUIT_KEY, CIRCUIT_OPEN_KEY, circuits } from "@/lib/circuit/store";
 import type { Circuit, CircuitPart, Msg, OwnPart, TestId } from "@/lib/circuit/types";
 import { takeOver } from "@/lib/handover";
+import { motorsOf } from "@/lib/robot/parts";
 import { asLoaded, hasRoom, takeFix } from "@/lib/circuit/view";
 import { example } from "@/lib/code/examples";
 import { download, fileName } from "@/lib/download";
@@ -21,6 +22,7 @@ import { change, deviceShelf, redo, startHistory, undo, type History, type SaveR
 import { Choice, Tick } from "../build/fields";
 import { useT } from "../LocaleProvider";
 import ShareButton from "../ShareButton";
+import ToRobot from "./ToRobot";
 import BoardDesk from "./board/BoardDesk";
 import CircuitTests from "./CircuitTests";
 import CodePanel from "./CodePanel";
@@ -305,6 +307,7 @@ export default function CircuitDesk() {
         </>
       )}
 
+      {motorsOf(circuit).length > 0 && <ToRobot circuit={circuit} />}
       <Files circuit={circuit} page={page} onOpen={openCircuit} onNew={() => openCircuit(emptyCircuit(t("circuit.untitled")))} onMake={() => setPage("make")} saved={saved.circuit}>
         {circuit.parts.length > 0 && <ShareButton build={share} label={t(whole === circuit ? "build.share" : "circuit.share.bare")} disabledReason={link.length > MAX_ENCODED_LENGTH ? t("build.share.long") : undefined} />}
       </Files>

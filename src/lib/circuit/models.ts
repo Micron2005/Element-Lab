@@ -1,4 +1,4 @@
-import type { Limit, Running, Stamps, View } from "./engine";
+import type { Limit, Running, Shaft, Stamps, View } from "./engine";
 
 /** Shared behaviour that the parts in the catalogue are put together from. */
 
@@ -209,6 +209,7 @@ export function motor(spec: MotorSpec, load: () => number, jammed: () => boolean
   const drag = kt * spec.idle;
   const coil = new Coil(() => ohms, () => ohms * 2e-4);
   let speed = 0;
+  let turned = 0;
   let still = true;
   const share = () => Math.max(0, load());
   /** Friction and the load, as a share of what it can do when held still. Both only ever slow it down. */
@@ -235,10 +236,51 @@ export function motor(spec: MotorSpec, load: () => number, jammed: () => boolean
         still = next * speed <= 0;
         speed = still ? 0 : next;
       }
+      turned += speed * view.dt;
     },
+    shaft: () => ({
+      get speed() { return speed / spec.gear; },
+      set speed(next) { if (jammed()) return; speed = next * spec.gear; still = speed === 0; },
+      get at() { return turned / spec.gear; },
+      set at(next) { turned = next * spec.gear; },
+      inertia: inertia * spec.gear ** 2, keeps: 1,
+    }),
     heat: () => coil.amps ** 2 * ohms,
     read: () => ({ rpm: (speed * 60) / (2 * Math.PI) / spec.gear, torque: share() * spec.torque * (still ? 0 : 1), jammed: jammed() || (still && Math.abs(coil.amps) > spec.stall * 0.2) ? 1 : 0 }),
   };
+}
+
+/**
+ * A servo that has something real fixed to its arm. Inside it is a motor with gears that gets more push the further it is from where it was told to be,
+ * so it gives way a little under a weight, and all the way under too much of it.
+ */
+export class ServoDrive implements Shaft {
+  speed = 0;
+  at: number;
+  /** The share of all its strength it uses now. */
+  used = 0;
+  readonly keeps = 1;
+  readonly inertia: number;
+  /** Strength in N·m and speed in radians a second, both at the voltage they are given for. Angles are in radians. */
+  constructor(private readonly stall: number, private readonly free: number, start: number) {
+    this.at = start;
+    // By itself it is up to speed in about a thirtieth of a second.
+    this.inertia = (0.03 * stall) / free;
+  }
+  go(dt: number, goal: number, on: boolean, share: number) {
+    const { stall, free, inertia } = this;
+    const most = on ? stall * share : 0;
+    const [stiff, calm] = [most / 0.05, (most * 0.03) / 0.05];
+    const wanted = (this.speed + (dt / inertia) * stiff * (goal - this.at)) / (1 + (dt / inertia) * (calm + stiff * dt));
+    const push = Math.min(most, Math.max(-most, stiff * (goal - this.at - wanted * dt) - calm * wanted));
+    const slows = on ? stall / free : 0;
+    const rub = 0.06 * stall;
+    this.used = most ? Math.min(1, Math.abs(push - slows * this.speed) / most) : 0;
+    const next = (this.speed + (dt / inertia) * push) / (1 + (dt / inertia) * slows);
+    const slower = (dt / inertia) * rub;
+    this.speed = Math.abs(next) <= slower ? 0 : next - Math.sign(next) * slower;
+    this.at += this.speed * dt;
+  }
 }
 
 /** Reads a value off a table of points, in a straight line between them. */

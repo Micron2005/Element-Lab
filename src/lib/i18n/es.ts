@@ -13,6 +13,7 @@ import { motionPartsEs } from "./messages/motionParts";
 import { codeEs } from "./messages/code";
 import { insideEs } from "./messages/inside";
 import { machineEs } from "./messages/machine";
+import { robotEs } from "./messages/robot";
 import { makeElementEs } from "./messages/makeElement";
 
 export const es: Record<MessageKey, string> = {
@@ -24,6 +25,7 @@ export const es: Record<MessageKey, string> = {
   "meta.circuits": "Circuitos",
   "meta.motors": "Motores y actuadores",
   "meta.machines": "Máquinas",
+  "meta.robots": "Robots",
   "meta.play": "Jugar",
   "meta.elements": "Elementos",
   "meta.lab": "Laboratorio de fórmulas",
@@ -40,6 +42,7 @@ export const es: Record<MessageKey, string> = {
   "nav.circuits": "Circuitos",
   "nav.motors": "Motores",
   "nav.machines": "Máquinas",
+  "nav.robots": "Robots",
   "nav.lab": "Fórmulas",
   "nav.chemicals": "Químicos",
   "nav.elements": "Elementos",
@@ -84,6 +87,10 @@ export const es: Record<MessageKey, string> = {
   "home.machinesLabel": "DE ENGRANAJES A TUBOS",
   "home.machinesCopy": "Pon engranajes, correas, tornillos, palancas o una manguera tras un motor o una mano. Mira si cumple y qué se rompe primero.",
   "home.machinesAction": "Crear una máquina",
+  "home.robotsTitle": "Robots",
+  "home.robotsLabel": "CUERPO, CIRCUITO Y CÓDIGO",
+  "home.robotsCopy": "Da ruedas o un brazo a tu circuito y tu código. Mándalo por una sala y mira qué hace, y por qué falla.",
+  "home.robotsAction": "Probar un robot",
   "home.labTitle": "Laboratorio de fórmulas",
   "home.labLabel": "MATERIALES E INGENIERÍA",
   "home.labCopy": "Explora cómo los ingredientes podrían afectar la resistencia, elasticidad, adherencia, costo y seguridad estimados de una fórmula.",
@@ -811,6 +818,7 @@ export const es: Record<MessageKey, string> = {
   ...betaEs,
   ...insideEs,
   ...machineEs,
+  ...robotEs,
   ...makeElementEs,
   ...buildEs,
   ...circuitEs,

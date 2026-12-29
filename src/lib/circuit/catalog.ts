@@ -1,5 +1,5 @@
 import type { Limit, Running, Thermal, View } from "./engine";
-import { Awake, between, BipolarModel, Coil, halfBridge, hum, Inputs, motor, signals, sink, source, stampDiode, stampFet, supply, volts, type Bipolar, type Fet, type Junction, type MotorSpec, type Side } from "./models";
+import { Awake, between, BipolarModel, Coil, halfBridge, hum, Inputs, motor, ServoDrive, signals, sink, source, stampDiode, stampFet, supply, volts, type Bipolar, type Fet, type Junction, type MotorSpec, type Side } from "./models";
 import { chipOf } from "../code/boards";
 import { ownDef } from "./own";
 import { amplifier, converter, linear } from "./power";
@@ -364,6 +364,7 @@ const SWITCHES: PartDef[] = [
 
 // ---- Things that move or make a noise -----------------------------------------------------------------------------------
 
+const RAD = Math.PI / 180;
 const loads = [value("load", "%", 15, 0, 100, { live: true })];
 const jam: OptionDef = { key: "jam", values: ["no", "yes"], live: true };
 const motorRun = (spec: MotorSpec, most: number): PartDef["run"] => (part) => {
@@ -387,9 +388,14 @@ const MOVE: PartDef[] = [
       let told = false;
       const alive = new Awake(0, 1, () => 3.5);
       const moving = () => Math.abs(goal - angle) > 1;
+      /** What it carries is something real, which tells it by itself how heavy it is. */
+      let real: ServoDrive | null = null;
+      let share = 1;
       return {
+        shaft: () => (real ??= new ServoDrive(0.176, 500 * RAD, angle * RAD)),
         stamp: (s, view) => {
           s.g(2, 1, 1e-5);
+          if (real) return sink(s, view, 0, 1, (alive.on ? 0.01 + 0.64 * real.used * share : 0) + 1e-6);
           // Held still it takes all it can; moving freely about a third of that.
           const most = !alive.on ? 0 : !moving() ? 0.01 : part.options.jam === "yes" ? 0.65 : 0.22;
           sink(s, view, 0, 1, most + 1e-6);
@@ -405,7 +411,12 @@ const MOVE: PartDef[] = [
             told = wide > 0.0004 && wide < 0.003;
             if (told) goal = Math.max(0, Math.min(180, ((wide - 0.0005) / 0.0019) * 180));
           }
-          if (alive.on && moving() && part.options.jam !== "yes") {
+          share = Math.min(1.3, Math.max(0, view.v(0) - view.v(1)) / 5);
+          if (real) {
+            real.go(view.dt, goal * RAD, alive.on && told, share);
+            travelled += Math.abs(real.at / RAD - angle);
+            angle = real.at / RAD;
+          } else if (alive.on && moving() && part.options.jam !== "yes") {
             const step = Math.min(Math.abs(goal - angle), 500 * view.dt);
             angle += Math.sign(goal - angle) * step;
             travelled += step;
@@ -693,8 +704,8 @@ const CHIPS: PartDef[] = [
 
 // ---- Sensors ----------------------------------------------------------------------------------------------------------------
 
-/** Volts out of the distance sensor, by centimetres. Read off the maker's graph. */
-const DISTANCE = [[10, 2.3], [15, 1.65], [20, 1.3], [30, 0.92], [40, 0.74], [50, 0.61], [60, 0.52], [70, 0.45], [80, 0.4]] as const;
+/** Volts out of the distance sensor, by centimetres. Read off the maker's graph. Too close, it gives less again, as if things were further away. */
+const DISTANCE = [[0, 0.6], [2, 1.6], [4, 2.6], [6.5, 3.1], [10, 2.3], [15, 1.65], [20, 1.3], [30, 0.92], [40, 0.74], [50, 0.61], [60, 0.52], [70, 0.45], [80, 0.4]] as const;
 const SENSE: PartDef[] = [
   { kind: "ldr", group: "sense", pins: two, look: "ldr", inside: ["Cd", "S"], values: [value("light", "lx", 300, 0.1, 50000, { live: true })], options: [], thermal: heat(400, 10, 75),
     run: (part) => { const ohms = () => Math.min(2e6, 14000 * (part.values.light / 10) ** -0.7); return { stamp: (s) => s.g(0, 1, 1 / ohms()), limits: (view, i) => [{ id: "watts", now: (view.v(0) - view.v(1)) * i[0], max: 0.1 }], read: () => ({ ohms: ohms() }) }; }, sheet: { label: "GL5528", url: "https://cdn.sparkfun.com/datasheets/Sensors/LightImaging/SEN-09088.pdf" } },

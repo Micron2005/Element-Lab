@@ -13,6 +13,8 @@ import { cleanDesign as cleanMotion } from "./motion/doc";
 import type { Design as Motion } from "./motion/types";
 import { cleanMachine } from "./machine/doc";
 import type { Machine } from "./machine/types";
+import { cleanRobot } from "./robot/doc";
+import type { Robot } from "./robot/types";
 import { sanitizePackContents } from "./play/packs";
 import type { QuestTemplate } from "./play/templates";
 import type {
@@ -50,6 +52,7 @@ export type SharePayload =
   | { v: 1; kind: "circuit"; circuit: Circuit }
   | { v: 1; kind: "motion"; motion: Motion }
   | { v: 1; kind: "machine"; machine: Machine }
+  | { v: 1; kind: "robot"; robot: Robot }
   | { v: 1; kind: "pack"; pack: { title: string; author?: string; quests: QuestTemplate[] } };
 
 const BENCH_TEST_IDS = new Set<BenchTestId>([
@@ -292,6 +295,10 @@ export function decodeShare(
     if (parsed.kind === "machine") {
       const machine = cleanMachine(parsed.machine);
       return machine ? { payload: { v: 1, kind: "machine", machine }, dropped: [] } : null;
+    }
+    if (parsed.kind === "robot") {
+      const robot = cleanRobot(parsed.robot);
+      return robot ? { payload: { v: 1, kind: "robot", robot }, dropped: [] } : null;
     }
     if (parsed.kind === "pack") {
       const sanitized = sanitizePackContents(parsed.pack);

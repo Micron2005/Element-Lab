@@ -1,0 +1,51 @@
+import { partDef } from "../circuit/catalog";
+import { OWN } from "../circuit/own";
+import type { Circuit, CircuitPart, OwnPart } from "../circuit/types";
+import type { Eye, Sees } from "./types";
+
+const behaviourOf = (part: CircuitPart, circuit: Circuit) => circuit.own.find((item) => OWN + item.id === part.kind)?.behaviour;
+/** Parts that can turn a wheel or a joint. */
+export const turns = (part: CircuitPart, circuit: Circuit) => ["motor", "gearmotor", "stepper", "servo"].includes(part.kind) || ["turns", "three", "steps", "servo"].includes(behaviourOf(part, circuit) ?? "");
+/** One that goes to an angle and stays there, instead of round and round. */
+export const isServo = (part: CircuitPart, circuit: Circuit) => part.kind === "servo" || behaviourOf(part, circuit) === "servo";
+export const motorsOf = (circuit: Circuit | null) => circuit?.parts.filter((part) => turns(part, circuit)) ?? [];
+
+/** What a sensor of the circuit can watch in the room. The first is what it is put to at first. */
+const WATCHES: Record<string, Sees[]> = { distance: ["ahead", "nothing"], ldr: ["floor", "light", "nothing"], button: ["bump", "wheel", "nothing"], switch: ["nothing", "bump", "wheel"], hall: ["wheel", "nothing"], tilt: ["tilt", "nothing"] };
+export const watches = (part: CircuitPart, circuit: Circuit): Sees[] => WATCHES[part.kind] ?? (behaviourOf(part, circuit) === "sensor" ? ["ahead", "floor", "light", "bump", "wheel", "tilt", "nothing"] : []);
+export const sensorsOf = (circuit: Circuit | null) => circuit?.parts.filter((part) => watches(part, circuit).length) ?? [];
+
+/** Sets a sensor to what it sees: cm ahead, the light off the floor as a share, lux, or yes and no. */
+export function setting(kind: string, eye: Eye, seen: number): [values: Record<string, number>, options: Record<string, string>] {
+  if (kind === "distance") return [{ cm: Math.min(500, seen) }, {}];
+  if (kind === "ldr") return [{ light: Math.max(0.1, seen) }, {}];
+  if (kind === "hall") return [{ field: seen ? 25 : 0 }, {}];
+  if (kind === "tilt") return [{}, { tilted: seen ? "yes" : "no" }];
+  if (kind === "button" || kind === "switch") return [{}, { closed: seen ? "yes" : "no" }];
+  const full = eye.sees === "ahead" ? eye.far : eye.sees === "light" ? 1000 : eye.sees === "floor" ? 1 : 1;
+  return [{ level: Math.min(100, Math.max(0, (100 * seen) / full)) }, {}];
+}
+
+/** The stepper of the list, by its own numbers, so that a wheel or an arm can push back on it. */
+const STEPPER: OwnPart = { id: "robot-stepper", name: "", sheet: "", behaviour: "steps", pins: ["A+", "A−", "B+", "B−"], numbers: { maxVolts: 12, ohms: 35, henry: 0.045, each: 0.4, steps: 200, gear: 1, keeps: 100, amps: 0.35, rub: 0.004, inertia: 54, load: 0, loadInertia: 0, perWatt: 8, seconds: 600, hot: 100 } };
+const PINS: Record<string, string> = { a1: "p1", a2: "p2", b1: "p3", b2: "p4" };
+
+/** The circuit as it is inside the robot: the loads set by hand are gone, as the robot itself is the load. */
+export function fitted(circuit: Circuit, used: ReadonlySet<string>): Circuit {
+  const steppers = new Set(circuit.parts.filter((part) => used.has(part.id) && part.kind === "stepper").map((part) => part.id));
+  const pin = (ref: string) => { const dot = ref.indexOf("."); return steppers.has(ref.slice(0, dot)) ? `${ref.slice(0, dot)}.${PINS[ref.slice(dot + 1)] ?? ref.slice(dot + 1)}` : ref; };
+  const own = [...circuit.own.filter((item) => item.id !== STEPPER.id), ...(steppers.size ? [STEPPER] : [])];
+  const parts: CircuitPart[] = [];
+  const taken = new Map<string, string>();
+  for (const part of circuit.parts) {
+    if (!used.has(part.id)) { parts.push(part); continue; }
+    if (steppers.has(part.id)) { parts.push({ ...part, kind: OWN + STEPPER.id, values: { against: 0 }, options: { pull: "rubs", jam: "no" } }); continue; }
+    const mine = circuit.own.find((item) => OWN + item.id === part.kind);
+    if (!mine) { parts.push({ ...part, values: { ...part.values, ...("load" in part.values ? { load: 0 } : {}) }, options: { ...part.options, ...(partDef(part.kind)?.options.some((item) => item.key === "jam") ? { jam: "no" } : {}) } }); continue; }
+    // What the motor was to turn on the desk stays there.
+    const id = taken.get(mine.id) ?? `${mine.id}-free`;
+    if (!taken.has(mine.id)) { taken.set(mine.id, id); own.push({ ...mine, id, numbers: { ...mine.numbers, load: 0, loadInertia: 0 } }); }
+    parts.push({ ...part, kind: OWN + id, values: { ...part.values, against: 0 }, options: { ...part.options, jam: "no", ...("pull" in part.options ? { pull: "rubs" } : {}) } });
+  }
+  return { ...circuit, own, parts, wires: circuit.wires.map((wire) => ({ ...wire, a: pin(wire.a), b: pin(wire.b) })) };
+}

@@ -12,6 +12,7 @@ import { motionPartsEn } from "./messages/motionParts";
 import { codeEn } from "./messages/code";
 import { insideEn } from "./messages/inside";
 import { machineEn } from "./messages/machine";
+import { robotEn } from "./messages/robot";
 import { makeElementEn } from "./messages/makeElement";
 
 export const en = {
@@ -23,6 +24,7 @@ export const en = {
   "meta.circuits": "Circuits",
   "meta.motors": "Motors & actuators",
   "meta.machines": "Machines",
+  "meta.robots": "Robots",
   "meta.play": "Play",
   "meta.elements": "Elements",
   "meta.lab": "Formula lab",
@@ -39,6 +41,7 @@ export const en = {
   "nav.circuits": "Circuits",
   "nav.motors": "Motors",
   "nav.machines": "Machines",
+  "nav.robots": "Robots",
   "nav.lab": "Lab",
   "nav.chemicals": "Chemicals",
   "nav.elements": "Elements",
@@ -83,6 +86,10 @@ export const en = {
   "home.machinesLabel": "GEARS TO PIPES",
   "home.machinesCopy": "Put gears, belts, screws, levers or a hose behind a motor or a hand. See if it does the job and what breaks first.",
   "home.machinesAction": "Make a machine",
+  "home.robotsTitle": "Robots",
+  "home.robotsLabel": "BODY, CIRCUIT AND CODE",
+  "home.robotsCopy": "Give your circuit and code wheels or an arm. Send it through a room and see what it does, and why it fails.",
+  "home.robotsAction": "Test a robot",
   "home.labTitle": "Formula lab",
   "home.labLabel": "MATERIALS & ENGINEERING",
   "home.labCopy": "Explore how ingredient choices may affect a formula’s estimated strength, stretch, tack, cost, and safety.",
@@ -810,6 +817,7 @@ export const en = {
   ...betaEn,
   ...insideEn,
   ...machineEn,
+  ...robotEn,
   ...makeElementEn,
   ...buildEn,
   ...circuitEn,

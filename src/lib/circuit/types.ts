@@ -6,7 +6,7 @@ export interface Msg {
   key: string;
   vars?: Record<string, string | number | Msg | Amount | Ref>;
 }
-export type Unit = "V" | "A" | "Ω" | "W" | "F" | "H" | "Hz" | "Ah" | "°C" | "s" | "h" | "rpm" | "°" | "%" | "lx" | "cm" | "mT" | "N·m" | "×" | "N" | "mm" | "g" | "g·cm²" | "N·m/A" | "N/A";
+export type Unit = "V" | "A" | "Ω" | "W" | "F" | "H" | "Hz" | "Ah" | "°C" | "s" | "h" | "rpm" | "°" | "%" | "lx" | "cm" | "mT" | "N·m" | "×" | "N" | "m" | "m/s" | "mm" | "g" | "g·cm²" | "N·m/A" | "N/A";
 export interface Amount {
   n: number;
   u: Unit;
