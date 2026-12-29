@@ -42,6 +42,8 @@ export interface Foot {
   measure?: boolean;
   /** 1 easy, 2 needs a fine tip and flux, 3 needs hot air or paste. */
   hard: 1 | 2 | 3;
+  /** Pads with the same name are one piece of metal inside the part. In a chip they are not: each has to get its own copper. */
+  joined?: boolean;
   needs?: Need[];
   /** Copper that is the part itself. */
   coils?: Coils;
@@ -155,7 +157,7 @@ const CHIPS: Record<string, (options: Record<string, string>) => Foot[]> = {
   // The small board from Pololu, plugged into two rows.
   stepDriver: () => [rows("a4988", "Pololu 1182", ["gnd2", "vdd", "b1", "a1", "a2", "b2", "gnd", "vmot", "en", "ms1", "ms2", "ms3", "reset", "sleep", "step", "dir"], 2.54, 12.7, [1.7, 1.7], [15.24, 20.32], 14, 1, undefined, { needs: [bulk("vmot", "gnd", 1e-4)] })],
   reg5: () => [{ ...to220(["in", "gnd", "out"]), needs: [calm("in", "gnd", 3.3e-7), calm("out")] }],
-  reg33: () => [{ ...foot("sot223", "SOT-223", [...flats([["gnd", -3.15, -2.3], ["out", -3.15, 0], ["in", -3.15, 2.3]], 2, 1.5), { pin: "out", at: [3.15, 0], size: [2, 3.8] }], [-1.75, -3.25, 1.75, 3.25], 1.8), needs: [calm("in"), bulk("out")] }, { ...to220(["gnd", "out", "in"]), needs: [calm("in"), bulk("out")] }],
+  reg33: () => [{ ...foot("sot223", "SOT-223", [...flats([["gnd", -3.15, -2.3], ["out", -3.15, 0], ["in", -3.15, 2.3]], 2, 1.5), { pin: "out", at: [3.15, 0], size: [2, 3.8] }], [-1.75, -3.25, 1.75, 3.25], 1.8, { joined: true }), needs: [calm("in"), bulk("out")] }, { ...to220(["gnd", "out", "in"]), needs: [calm("in"), bulk("out")] }],
 };
 
 /** Everyday sizes of capacitors that hold this much at this voltage. Read the one you buy: they differ. */
@@ -189,14 +191,14 @@ function shapes(part: Pick<CircuitPart, "kind" | "values" | "options">, def: Par
     case "knob": return [foot("knob", "RK09", legs([["1", 0, 0], ["wiper", 0, 2.5], ["2", 0, 5]], 1.8, 1), [-1.2, -2.7, 11, 7.7], 20, { measure: true }), foot("trimmer", "3296W", legs([["1", 0, 0], ["wiper", -2.54, 0], ["2", -5.08, 0]], 1.44, 0.8), [-7.3, -2.4, 2.2, 2.4], 10)];
     case "cap": return options.type === "can" ? can(values.farads, values.rated) : [disc(), ...(values.farads <= 1.01e-6 ? [f0805()] : []), ...(values.farads > 1.01e-6 && values.farads <= 2.3e-5 ? [f1206()] : [])];
     case "coil": return [radial("coil10", "Ø10 mm", 5, 10, 12, 2.6, 1.3)].map((made) => ({ ...made, measure: true }));
-    case "fuse": return [foot("clip", "5×20 mm", [...legs([["1", 0, 0], ["1", 5, 0]], 2, 1.05), ...legs([["2", 15, 0], ["2", 20, 0]], 2, 1.05)], [-1.4, -4, 21.4, 4], 10)];
+    case "fuse": return [foot("clip", "5×20 mm", [...legs([["1", 0, 0], ["1", 5, 0]], 2, 1.05), ...legs([["2", 15, 0], ["2", 20, 0]], 2, 1.05)], [-1.4, -4, 21.4, 4], 10, { joined: true })];
     case "polyfuse": return [foot("pol", "5.1 mm", legs([["1", 0, 0], ["2", 5.1, 1.2]], 2, 1), [-1, -1, 6.1, 2.2], 11, { measure: true })];
     case "led": return [foot("led5", "Ø5 mm", legs([["k", 0, 0], ["a", 2.54, 0]], 1.8, 0.9), [-1.63, -2.9, 4.17, 2.9], 9, { roundBody: true }), f0805(["k", "a"])];
     case "rgb": return [foot("rgb5", "Ø5 mm", legs([["r", 0, 0], ["k", 1.27, 0], ["g", 2.54, 0], ["b", 3.81, 0]], 1.07, 0.7, 1.8), [-1, -2.9, 4.81, 2.9], 9, { roundBody: true, measure: true })];
     case "diode": return options.model === "1N4148" ? [axial("do35", "DO-35", 7.62, 4, 2, 1.6, 0.8, ["k", "a"])] : [axial("do41", "DO-41", 10.16, 5.2, 2.7, 2.2, 1.1, ["k", "a"])];
     case "schottky": return options.model === "MBR1660" ? [to220(["k", "a"], "to220b")] : options.model === "SB560" ? [axial("do201", "DO-201AD", 15.24, 9.5, 5.3, 3.2, 1.6, ["k", "a"])] : [axial("do41", "DO-41", 10.16, 5.2, 2.7, 2.2, 1.1, ["k", "a"])];
     case "zener": return [axial("do35", "DO-35", 7.62, 4, 2, 1.6, 0.8, ["k", "a"])];
-    case "button": return [foot("push6", "6×6 mm", legs([["1", 0, 0], ["1", 6.5, 0], ["2", 0, 4.5], ["2", 6.5, 4.5]], 2, 1.1), [0.25, -0.75, 6.25, 5.25], 5), ...elsewhere(pins)];
+    case "button": return [foot("push6", "6×6 mm", legs([["1", 0, 0], ["1", 6.5, 0], ["2", 0, 4.5], ["2", 6.5, 4.5]], 2, 1.1), [0.25, -0.75, 6.25, 5.25], 5, { joined: true }), ...elsewhere(pins)];
     case "relay": return [foot("srd", "SRD-05VDC", [...legs([["com", 0, 0]], 3, 1.3), ...legs([["no", 14.15, 6.05], ["no", 14.15, 6.05], ["nc", 14.2, -6]], 3, 1.3).slice(1), ...legs([["c1", 1.95, 6.05], ["c1", 1.95, 6.05], ["c2", 1.95, -5.95]], 2.5, 1).slice(1)], [-1.4, -7.8, 17.9, 7.8], 15.5)];
     case "npn": case "pnp": return [to92(["e", "b", "c"]), sot23("b", "e", "c")];
     case "nmos": return options.model === "2N7000" ? [to92(["s", "g", "d"])] : options.model === "AO3400A" ? [sot23("g", "s", "d")] : [to220(["g", "d", "s"])];

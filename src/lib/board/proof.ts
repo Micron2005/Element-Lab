@@ -64,6 +64,8 @@ export function prove(laid: Laid, files: MadeFile[]): Proof {
   const maps = copper.map((layer) => {
     const dots = paint(layer.marks, left, top, step, nx, ny);
     const names = new Int32Array(nx * ny);
+    // The hole in the middle is milled out, with any copper that crosses it.
+    if (board.middle) for (let y = 0; y < ny; y += 1) for (let x = 0; x < nx; x += 1) if (Math.hypot(left + x * step, top + y * step) < board.middle / 2) dots[y * nx + x] = 0;
     for (let y = 0, k = 0; y < ny; y += 1) for (let x = 0; x < nx; x += 1, k += 1) if (dots[k]) {
       const [west, north] = [x ? names[k - 1] : 0, y ? names[k - nx] : 0];
       if (west && north) { names[k] = west; const [a, b] = [root(west - 1), root(north - 1)]; if (a !== b) parent[a] = b; } else if (west || north) names[k] = west || north;
@@ -82,7 +84,7 @@ export function prove(laid: Laid, files: MadeFile[]): Proof {
     for (const name of met.slice(1)) parent[root(name)] = root(met[0]);
   }
   const place = (p: XY): XY => [p[0], -p[1]];
-  const of = pads.map((pad) => { const layer = pad.hole ? (board.layers === 1 ? 0 : 0) : pad.side === "top" ? 0 : board.layers - 1; const name = lump(layer, place(pad.at), pad.hole ? pad.hole / 2 + step : 0); return name < 0 ? -1 : root(name); });
+  const of = pads.map((pad) => { const layer = pad.hole ? 0 : pad.side === "top" ? 0 : board.layers - 1; const name = lump(layer, place(pad.at), pad.hole ? pad.hole / 2 + step : 0); return name < 0 ? -1 : root(name); });
   // Copper of a coil joins its two ends, as it should: to the files it is only a long track. So those nets count as one here.
   const one = nets.map((_, n) => n);
   const same = (n: number): number => (one[n] === n ? n : same(one[n]));
@@ -94,7 +96,7 @@ export function prove(laid: Laid, files: MadeFile[]): Proof {
   const said = new Set<string>();
   const inPart = new Map<string, number>();
   // Legs that are one inside the part count as joined.
-  pads.forEach((pad, k) => { const other = inPart.get(pad.ref); if (other === undefined) inPart.set(pad.ref, k); else if (pad.pin !== "gnd" && !laid.coils.some((coil) => coil.item === pad.item) && of[k] >= 0 && of[other] >= 0) parent[root(of[k])] = root(of[other]); });
+  pads.forEach((pad, k) => { const other = inPart.get(pad.ref); if (other === undefined) inPart.set(pad.ref, k); else if (pad.joined && of[k] >= 0 && of[other] >= 0) parent[root(of[k])] = root(of[other]); });
   pads.forEach((pad, k) => {
     const name = of[k] < 0 ? -1 : root(of[k]);
     const other = first.get(name);

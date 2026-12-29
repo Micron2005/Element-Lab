@@ -89,7 +89,7 @@ export default function BoardDesk({ circuit, names, programs, code, edit }: { ci
     }
     worker.current = made;
     queueMicrotask(() => setReady((n) => n + 1));
-    return () => { made?.stop(); worker.current = null; };
+    return () => { made?.stop(); worker.current = null; setBusy(null); setMoved(null); };
   }, []);
 
   const ask = useCallback((job: Job, board: Board, what = "") => {
@@ -191,7 +191,7 @@ export default function BoardDesk({ circuit, names, programs, code, edit }: { ci
     setPicked(null);
   }
   const place = (id: string, make: (place: Place) => Partial<Place>, tag = "") => { const item = laid!.items.find((one) => one.id === id)!; move([id], { [id]: { ...item.place, foot: item.foot.id, ...make(item.place) } }, tag); };
-  const layerName = (k: number) => (k === 0 ? t("board.layer.top") : k === board!.layers - 1 ? t("board.layer.bottom") : t("board.layer.inner", { n: k }));
+  const layerName = (k: number) => (k === board!.layers - 1 ? t("board.layer.bottom") : k === 0 ? t("board.layer.top") : t("board.layer.inner", { n: k }));
   const bad = checked?.problems.filter((item) => item.level === "fail").length ?? 0;
   const soft = checked?.problems.filter((item) => item.level === "warn").length ?? 0;
   return (
@@ -210,10 +210,10 @@ export default function BoardDesk({ circuit, names, programs, code, edit }: { ci
             <div className="circuit-looks" role="group" aria-label={t("board.tool")}>
               {(["move", "draw", "hole"] as const).map((id) => <button key={id} type="button" className="button button-secondary" aria-pressed={tool === id} onClick={() => { setTool(id); if (id === "draw" && layer < 0) setLayer(0); }}>{t(`board.tool.${id}`)}</button>)}
             </div>
-            <Choice label={t("board.layer")} value={String(layer)} options={[{ value: "-1", label: t("board.layer.all") }, ...Array.from({ length: board.layers }, (_, k) => ({ value: String(k), label: layerName(k) }))]} onChange={(value) => setLayer(Number(value))} />
+            <Choice label={t("board.layer")} value={String(Math.min(layer, board.layers - 1))} options={[{ value: "-1", label: t("board.layer.all") }, ...Array.from({ length: board.layers }, (_, k) => ({ value: String(k), label: layerName(k) }))]} onChange={(value) => setLayer(Number(value))} />
             <Tick label={t("board.below")} checked={below} onChange={setBelow} />
           </div>
-          <BoardView key={`${circuit.id}:${at}`} circuit={boardless} board={board} laid={laid} checked={checked} names={names} layer={tool === "draw" ? Math.max(0, layer) : Math.min(layer, board.layers - 1)} below={below} tool={tool} picked={picked} mark={mark}
+          <BoardView key={`${circuit.id}:${at}`} circuit={boardless} board={board} laid={laid} checked={checked} names={names} layer={Math.min(tool === "draw" ? Math.max(0, layer) : layer, board.layers - 1)} below={below} tool={tool} picked={picked} mark={mark}
             onPick={(next) => { setPicked(next); setMark(null); }} onMove={(id, to) => place(id, () => ({ at: [Math.max(-500, Math.min(500, to[0])), Math.max(-500, Math.min(500, to[1]))] }), `${id}:at`)} onTurn={(id) => place(id, (now) => ({ turn: turnOf(now) }))}
             onDraw={draw} onHole={(to) => { if (board.holes.length < BOARD_LIMITS.holes) change((now) => ({ ...now, holes: [...now.holes, { id: newId(), at: to, across: SCREW }] })); }} onDelete={remove} />
           <ul className="board-legend">{Array.from({ length: board.layers }, (_, k) => <li key={k}><span style={{ background: copperColor(k, board.layers) }} />{layerName(k)}</li>)}<li><span className="is-open" />{t("board.legend.open")}</li></ul>

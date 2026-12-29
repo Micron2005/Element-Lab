@@ -12,7 +12,7 @@ import { useT } from "../../LocaleProvider";
 export type Picked = { item: string } | { track: string } | { via: string } | { hole: string } | null;
 export const COPPER = ["#ef6a5b", "#d9b23c", "#59c27c", "#b58cf2", "#e58bc4", "#5aa2f0"];
 /** The top is red and the bottom is blue, however many there are. */
-export const copperColor = (layer: number, layers: number) => (layer === layers - 1 && layers > 1 ? COPPER[5] : COPPER[layer]);
+export const copperColor = (layer: number, layers: number) => (layer === layers - 1 ? COPPER[5] : COPPER[layer]);
 const LEAST = 2;
 const MOST = 60;
 const SLIP = 5;

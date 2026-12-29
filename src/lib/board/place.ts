@@ -45,7 +45,7 @@ export function propose(circuit: Circuit, board: Board, { keep = new Set<string>
   const ofItem = items.map((_, k) => nets.flatMap((pins, n) => (pins.some((pin) => pin.item === k) && pins.length > 1 ? [n] : [])));
   // Nets with many pins say little about where a part belongs.
   const weight = nets.map((pins) => (pins.length > 1 ? 1 / Math.sqrt(pins.length - 1) : 0));
-  const places = items.map((item): Place => ({ ...(board.places[item.id] ?? HOME), foot: item.foot.id }));
+  const places = items.map((item): Place => ({ ...(board.places[item.id] ?? HOME), side: item.place.side, foot: item.foot.id }));
   const locked = items.map((item) => keep.has(item.id));
   // The biggest one that is not somewhere else goes in the middle.
   const spread = items.map((_, k) => k).filter((k) => !locked[k]);

@@ -47,6 +47,12 @@ export function inside(board: Pick<Board, "shape" | "size" | "corner" | "middle"
   const out = dx > 0 && dy > 0 ? Math.hypot(dx, dy) : Math.max(dx, dy);
   return Math.min(hole, c - out);
 }
+/** The same for a whole piece of copper: how far inside its worst place is. The hole in the middle may lie between its ends. */
+export function insideAll(board: Pick<Board, "shape" | "size" | "corner" | "middle">, shape: Shape): number {
+  if (!("box" in shape)) return Math.min(inside(board, shape.a), inside(board, shape.b), board.middle > 0 ? toLine([0, 0], shape.a, shape.b) - board.middle / 2 : Infinity) - shape.r;
+  const [l, t, r, b] = shape.box;
+  return Math.min(...([[l, t], [r, t], [r, b], [l, b]] as XY[]).map((p) => inside(board, p)), board.middle > 0 ? Math.hypot(near(0, l, r), near(0, t, b)) - board.middle / 2 : Infinity);
+}
 /** Things sorted into squares, so that only neighbours have to be compared. */
 export class Near<T> {
   private cells = new Map<string, T[]>();

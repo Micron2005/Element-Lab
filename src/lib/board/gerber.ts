@@ -53,7 +53,8 @@ export const FILL_EDGE = 0.4;
 
 export function copperLayer(laid: Laid, layer: number): string {
   const { board, pads } = laid;
-  const place = layer === 0 ? "Top" : layer === board.layers - 1 ? "Bot" : "Inr";
+  // The one layer of a board with one layer is underneath, where legs are soldered.
+  const place = board.layers === 1 ? "Bot" : layer === 0 ? "Top" : layer === board.layers - 1 ? "Bot" : "Inr";
   const out = new Layer(`Copper,L${layer + 1},${place}`);
   const mine = pads.filter((pad) => padOnLayer(pad, layer, board.layers));
   const tracks = board.tracks.filter((track) => track.layer === layer);
@@ -131,9 +132,9 @@ export function makerFiles(laid: Laid, circuit: Circuit): MadeFile[] {
   if (board.middle) { const ring = middleRing(board); edge.line([...ring, ring[0]], 0.1); }
   const files: MadeFile[] = [];
   const add = (end: string, text: string) => files.push({ name: `${name}.${end}`, text });
-  for (let k = 0; k < board.layers; k += 1) add(k === 0 ? "GTL" : k === last ? "GBL" : `G${k}`, copperLayer(laid, k));
-  add("GTS", mask(laid, "top", false));
-  if (board.layers > 1) add("GBS", mask(laid, "bottom", false));
+  for (let k = 0; k < board.layers; k += 1) add(board.layers === 1 ? "GBL" : k === 0 ? "GTL" : k === last ? "GBL" : `G${k}`, copperLayer(laid, k));
+  if (board.layers > 1) add("GTS", mask(laid, "top", false));
+  add("GBS", mask(laid, "bottom", false));
   add("GTO", ink("top"));
   if (printed.some((line) => line.side === "bottom")) add("GBO", ink("bottom"));
   if (pads.some((pad) => !pad.hole && pad.side === "top")) add("GTP", mask(laid, "top", true));

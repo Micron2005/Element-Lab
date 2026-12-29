@@ -1,4 +1,4 @@
-import { apart, boundsOf, inside, Near, padShape, type Shape } from "./geometry";
+import { apart, boundsOf, inside, insideAll, Near, padShape, type Shape } from "./geometry";
 import { bridges } from "./bridges";
 import { neckWarmer, ohmsOf, viaAmps, widthFor } from "./heat";
 import { lineOf, MAKERS, thicknesses } from "./makers";
@@ -6,7 +6,7 @@ import { padOnLayer, solidsOf, type Laid, type PadOn } from "./netlist";
 import { middleLayer, type Track, type Via, type XY } from "./types";
 
 export type Level = "ok" | "warn" | "fail";
-export type Repair = { do: "width"; track: string; width: number } | { do: "route" } | { do: "place"; parts: string[] } | { do: "thick"; mm: number } | { do: "grow"; mm: number } | { do: "layers"; layers: 2 | 4 | 6 } | { do: "tidy" } | { do: "screw"; hole: string };
+export type Repair = { do: "width"; track: string; width: number } | { do: "route" } | { do: "place"; parts: string[] } | { do: "thick"; mm: number } | { do: "grow"; mm: number } | { do: "layers"; layers: 2 | 4 | 6 } | { do: "tidy" } | { do: "gap"; mm: number } | { do: "screw"; hole: string };
 export interface Problem {
   id: string;
   level: Level;
@@ -50,7 +50,6 @@ export function checkBoard(laid: Laid, amps: (ref: string) => number): Checked {
   for (const track of board.tracks) for (let k = 1; k < track.points.length; k += 1) put({ kind: "track", shape: { a: track.points[k - 1], b: track.points[k], r: track.width / 2 }, on: (layer) => layer === track.layer, id: track.id, track });
   for (const via of board.vias) put({ kind: "via", shape: { a: via.at, b: via.at, r: via.across / 2 }, on: () => true, id: via.id, via });
 
-  const wound = new Set(laid.coils.map((coil) => coil.item));
   for (const coil of laid.coils) {
     for (const line of coil.lines) for (let k = 1; k < line.points.length; k += 1) put({ kind: "coil", shape: { a: line.points[k - 1], b: line.points[k], r: line.width / 2 }, on: (layer) => layer === line.layer, id: `coil:${coil.item}`, end: line.net });
     for (const dot of coil.dots) put({ kind: "coil", shape: { a: dot.at, b: dot.at, r: dot.across / 2 }, on: () => true, id: `coil:${coil.item}`, end: -1 });
@@ -70,10 +69,10 @@ export function checkBoard(laid: Laid, amps: (ref: string) => number): Checked {
     if (p.kind === "coil" || q.kind === "coil") { if (p.kind !== q.kind && room < Math.max(board.gap, line) - 1e-3) pairs.push([p, q, room]); continue; }
     if (room < TOUCH || (p.kind === "track" && q.kind === "track" && p.id === q.id && room < 0)) { pieces[root(q.k)].group = root(p.k); beside[p.k].push(q.k); beside[q.k].push(p.k); } else if (room < Math.max(board.gap, line) - 1e-3) pairs.push([p, q, room]);
   }
-  // A pin with several legs is one inside the part itself, as with a push button.
+  // Some pins have several legs that are one inside the part itself, as with a push button.
   const legs = new Map<string, number>();
   const inPart: [number, number][] = [];
-  for (const piece of pieces) if (piece.pad) { const first = legs.get(piece.id); if (first === undefined) legs.set(piece.id, piece.k); else if (piece.pad.pin !== "gnd" && !wound.has(piece.pad.item)) inPart.push([first, piece.k]); }
+  for (const piece of pieces) if (piece.pad) { const first = legs.get(piece.id); if (first === undefined) legs.set(piece.id, piece.k); else if (piece.pad.joined) inPart.push([first, piece.k]); }
   // Which net each lump of copper belongs to.
   const lump = new Map<number, Set<number>>();
   for (const piece of pieces) if (piece.pad) { const r = root(piece.k); let set = lump.get(r); if (!set) lump.set(r, (set = new Set())); set.add(piece.pad.net); }
@@ -118,7 +117,8 @@ export function checkBoard(laid: Laid, amps: (ref: string) => number): Checked {
 
   // ---- Too close ----
   const said = new Set<string>();
-  for (const [p, q, room] of pairs) {
+  // The nearest place of each pair is the one that is told.
+  for (const [p, q, room] of pairs.sort((a, b) => a[2] - b[2])) {
     const coil = p.kind === "coil" ? p : q.kind === "coil" ? q : null;
     if (coil) {
       const other = coil === p ? q : p;
@@ -134,6 +134,8 @@ export function checkBoard(laid: Laid, amps: (ref: string) => number): Checked {
     const at: XY = p.kind !== "pad" ? ("box" in q.shape ? q.pad!.at : q.shape.a) : "box" in p.shape ? p.pad!.at : p.shape.a;
     problems.push({ id: `close:${key}`, level: room < line - 1e-3 ? "fail" : "warn", key: room < line - 1e-3 ? "closeMaker" : "close", numbers: { now: Math.max(0, room), need: room < line - 1e-3 ? line : board.gap }, at, ...(p.track || q.track ? { track: (p.track ?? q.track)!.id } : {}) });
   }
+
+  if (board.fills.length && board.gap < line - 1e-6) problems.push({ id: "fillGap", level: "fail", key: "fillGap", numbers: { now: board.gap, need: line }, words: { maker: limits.name }, fix: { do: "gap", mm: line } });
 
   // ---- Current and heat ----
   const tracks: Checked["tracks"] = new Map();
@@ -162,12 +164,31 @@ export function checkBoard(laid: Laid, amps: (ref: string) => number): Checked {
   };
   const partsOf = new Map<string, number[]>();
   for (const piece of pieces) if (piece.track || piece.via) partsOf.set(piece.id, [...(partsOf.get(piece.id) ?? []), piece.k]);
+  const flows = new Map(board.tracks.map((track) => [track.id, through(new Set(partsOf.get(track.id) ?? []))]));
+  const trackOf = new Map(board.tracks.map((track) => [track.id, track]));
+  /** Length of the whole narrow way this track is a part of. Drawn in one go or in short pieces, the copper is the same. */
+  const runOf = (track: Track): number => {
+    const seen = new Set([track.id]);
+    const todo = [track];
+    let long = 0;
+    while (todo.length) {
+      const now = todo.pop()!;
+      long += lengthOf(now);
+      for (const k of partsOf.get(now.id) ?? []) for (const next of beside[k]) {
+        const other = pieces[next].track;
+        if (!other || seen.has(other.id) || other.layer !== track.layer || other.width > track.width * 1.3 || flows.get(other.id)! < flows.get(track.id)! * 0.7) continue;
+        seen.add(other.id);
+        todo.push(trackOf.get(other.id)!);
+      }
+    }
+    return long;
+  };
   for (const track of board.tracks) {
-    const now = through(new Set(partsOf.get(track.id) ?? []));
+    const now = flows.get(track.id)!;
     const inner = middleLayer(board, track.layer);
     const um = inner ? board.inner : board.copper;
     const long = lengthOf(track);
-    const hot = now > 0 ? neckWarmer(now, track.width, um, long, inner) : 0;
+    const hot = now > 0 ? neckWarmer(now, track.width, um, runOf(track), inner) : 0;
     tracks.set(track.id, { amps: now, warmer: hot, ohms: ohmsOf(long, track.width, um), long });
     if (hot > board.warmer * 1.001) {
       const width = Math.ceil(widthFor(now, um, board.warmer, inner) * 20) / 20;
@@ -182,11 +203,10 @@ export function checkBoard(laid: Laid, amps: (ref: string) => number): Checked {
   }
 
   // ---- Edge and holes ----
-  const corners = (shape: Shape): [XY, number][] => ("box" in shape ? ([[shape.box[0], shape.box[1]], [shape.box[2], shape.box[1]], [shape.box[2], shape.box[3]], [shape.box[0], shape.box[3]]] as XY[]).map((p) => [p, 0]) : [[shape.a, shape.r], [shape.b, shape.r]]);
   const edge = new Set<string>();
   for (const piece of pieces) {
     if (piece.pad && waiting.has(piece.pad.item)) continue;
-    const deep = Math.min(...corners(piece.shape).map(([p, r]) => inside(board, p) - r));
+    const deep = insideAll(board, piece.shape);
     if (deep >= limits.edge - 1e-3 || edge.has(piece.id)) continue;
     edge.add(piece.id);
     const spot = piece.pad?.at ?? piece.via?.at ?? piece.track?.points[0] ?? (piece.shape as { a: XY }).a;
@@ -202,6 +222,13 @@ export function checkBoard(laid: Laid, amps: (ref: string) => number): Checked {
   for (const via of board.vias) {
     if (via.hole < limits.hole - 1e-6) problems.push({ id: `drill:${via.id}`, level: "fail", key: "drill", numbers: { now: via.hole, need: limits.hole }, words: { maker: limits.name }, via: via.id, at: via.at });
     else if ((via.across - via.hole) / 2 < limits.ring - 1e-6) problems.push({ id: `ring:${via.id}`, level: "fail", key: "ring", numbers: { now: (via.across - via.hole) / 2, need: limits.ring }, words: { maker: limits.name }, via: via.id, at: via.at });
+  }
+  for (const coil of laid.coils) {
+    const least = Math.min(...coil.dots.map((dot) => dot.hole));
+    const ring = Math.min(...coil.dots.map((dot) => (dot.across - dot.hole) / 2));
+    const about = { parts: [coil.item], words: { maker: limits.name }, at: coil.dots[0]?.at };
+    if (least < limits.hole - 1e-6) problems.push({ id: `drill:coil:${coil.item}`, level: "fail", key: "drill", numbers: { now: least, need: limits.hole }, ...about });
+    else if (ring < limits.ring - 1e-6) problems.push({ id: `ring:coil:${coil.item}`, level: "fail", key: "ring", numbers: { now: ring, need: limits.ring }, ...about });
   }
   for (const hole of board.holes) {
     if (inside(board, hole.at) - hole.across / 2 < 0.5) problems.push({ id: `screwEdge:${hole.id}`, level: "fail", key: "screwEdge", at: hole.at, fix: { do: "screw", hole: hole.id } });

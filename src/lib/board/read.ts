@@ -60,11 +60,14 @@ export function readGerber(name: string, text: string): ReadLayer {
     return shape;
   };
   const add = (mark: Mark) => { if (out.marks.length < MOST) out.marks.push(mark); else skip("size"); };
+  // Files may turn, mirror or scale every shape that follows. First it is mirrored, then turned.
+  let [mirror, turned, scale] = ["N", 0, 1];
+  const put = (p: XY): XY => { const [a, b] = turn([mirror.includes("X") ? -p[0] : p[0], mirror.includes("Y") ? -p[1] : p[1]], turned); return [a * scale, b * scale]; };
   const flash = (at: XY) => {
     const shape = tools.get(tool);
     if (!shape) { skip("D"); return; }
-    for (const { points, dark: on } of shape.rings) add({ dark: dark === on, rings: [points.map(([a, b]) => [a + at[0], b + at[1]])] });
-    for (const { a, b, r, dark: on } of shape.strokes) add({ dark: dark === on, a: [a[0] + at[0], a[1] + at[1]], b: [b[0] + at[0], b[1] + at[1]], r });
+    for (const { points, dark: on } of shape.rings) add({ dark: dark === on, rings: [points.map(put).map(([a, b]) => [a + at[0], b + at[1]])] });
+    for (const { a: from, b: to, r, dark: on } of shape.strokes) { const [a, b] = [put(from), put(to)]; add({ dark: dark === on, a: [a[0] + at[0], a[1] + at[1]], b: [b[0] + at[0], b[1] + at[1]], r: r * scale }); }
   };
   const number = (raw: string) => {
     const sign = raw[0] === "-" ? -1 : 1;
@@ -84,6 +87,9 @@ export function readGerber(name: string, text: string): ReadLayer {
         if (code === "FS") { const found = /X(\d)(\d)/.exec(line); if (found) { whole = Number(found[1]); places = 10 ** Number(found[2]); } zeros = line[2] === "T"; if (line.slice(3, 4) === "I") skip("FS I"); }
         else if (code === "MO") unit = line.includes("IN") ? 25.4 : 1;
         else if (code === "LP") dark = line[2] !== "C";
+        else if (code === "LM") mirror = line.slice(2);
+        else if (code === "LR") turned = Number(line.slice(2)) || 0;
+        else if (code === "LS") scale = Number(line.slice(2)) || 1;
         else if (code === "AD") {
           const found = /^ADD(\d+)([^,]+),?(.*)$/.exec(line);
           if (!found) continue;
@@ -137,7 +143,7 @@ export function readGerber(name: string, text: string): ReadLayer {
         for (let k = 1; k <= n; k += 1) path.push([c[0] + r * Math.cos(start + (sweep * k) / n), c[1] + r * Math.sin(start + (sweep * k) / n)]);
       }
       if (area) { if (!contours.length) contours.push([[x, y]]); contours[contours.length - 1].push(...path); }
-      else { const shape = tools.get(tool); if (!shape) skip("D"); let from: XY = [x, y]; for (const p of path) { if (shape) add({ dark, a: from, b: p, r: shape.r }); from = p; } }
+      else { const shape = tools.get(tool); if (!shape) skip("D"); let from: XY = [x, y]; for (const p of path) { if (shape) add({ dark, a: from, b: p, r: shape.r * scale }); from = p; } }
     }
     [x, y] = to;
   }

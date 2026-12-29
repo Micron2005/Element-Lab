@@ -173,3 +173,93 @@ describe("numbers and files", () => {
     expect(makeBoard(circuit, startBoard(), {}).open).toBe(0);
   });
 });
+
+describe("boards that look fine and are not", () => {
+  const straight = (points: Board["tracks"][number]["points"], more: Partial<Board["tracks"][number]> = {}) => ({ id: `t${points.flat().join("_")}`, layer: 0, width: 0.25, points, ...more });
+  const two = (more: Partial<Board> = {}) => {
+    const circuit = wire("two", { a: ["resistor", { ohms: 100 }], b: ["resistor", { ohms: 100 }], v: ["nine"] }, ["a.1 b.1", "a.2 b.2 v.plus"]) as Circuit;
+    return { circuit, board: startBoard({ shape: "round", size: [60, 60], corner: 0, grows: false, ...more }) };
+  };
+  const keys = (circuit: Circuit, board: Board, amps = {}) => look(circuit, board, amps).checked.problems.map((item) => `${item.level} ${item.key}`);
+  it("each supply pin of a chip needs its own copper", () => {
+    const circuit = wire("lm", { u: ["compare"], v: ["nine"] }, ["v.plus u.vp", "v.minus u.vn"]) as Circuit;
+    const { board, amps } = { ...makeBoard(circuit, startBoard(), {}), amps: {} };
+    expect(look(circuit, board, amps).open).toBe(0);
+    const pads = lay(circuit, board).pads.filter((pad) => pad.item === "u" && pad.pin === "vn");
+    expect(pads).toHaveLength(3);
+    const bare = { ...board, tracks: [], vias: [], fills: [] };
+    const joined = { ...bare, tracks: [straight([pads[1].at, pads[2].at])] };
+    const gone = look(circuit, bare, amps).open - look(circuit, joined, amps).open;
+    expect(gone).toBe(1);
+    expect(finish(circuit, joined).proof.opens.map(String)).toContain("u.vn,u.vn");
+  });
+  it("a hole in the middle cuts what crosses it", () => {
+    const { circuit, board } = two({ middle: 20, places: { a: { at: [-18, 0], turn: 90, side: "top", foot: "" }, b: { at: [18, 0], turn: 90, side: "top", foot: "" }, v: { at: [0, 20], turn: 0, side: "top", foot: "" } } });
+    const pads = lay(circuit, board).pads;
+    const of = (ref: string) => pads.find((pad) => pad.ref === ref)!.at;
+    const crossed = { ...board, tracks: [straight([of("a.1"), of("b.1")])] };
+    expect(keys(circuit, crossed)).toContain("fail outside");
+    expect(finish(circuit, crossed).proof.opens.map((pair) => [...pair].sort().join())).toContain("a.1,b.1");
+  });
+  it("one layer of copper lies where the legs come out", () => {
+    for (const style of ["easy", "small"] as const) {
+      const { circuit, board, checked } = built("blink", { layers: 1, style });
+      const laid = lay(circuit, board);
+      for (const item of laid.items) expect(item.place.side).toBe(item.foot.pads.some((pad) => pad.hole) ? "top" : "bottom");
+      expect(checked.problems.filter((item) => item.level === "fail" && item.key !== "open" && item.key !== "openOne")).toEqual([]);
+      const { files, proof } = finish(circuit, board);
+      expect(files.map((file) => file.name.split(".").pop())).toEqual(expect.arrayContaining(["GBL", "GBS"]));
+      expect(files.some((file) => /\.(GTL|GTS|GTP)$/.test(file.name))).toBe(false);
+      expect(proof.shorts).toEqual([]);
+      if (!checked.open.length) expect(proof.ok).toBe(true);
+      // Back to two layers everything stays where it was.
+      const wide = withLayers(board, 2, laid.items);
+      expect(look(circuit, wide, {}).open).toBe(checked.open.length);
+      expect(wide.tracks.every((track) => track.layer === 1)).toBe(true);
+    }
+  });
+  it("the nearest place of two tracks counts, whichever comes first", () => {
+    const { circuit, board } = two({ gap: 0.3 });
+    const near = (one: number, other: number) => keys(circuit, { ...board, tracks: [straight([[-20, -20], [0, -20], [20, -20]].map(([x, y]) => [x * 0.5, y] as [number, number])), { ...straight([[-10, -20 + 0.25 + one], [-2, -20 + 0.25 + one], [2, -20 + 0.25 + other], [10, -20 + 0.25 + other]]), id: "other" }] });
+    // Nothing owns these, so they are loose, and still too close.
+    expect(near(0.2, 0.05)).toContain("fail closeMaker");
+    expect(near(0.05, 0.2)).toContain("fail closeMaker");
+  });
+  it("the maker's limits hold for filled copper and for holes in coils", () => {
+    const { circuit, board } = built("driver");
+    expect(board.fills.length).toBeGreaterThan(0);
+    const thick: Board = { ...board, maker: "pcbway", copper: 105, gap: 0.2 };
+    expect(keys(circuit, thick)).toContain("fail fillGap");
+    const { circuit: motor, id } = coils();
+    const made = makeBoard(motor, coilBoard(motor, id)!, {});
+    expect(keys(motor, made.board)).not.toContain("fail drill");
+    if (lay(motor, made.board).coils.some((coil) => coil.dots.some((dot) => dot.hole < 0.254))) expect(keys(motor, { ...made.board, maker: "oshpark" })).toContain("fail drill");
+  });
+  it("a narrow track gets as warm in twenty pieces as in one", () => {
+    const { circuit, board } = two({ size: [100, 100], places: { a: { at: [-40, 0], turn: 90, side: "top", foot: "" }, b: { at: [40, 0], turn: 90, side: "top", foot: "" }, v: { at: [0, 20], turn: 0, side: "top", foot: "" } } });
+    const pads = lay(circuit, board).pads;
+    const [from, to] = ["a.1", "b.1"].map((ref) => pads.find((pad) => pad.ref === ref)!.at);
+    const at = (k: number): [number, number] => [from[0] + ((to[0] - from[0]) * k) / 20, from[1] + ((to[1] - from[1]) * k) / 20];
+    const amps = { "a.1": 3, "b.1": 3 };
+    const hot = (tracks: Board["tracks"]) => Math.max(...[...look(circuit, { ...board, tracks }, amps).checked.tracks.values()].map((item) => item.warmer));
+    const whole = hot([straight([from, to])]);
+    expect(whole).toBeGreaterThan(100);
+    expect(hot(Array.from({ length: 20 }, (_, k) => straight([at(k), at(k + 1)])))).toBeCloseTo(whole, 6);
+  });
+  it("capacitors on the shopping list say how many volts they stand", () => {
+    const { circuit, board } = built("driver");
+    const caps = shopping(lay(circuit, board), circuit, partNames(circuit, (key) => key), { cap: "cap", resistor: "resistor" }, "en-US").filter((item) => item.kind === "cap");
+    expect(caps.length).toBeGreaterThan(1);
+    for (const item of caps) expect(item.value).toMatch(/\d\sV$/);
+  });
+  it("turned, mirrored and scaled shapes in files of other programs", () => {
+    const file = (more: string) => readGerber("x.gtl", `%FSLAX46Y46*%%MOMM*%%ADD10R,4X1*%%ADD11O,4X1*%${more}D10*X0Y0D03*D11*X10000000Y0D03*M02*`);
+    const size = (more: string) => { const [box] = file(more).marks; const points = (box as { rings: [number, number][][] }).rings[0]; return [0, 1].map((k) => Math.max(...points.map((p) => p[k])) - Math.min(...points.map((p) => p[k]))); };
+    expect(size("")).toEqual([4, 1]);
+    size("%LR90*%").forEach((n, k) => expect(n).toBeCloseTo([1, 4][k], 9));
+    expect(size("%LS0.5*%")).toEqual([2, 0.5]);
+    const oval = file("%LMX*%%LR90*%").marks[1] as { a: [number, number]; b: [number, number]; r: number };
+    expect(Math.abs(oval.a[1] - oval.b[1])).toBeCloseTo(3, 9);
+    expect(oval.r).toBe(0.5);
+  });
+});

@@ -46,15 +46,16 @@ export function autoRoute(circuit: Circuit, board: Board, amps: Amps, { keep = f
 /** How far a board is from finished. Smaller is better. */
 const badness = ({ checked, open }: Made) => open * 100 + checked.problems.reduce((sum, item) => sum + (item.level === "fail" ? 20 : item.level === "warn" ? 1 : 0), 0);
 
-/** Fewer layers have no room for what was on the others. */
-export function withLayers(board: Board, layers: Board["layers"]): Board {
+/** Fewer layers have no room for what was on the others. What was on the bottom stays there, and one layer alone is the bottom. */
+export function withLayers(board: Board, layers: Board["layers"], items: Laid["items"] = []): Board {
   const last = board.layers - 1;
-  // What was on the bottom stays on the bottom.
-  const moved = (layer: number) => (layer === last && last > 0 ? layers - 1 : layer);
-  const stays = (layer: number) => layer === 0 || (layer === last ? layers > 1 : layer < layers - 1);
+  const moved = (layer: number) => (layer === last ? layers - 1 : layer);
+  const stays = (layer: number) => layer === last || layer < layers - 1;
+  // With one layer the side of a part follows from its legs. That is written down before it can be chosen again.
+  const sides = new Map(items.map((item) => [item.id, item.place.side]));
   return {
     ...board, layers, tracks: board.tracks.filter((track) => stays(track.layer)).map((track) => ({ ...track, layer: moved(track.layer) })), fills: board.fills.filter((fill) => stays(fill.layer)).map((fill) => ({ ...fill, layer: moved(fill.layer) })),
-    vias: layers > 1 ? board.vias : [], places: layers > 1 ? board.places : Object.fromEntries(Object.entries(board.places).map(([id, place]) => [id, { ...place, side: "top" as const }])),
+    vias: layers > 1 ? board.vias : [], places: Object.fromEntries(Object.entries(board.places).map(([id, place]) => [id, { ...place, side: sides.get(id) ?? place.side }])),
   };
 }
 /** Tracks that lead to these parts are of no use once the parts have moved. */
@@ -89,8 +90,9 @@ export function repair(circuit: Circuit, board: Board, amps: Amps, fix: Repair, 
     for (const seed of [1, 2]) ways.push(() => placeAgain(circuit, board, parts, amps, seed, turn()));
     if (board.grows) for (const mm of [4, 10]) ways.push(() => placeAgain(circuit, bigger(board, mm), parts, amps, 1, turn()));
   } else if (fix.do === "thick") ways.push(() => look(circuit, { ...board, thick: fix.mm }, amps));
+  else if (fix.do === "gap") ways.push(() => look(circuit, { ...board, gap: fix.mm }, amps), () => autoRoute(circuit, { ...board, gap: fix.mm }, amps, { end: turn() }));
   else if (fix.do === "grow") ways.push(() => look(circuit, bigger(board, fix.mm), amps));
-  else if (fix.do === "layers") ways.push(() => again(withLayers(board, fix.layers)));
+  else if (fix.do === "layers") ways.push(() => again(withLayers(board, fix.layers, lay(circuit, board).items)));
   else if (fix.do === "screw") {
     const at = board.holes.findIndex((hole) => hole.id === fix.hole);
     if (at < 0) return null;

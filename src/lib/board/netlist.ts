@@ -29,6 +29,8 @@ export interface PadOn {
   round: boolean;
   hole: number;
   side: Side;
+  /** One piece of metal inside the part with the other pads of this name. */
+  joined: boolean;
 }
 export interface Net {
   /** One of its pins, which names it. */
@@ -46,6 +48,8 @@ const LETTER: Record<string, string> = {
 };
 const letterOf = (part: CircuitPart, foot: Foot) => LETTER[part.kind] ?? (foot.off ? "J" : "U");
 export const HOME: Place = { at: [0, 0], turn: 0, side: "top", foot: "" };
+/** What capacitors are sold for, in volts. */
+const RATED = [6.3, 10, 16, 25, 35, 50, 63, 100, 200, 450];
 export const helperId = (chip: string, need: string) => `${chip}~${need}`;
 /** Pins of helper capacitors and resistors. */
 const NEED_FEET = (need: Need, style: Board["style"], volts: number): Foot[] => feetOf({ kind: need.kind, values: { farads: need.value, rated: need.volts ?? volts, ohms: need.value }, options: { type: need.value >= 4e-5 ? "can" : "small", watts: "0.25" } }, [], style);
@@ -72,9 +76,11 @@ export function lay(circuit: Circuit, board: Board): Laid {
     const given = board.places[id];
     const foot = footOf(feet, given?.foot)!;
     let place = given ?? HOME;
+    // One layer of copper is underneath: legs go through the board and are soldered there, flat parts sit there.
+    if (board.layers === 1 && !foot.coils) place = { ...place, side: foot.pads.some((pad) => pad.hole) ? "top" : "bottom" };
     if (!given) {
       const [l, t, r] = foot.solid.reduce((all, one) => [Math.min(all[0], one[0]), Math.min(all[1], one[1]), Math.max(all[2], one[2]), Math.max(all[3], one[3])] as Rect);
-      place = { ...HOME, at: [Math.round((row - l) * 10) / 10, Math.round((down / 2 + 3 - t) * 10) / 10] };
+      place = { ...place, at: [Math.round((row - l) * 10) / 10, Math.round((down / 2 + 3 - t) * 10) / 10] };
       row += r - l + 2;
     }
     const item: Item = { id, mark: mark(letter(foot)), feet, foot, place, waiting: !given, ...more };
@@ -82,8 +88,10 @@ export function lay(circuit: Circuit, board: Board): Laid {
     return item;
   };
   for (const part of circuit.parts) if (partDef(part.kind, circuit.own) && (!board.only || board.only === part.id)) add(part.id, (foot) => letterOf(part, foot), feetOf(part, circuit.own, board.style), { part });
-  for (const chip of [...items]) for (const need of chip.foot.needs ?? []) {
-    const id = helperId(chip.id, need.id);
+  for (const chip of [...items]) for (const plain of chip.foot.needs ?? []) {
+    const id = helperId(chip.id, plain.id);
+    // A capacitor that is rated too low bursts, so the list says how many volts it has to stand.
+    const need = plain.kind === "cap" && !plain.volts ? { ...plain, volts: RATED.find((volts) => volts >= most * 1.5 - 1e-6) ?? RATED.at(-1)! } : plain;
     add(id, () => (need.kind === "cap" ? "C" : "R"), NEED_FEET(need, board.style, most * 1.5), { need: { ...need, chip: chip.id } });
     links.push({ a: `${id}.1`, b: `${chip.id}.${need.a}` }, { a: `${id}.2`, b: `${chip.id}.${need.b}` });
   }
@@ -101,7 +109,7 @@ export function lay(circuit: Circuit, board: Board): Laid {
       if (pad.pin !== "~nc" && pad.pin !== "~open") netOf.set(ref, net);
     }
     const flip = item.place.turn % 180 !== 0;
-    return { item: item.id, pin: pad.pin, ref, net, at: onBoard(item.place, pad.at), size: flip ? [pad.size[1], pad.size[0]] : pad.size, round: Boolean(pad.round), hole: pad.hole ?? 0, side: item.place.side };
+    return { item: item.id, pin: pad.pin, ref, net, at: onBoard(item.place, pad.at), size: flip ? [pad.size[1], pad.size[0]] : pad.size, round: Boolean(pad.round), hole: pad.hole ?? 0, side: item.place.side, joined: Boolean(item.foot.joined) };
   }));
   const coils = items.flatMap((item): CoilOn[] => item.foot.coils ? [{
     item: item.id,
@@ -113,4 +121,4 @@ export function lay(circuit: Circuit, board: Board): Laid {
 }
 export const solidsOf = (item: Item): Rect[] => item.foot.solid.map((rect) => rectOn(item.place, rect));
 /** Layers a pad has copper on. */
-export const padOnLayer = (pad: PadOn, layer: number, layers: number) => pad.hole > 0 || (pad.side === "top" ? layer === 0 : layer === layers - 1 && layers > 1);
+export const padOnLayer = (pad: PadOn, layer: number, layers: number) => pad.hole > 0 || layers === 1 || layer === (pad.side === "top" ? 0 : layers - 1);
