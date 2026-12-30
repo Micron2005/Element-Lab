@@ -2,7 +2,7 @@ import { parseStoredCustom } from "../bench/custom";
 import { cleanExperiment } from "../share";
 import { isQuick, newDesign, newTests, tidy } from "./doc";
 import { evaluate, NAME_PATTERN, namesIn, resolveNames, type Evaluated } from "./expr";
-import { MAX_POINTS } from "./outline";
+import { DRAWN_MOST, MAX_POINTS } from "./outline";
 import { kindDef, SITS_ON, unwritten } from "./parts";
 import { MM_PER } from "./resolve";
 import { cleanTried } from "./tried";
@@ -48,7 +48,7 @@ function cleanStep(raw: Raw, seen: Set<string>): Step | null {
     options: kind === "part" ? { part: isId(options.part) ? options.part : "" } : Object.fromEntries(def.options.map((item) => [item.key, pick(options[item.key], item.values, item.values[0])])),
     at: three(raw.at), turn: three(raw.turn), hidden: raw.hidden === true,
     ...(kind === "text" ? { text: text(raw.text, LIMITS.words) } : {}),
-    ...(kind === "drawn" ? { outline: list(raw.outline, MAX_POINTS).map((point): OutlinePoint => ({ x: number(point.x, -1000, 1000, 0), y: number(point.y, -1000, 1000, 0), r: number(point.r, 0, 1000, 0) })) } : {}),
+    ...(kind === "drawn" ? { outline: list(raw.outline, MAX_POINTS).map((point): OutlinePoint => ({ x: number(point.x, -DRAWN_MOST, 2 * DRAWN_MOST, 0), y: number(point.y, -DRAWN_MOST, DRAWN_MOST, 0), r: number(point.r, 0, DRAWN_MOST, 0) })) } : {}),
     ...(copies ? { copies } : {}),
   };
 }

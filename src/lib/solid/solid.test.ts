@@ -75,5 +75,8 @@ describe("a finished board", () => {
     expect(area(top)).toBeLessThan(8100);
     expect(area(bottom)).toBeCloseTo(-area(top), 3);
     expect(rim.every(({ mesh }) => mesh.points.every(Number.isFinite))).toBe(true);
+    // Metal in the holes only where a board maker puts it.
+    expect(rim.length).toBe(2);
+    expect(plate({ ...laid, board: { ...laid.board, layers: 1 } }).rim).toHaveLength(1);
   });
 });

@@ -2,7 +2,7 @@
 
 import { useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { nice } from "@/lib/build/format";
-import { loopOf, MAX_POINTS, READY, type ReadyId } from "@/lib/build/outline";
+import { DRAWN_MOST, loopOf, MAX_POINTS, READY, type ReadyId } from "@/lib/build/outline";
 import { MM_PER } from "@/lib/build/resolve";
 import type { OutlinePoint, Unit } from "@/lib/build/types";
 import { useT } from "../LocaleProvider";
@@ -42,8 +42,10 @@ export default function OutlineEditor({ points, smooth, spun, unit, onChange, on
   const sx = (x: number) => WIDE / 2 + (x - view.x) * view.scale;
   const sy = (y: number) => HIGH / 2 - (y - view.y) * view.scale;
   const round = (n: number) => Math.round(Math.round(n / step) * step * 1e4) / 1e4;
-  const limit = (n: number) => Math.min(1000, Math.max(-1000, n));
-  const move = (i: number, x: number, y: number, tag: string) => onChange(points.map((p, k) => (k === i ? { ...p, x: Math.max(spun ? 0 : -1000, limit(x)), y: limit(y) } : p)), tag);
+  // Spun, only the right half is drawn, so it may reach twice as far.
+  const [least, most] = spun ? [0, 2 * DRAWN_MOST] : [-DRAWN_MOST, DRAWN_MOST];
+  const limit = (n: number, low: number, high: number) => Math.min(high, Math.max(low, n));
+  const move = (i: number, x: number, y: number, tag: string) => onChange(points.map((p, k) => (k === i ? { ...p, x: limit(x, least, most), y: limit(y, -DRAWN_MOST, DRAWN_MOST) } : p)), tag);
 
   function drag(event: PointerEvent<SVGGElement>, i: number) {
     if (!held || !area.current || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
@@ -110,9 +112,9 @@ export default function OutlineEditor({ points, smooth, spun, unit, onChange, on
       {spun && <p className="build-hint"><span aria-hidden="true">┆ </span>{t("build.draw.axis")}</p>}
       {point && (
         <div className="build-fields">
-          <NumberField key={`x${at}`} label={`${t("build.draw.x")} (${unit})`} value={point.x / MM_PER[unit]} min={spun ? 0 : -1000 / MM_PER[unit]} max={1000 / MM_PER[unit]} onChange={(x) => move(at, x * MM_PER[unit], point.y, `outline:${at}:x`)} />
-          <NumberField key={`y${at}`} label={`${t("build.draw.y")} (${unit})`} value={point.y / MM_PER[unit]} min={-1000 / MM_PER[unit]} max={1000 / MM_PER[unit]} onChange={(y) => move(at, point.x, y * MM_PER[unit], `outline:${at}:y`)} />
-          {!smooth && <NumberField key={`r${at}`} label={`${t("build.draw.r")} (${unit})`} value={point.r / MM_PER[unit]} min={0} max={1000 / MM_PER[unit]} onChange={(r) => onChange(points.map((p, k) => (k === at ? { ...p, r: r * MM_PER[unit] } : p)), `outline:${at}:r`)} />}
+          <NumberField key={`x${at}`} label={`${t("build.draw.x")} (${unit})`} value={point.x / MM_PER[unit]} min={least / MM_PER[unit]} max={most / MM_PER[unit]} onChange={(x) => move(at, x * MM_PER[unit], point.y, `outline:${at}:x`)} />
+          <NumberField key={`y${at}`} label={`${t("build.draw.y")} (${unit})`} value={point.y / MM_PER[unit]} min={-DRAWN_MOST / MM_PER[unit]} max={DRAWN_MOST / MM_PER[unit]} onChange={(y) => move(at, point.x, y * MM_PER[unit], `outline:${at}:y`)} />
+          {!smooth && <NumberField key={`r${at}`} label={`${t("build.draw.r")} (${unit})`} value={point.r / MM_PER[unit]} min={0} max={DRAWN_MOST / MM_PER[unit]} onChange={(r) => onChange(points.map((p, k) => (k === at ? { ...p, r: r * MM_PER[unit] } : p)), `outline:${at}:r`)} />}
           <Choice label={t("build.draw.snap")} value={snap} options={STEPS[unit].map((value) => ({ value: value as string, label: `${nice(Number(value), locale)} ${unit}` }))} onChange={setSnap} />
         </div>
       )}

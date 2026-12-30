@@ -285,7 +285,9 @@ export function resolveDesign(design: Design): Resolved {
           stopped = true;
           continue;
         }
-        for (const pose of places) steps.push(places.length > 1 ? { ...result, pose: compose(pose, result.pose) } : result);
+        // Another part already has its own place, so its copies are only moved from there.
+        const from = step.kind === "part" ? HOME : result.pose;
+        for (const pose of places) steps.push({ ...result, pose: places.length > 1 ? compose(pose, from) : from });
       }
     }
     byId.set(part.id, { id: part.id, part, pose: HOME, steps, errors });

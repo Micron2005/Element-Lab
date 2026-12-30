@@ -1,13 +1,14 @@
 import Module from "manifold-3d";
 import { beforeAll, describe, expect, it } from "vitest";
 import { changeUnit, cleanDesign, fromFile, toFile } from "./clean";
+import { addStep, firstCopies, madeAs } from "./edits";
 import { gearLoop, letterLoops, wide, type Kernel } from "./detail";
 import { newCopies, newDesign, newPart, newStep } from "./doc";
 import { sectionArea, secondMoment, testLoad } from "./load";
 import { boundsOf, testMaking } from "./making";
 import { crosses, loopOf, mostRound, startOutline, startProfile } from "./outline";
 import { FINE_KINDS, KINDS } from "./parts";
-import { resolveDesign } from "./resolve";
+import { resolveDesign, withFaults } from "./resolve";
 import { buildDesign, buildKind, meshOf } from "./shape";
 import { starter } from "./starters";
 import type { Design, QuickKind, Step } from "./types";
@@ -93,7 +94,7 @@ describe("shapes for finer work", { timeout: 30_000 }, () => {
     expect(k.Manifold.extrude(new k.CrossSection(letterLoops("O", 20)), 1).genus()).toBe(1);
     expect(k.Manifold.extrude(new k.CrossSection(letterLoops("8", 20)), 1).genus()).toBe(2);
     const plate = step("plate", { length: "60", width: "20", thick: "4" });
-    const cut = solid(plate, step("text", { tall: "10", deep: "1" }, {}, { op: "cut", text: "Hi", at: ["0", "0", "3"] }));
+    const cut = solid(plate, step("text", { tall: "10", deep: "1" }, {}, { op: "cut", text: "Hi", at: ["0", "0", "4"] }));
     const raised = solid(plate, step("text", { tall: "10", deep: "1" }, {}, { text: "Hi", at: ["0", "0", "4"] }));
     near(4800 - cut.volume(), raised.volume() - 4800, 0.001);
     expect(raised.decompose()).toHaveLength(1);
@@ -116,6 +117,75 @@ describe("shapes for finer work", { timeout: 30_000 }, () => {
     expect(places).toEqual([[30, 0, 0], [21, 21, 0], [0, 30, 0]]);
     // A mirrored right-hand screw is a left-hand one, and still a solid.
     expect(solid(step("thread", {}, {}, { at: ["20", "0", "0"], copies: { ...newCopies("mirror", "mm") } })).volume()).toBeGreaterThan(0);
+  });
+
+  it("copies another part from where that part stands, joined and cut", () => {
+    const base = newPart("base", step("plate", { length: "100", width: "100", thick: "4" }), { at: ["7", "0", "0"] });
+    const block = newPart("block", step("bar", { length: "6", width: "6", height: "10" }), { at: ["37", "0", "0"], turn: ["0", "0", "90"] });
+    const volume = (op: "add" | "cut", copies: Partial<NonNullable<Step["copies"]>>) => {
+      const joined = { ...newStep("part"), op, options: { part: block.id }, copies: { ...newCopies("row", "mm"), ...copies } };
+      const r = resolveDesign({ ...newDesign("t"), parts: [{ ...base, steps: [...base.steps, joined] }, block] });
+      const shape = buildDesign(k, r).get(base.id)!.shape;
+      return { volume: shape.volume(), box: shape.boundingBox() };
+    };
+    const one = volume("add", { count: "1" }).volume - 40_000;
+    expect(one).toBeGreaterThan(100);
+    for (const [copies, n] of [[{ count: "3", gap: "-20" }, 3], [{ way: "circle", along: "z", count: "4" }, 4], [{ way: "mirror", along: "x" }, 2]] as const) {
+      expect((volume("add", copies).volume - 40_000) / one).toBeCloseTo(n, 3);
+      expect((40_000 - volume("cut", copies).volume) / (40_000 - volume("cut", { count: "1" }).volume)).toBeCloseTo(n, 3);
+    }
+  });
+
+  it("cuts letters as deep as asked, from where they are put", () => {
+    const plate = step("plate", { length: "60", width: "20", thick: "4" });
+    const gone = (deep: string) => 4800 - solid(plate, step("text", { tall: "10", deep }, {}, { op: "cut", text: "Hi", at: ["0", "0", "4"] })).volume();
+    expect(gone("2") / gone("1")).toBeCloseTo(2, 3);
+    expect(gone("0.5") / gone("1")).toBeCloseTo(0.5, 3);
+    const d = design(plate);
+    const added = addStep(d, d.parts[0].id, "text", "cut");
+    expect(added.design.parts[0].steps[1].at[2]).toBe("4");
+  });
+
+  it("says so when soft edges eat a whole drawing", () => {
+    const outline = [[-20, -10], [20, -10], [20, 10], [-20, 10]].map(([x, y]) => ({ x, y, r: 0 }));
+    const eaten = design(step("drawn", { height: "30", edge: "11" }, {}, { outline }));
+    const id = eaten.parts[0].id;
+    const { errors } = buildDesign(k, resolveDesign(eaten)).get(id)!;
+    expect(Object.values(errors)[0]?.key).toBe("build.fault.edgeEats");
+    expect(testMaking(eaten, withFaults(resolveDesign(eaten), errors)).verdict).toBe("fail");
+    expect(solid(step("drawn", { height: "30", edge: "3" }, {}, { outline })).volume()).toBeGreaterThan(20_000);
+  });
+
+  it("keeps wide drawings whole when they are spun, saved and pulled again", () => {
+    const wideOne = step("drawn", {}, {}, { outline: [[-1000, 0], [1000, 0], [1000, 20], [-1000, 20]].map(([x, y]) => ({ x, y, r: 0 })) });
+    const spun = madeAs(wideOne, "spun");
+    expect(spun.outline!.map((p) => p.x)).toEqual([0, 2000, 2000, 0]);
+    expect(cleanDesign(JSON.parse(JSON.stringify(design(spun))))!.parts[0].steps[0].outline).toEqual(spun.outline);
+    expect(madeAs(spun, "pulled").outline).toEqual(wideOne.outline);
+    expect(madeAs(step("drawn"), "pulled").outline).toEqual(step("drawn").outline);
+  });
+
+  it("starts a row of holes with solid between them", () => {
+    for (const kind of ["hole", "screwhole"] as const) {
+      const holes = step(kind);
+      const d = design(step("plate"), holes);
+      const copies = firstCopies(d, d.parts[0].id, holes.id, "row");
+      expect(Number(copies.gap)).toBeGreaterThan(Number(holes.sizes.head ?? holes.sizes.across));
+      expect(Number(copies.rowGap)).toBe(Number(copies.gap));
+    }
+  });
+
+  it("knows how much room a drawing takes that is spun part of the way", () => {
+    const outline = [[100, 0], [120, 0], [120, 10], [100, 10]].map(([x, y]) => ({ x, y, r: 0 }));
+    for (const round of [30, 90, 135, 200, 300, 360]) {
+      const s = step("drawn", { round: String(round) }, { made: "spun" }, { outline });
+      const [low, high] = boundsOf(solved(s).parts[0].steps[0]);
+      const box = solid(s).boundingBox();
+      for (let i = 0; i < 3; i += 1) { expect(Math.abs(low[i] - box.min[i]), `${round}`).toBeLessThan(0.2); expect(Math.abs(high[i] - box.max[i]), `${round}`).toBeLessThan(0.2); }
+      const ids = testMaking(design(s), resolveDesign(design(s))).findings.map((item) => item.id);
+      // Up to 135 degrees it is at most 205 mm wide, and the printer takes 220.
+      expect(ids.includes("tooBig")).toBe(round > 135);
+    }
   });
 
   it("says what is wrong with sizes that cannot be made", () => {

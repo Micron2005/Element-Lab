@@ -141,8 +141,13 @@ export function buildDesign(k: Kernel, resolved: Resolved, only?: ReadonlySet<st
       for (; at < target.steps.length && (target.steps[at].op === op || !shape); at += 1) {
         const step = target.steps[at];
         const piece = step.kind === "part"
-          ? place(build(resolved.byId.get(step.source!)!).shape, compose(invert(target.pose), resolved.byId.get(step.source!)!.pose))
+          ? place(build(resolved.byId.get(step.source!)!).shape, compose(step.pose, compose(invert(target.pose), resolved.byId.get(step.source!)!.pose)))
           : place(buildKind(k, step), step.pose);
+        if (step.kind === "drawn" && piece.isEmpty()) {
+          errors[step.id] = msg("build.fault.edgeEats");
+          missed = true;
+          break;
+        }
         if (!shape) {
           shape = piece;
           if (target.steps[at + 1]?.op !== op) {

@@ -36,7 +36,7 @@ export function starter(id: StarterId, say: (key: string) => string): Design {
     const base = newPart(say("build.starter.base"), newStep("plate", "mm", { length: "130", width: "76", thick: "6", corners: "10", edge: "1.2" }), { material: "abs", colour: "#2b3138" });
     base.steps.push(pin("-32"), pin(`${far} - 32`),
       put(newStep("screwhole", "mm", { across: "4.2", depth: "8", head: "8.4" }), { at: ["-57", "-30", "6"], copies: { ...newCopies("row", "mm"), count: "2", gap: "114", rows: "2", rowGap: "60" } }),
-      put(newStep("text", "mm", { tall: "6", deep: "0.8" }, { weight: "bold" }), { op: "cut", text: "1 : 2", at: ["-32", "-28", "5.2"] }));
+      put(newStep("text", "mm", { tall: "6", deep: "0.8" }, { weight: "bold" }), { op: "cut", text: "1 : 2", at: ["-32", "-28", "6"] }));
     const gear = (name: string, teeth: string, x: string, turn: string) => ({ ...newPart(say(name), newStep("gear", "mm", { teeth, tooth, thick: "8", bore: "6.3" }), { material: "brass", making: "cut" }), at: [x, "0", "6.2"] as [string, string, string], turn: ["0", "0", turn] as [string, string, string] });
     const [driver, driven] = [gear("build.starter.driver", small, "-32", "0"), gear("build.starter.driven", large, `${far} - 32`, `180 + 180 / ${large}`)];
     driven.steps.push(put(newStep("hole", "mm", { across: "12", depth: "20" }, { along: "z" }), { at: ["18", "0", "4"], copies: { ...newCopies("circle", "mm"), count: "6" } }));

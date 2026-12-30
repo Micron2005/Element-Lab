@@ -304,7 +304,9 @@ export function buildDetail(k: Kernel, step: ResolvedStep): Manifold {
     case "text": {
       const loops = letterLoops(step.text ?? "", v.tall);
       const grow = ((STROKE[options.weight as keyof typeof STROKE] - STROKE.normal) / 2) * v.tall;
-      return flat(k, loops, (shape) => k.Manifold.extrude(shape, v.deep + (cut ? PAST : 0)), grow ? (shape) => shape.offset(grow, "Round", 2, 16) : undefined);
+      const words = flat(k, loops, (shape) => k.Manifold.extrude(shape, v.deep + (cut ? PAST : 0)), grow ? (shape) => shape.offset(grow, "Round", 2, 16) : undefined);
+      // Raised letters stand on their place, cut ones go down from it: a deeper cut has to reach further in.
+      return cut ? words.translate([0, 0, -v.deep]) : words;
     }
     case "thread": return thread(k, step);
     case "gear": return gear(k, step);

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { JOIN_KINDS, LIMITS, removePart, seatsFor } from "@/lib/build/clean";
-import { copyPart, joinBetween, patchPart, seatOn, setJoin, sizeToFit, firstCopies } from "@/lib/build/edits";
+import { copyPart, joinBetween, madeAs, patchPart, seatOn, setJoin, sizeToFit, firstCopies } from "@/lib/build/edits";
 import { evaluate } from "@/lib/build/expr";
 import { nice } from "@/lib/build/format";
 import { isMaterial, MATERIAL_IDS, MATERIALS } from "@/lib/build/materials";
@@ -79,11 +79,7 @@ export default function SizesPanel(props: Props) {
             })}
             {def.options.map((option) => (
               <Choice key={option.key} label={t(`build.option.${option.key}`)} value={step.options[option.key]} options={option.values.map((value) => ({ value, label: t(`build.option.${option.key}.${value}`) }))}
-                onChange={(value) => edit((now) => patchStep(now, step.id, (old) => {
-                  // To be spun, a drawing has to lie right of the line it turns about.
-                  const left = old.outline && value === "spun" ? Math.min(0, ...old.outline.map((point) => point.x)) : 0;
-                  return { ...old, options: { ...old.options, [option.key]: value }, ...(left < 0 ? { outline: old.outline!.map((point) => ({ ...point, x: point.x - left })) } : {}) };
-                }))} />
+                onChange={(value) => edit((now) => patchStep(now, step.id, (old) => (option.key === "made" ? madeAs(old, value) : { ...old, options: { ...old.options, [option.key]: value } })))} />
             ))}
           </div>
           {index > 0 && step.kind !== "part" && (

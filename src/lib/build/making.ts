@@ -55,13 +55,19 @@ export function boundsOf(step: ResolvedStep): [Vec, Vec] {
   if (step.kind === "drawn") {
     const loop = loopOf(step.outline ?? [], options.line === "smooth");
     const [low, high] = boxOfLoop(loop);
-    if (options.made === "spun") return [[-high[0], -high[0], low[1]], [high[0], high[0], high[1]]];
+    if (options.made === "spun") {
+      // Only part of the way round, it takes up less: its two ends count, and each side of the circle it passes.
+      const sides = [0, v.round, 90, 180, 270].filter((angle) => angle <= v.round).map((angle) => (angle * Math.PI) / 180);
+      const spots = v.round >= 360 ? [[-high[0], -high[0]], [high[0], high[0]]] : sides.flatMap((a) => [Math.max(0, low[0]), high[0]].map((r) => [r * Math.cos(a), r * Math.sin(a)]));
+      const along = (i: number) => spots.map((spot) => spot[i]);
+      return [[Math.min(...along(0)), Math.min(...along(1)), low[1]], [Math.max(...along(0)), Math.max(...along(1)), high[1]]];
+    }
     const far = v.twist ? Math.max(...loop.map(([x, y]) => Math.hypot(x, y))) : 0;
     return far ? [[-far, -far, 0], [far, far, v.height]] : [[low[0], low[1], 0], [high[0], high[1], v.height]];
   }
   const size = sizeOf(step);
   // Closures hang below their zero, and a bracket starts at its back. Everything else is centred and stands on zero.
-  const from: Vec = [step.kind === "bracket" ? 0 : -size[0] / 2, -size[1] / 2, -(v.plug ?? v.lip ?? 0)];
+  const from: Vec = [step.kind === "bracket" ? 0 : -size[0] / 2, -size[1] / 2, step.kind === "text" && step.op === "cut" ? -v.deep : -(v.plug ?? v.lip ?? 0)];
   return [from, from.map((n, i) => n + size[i]) as Vec];
 }
 

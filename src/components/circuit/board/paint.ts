@@ -41,10 +41,12 @@ export function facePrint(laid: Laid, own: readonly OwnPart[], side: Side, mask:
   const dot = (coat: Coat, [x, y]: XY, r: number) => each(coat, (pen) => { pen.beginPath(); pen.arc(x, y, r, 0, 2 * Math.PI); pen.fill(); });
   const pad = (coat: Coat, { at, size, round }: { at: XY; size: XY; round: boolean }, more: number) => each(coat, (pen) => { const [w, h] = [size[0] + 2 * more, size[1] + 2 * more]; pen.beginPath(); pen.roundRect(at[0] - w / 2, at[1] - h / 2, w, h, round ? Math.min(w, h) / 2 : Math.max(0, more)); pen.fill(); });
 
+  // With one layer all copper is underneath: the top has only lacquer, letters and bare holes.
+  const empty = board.layers === 1 && side === "top";
   each(LACQUER, (pen) => pen.fillRect(box[0], -box[3], wide, high));
-  const tracks = board.tracks.filter((track) => track.layer === layer);
-  const mine = pads.filter((item) => padOnLayer(item, layer, board.layers));
-  const fill = board.fills.find((item) => item.layer === layer);
+  const tracks = empty ? [] : board.tracks.filter((track) => track.layer === layer);
+  const mine = empty ? [] : pads.filter((item) => padOnLayer(item, layer, board.layers));
+  const fill = empty ? undefined : board.fills.find((item) => item.layer === layer);
   const net = fill && laid.netOf.get(fill.pin);
   if (net !== undefined) {
     const owner = ownersOf(laid);
@@ -58,12 +60,13 @@ export function facePrint(laid: Laid, own: readonly OwnPart[], side: Side, mask:
     for (const via of board.vias) if (owner.get(via.id) !== net) dot(LACQUER, via.at, via.across / 2 + board.gap);
     for (const hole of board.holes) dot(LACQUER, hole.at, hole.across / 2 + 0.4);
   }
-  for (const coil of coils) { for (const line of coil.lines) if (line.layer === layer) stroke(COPPER, line.points, line.width); for (const at of coil.dots) dot(COPPER, at.at, at.across / 2); }
+  if (!empty) for (const coil of coils) { for (const line of coil.lines) if (line.layer === layer) stroke(COPPER, line.points, line.width); for (const at of coil.dots) dot(COPPER, at.at, at.across / 2); }
   for (const track of tracks) stroke(COPPER, track.points, track.width);
   // Small holes are covered by the lacquer, which sinks into them a little.
   const pits = [...board.vias, ...coils.flatMap((coil) => coil.dots)];
-  for (const via of pits) { dot(COPPER, via.at, via.across / 2); dot(["#00000088", "rgb(0 120 0)", "#000"], via.at, via.hole / 2); }
+  for (const via of pits) { if (!empty) dot(COPPER, via.at, via.across / 2); dot(["#00000088", "rgb(0 120 0)", "#000"], via.at, via.hole / 2); }
   for (const item of mine) { pad(BARE, item, 0.05); pad(GOLD, item, 0); }
+  if (empty) for (const item of pads) if (item.hole) dot(BARE, item.at, item.hole / 2 + 0.15);
   for (const hole of board.holes) dot(BARE, hole.at, hole.across / 2 + 0.15);
   for (const line of silk(laid, own, title).lines) if (line.side === side) stroke([ink, "rgb(0 170 0)", "#686868"], line.points, line.width);
   return { colour: all[0].canvas, shine: all[1].canvas, height: all[2].canvas, box };

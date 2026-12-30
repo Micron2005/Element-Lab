@@ -2,6 +2,8 @@ import type { OutlinePoint } from "./types";
 
 export type P2 = [number, number];
 export const MAX_POINTS = 200;
+/** How far a point may lie from the middle, in millimetres. */
+export const DRAWN_MOST = 1000;
 /** What a new drawing starts from: a small house, easy to change. */
 export const startOutline = (): OutlinePoint[] => [{ x: -20, y: -15, r: 3 }, { x: 20, y: -15, r: 3 }, { x: 20, y: 5, r: 3 }, { x: 0, y: 20, r: 6 }, { x: -20, y: 5, r: 3 }];
 /** For one that is spun: a small bowl seen from the side, right of the line it turns about. */

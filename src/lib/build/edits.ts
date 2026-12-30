@@ -3,9 +3,10 @@ import { newCopies, newId, newPart, newStep, tidy } from "./doc";
 import { closureGap } from "./fit";
 import { setSize } from "./fix";
 import { boundsOf, reach } from "./making";
+import { DRAWN_MOST } from "./outline";
 import { FINE_KINDS, kindDef, SITS_ON } from "./parts";
 import { MM_PER, resolveDesign } from "./resolve";
-import type { Copies, Design, JoinKind, Part, QuickKind, StepKind } from "./types";
+import type { Copies, Design, JoinKind, Part, QuickKind, Step, StepKind } from "./types";
 
 export const patchPart = (design: Design, id: string, patch: Partial<Part>): Design =>
   ({ ...design, parts: design.parts.map((part) => (part.id === id ? { ...part, ...patch } : part)) });
@@ -95,20 +96,31 @@ export function addStep(design: Design, partId: string, kind: StepKind, op: "add
     // Finer things start where they can be seen: on top of the part, or cut into its top.
     const size = (mm: number) => tidy(mm / MM_PER[design.unit]);
     const top = boundsOf(base)[1][2];
-    if (step.op === "add" || kind === "screwhole") step.at = ["0", "0", size(top)];
-    else if (kind === "text") step.at = ["0", "0", size(top - kindDef("text").sizes[1].start)];
+    if (step.op === "add" || kind === "screwhole" || kind === "text") step.at = ["0", "0", size(top)];
     else if (kind === "thread") step.sizes.length = size(Math.min(200, Math.max(1, top)));
   }
   return { design: { ...design, parts: design.parts.map((part) => (part.id === partId ? { ...part, steps: [...part.steps, step] } : part)) }, step: step.id };
 }
 
+/** Moves a drawing to where it can be spun or pulled, always inside what the drawing board and a saved file can hold. */
+export function madeAs(step: Step, made: string): Step {
+  const xs = (step.outline ?? []).map((point) => point.x);
+  const by = made === "spun" ? -Math.min(0, ...xs) : Math.min(0, DRAWN_MOST - Math.max(0, ...xs));
+  return { ...step, options: { ...step.options, made }, ...(by && step.outline ? { outline: step.outline.map((point) => ({ ...point, x: point.x + by })) } : {}) };
+}
+
 /** Copies of a step, set apart by its own size so that they start beside each other. */
 export function firstCopies(design: Design, partId: string, stepId: string, way: Copies["way"]): Copies {
   const made = newCopies(way, design.unit);
-  const step = resolveDesign(design).byId.get(partId)?.steps.find((item) => item.id === stepId);
+  const { byId } = resolveDesign(design);
+  const step = byId.get(partId)?.steps.find((item) => item.id === stepId);
   if (way !== "row" || !step) return made;
-  const [low, high] = boundsOf(step);
-  const [x, y] = [0, 1].map((i) => tidy(Math.min(5000, Math.ceil((high[i] - low[i]) * 1.25)) / MM_PER[design.unit]));
+  // Holes need solid between them. Another part is as wide as what it starts with.
+  const hole = step.kind === "hole" || step.kind === "screwhole" ? 2 * (step.v.head ?? step.v.across) : 0;
+  const own = step.source ? byId.get(step.source)?.steps[0] : step;
+  const wide = hole ? [hole, hole] : own && !own.source ? reach(own).map((n) => n * 1.25) : [];
+  if (!(wide[0] > 0 && wide[1] > 0)) return made;
+  const [x, y] = [0, 1].map((i) => tidy(Math.min(5000, Math.ceil(wide[i])) / MM_PER[design.unit]));
   return { ...made, gap: x, rowGap: y };
 }
 

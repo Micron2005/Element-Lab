@@ -286,7 +286,8 @@ export function plate({ board, pads }: Laid): { rim: Bit[]; top: Bit["mesh"]; bo
   ];
   const kit = new Kit();
   kit.of("#b9b27a", "fr4").prism(line, holes, [0, board.thick], false);
-  for (const pad of bores) { const [x, y] = flat(pad.at); kit.of("#d9b04c", "gold").turned([x, y, -0.02], [x, y, board.thick], [[pad.hole / 2 - 0.03, board.thick + 0.04], [pad.hole / 2 - 0.03, 0]], false, 14); }
+  // A board with one layer has no metal in its holes.
+  if (board.layers > 1) for (const pad of bores) { const [x, y] = flat(pad.at); kit.of("#d9b04c", "gold").turned([x, y, -0.02], [x, y, board.thick], [[pad.hole / 2 - 0.03, board.thick + 0.04], [pad.hole / 2 - 0.03, 0]], false, 14); }
   const [xs, ys] = [line.map(([x]) => x), line.map(([, y]) => y)];
   return { rim: kit.bits(), top: new Solid().sheet(line, holes, board.thick, true).done(), bottom: new Solid().sheet(line, holes, 0, false).done(), box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] };
 }
