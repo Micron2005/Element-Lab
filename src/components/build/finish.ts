@@ -17,7 +17,7 @@ export interface Finish {
 
 type Pattern = "none" | "layers" | "tool" | "cast" | "wood" | "ply" | "glass" | "wire" | "turned";
 const PATTERNS: Pattern[] = ["none", "layers", "tool", "cast", "wood", "ply", "glass", "wire", "turned"];
-interface Skin { colour?: string; rough: number; metal?: number; coat?: number; clear?: number; sheen?: number; made?: Pattern }
+interface Skin { colour?: string; rough: number; metal?: number; coat?: number; clear?: number; sheen?: number; made?: Pattern; /** Gives off light itself. */ glow?: number }
 /** Colours of bare metals are how much of red, green and blue they throw back. */
 const SKINS: Record<string, Skin> = {
   pla: { rough: 0.48, coat: 0.15 }, petg: { rough: 0.3, coat: 0.5, clear: 0.12 }, abs: { rough: 0.55 }, nylon: { rough: 0.6 }, pc: { rough: 0.12, coat: 0.6, clear: 0.55 },
@@ -28,7 +28,7 @@ const SKINS: Record<string, Skin> = {
   // Things of motors and machines.
   iron: { colour: "#7d8185", rough: 0.5, metal: 1, made: "tool" }, shaft: { colour: "#d3d5d6", rough: 0.18, metal: 1, made: "tool" }, copper: { colour: "#d98852", rough: 0.32, metal: 1, coat: 0.6, made: "wire" },
   spring: { colour: "#c6c9cc", rough: 0.24, metal: 1 }, tin: { colour: "#d3d7d9", rough: 0.3, metal: 1, made: "none" }, gold: { colour: "#e8bf58", rough: 0.28, metal: 1, made: "none" },
-  lens: { rough: 0.08, coat: 1, clear: 0.35 }, floor: { rough: 0.7, coat: 0.15 }, wall: { rough: 0.9 }, magnet: { rough: 0.3, metal: 0.35, coat: 0.7 }, plastic: { rough: 0.5, coat: 0.1 }, painted: { rough: 0.42, coat: 0.5 }, rubber: { rough: 0.85, sheen: 0.4 }, pcb: { rough: 0.35, coat: 0.7, made: "glass" },
+  blur: { rough: 0.4, clear: 0.84 }, lamp: { rough: 0.4, glow: 0.9 }, lens: { rough: 0.08, coat: 1, clear: 0.35 }, floor: { rough: 0.7, coat: 0.15 }, wall: { rough: 0.9 }, magnet: { rough: 0.3, metal: 0.35, coat: 0.7 }, plastic: { rough: 0.5, coat: 0.1 }, painted: { rough: 0.42, coat: 0.5 }, rubber: { rough: 0.85, sheen: 0.4 }, pcb: { rough: 0.35, coat: 0.7, made: "glass" },
 };
 const AXIS = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] } as const;
 
@@ -143,6 +143,7 @@ export function coatOf(finish: Finish, colour: string, plane: Plane, size: Vecto
     clearcoat: painted && skin.metal ? 0.5 : skin.coat ?? 0, clearcoatRoughness: 0.25, sheen: skin.sheen ?? 0, sheenRoughness: 0.6,
     ...(clear ? { transparent: true, opacity: 1 - skin.clear!, depthWrite: true } : {}),
   });
+  if (skin.glow) { front.emissive.copy(shown); front.emissiveIntensity = skin.glow; }
   const [up, grain] = [new Vector3(...AXIS[finish.up ?? "z"]), new Vector3(...AXIS[finish.grain ?? "x"])];
   // Board is cut from flat sheets, so its layers lie across the thinnest way.
   const pile = (["x", "y", "z"] as const).filter((axis) => axis !== (finish.grain ?? "x")).sort((a, b) => size[a] - size[b])[0];

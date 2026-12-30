@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { nice } from "@/lib/build/format";
 import { JOBS } from "@/lib/robot/doc";
 import { shapeOf } from "@/lib/robot/shape";
@@ -10,10 +11,13 @@ import { useT } from "../LocaleProvider";
 import LeanPicture from "./LeanPicture";
 import type { Edit } from "./Panels";
 
+const RoomSolid = dynamic(() => import("./RoomSolid"), { ssr: false, loading: () => <div className="robot-wait" /> });
 const SPEEDS = [0.25, 1, 2, 4];
 
 /** The film of the last run, or how it all stands before the first one. */
-export default function RobotView({ robot, frames, reached, busy, until, onFrame, edit, onOpen, names }: {
+export default function RobotView({ run, robot, frames, reached, busy, until, onFrame, edit, onOpen, names }: {
+  /** Another run starts from the beginning. */
+  run: string;
   robot: Robot;
   frames: Frame[];
   reached: number[];
@@ -28,9 +32,15 @@ export default function RobotView({ robot, frames, reached, busy, until, onFrame
 }) {
   const { locale, t } = useT();
   const id = useId();
+  const [chooses, setChooses] = useState(false);
+  const [solid, setSolid] = useState(true);
+  const [able, setAble] = useState(true);
+  const none = useCallback(() => { setAble(false); setSolid(false); }, []);
   const [playing, setPlaying] = useState(true);
   const [speed, setSpeed] = useState(1);
   const [time, setTime] = useState(0);
+  const [was, setWas] = useState(run);
+  if (was !== run) { setWas(run); setTime(0); setPlaying(true); setChooses(false); }
   const last = frames.length ? frames[frames.length - 1].t : 0;
   const latest = useRef({ last, busy });
   useEffect(() => { latest.current = { last, busy }; }, [last, busy]);
@@ -53,20 +63,24 @@ export default function RobotView({ robot, frames, reached, busy, until, onFrame
   const place = frames.length ? Math.min(frames.length - 1, Math.max(0, frames.findIndex((frame) => frame.t >= time - 1e-6) === -1 ? frames.length - 1 : frames.findIndex((frame) => frame.t >= time - 1e-6))) : -1;
   const frame = place >= 0 ? frames[place] : null;
   useEffect(() => { onFrame(frame); }, [frame, onFrame]);
-  const [chooses, setChooses] = useState(false);
   const label = t(robot.kind === "arm" ? "robot.view.arm" : "robot.view.room");
   return (
     <section className="panel robot-view" aria-labelledby={`${id}-title`}>
       <h2 id={`${id}-title`}>{t("robot.view.title")}</h2>
+      {able && <div className="circuit-looks" role="group" aria-label={t("robot.look")}>
+        {([true, false] as const).map((on) => <button key={String(on)} type="button" className="button button-secondary" aria-pressed={solid === on} onClick={() => { setSolid(on); if (on) setChooses(false); }}>{t(on ? "robot.look.solid" : "robot.look.plan")}</button>)}
+      </div>}
+      {solid ? <RoomSolid key={`${robot.id}${robot.kind}`} robot={robot} frames={frames} place={place} label={t("robot.solid.label")} onOpen={onOpen} onNone={none} /> : <>
       {["balance", "legs", "drone"].includes(robot.kind) && <LeanPicture robot={robot} frame={frame} label={t("robot.view.side")} />}
       {robot.kind === "arm" ? <ArmPicture robot={robot} frame={frame} frames={frames.slice(0, place + 1)} label={label} /> : <RoomPicture robot={robot} frame={frame} frames={frames.slice(0, place + 1)} edit={edit} onOpen={onOpen} label={label} drawing={chooses} onDrawn={() => setChooses(false)} names={names} />}
+      </>}
       <div className="robot-film">
         <button type="button" className="button button-secondary" disabled={!frames.length} onClick={() => { if (!playing && time >= last) setTime(0); setPlaying(!playing); }}>{t(playing && frames.length ? "robot.film.pause" : "robot.film.play")}</button>
         <input type="range" min={0} max={Math.max(0.1, busy ? until : last)} step={1 / 30} value={Math.min(time, last)} disabled={!frames.length} aria-label={t("robot.film.time")} aria-valuetext={t("robot.film.at", { t: nice(Math.round(time * 10) / 10, locale) })}
           onChange={(event) => { setPlaying(false); setTime(Math.min(last, Number(event.target.value))); }} />
         <output>{t("robot.film.at", { t: nice(Math.round(time * 10) / 10, locale) })}</output>
         <label className="robot-speed"><span>{t("robot.film.speed")}</span><select className="select" value={speed} onChange={(event) => setSpeed(Number(event.target.value))}>{SPEEDS.map((n) => <option key={n} value={n}>{`${nice(n, locale)}×`}</option>)}</select></label>
-        {JOBS[robot.kind].includes("line") && <button type="button" className="button button-secondary" aria-pressed={chooses} onClick={() => setChooses(!chooses)}>{t(chooses ? "robot.draw.stop" : "robot.draw")}</button>}
+        {JOBS[robot.kind].includes("line") && <button type="button" className="button button-secondary" aria-pressed={chooses} onClick={() => { setChooses(!chooses); setSolid(false); }}>{t(chooses ? "robot.draw.stop" : "robot.draw")}</button>}
       </div>
       {chooses && <p className="build-hint" role="status">{t("robot.draw.hint")}</p>}
       {frame && <Reads robot={robot} frame={frame} reached={reached} names={names} />}

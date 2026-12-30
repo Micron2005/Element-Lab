@@ -1,5 +1,8 @@
 .robot-view { display: grid; gap: 12px; }
 .robot-view h2 { margin: 0; }
+.robot-view .circuit-looks { display: flex; gap: 6px; }
+.robot-solid { display: grid; gap: 8px; min-width: 0; }
+.robot-wait { min-height: 320px; }
 .robot-room { display: block; width: 100%; height: auto; max-height: min(62vh, 560px); border-radius: 12px; background: #0a1113; }
 .robot-room.is-drawing { cursor: crosshair; touch-action: none; }
 .robot-grab { cursor: grab; touch-action: none; }

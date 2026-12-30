@@ -11,21 +11,10 @@
 .machine-card button { min-height: 44px; padding: 4px 2px; border: 0; background: none; color: var(--accent); font: inherit; font-size: .95rem; text-align: left; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; overflow-wrap: anywhere; }
 .machine-card span, .machine-card em { color: #c2d0ce; font-size: .84rem; font-style: normal; line-height: 1.4; overflow-wrap: anywhere; }
 .machine-card em { color: #9eb1b5; }
-.m-body { fill: #2c5550; stroke: #7fd6c6; stroke-width: 1.2; }
-.m-hole { fill: #0d1618; }
-.m-mark { fill: #ffd08a; }
-.m-shaft { fill: #6f868b; }
-.m-load { fill: #8a6a35; stroke: #ffd08a; stroke-width: 1.2; }
-.m-line { fill: none; stroke: #a9c3c0; stroke-width: 2; stroke-linejoin: round; }
-.m-bar { fill: none; stroke: #a9c3c0; stroke-width: 6; stroke-linecap: round; }
-.m-band { fill: none; stroke: #c2d0ce; stroke-width: 2.5; }
-.m-chain { fill: none; stroke: #c2d0ce; stroke-width: 3.5; stroke-dasharray: 4 2; }
-.m-ground { fill: none; stroke: #6f868b; stroke-width: 3; }
-.m-shell { fill: none; stroke: #7fd6c6; stroke-width: 2.5; }
-.m-water { fill: #2f6f9f; }
-.m-pipe { fill: none; stroke: #4c6a70; stroke-width: 11; }
-.m-stream { fill: none; stroke: #6cb8ea; stroke-width: 4; stroke-dasharray: 9 7; }
-.m-jet { fill: none; stroke: #6cb8ea; stroke-width: 4; stroke-dasharray: 10 5; }
+.m-stream { fill: none; }
+.machine-card path.m-stream:not(.m-run) { stroke: #c5ebff; stroke-opacity: .75; stroke-width: 3; stroke-dasharray: 9 7; }
+.m-jet { fill: none; stroke: #9bd4f5; stroke-width: 4; stroke-linecap: round; stroke-dasharray: 13 3; }
+.m-jet.m-mist { stroke: #6cb8ea; stroke-opacity: .28; stroke-width: 11; stroke-dasharray: none; }
 .m-spin, .m-slide, .m-lift, .m-sink, .m-swing, .m-stream, .m-jet { animation-play-state: paused; }
 .is-running :is(.m-spin, .m-slide, .m-lift, .m-sink, .m-swing, .m-stream, .m-jet) { animation-play-state: running; }
 .m-spin { animation: m-spin 2s linear infinite paused; }
@@ -48,3 +37,4 @@
   .machine-run { display: none; }
   .m-spin, .m-slide, .m-lift, .m-sink, .m-swing, .m-stream, .m-jet { animation: none; }
 }
+.machine-view .circuit-shades { position: absolute; }

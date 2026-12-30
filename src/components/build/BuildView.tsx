@@ -29,7 +29,7 @@ function overall(parts: ScenePart[]): Vec | null {
   return Number.isFinite(low[0]) ? (high.map((n, i) => n - low[i]) as Vec) : null;
 }
 
-export default function BuildView({ parts, selected, onSelect, mark, sags, working, unit, cutAt = 0, aim, plain = false, label: words }: {
+export default function BuildView({ parts, selected, onSelect, mark, sags, working, unit, cutAt = 0, aim, plain = false, label: words, onNone }: {
   parts: ScenePart[];
   selected: string;
   onSelect: (part: string) => void;
@@ -46,6 +46,8 @@ export default function BuildView({ parts, selected, onSelect, mark, sags, worki
   plain?: boolean;
   /** What the picture is of, for who does not see it. */
   label?: string;
+  /** Told when this device cannot show it. */
+  onNone?: () => void;
 }) {
   const { locale, t } = useT();
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -88,6 +90,7 @@ export default function BuildView({ parts, selected, onSelect, mark, sags, worki
     };
   }, []);
 
+  useEffect(() => { if (state === "none") onNone?.(); }, [state, onNone]);
   useEffect(() => { if (state === "on") scene.current?.look(view); }, [view, state]);
   useEffect(() => { if (state === "on") scene.current?.show({ parts, selected, cut, mark, lines, aim, bare: plain }); }, [parts, selected, cut, mark, lines, aim, plain, state]);
 
