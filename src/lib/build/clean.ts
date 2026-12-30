@@ -6,7 +6,7 @@ import { DRAWN_MOST, MAX_POINTS } from "./outline";
 import { kindDef, SITS_ON, unwritten } from "./parts";
 import { MM_PER } from "./resolve";
 import { cleanTried } from "./tried";
-import { AXES, type Copies, type Design, type Join, type JoinKind, type Making, type NamedSize, type OutlinePoint, type Part, type SavedMix, type Step, type StepKind, type Unit } from "./types";
+import { AXES, SIDES, type Copies, type Design, type Join, type JoinKind, type Making, type NamedSize, type OutlinePoint, type Part, type SavedMix, type Step, type StepKind, type Unit, type Vec } from "./types";
 
 export const LIMITS = { parts: 40, steps: 100, names: 60, mixes: 20, text: 120, name: 60, words: 60 };
 export const FILE_KIND = "element-lab-build";
@@ -59,7 +59,7 @@ function cleanPart(raw: Raw, seen: Set<string>): Part | null {
   const seat = isRaw(raw.seat) && isId(raw.seat.on) && raw.seat.on !== raw.id ? { on: raw.seat.on, end: pick(raw.seat.end, ["top", "bottom"], "top") } : null;
   return {
     id: raw.id, name: text(raw.name, LIMITS.name) || "?", material: text(raw.material, 80, "petg"), making: pick<Making>(raw.making, ["printed", "cut", "moulded"], "printed"),
-    up: pick(raw.up, AXES, "z"), grain: pick(raw.grain, AXES, "x"), hollowInfill: raw.hollowInfill === true, seat, at: three(raw.at), turn: three(raw.turn),
+    up: pick(raw.up, AXES, "z"), grain: pick(raw.grain, AXES, "x"), hollowInfill: raw.hollowInfill === true, ...(raw.infill === undefined ? {} : { infill: number(raw.infill, 0, 100, 20) }), ...(raw.walls === undefined ? {} : { walls: number(raw.walls, 0.1, 100, 0.9) }), seat, at: three(raw.at), turn: three(raw.turn),
     steps: list(raw.steps, LIMITS.steps).map((step) => cleanStep(step, seen)).filter((step) => step !== null), hidden: raw.hidden === true,
     ...(typeof raw.colour === "string" && /^#[0-9a-f]{6}$/i.test(raw.colour) ? { colour: raw.colour.toLowerCase() } : {}),
   };
@@ -98,6 +98,10 @@ export function cleanDesign(raw: unknown): Design | null {
   const tests = isRaw(raw.tests) ? raw.tests : {};
   const [p, s, l] = [tests.pressure, tests.spray, tests.load].map((item) => (isRaw(item) ? item : {}));
   const d = newTests();
+  const spots = (key: "heldAt" | "whereAt", raw: unknown) => {
+    const list = (Array.isArray(raw) ? raw : []).filter((at): at is Vec => Array.isArray(at) && at.length === 3 && at.every((v) => typeof v === "number" && Math.abs(v) <= 1e5)).slice(0, 24).map((at) => [...at] as Vec);
+    return list.length ? { [key]: list } : {};
+  };
   const part = (value: unknown) => (known.has(String(value)) ? String(value) : "");
   return {
     ...base, id: isId(raw.id) ? raw.id : base.id, names, joins, mixes,
@@ -106,7 +110,12 @@ export function cleanDesign(raw: unknown): Design | null {
     tests: {
       pressure: { part: part(p.part), bar: number(p.bar, 0.01, 10_000, d.pressure.bar), margin: number(p.margin, 1, 20, d.pressure.margin), staysOn: p.staysOn !== false },
       spray: { mode: pick(s.mode, ["now", "best", "wanted"], d.spray.mode), fluid: text(s.fluid, 80, d.spray.fluid), whole: s.whole === true, distanceM: number(s.distanceM, 0.05, 200, d.spray.distanceM), strandMm: number(s.strandMm, 0.05, 50, d.spray.strandMm) },
-      load: { part: part(l.part), kg: number(l.kg, 0, 1e6, d.load.kg), where: pick(l.where, ["tip", "spread"], "tip"), held: pick(l.held, ["one", "both"], "one"), staysOn: l.staysOn !== false, margin: number(l.margin, 1, 20, d.load.margin), droop: number(l.droop, 1, 1000, d.load.droop) },
+      load: {
+        part: part(l.part), kg: number(l.kg, 0, 1e6, d.load.kg), where: pick(l.where, ["tip", "spread", ...SIDES, "holes", "picked"], "tip"), held: pick(l.held, ["one", "both", ...SIDES, "holes", "picked"], "one"),
+        staysOn: l.staysOn !== false, margin: number(l.margin, 1, 20, d.load.margin), droop: number(l.droop, 1, 1000, d.load.droop),
+        ...(l.way === undefined ? {} : { way: pick(l.way, [...SIDES, "in", "out", "twist"] as const, "bottom") }), ...(l.turn === undefined ? {} : { turn: number(l.turn, 0, 1e6, 1) }),
+        ...spots("heldAt", l.heldAt), ...spots("whereAt", l.whereAt),
+      },
     },
   };
 }

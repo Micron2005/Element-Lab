@@ -1,0 +1,215 @@
+import { applyPose, type ResolvedPart } from "../build/resolve";
+import { bendsOff, between, givesWay } from "../build/tried";
+import { msg, type Design, type Finding, type Msg, type TestReport, type Vec } from "../build/types";
+import type { Trouble } from "./field";
+import { usedAt } from "./field";
+import { forceOf, GRAVITY, INFILL, type Asked, type Strong } from "./judge";
+import type { Way } from "./limits";
+
+/** What the solver answered for the present settings: its result, or why it could not. Null while it is still at work. */
+export type Solved = Strong | { trouble: Trouble | "app"; detail?: string } | null;
+
+export interface StrongReport extends TestReport {
+  target: ResolvedPart;
+  /** Most weight that keeps the margin and the droop limit, kg. For a twist: N·m. */
+  safeKg?: number;
+  worstUsed?: number;
+}
+
+/** Above this share of its length a bend is so large that sums for small bends drift off. */
+const BIG_BEND = 0.12;
+/** Still moving by more than this when the bricks were made finer. */
+const UNSETTLED = 0.12;
+
+/** The largest push for which `used` stays at 1 or below. It grows with the push. */
+function most(used: (force: number) => number): number {
+  if (used(0) > 1) return 0;
+  let high = 1;
+  while (used(high) <= 1) { high *= 4; if (high > 1e15) return Infinity; }
+  let low = high / 4;
+  if (high === 1) low = 0;
+  for (let i = 0; i < 50; i += 1) { const mid = (low + high) / 2; if (used(mid) <= 1) low = mid; else high = mid; }
+  return low;
+}
+
+/** Where a curve through these steps first reaches a value; Infinity when it never does. */
+function reaches(steps: { force: number; v: number }[], value: number): number {
+  let last = { force: 0, v: 0 };
+  for (const step of steps) {
+    if (step.v >= value) return last.force + ((step.force - last.force) * (value - last.v)) / Math.max(1e-12, step.v - last.v);
+    last = step;
+  }
+  return Infinity;
+}
+
+export function strongReport(design: Design, asked: Asked, strong: Strong): StrongReport {
+  const { target, stock, job } = asked;
+  const { margin, droop: limit, staysOn } = design.tests.load;
+  const load = design.tests.load;
+  const force = forceOf(load);
+  const named = msg("build.plainText", { text: target.part.name });
+  const twisted = job.twist === true;
+  const amount = (n: number): Msg => (twisted ? msg("build.unit.nm", { n: n / 1000 }) : msg("build.unit.kg", { n: n / GRAVITY }));
+  const inDesign = (at: Vec) => applyPose(target.pose, at);
+  const reach = load.held === "both" && asked.rests ? asked.long : Math.max(strong.reach, asked.long * 0.05);
+  const allowed = reach / limit;
+  const findings: Finding[] = [];
+  const notes: Msg[] = [msg(strong.bent ? "build.strong.note.rubber" : "build.strong.note.how", { bricks: strong.bricks })];
+  const known = asked.known;
+
+  let used: number;
+  let way: Way;
+  let place: Vec;
+  let droop: number;
+  let holds: number;
+  let breaks: number;
+  let sagsAt: number;
+  if (strong.bent) {
+    const { steps, stopped } = strong.bent;
+    const at = steps.find((step) => step.force >= force * 0.999) ?? null;
+    const last = at ?? steps[steps.length - 1];
+    const strength = steps.map((step) => ({ force: step.force, v: step.used }));
+    [way, place, droop] = [last.way, last.at, last.moves];
+    used = last.used * margin;
+    holds = reaches(strength, 1 / margin);
+    breaks = reaches(strength, 1);
+    sagsAt = reaches(steps.map((step) => ({ force: step.force, v: step.moves })), allowed);
+    if (!at) {
+      // It ran away before the whole push was on.
+      findings.push({ id: "runs-away", level: "fail", used: Math.max(1.01, force / last.force), part: target.id, place: inDesign(place), text: msg("build.strong.check.runsAway", { load: amount(last.force), droop: { mm: last.moves } }) });
+      holds = Math.min(holds, last.force);
+    } else if (stopped && !Number.isFinite(breaks)) notes.push(msg("build.strong.note.beyond", { load: amount(steps[steps.length - 1].force) }));
+    findings.push({ id: "stretch", level: "ok", part: target.id, text: msg("build.strong.check.stretch", { percent: (last.stretch - 1) * 100 }) });
+  } else {
+    const worst = (f: number) => strong.spots.reduce((best, spot) => { const u = usedAt(job.limits, spot, f); return u.used > best.u.used ? { u, spot } : best; }, { u: { used: -1, way: "stuff" as Way }, spot: strong.spots[0] });
+    const now = worst(force);
+    [used, way, place] = [now.u.used * margin, now.u.way, now.spot.at];
+    holds = most((f) => worst(f).u.used * margin);
+    breaks = most((f) => worst(f).u.used);
+    const moves = (f: number): number => {
+      let top = 0;
+      const { loadMoves: a, ownMoves: b } = strong.field;
+      const w = job.way;
+      for (let i = 0; i < a.length; i += 3) {
+        const m = [a[i] * f + b[i], a[i + 1] * f + b[i + 1], a[i + 2] * f + b[i + 2]];
+        top = Math.max(top, w ? Math.abs(m[0] * w[0] + m[1] * w[1] + m[2] * w[2]) : Math.hypot(m[0], m[1], m[2]));
+      }
+      return top;
+    };
+    droop = moves(force);
+    sagsAt = known && !twisted ? most((f) => moves(f) / allowed) : Infinity;
+  }
+  const sideways = known ? strong.sideways : Infinity;
+  const over = (force * margin) / sideways;
+  const fails = { strength: used > 1 + 1e-9, sideways: over > 1 + 1e-9, droop: known && !twisted && droop > allowed * (1 + 1e-9), away: findings.some((item) => item.id === "runs-away") };
+  const broke = fails.strength || fails.sideways || fails.away;
+  const holdsAll = Math.min(holds, sideways / margin);
+  const safe = Math.min(holdsAll, sagsAt);
+
+  findings.push({ id: "strength", level: fails.strength ? "fail" : "ok", used, part: target.id, place: inDesign(place), text: msg(`build.strong.check.${way}`, { percent: (used / margin) * 100 }) });
+  if (known && !twisted) findings.push({ id: "droop", level: fails.droop ? "fail" : "ok", used: droop / allowed, part: target.id, ...(fails.droop ? { place: inDesign(furthest(strong, force)) } : {}), text: msg("build.load.check.droop", { droop: { mm: droop }, limit: { mm: allowed } }) });
+  if (sideways < 100 * Math.max(force, holds)) findings.push({ id: "sideways", level: fails.sideways ? "fail" : "ok", used: over, part: target.id, place: inDesign(furthest(strong, force)), text: msg("build.strong.check.sideways", { load: amount(sideways) }) });
+  if (!known) findings.push({ id: "droop-unknown", level: "unknown", text: msg("build.load.droopUnknown", { material: stock.name }), part: target.id });
+
+  // What is held and pushed is only a picture of the real thing.
+  notes.push(msg(asked.rests ? "build.load.note.rests" : load.held === "holes" ? "build.load.note.screws" : "build.load.note.fixed"));
+  if (way === "layers" && broke) notes.push(msg("build.pressure.note.layers"));
+  if (way === "grain" && broke) notes.push(msg("build.load.note.grain"));
+  if (broke && sagsAt < holdsAll * 0.995) notes.push(msg("build.strong.note.sagsFirst", { load: amount(sagsAt) }));
+  if (job.hollow) notes.push(msg("build.strong.note.hollow", { percent: target.part.infill ?? INFILL.pct, wall: { mm: job.hollow.skin } }));
+  if (!strong.bent && known && !twisted && droop > BIG_BEND * reach) notes.push(msg("build.strong.note.bigBend"));
+  if (strong.change > UNSETTLED) notes.push(msg("build.strong.note.unsettled", { percent: strong.change * 100 }));
+  if (staysOn && stock.longTermGuess) notes.push(msg("build.note.lastingGuess"));
+  if (stock.grade.acrossGuess && way === "layers") notes.push(msg("build.note.layerGuess"));
+  if (target.part.making === "moulded") notes.push(msg("build.note.moulded"));
+  if (stock.tried) notes.push(msg("build.tried.used"));
+  if (stock.density === null) notes.push(msg("build.load.note.noWeight"));
+
+  const [low, high] = givesWay(stock, target.part, bends(asked, strong, force), staysOn);
+  const off = bendsOff(stock, staysOn) + (strong.bent ? 0.15 : 0);
+  const spread = Math.min(0.4, strong.change);
+  const breaking = Math.min(breaks, sideways);
+  const verdict = broke || fails.droop ? "fail" : known ? "pass" : "unknown";
+  const kind = fails.away ? "away" : fails.sideways && over > used ? "sideways" : way === "stuff" && stock.family === "metal" ? "bent" : way;
+  return {
+    verdict, target, worstUsed: Math.max(used, over),
+    ...(verdict === "pass" ? {} : { blame: verdict === "fail" ? "design" as const : "limit" as const }),
+    headline: broke ? msg(`build.strong.fail.${kind}`, { part: named, load: amount(force), safe: amount(holdsAll) })
+      : fails.droop ? msg("build.strong.fail.droop", { part: named, load: amount(force), safe: amount(sagsAt), droop: { mm: droop } })
+      : !known ? msg("build.strong.halfKnown", { load: amount(force), material: stock.name })
+      : twisted ? msg("build.strong.passTwist", { part: named, load: amount(force), angle: (strong.turns * force * 180) / Math.PI })
+      : msg("build.strong.pass", { part: named, load: amount(force), droop: { mm: droop } }),
+    findings: findings.sort((a, b) => (b.used ?? 0) - (a.used ?? 0)),
+    notes,
+    numbers: [
+      ...(Number.isFinite(safe) ? [{ label: msg("build.number.safeLoad"), value: amount(safe) }] : []),
+      ...(Number.isFinite(breaking) ? [{ label: msg("build.number.breaks"), value: twisted ? msg("build.between", { low: amount(breaking * low * (1 - spread)), high: amount(breaking * high * (1 + spread)) }) : between((breaking / GRAVITY), [low * (1 - spread), high * (1 + spread)], "kg") }] : []),
+      ...(known && !twisted ? [{ label: msg("build.number.droop"), value: msg("build.unit.length", { n: { mm: droop } }) }, { label: msg("build.number.droopReal"), value: msg("build.between", { low: msg("build.unit.length", { n: { mm: droop * (1 - off) } }), high: msg("build.unit.length", { n: { mm: droop * (1 + off) } }) }) }] : []),
+    ],
+    ...(Number.isFinite(safe) ? { safeKg: safe / (twisted ? 1000 : GRAVITY) } : {}),
+  };
+}
+
+/** Whether the stress at the weakest place fades towards the middle, as in a bend, or runs right through, as in a pull. */
+function bends({ job }: Asked, strong: Strong, force: number): boolean {
+  if (strong.bent || !strong.spots.length) return false;
+  const spot = strong.spots[0];
+  const at = (a: number[], b: number[]) => job.limits.used(a.map((v, i) => v * force + b[i])).used;
+  return at(spot.loadMid, spot.ownMid) < 0.5 * at(spot.load, spot.own);
+}
+
+/** The spot on the skin that moves most. */
+function furthest(strong: Strong, force: number): Vec {
+  const { at, loadMoves, ownMoves } = strong.field;
+  let [best, top] = [0, -1];
+  for (let i = 0; i < at.length; i += 3) {
+    const m = strong.bent ? Math.hypot(strong.bent.moves[i], strong.bent.moves[i + 1], strong.bent.moves[i + 2]) : Math.hypot(...[0, 1, 2].map((k) => loadMoves[i + k] * force + ownMoves[i + k]));
+    if (m > top) [best, top] = [i, m];
+  }
+  return [at[best], at[best + 1], at[best + 2]];
+}
+
+/** Why the solver gave no answer, in plain words. */
+export function troubleReport(target: ResolvedPart, { trouble, detail }: { trouble: Trouble | "app"; detail?: string }): StrongReport {
+  const text = trouble === "app" ? msg("build.fault.app", { detail: detail ?? "?" }) : msg(`build.strong.trouble.${trouble}`, { part: msg("build.plainText", { text: target.part.name }) });
+  return { verdict: "unknown", blame: trouble === "app" ? "fault" : "limit", headline: text, findings: [], notes: [], numbers: [], target };
+}
+
+/** How far the two ways of working out the same bend lie apart, as a share of the larger. */
+export function apart(strong: Strong, force: number, formula: number): number {
+  const { loadMoves: a, ownMoves: b } = strong.field;
+  let top = 0;
+  for (let i = 0; i < a.length; i += 3) top = Math.max(top, Math.hypot(a[i] * force + b[i], a[i + 1] * force + b[i + 1], a[i + 2] * force + b[i + 2]));
+  return Math.abs(top - formula) / Math.max(top, formula, 1e-12);
+}
+
+/** The bent, coloured shape for the picture: places, and how much of what you allow is used (1 is all of it; -1 marks what is held, -2 what is pushed). */
+export interface Shown { points: Float32Array; triangles: Uint32Array; used: Float32Array; times: number }
+export function shown(design: Design, asked: Asked, strong: Strong, worst: number, size: number): Shown {
+  const force = forceOf(design.tests.load);
+  const { margin } = design.tests.load;
+  const { field, bent } = strong;
+  const n = field.at.length / 3;
+  const moves = new Float32Array(n * 3);
+  let top = 0;
+  for (let i = 0; i < n * 3; i += 1) moves[i] = bent ? bent.moves[i] : field.loadMoves[i] * force + field.ownMoves[i];
+  for (let i = 0; i < n * 3; i += 3) top = Math.max(top, Math.hypot(moves[i], moves[i + 1], moves[i + 2]));
+  // Small bends are drawn larger, in round numbers, so that they can be seen. Large ones as they are.
+  const wanted = asked.known && top > 0 ? (0.08 * size) / top : 0;
+  const times = !asked.known ? 0 : wanted <= 1.5 ? 1 : nicely(wanted);
+  const points = new Float32Array(n * 6);
+  const used = new Float32Array(n);
+  const s = new Array<number>(6);
+  for (let i = 0; i < n; i += 1) {
+    for (let k = 0; k < 3; k += 1) { points[i * 6 + k] = field.at[i * 3 + k] + moves[i * 3 + k] * times; points[i * 6 + 3 + k] = field.out[i * 3 + k]; }
+    if (field.held[i]) used[i] = -1;
+    else if (field.pushed[i]) used[i] = -2;
+    else {
+      for (let k = 0; k < 6; k += 1) s[k] = field.load[i * 6 + k] * force + field.own[i * 6 + k];
+      // The very skin of a sharp corner shows more than counts. Nothing is painted worse than the weakest place was judged.
+      used[i] = Math.min(worst, (bent ? bent.used[i] : asked.job.limits.used(s).used) * margin);
+    }
+  }
+  return { points, triangles: field.triangles, used, times };
+}
+const nicely = (v: number): number => { const ten = 10 ** Math.floor(Math.log10(v)); const lead = v / ten; return (lead >= 5 ? 5 : lead >= 2 ? 2 : 1) * ten; };

@@ -37,7 +37,7 @@ const sizeOf = (design: Design, stepId: string, key: string): number => {
 const round = (mm: number): number => (mm < 2 ? Math.ceil(mm * 10 - 1e-6) / 10 : Math.ceil(mm * 2 - 1e-6) / 2);
 
 /** Thicker walls grow outwards, so what is inside still fits. Closures as wide as the tube stay as wide. */
-function setWall(design: Design, partId: string, step: ResolvedStep, wall: number): Design {
+export function setWall(design: Design, partId: string, step: ResolvedStep, wall: number): Design {
   const bore = step.v.outside - 2 * step.v.wall;
   let next = setSize(design, step.id, "wall", wall);
   if (Math.abs(sizeOf(next, step.id, "outside") - 2 * wall - bore) > 1e-3) next = setSize(next, step.id, "outside", bore + 2 * wall);
@@ -147,7 +147,7 @@ export function describe(before: Design, after: Design): Msg[] {
   return out;
 }
 
-const withPart = (design: Design, id: string, change: Partial<Design["parts"][number]>): Design =>
+export const withPart = (design: Design, id: string, change: Partial<Design["parts"][number]>): Design =>
   ({ ...design, parts: design.parts.map((part) => (part.id === id ? { ...part, ...change } : part)) });
 
 /** Every fix here has been run through the same test and passes. */
@@ -272,7 +272,7 @@ function safePressure(design: Design, report: TestReport): Design | null {
   return bar >= 0.1 ? { ...design, tests: { ...design.tests, pressure: { ...design.tests.pressure, bar } } } : null;
 }
 
-const failures = (report: TestReport): number => report.findings.filter((finding) => finding.level === "fail").length;
+export const failures = (report: TestReport): number => report.findings.filter((finding) => finding.level === "fail").length;
 const testStill = (design: Design, id: string, part?: string): boolean => runTest(design, "make").findings.some((finding) => finding.id === id && finding.part === part);
 
 function fitSettled(design: Design, partId: string | undefined, id: string): boolean {

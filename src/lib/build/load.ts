@@ -4,6 +4,8 @@ import { cannotJudge, unknown } from "./pressure";
 import { applyPose, applyRotation, compose, invert, isSound, SAME_MM, type Resolved, type ResolvedPart, type ResolvedStep } from "./resolve";
 import { screwHeights } from "./shape";
 import { bendsOff, between, givesWay } from "./tried";
+import { apart, strongReport, troubleReport, type Solved } from "../strong/report";
+import { forceOf, type Asked } from "../strong/judge";
 import { axisOf, dot, holdAlong } from "./strength";
 import { msg, type Design, type Finding, type Msg, type TestReport, type Vec } from "./types";
 
@@ -39,8 +41,18 @@ export interface LoadReport extends TestReport {
 }
 
 const TESTABLE = ["bar", "plate", "bracket"];
-export const loadTargets = (resolved: Resolved): ResolvedPart[] =>
-  resolved.parts.filter((part) => !part.part.hidden && TESTABLE.includes(part.part.steps.find((step) => !step.hidden)?.kind ?? ""));
+const isPlain = (part: ResolvedPart) => TESTABLE.includes(part.part.steps.find((step) => !step.hidden)?.kind ?? "");
+/** Every part on show. Bars, plates and brackets come first: a design usually has them to carry something. */
+export const loadTargets = (resolved: Resolved): ResolvedPart[] => {
+  const shown = resolved.parts.filter((part) => !part.part.hidden && part.part.steps.some((step) => !step.hidden));
+  return [...shown.filter(isPlain), ...shown.filter((part) => !isPlain(part))];
+};
+export const loadTarget = (design: Design, resolved: Resolved): ResolvedPart | undefined => {
+  const targets = loadTargets(resolved);
+  return targets.find((part) => part.id === design.tests.load.part) ?? targets[0];
+};
+/** What the beam formulas cannot do and the solver can. */
+const FOR_SOLVER = ["build.load.tilted", "build.load.stubby", "build.load.otherShape", "build.load.oddHole", "build.load.closeHoles", "build.load.bracketUp", "build.cannot.hollow", "build.cannot.stretchy"];
 
 /** Roark-style stress raiser for the inside corner of an L in bending. */
 export const cornerFactor = (radius: number, thick: number): number => Math.max(1, 0.907 * (Math.max(radius, 0.1) / thick) ** -0.333);
@@ -101,10 +113,31 @@ export function flopsOver(b: Beam, stiffness: number, family: Family, held: "one
   return held === "one" ? tip / most(4.013, 1) + spread / most(12.85, 2) : tip / most(16.94, 1.74) + spread / most(28.3, 1.74);
 }
 
-export function testLoad(design: Design, resolved: Resolved): LoadReport {
+/**
+ * Bars, plates and brackets are judged by formula, at once. Everything else is judged by the solver, which needs a moment and works elsewhere:
+ * `solved` is null until it has answered, and left out by whoever does not ask it. Where both can answer, the solver checks the formula.
+ */
+export function testLoad(design: Design, resolved: Resolved, solved?: Solved, asked?: Asked | null): LoadReport {
+  const report = byFormula(design, resolved);
+  const { target } = report;
+  if (!target || solved === undefined) return report;
+  if (!FOR_SOLVER.includes(report.headline.key)) {
+    const droop = report.findings.find((item) => item.id === "droop")?.text.vars?.droop;
+    if (!solved || "trouble" in solved || !asked || typeof droop !== "object" || !("mm" in droop)) return report;
+    const off = apart(solved, forceOf(design.tests.load), droop.mm);
+    const second = strongReport(design, asked, solved);
+    const says = msg("build.strong.note.second", { bricks: solved.bricks, safe: second.safeKg ?? 0, droop: second.findings.find((item) => item.id === "droop")?.text.vars?.droop ?? "?" });
+    return { ...report, notes: [says, ...(off > METHODS_APART ? [msg("build.strong.note.apart", { percent: off * 100 })] : []), ...report.notes] };
+  }
+  if (!solved || !asked) return { verdict: "unknown", headline: msg("build.strong.waiting"), findings: [], notes: [], numbers: [], target };
+  return "trouble" in solved ? troubleReport(target, solved) : strongReport(design, asked, solved);
+}
+/** More than this between two honest ways of working out one bend means that one of them is wrong here. */
+const METHODS_APART = 0.3;
+
+function byFormula(design: Design, resolved: Resolved): LoadReport {
   const settings = design.tests.load;
-  const targets = loadTargets(resolved);
-  const target = targets.find((part) => part.id === settings.part) ?? targets[0];
+  const target = loadTarget(design, resolved);
   if (!target) return unknown("build.load.none");
   const named = msg("build.plainText", { text: target.part.name });
   if (!isSound(target)) {
@@ -114,6 +147,8 @@ export function testLoad(design: Design, resolved: Resolved): LoadReport {
   const stock = stockOf(design, target.part);
   const why = cannotJudge(stock, target, settings.staysOn);
   if (why) return { ...unknown(why.key, why.vars, target.id), target };
+  const plain = (settings.held === "one" || settings.held === "both") && (settings.where === "tip" || settings.where === "spread") && (settings.way ?? "bottom") === "bottom";
+  if (!plain || !TESTABLE.includes(target.steps[0].kind)) return { ...unknown("build.load.otherShape", { part: named }, target.id), target };
   return target.steps[0].kind === "bracket" ? bracket(design, target, stock!, named) : beam(design, target, stock!, named);
 }
 
@@ -170,7 +205,8 @@ function finish(design: Design, target: ResolvedPart, stock: Stock, named: Msg, 
 }
 
 function beam(design: Design, target: ResolvedPart, stock: Stock, named: Msg): LoadReport {
-  const { where, held, staysOn, margin, droop: limit } = design.tests.load;
+  const { where, staysOn, margin, droop: limit } = design.tests.load;
+  const held = design.tests.load.held === "both" ? "both" : "one";
   const [step, ...rest] = target.steps;
   const full = compose(target.pose, step.pose);
   const down = applyRotation(invert(full).r, [0, 0, -1]);
