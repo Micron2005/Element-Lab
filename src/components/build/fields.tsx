@@ -69,6 +69,30 @@ export function NumberField({ label, value, min, max, onChange, hint }: { label:
   );
 }
 
+/** What was read on the real one. Empty is allowed: only what was measured counts. */
+export function ReadField({ label, hint, value, limits, onChange }: { label: string; hint?: string; value: number | undefined; limits: [number, number]; onChange: (value: number | undefined) => void }) {
+  const { locale, t } = useT();
+  const id = useId();
+  const [draft, setDraft] = useState<{ text: string; used: number | undefined } | null>(null);
+  const text = draft && draft.used === value ? draft.text : null;
+  const typed = text?.trim() ? readNumber(text).value : undefined;
+  const bad = !!text?.trim() && (typed === undefined || typed < limits[0] || typed > limits[1]);
+  return (
+    <div className="build-field">
+      <label htmlFor={id}>{label}</label>
+      <input id={id} className="input" type="text" inputMode="decimal" autoComplete="off" value={text ?? (value === undefined ? "" : String(Number(value.toPrecision(6))))} aria-invalid={bad || undefined} aria-describedby={[bad && `${id}-problem`, hint && `${id}-hint`].filter(Boolean).join(" ") || undefined}
+        onChange={(event) => {
+          const next = event.target.value.trim() ? readNumber(event.target.value).value : undefined;
+          const good = next === undefined ? !event.target.value.trim() : next >= limits[0] && next <= limits[1];
+          setDraft({ text: event.target.value, used: good ? next : value });
+          if (good) onChange(next);
+        }} onBlur={() => { if (!bad) setDraft(null); }} />
+      {bad && <span className="build-problem" id={`${id}-problem`} role="alert">{t("build.number.range", { min: nice(limits[0], locale), max: nice(limits[1], locale) })}</span>}
+      {hint && <span className="build-hint" id={`${id}-hint`}>{hint}</span>}
+    </div>
+  );
+}
+
 export function Choice<T extends string>({ label, value, options, onChange, hint, children }: {
   label: string;
   value: T;

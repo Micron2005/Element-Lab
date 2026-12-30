@@ -5,6 +5,7 @@ import { build } from "../code/testing";
 import { en } from "../i18n/en";
 import { es } from "../i18n/es";
 import { check } from "../python/check";
+import { makePart } from "../circuit/doc";
 import type { Shaft } from "../circuit/engine";
 import { Arm } from "./arm";
 import { ideas } from "./better";
@@ -15,7 +16,7 @@ import { sensorsOf } from "./parts";
 import { missing, progress, ranOf, reportOf } from "./report";
 import { trip } from "./sim";
 import { fromFile, toFile } from "./store";
-import type { Robot } from "./types";
+import { KINDS, ROLLERS, SEES, WAYS, type Robot } from "./types";
 import { DEG, isLoop, lineLong, onLine, rayTo, wallsOf } from "./world";
 
 async function load(robot: Robot) {
@@ -42,6 +43,16 @@ describe("robots that work", () => {
     expect(fromFile(toFile(robot))).toEqual(robot);
   }, 90_000);
 });
+
+it("a robot joins the Wi-Fi of a router and then drives", async () => {
+  const plain = exampleOf("ramp", "x");
+  const circuit = plain.circuit!;
+  const joins = `import network\nwlan = network.WLAN(network.STA_IF)\nwlan.active(True)\nwlan.connect("Home", "sunflower7")\nwhile not wlan.isconnected():\n    sleep_ms(100)\nprint(wlan.ifconfig()[0])\n`;
+  const robot = await load({ ...plain, circuit: { ...circuit, parts: [...circuit.parts.map((part) => (part.code ? { ...part, options: { ...part.options, radio: "yes" }, code: part.code.replace("\ndrive(100, 100)", `\n${joins}drive(100, 100)`) } : part)), makePart("router")] } });
+  const { out, report } = run(robot);
+  expect(out.said.map((item) => item.text).join("")).toContain("192.168.1.20");
+  expect(report.verdict).toBe("pass");
+}, 90_000);
 
 describe("robots that fail say why, and a change that is offered helps", () => {
   const ramp = async (change: (robot: Robot) => Robot) => change(await load(exampleOf("ramp", "ramp")));
@@ -191,7 +202,7 @@ describe("the document", () => {
     expect(withCircuit(emptyRobot("x", "arm"), exampleOf("arm", "arm").circuit).joints.map((joint) => joint.motor)).toEqual(["s1", "s2"]);
   });
   it("makes anything safe, or refuses it", () => {
-    for (const bad of [null, 1, "x", [], {}, { v: 2, kind: "arm" }, { v: 1, kind: "legs" }]) expect(cleanRobot(bad)).toBeNull();
+    for (const bad of [null, 1, "x", [], {}, { v: 2, kind: "arm" }, { v: 1, kind: "fish" }]) expect(cleanRobot(bad)).toBeNull();
     const odd = cleanRobot({ v: 1, kind: "wheels", name: 5, body: { grams: -4, long: 1e9 }, wheels: [{ x: "a", size: NaN, motor: "ghost" }], eyes: [{ part: "ghost" }], world: { long: 0, things: [{ kind: "bomb", x: 1e9 }], line: [["a", 1], [1, 2, 3]], floor: "lava" }, job: { kind: "fly", spots: "no", seconds: 1e9 } })!;
     expect(cleanRobot(JSON.parse(JSON.stringify(odd)))).toEqual(odd);
     expect([odd.body.grams, odd.wheels[0].motor, odd.eyes, odd.world.floor, odd.job.seconds]).toEqual([1, "", [], "hard", 60]);
@@ -206,9 +217,10 @@ it("every message the robot pages use has words in both languages", () => {
   const grouped: Record<string, string[]> = {
     "robot.fail.": ["broke", "fault", "absent", "dips", "crash", "bad", "falls", "tips", "idle", "idleNoCode", "heavy", "weak", "one", "spins", "back", "slips", "lost", "hit", "still", "some", "near", "slow", "stops"],
     "robot.number.": ["time", "went", "speed", "watts"], "robot.pass.": ["roam", "arm", "spots", "line"], "robot.where.": ["body", "code", "circuit", "limit", "fault"],
-    "robot.sees.": ["ahead", "floor", "light", "bump", "wheel", "tilt", "nothing"], "robot.floor.": ["hard", "carpet", "wet", "sand"], "robot.line.": ["none", "oval", "straight", "snake", "own"], "robot.job.": ["spots", "line", "roam"],
-    "robot.thing.": ["wall.n", "ramp.n", "lamp.n", "wall.add", "ramp.add", "lamp.add"], "robot.group.": ["circuit", "body", "wheels", "eyes", "joints", "room", "job"].flatMap((id) => [id, `${id}.about`]),
-    "robot.example.": EXAMPLES.flatMap((id) => [id, `${id}.copy`]), "robot.start.": ["wheels", "wheels.copy", "arm", "arm.copy"],
+    "robot.sees.": [...SEES], "robot.floor.": ["hard", "carpet", "wet", "sand"], "robot.line.": ["none", "oval", "straight", "snake", "own"], "robot.job.": ["spots", "line", "roam", "stay", "carry"],
+    "robot.thing.": ["wall.n", "ramp.n", "lamp.n", "step.n", "wall.add", "ramp.add", "lamp.add", "step.add"], "robot.group.": ["circuit", "body", "wheels", "legs", "props", "hand", "eyes", "joints", "room", "job"].flatMap((id) => [id, `${id}.about`]),
+    "robot.example.": EXAMPLES.flatMap((id) => [id, `${id}.copy`]), "robot.start.": KINDS.flatMap((id) => [id, `${id}.copy`]), "robot.note.": [...KINDS], "robot.view.": ["room", "arm", "side"],
+    "robot.rollers.": [...ROLLERS], "robot.way.": [...WAYS], "robot.spin.": ["left", "right"], "robot.kind.": ["wheel", "track", "ball"], "robot.missing.": ["circuit", "motor", "hand", "twoSpots", "held", "spots", "line", "place", "outside", "offLine", "code", "mistake"],
   };
   for (const [start, ends] of Object.entries(grouped)) for (const end of ends) words(start + end);
   // The names of the fields.

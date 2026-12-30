@@ -265,7 +265,6 @@ class Maker {
         return this.here(out);
       }
       case "for": {
-        if (s.async) throw new Wrong("asyncFor", s.line, s.col, "async for");
         const [again, other, out] = [this.mark(), this.mark(), this.mark()];
         this.expr(s.of);
         this.put(ITER);

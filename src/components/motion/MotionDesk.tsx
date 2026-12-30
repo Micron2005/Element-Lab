@@ -14,6 +14,7 @@ import { insideOf, replaced } from "@/lib/replaced";
 import { useT } from "../LocaleProvider";
 import { useMeanwhile } from "../useMeanwhile";
 import ShareButton from "../ShareButton";
+import MatchPanel from "./MatchPanel";
 import MotionTests from "./MotionTests";
 import Panels, { type Edit } from "./Panels";
 import Picture from "./Picture";
@@ -207,6 +208,7 @@ export default function MotionDesk() {
           <MotionTests design={design} test={test} onTest={setTest} report={answer?.report ?? null} current={answer?.key === key} changes={answer?.changes ?? null} say={say}
             making={making?.from === design} onResize={() => { setMaking({ from: design }); tester.current?.make(design, howOf(design), voltsOf(design)); }}
             onChange={(next) => edit((now) => ({ ...next, id: now.id, name: now.name }))} />
+          <MatchPanel key={`${design.id}-match`} design={design} edit={edit} say={say} />
           <UseMotor design={design} />
         </>
       )}

@@ -1,5 +1,6 @@
 import { install } from "./builtins";
 import { compile } from "./compile";
+import { Files, Flash } from "./files";
 import { plainModule } from "./modules";
 import { parse } from "./parse";
 import { Mod } from "./values";
@@ -12,6 +13,8 @@ export function runPlain(code: string, { single = false, seconds = 20 } = {}): s
   let vm: Vm;
   try {
     vm = new Vm(compile(parse(code)), { slow: 1, single, heap: 180_000, deepest: 100, say: (text) => { out += text; }, module: (at, name) => {
+      // Streams of asyncio look at sockets, and there are none here.
+      if (name === "_net") { const net = new Mod("_net"); net.d.set("readable", fn("readable", 1, 1, () => false)); return net; }
       if (name !== "time") return plainModule(at, name, "test");
       const mod = new Mod("time");
       const wait = (by: number) => fn("sleep", 1, 1, (_, [v]) => { at.time += Math.max(0, at.float(v)) * by; return null; });
@@ -21,6 +24,7 @@ export function runPlain(code: string, { single = false, seconds = 20 } = {}): s
       mod.d.set("ticks_add", fn("ticks_add", 2, 2, (_, [a, b]) => at.bin("+", a, b)));
       return mod;
     } }, install);
+    vm.builtins.set("open", new Files(vm, new Flash(868_352, () => {})).open());
   } catch (error) { return `${error instanceof Error ? error.message : String(error)}\n`; }
   vm.run(seconds);
   return out;

@@ -1,3 +1,4 @@
+import type { AirAct, AirNow, Fetched } from "../air/now";
 import type { Fix } from "./fix";
 import type { Break, PartState } from "./engine";
 import type { Program } from "../code/program";
@@ -14,7 +15,9 @@ export type Ask =
   /** Runs on until the code of this board gets to another line. */
   | { do: "step"; part: string }
   /** Text sent to the board from the message window. */
-  | { do: "type"; part: string; text: string };
+  | { do: "type"; part: string; text: string }
+  /** Something done with a phone, or a message sent over the internet. */
+  | { do: "air"; act: AirAct };
 /** Compiled code, by the code it was made from. */
 export type Programs = [code: string, program: Program][];
 /** What a board that runs code is up to. */
@@ -39,7 +42,7 @@ export interface BoardNow {
   pulses: boolean;
 }
 export type Ran =
-  | { t: number; parts: Record<string, PartState>; breaks: Break[]; pace: number; boards: Record<string, BoardNow> }
+  | { t: number; parts: Record<string, PartState>; breaks: Break[]; pace: number; boards: Record<string, BoardNow>; /** Only when it is another than before. Null when nothing has a radio. */ air?: AirNow | null; fetched?: Fetched[] }
   | { stuck: true; fault?: string };
 export type TestAsk = { run: number; circuit: Circuit; test: TestId; programs: Programs };
 export type TestReply = { run: number; report: TestReport } | { run: number; fixes: Fix[]; ranOut: boolean; /** There may be more to come. */ looking?: boolean };

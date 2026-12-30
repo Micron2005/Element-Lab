@@ -7,6 +7,16 @@ export type Fn = (vm: Vm, args: Value[], kw: Map<string, Value>) => Value;
 
 export class Flt { constructor(readonly v: number) {} }
 export class Bytes { constructor(public d: number[], readonly mut = false) {} }
+/** A window on bytes that belong to something else: what is changed here changes there. */
+export class View extends Bytes {
+  constructor(of: number[], from: number, size: number, mut: boolean) {
+    super(new Proxy([] as number[], {
+      get: (_, key) => (key === "length" ? size : typeof key === "string" && /^\d+$/.test(key) ? (Number(key) < size ? of[from + Number(key)] : undefined) : Reflect.get(Array.prototype, key)),
+      set: (_, key, value: number) => { if (typeof key === "string" && /^\d+$/.test(key) && Number(key) < size) of[from + Number(key)] = value; return true; },
+      has: (_, key) => typeof key === "string" && /^\d+$/.test(key) && Number(key) < size,
+    }), mut);
+  }
+}
 export class List { constructor(public a: Value[]) {} }
 /** A list of numbers of one size each, as the array module makes it. */
 export class Arr extends List { constructor(a: Value[], readonly kind: string, readonly cls: Cls, /** Makes a number fit. */ readonly one: (v: Value) => Value) { super(a); } }

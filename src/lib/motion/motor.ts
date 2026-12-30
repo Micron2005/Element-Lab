@@ -39,6 +39,8 @@ export interface MotorFacts {
   /** Watts lost in the copper from the magnets passing, per (radian a second) squared. */
   eddy: number;
   bearing: number;
+  /** Rubbing of the real one against the sum. */
+  rubs: number;
   /** Pull between the two sides, newtons. */
   pull: number;
   /** Speed at which glue lets go of the magnets, turns a minute. */
@@ -98,7 +100,7 @@ export function ringsOf(motor: MotorDesign): Ring[] {
 
 const known = new Map<string, MotorFacts>();
 /** What the shape alone decides. Volts, limit and cooling do not change the slow part, so that is kept. */
-export function factsOf(motor: MotorDesign): MotorFacts {
+export function factsOf({ fit, ...motor }: MotorDesign): MotorFacts {
   const key = JSON.stringify({ ...motor, volts: 0, limit: 0, cooling: "open" });
   let facts = known.get(key);
   if (!facts) {
@@ -106,11 +108,12 @@ export function factsOf(motor: MotorDesign): MotorFacts {
     if (known.size > 200) known.clear();
     known.set(key, facts);
   }
-  return { ...facts, loses: facts.loses * COOLING[motor.cooling] };
+  const { flux = 1, ohms = 1, drag = 1, cool = 1 } = fit ?? {};
+  return { ...facts, ke: facts.ke * flux, ohms: facts.ohms * ohms, rubs: drag, bearing: facts.bearing * drag, eddy: facts.eddy * drag, loses: facts.loses * COOLING[motor.cooling] * cool };
 }
 function work(motor: MotorDesign): MotorFacts {
   const problem = problemOf(motor);
-  const none = { ke: 0, ohms: 0, turns: 0, metres: 0, copperKg: 0, magnetKg: 0, steelKg: 0, heat: 1, loses: 1, tesla: 0, eddy: 0, bearing: 0, pull: 0, flies: Infinity, radius: motor.magnetOut / 2000 };
+  const none = { ke: 0, ohms: 0, turns: 0, metres: 0, copperKg: 0, magnetKg: 0, steelKg: 0, heat: 1, loses: 1, tesla: 0, eddy: 0, bearing: 0, rubs: 1, pull: 0, flies: Infinity, radius: motor.magnetOut / 2000 };
   if (problem) return { problem, ...none };
   const { turns, each } = coilTurns(motor);
   const metal = motor.coils === "wire" ? (Math.PI / 4) * (motor.wire / 1000) ** 2 : (motor.track / 1000) * (motor.copper * 1e-6);
@@ -144,7 +147,7 @@ function work(motor: MotorDesign): MotorFacts {
     // Six tenths of the copper lies under the magnets.
     eddy: ((0.6 * metres * metal) * ((motor.poles / 2) * solved.tesla * width) ** 2) / ((motor.coils === "wire" ? 32 : 24) * 1.724e-8),
     // Two small ball bearings that suit the size.
-    bearing: 0.00015 * (motor.out / 22) ** 2.5,
+    bearing: 0.00015 * (motor.out / 22) ** 2.5, rubs: 1,
     pull: motor.sides === 2 ? (solved.tesla ** 2 / (2 * 4e-7 * Math.PI)) * face * motor.poles * 0.6 : 0,
     // Glue holds 10 newtons on each square millimetre at best; a third of that is what one can count on.
     flies: Math.sqrt(3.3e6 / (grade.density * (motor.thick / 1000) * middle)) * (30 / Math.PI),
@@ -176,7 +179,7 @@ export const magnetAt = magnetHeat;
 export function running(motor: MotorDesign, facts: MotorFacts, torque: number, omega: number, coil: number): Running {
   const ke = facts.ke * Math.max(0.05, 1 - GRADES[motor.grade].fades * (magnetHeat(coil) - 20));
   const ohms = facts.ohms * (1 + 0.00393 * (coil - 20));
-  const drag = (omega > 0 ? facts.bearing : 0) + airDrag(facts.radius, omega);
+  const drag = (omega > 0 ? facts.bearing : 0) + facts.rubs * airDrag(facts.radius, omega);
   const eddy = facts.eddy * omega ** 2;
   const amps = (torque + drag + (omega > 0 ? eddy / omega : 0)) / (1.5 * ke);
   const copper = 1.5 * amps ** 2 * ohms;
@@ -216,7 +219,7 @@ export function safeAmps(motor: MotorDesign): number {
 }
 /** The most force it gives at a speed with cool coils, for a moment. */
 export function mostTorque(motor: MotorDesign, facts: MotorFacts, omega: number): number {
-  const drag = (omega > 0 ? facts.bearing : 0) + airDrag(facts.radius, omega) + facts.eddy * omega;
+  const drag = (omega > 0 ? facts.bearing : 0) + facts.rubs * airDrag(facts.radius, omega) + facts.eddy * omega;
   const byVolts = (phaseVolts(motor) - facts.ke * omega) / facts.ohms;
   const amps = motor.limit > 0 ? Math.min(byVolts, motor.limit) : byVolts;
   return Math.max(0, 1.5 * facts.ke * amps - drag);

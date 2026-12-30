@@ -50,3 +50,16 @@
 .robot-said { max-height: 220px; margin: 0; overflow: auto; padding: 10px 12px; border: 1px solid #24403b; border-radius: 10px; background: #0b1416; white-space: pre-wrap; overflow-wrap: anywhere; }
 /* Taking hold of something in the picture opens its panel below. The picture has to stay where it is meanwhile. */
 .robot .machine-layout, .robot .build-files { overflow-anchor: none; }
+.robot-lean { max-height: min(48vh, 420px); }
+.r-grid { stroke: #2f4a4e; fill: none; }
+.r-shade { fill: #000; opacity: .45; }
+.r-goal { stroke: #ffd08a; fill: none; }
+.r-nose3 { fill: #ffd08a; stroke: #6a4a00; }
+.r-wall.is-glass { fill-opacity: .35; }
+.r-prop { fill: #ffd08a; fill-opacity: .4; stroke: #a8741a; }
+.r-leg { fill: none; stroke: #b5651d; stroke-linecap: round; stroke-linejoin: round; }
+.r-roller { stroke: #c9d6d4; }
+.r-finger { fill: none; stroke: #ffd08a; stroke-linejoin: round; stroke-linecap: round; }
+.robot-fold { min-width: 0; border-top: 1px solid #263b41; }
+.robot-fold > summary { display: flex; min-height: 44px; align-items: center; color: var(--accent); cursor: pointer; }
+.robot-fold[open] { padding-bottom: 14px; }

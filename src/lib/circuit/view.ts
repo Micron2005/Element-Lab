@@ -11,7 +11,7 @@ const pick = (part: CircuitPart, circuit: Circuit, live: boolean) => {
   const keep = (set: Record<string, unknown>, liveKeys: string[]) => Object.entries(set).filter(([key]) => liveKeys.includes(key) === live).sort(([a], [b]) => (a < b ? -1 : 1));
   // What a board's pins do is changed while it runs, just as code would.
   const options = [...(def?.options.filter((item) => item.live).map((item) => item.key) ?? []), ...(def?.group === "board" ? def.pins(part).map((pin) => pin.id) : [])];
-  return [part.id, part.kind, keep(part.values, def?.values.filter((item) => item.live).map((item) => item.key) ?? []), keep(part.options, options), ...(live || !runsCode(part) ? [] : [part.code ?? ""])];
+  return [part.id, part.kind, keep(part.values, def?.values.filter((item) => item.live).map((item) => item.key) ?? []), keep(part.options, options), ...(live ? (part.texts ? [part.texts] : []) : runsCode(part) ? [part.code ?? ""] : [])];
 };
 /** Everything that makes it a different circuit, so it has to start again. Turning a knob or moving a part does not. */
 export const buildKey = (circuit: Circuit): string => JSON.stringify([circuit.parts.map((part) => pick(part, circuit, false)), circuit.wires.map(({ a, b }) => [a, b]), circuit.own]);

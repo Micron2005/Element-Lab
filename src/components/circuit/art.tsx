@@ -1,7 +1,9 @@
 import type { PartDef } from "@/lib/circuit/catalog";
 import { STEP, type Shape } from "@/lib/circuit/layout";
 import type { CircuitPart } from "@/lib/circuit/types";
+import type { Shown } from "@/lib/circuit/modules/device";
 import { bandsOf } from "@/lib/circuit/view";
+import { ModuleArt } from "./screens";
 
 /** What a drawing needs to know of a running part, rounded so it is only drawn again when it looks different. */
 export interface Show {
@@ -16,6 +18,8 @@ export interface Show {
   on: boolean;
   blown: boolean;
   text: string;
+  /** What its screen shows, or its lights. */
+  shown?: Shown;
 }
 export const STILL: Show = { light: 0, spin: 0, angle: 0, out: 0, on: false, blown: false, text: "" };
 
@@ -63,7 +67,7 @@ const REAL: Record<PartDef["look"], Art> = {
   button: ({ show }) => <><Legs from={20} /><Box w={42} h={42} fill="#3b464a" r={5} />{[[-15, -15], [15, -15], [-15, 15], [15, 15]].map(([x, y]) => <circle key={`${x}${y}`} cx={x} cy={y} r={2.4} fill="#8a969a" />)}<circle r={12.5} fill={show.on ? "#35c9a9" : "#d9574a"} stroke="#00000066" strokeWidth={show.on ? 3 : 1.5} /></>,
   slide: ({ show }) => <><Legs from={20} /><Box w={44} h={24} fill="#4a565a" /><rect x={-16} y={-6} width={32} height={12} rx={3} fill="#161d1f" /><rect x={show.on ? 1 : -15} y={-10} width={14} height={20} rx={3} fill={show.on ? "#35c9a9" : "#cfd6d8"} /></>,
   relay: ({ w, h, show }) => <><Box w={w} h={h} fill="#2e6fc0" /><g transform="translate(8 0)"><path d={show.on ? "M22 0L2 -20" : "M22 0L2 20"} stroke="#eaf2ff" strokeWidth={2.6} /><circle cx={22} r={3} fill="#eaf2ff" /></g><path d="M-40 -12h14v24h-14" stroke={show.on ? "#7dffd9" : "#a8c8f0"} fill="none" strokeWidth={2} /></>,
-  module: ({ def, w, h, show }) => <><path d={`M${-w / 2 + 12} 36V20M0 36V20M${w / 2 - 12} 36V20`} stroke={LEAD} strokeWidth={3} /><Box w={w} h={h} fill={def.kind === "distance" ? "#23292b" : "#1f5f86"} />{def.kind === "distance" ? <><circle cx={-16} cy={-4} r={9} fill="#0c1112" stroke="#7a868a" /><circle cx={16} cy={-4} r={9} fill="#0c1112" stroke="#7a868a" /></> : <><rect x={-26} y={-17} width={22} height={22} rx={3} fill="#33393b" /><rect x={4} y={-15} width={16} height={12} fill="#14191b" /><circle cx={24} cy={8} r={5} fill="#c7ced0" /></>}<circle cx={w / 2 - 6} cy={-h / 2 + 6} r={2} fill={show.on ? "#6ff0b0" : "#ffffff33"} /></>,
+  module: ({ part, def, w, h, show }) => (!(["distance", "boost", "buck"].includes(def.kind)) ? <ModuleArt part={part} w={w} h={h} shown={show.shown} on={show.on} /> : <><path d={`M${-w / 2 + 12} 36V20M0 36V20M${w / 2 - 12} 36V20`} stroke={LEAD} strokeWidth={3} /><Box w={w} h={h} fill={def.kind === "distance" ? "#23292b" : "#1f5f86"} />{def.kind === "distance" ? <><circle cx={-16} cy={-4} r={9} fill="#0c1112" stroke="#7a868a" /><circle cx={16} cy={-4} r={9} fill="#0c1112" stroke="#7a868a" /></> : <><rect x={-26} y={-17} width={22} height={22} rx={3} fill="#33393b" /><rect x={4} y={-15} width={16} height={12} fill="#14191b" /><circle cx={24} cy={8} r={5} fill="#c7ced0" /></>}<circle cx={w / 2 - 6} cy={-h / 2 + 6} r={2} fill={show.on ? "#6ff0b0" : "#ffffff33"} /></>),
   buzzer: ({ show }) => <><Legs from={20} /><circle r={21} fill="#24292b" stroke="#5a6468" strokeWidth={2} /><circle r={4.5} fill="#0a0d0e" stroke="#7a868a" />{show.on && <g className="circuit-sound" fill="none" stroke="#7dffd9" strokeWidth={2}><path d="M-9 -27a28 28 0 0 1 18 0" /><path d="M-13 -34a36 36 0 0 1 26 0" /></g>}</>,
   motor: ({ show }) => <><Legs from={22} /><circle r={23} fill="#b7c0c4" stroke="#7d888c" strokeWidth={2} /><Spin show={show}><circle r={13} fill="#e6ebec" stroke="#8a969a" /><path d="M0 -12V12" stroke="#d9574a" strokeWidth={4} /></Spin><circle r={3} fill="#3b464a" /></>,
   gearmotor: ({ show }) => <><Legs from={22} /><rect x={-25} y={-22} width={50} height={44} rx={7} fill="#e0b62f" stroke="#00000044" /><Spin show={show}><circle r={17} fill="#272d2f" /><path d="M-15 0H15M0 -15V15" stroke="#e0b62f" strokeWidth={4} /></Spin><circle r={4} fill="#f2f5f5" /></>,
@@ -77,6 +81,8 @@ const REAL: Record<PartDef["look"], Art> = {
   chip: ({ w, h }) => <><Box w={w} h={h} fill="#1b2123" edge="#ffffff33" /><path d={`M-7 ${-h / 2}a7 7 0 0 0 14 0`} fill="#0c1112" /></>,
   ldr: () => <><Legs from={15} /><circle r={16} fill="#e6dcc2" stroke="#9d9274" /><path d="M-9 -7H9V-2H-9V3H9V8H-9" fill="none" stroke="#b0522f" strokeWidth={2.2} /></>,
   bead: ({ def, show }) => <><Legs from={10} />{def.kind === "tilt" ? <><rect x={-14} y={-9} width={28} height={18} rx={4} fill="#c2a14c" /><circle cx={show.on ? 6 : -6} r={5} fill="#f0f4f5" /></> : <ellipse rx={12} ry={11} fill="#2b3134" stroke="#7a868a" />}</>,
+  router: ({ w, h }) => <><path d={`M${-w / 2 + 12} ${-h / 2 + 14}L${-w / 2 + 4} ${-h / 2 - 16}M${w / 2 - 12} ${-h / 2 + 14}L${w / 2 - 4} ${-h / 2 - 16}`} stroke="#8d989c" strokeWidth={4} strokeLinecap="round" /><rect x={-w / 2} y={-h / 2 + 10} width={w} height={h - 10} rx={7} fill="#e4e8ea" stroke="#9aa5a9" /><path d="M-12 -2a17 17 0 0 1 24 0M-7 4a10 10 0 0 1 14 0" fill="none" stroke="#4a5a60" strokeWidth={2.5} /><circle cy={10} r={2.6} fill="#4a5a60" />{[-20, -10, 10, 20].map((x) => <circle key={x} cx={x} cy={h / 2 - 7} r={2} fill="#3fae6a" />)}</>,
+  phone: ({ w, h }) => <><rect x={-w / 2 + 8} y={-h / 2} width={w - 16} height={h} rx={9} fill="#14191b" stroke="#7d888c" strokeWidth={1.5} /><rect x={-w / 2 + 13} y={-h / 2 + 8} width={w - 26} height={h - 22} rx={3} fill="#24505c" /><path d={`M${-w / 2 + 19} ${-h / 2 + 18}h${w - 40}M${-w / 2 + 19} ${-h / 2 + 27}h${w - 48}`} stroke="#cfe6ea" strokeWidth={3} strokeLinecap="round" /><circle cy={h / 2 - 7} r={3} fill="#7d888c" /></>,
   board: ({ def, w, h, show }) => <><Box w={w} h={h} fill={def.kind === "pico" ? "#1f7a4d" : def.kind === "uno" ? "#13707d" : "#23292c"} r={8} /><rect x={-16} y={-h / 2 - 5} width={32} height={20} rx={3} fill="#c2cbce" /><rect x={-22} y={-22} width={44} height={def.kind === "uno" ? 74 : 44} rx={3} fill="#14191b" stroke="#ffffff22" />{def.kind === "uno" && <g transform={`translate(0 ${-h / 2 + 34})`}><Glow colour="#ffb347" light={show.light} r={13} /><rect x={-4} y={-2.5} width={8} height={5} rx={1} fill="#ffb347" opacity={0.25 + 0.75 * show.light} /></g>}</>,
 };
 
@@ -121,7 +127,8 @@ const box: Art = ({ w, h, def }) => <><rect x={-w / 2} y={-h / 2} width={w} heig
 export function PartArt({ part, def, shape, show, symbols }: { part: CircuitPart; def: PartDef; shape: Shape; show: Show; symbols: boolean }) {
   const size = { w: shape.w * STEP, h: shape.h * STEP };
   const Draw = symbols ? symbolOf(def) ?? box : REAL[def.look];
-  return <>{Draw({ part, def, ...size, show })}</>;
+  // What a screen shows matters in a diagram as well.
+  return <>{Draw({ part, def, ...size, show })}{symbols && show.shown && show.shown.is !== "files" && <g transform="scale(0.86)"><ModuleArt part={part} {...size} shown={show.shown} on={show.on} /></g>}</>;
 }
 /** Parts whose pins are named on the drawing, inside the body. */
-export const marksInside = (def: PartDef, symbols: boolean) => def.look === "chip" || def.look === "board" || def.kind === "relay" || def.look === "servo" || (symbols && !symbolOf(def));
+export const marksInside = (def: PartDef, symbols: boolean) => def.look === "chip" || def.look === "board" || ["relay", "relayBoard", "shifter", "servos16"].includes(def.kind) || def.look === "servo" || (symbols && !symbolOf(def));

@@ -16,10 +16,10 @@ It works for any project, and you don't need to know how to do it already.
 | --- | --- |
 | [**Bench**](https://element-lab-seven.vercel.app/bench) | Mix 60+ ingredients and any of the 118 elements, set temperature, pressure and pH, then run the experiment and test the material. "See inside" shows what it is made of, down to the atoms |
 | [**Build**](https://element-lab-seven.vercel.app/build) | Design 3D parts from real materials, or from ones you mixed on the Bench. Choose whether they are 3D printed, cut or moulded, then test load, fit, pressure and spray. Download STL files for printing |
-| [**Circuits**](https://element-lab-seven.vercel.app/circuits) | Wire up 50 kinds of virtual parts, from batteries and LEDs to motors, sensors, driver chips and boards. Press the buttons, see the current flow, and find out what burns |
+| [**Circuits**](https://element-lab-seven.vercel.app/circuits) | Wire up more than 80 kinds of virtual parts, from batteries and LEDs to motors, screens, sensors, driver chips and boards. Press the buttons, see the current flow, and find out what burns |
 | [**Motors**](https://element-lab-seven.vercel.app/motors) | Make your own motor, solenoid, servo, actuator or engine, or pick one of the real ones in the library. Run it, jam it, and see what breaks first and which changes would help. Then put it in a circuit, a machine or a housing |
 | [**Machines**](https://element-lab-seven.vercel.app/machines) | Put gears, belts, screws, levers and shafts behind a motor or a hand, or send a liquid through a hose. See if it does the job and what gives way first |
-| [**Robots**](https://element-lab-seven.vercel.app/robots) | Give your own circuit and code wheels or an arm, and send it through a room with walls, lines and ramps |
+| [**Robots**](https://element-lab-seven.vercel.app/robots) | Give your own circuit and code a body: wheels, tracks, legs, propellers, or an arm with a gripper. Send it through a room, and see if it would work each time |
 | [**Elements**](https://element-lab-seven.vercel.app/elements) | Explore binding energy, stability, decay, fission and fusion for known and hypothetical nuclei. Ask "could I make this element?" and see which beam and target it takes, how likely it is and how long it would last |
 | [**Lab**](https://element-lab-seven.vercel.app/lab) | Design a material formula and estimate its strength, stretch, tack, cost and safety |
 | [**Chemicals**](https://element-lab-seven.vercel.app/chemicals) | Look up compound properties and hazard classifications from PubChem |
@@ -41,10 +41,21 @@ Put an Arduino Uno, a Raspberry Pi Pico or an ESP32 in a circuit, write or open 
 What it does not do yet:
 
 - Arduino code runs on the Uno only, and Python on the Pico and the ESP32 only.
-- Arduino code can use the standard functions and the Servo, Stepper and EEPROM libraries. If a sketch needs another one, it says so.
-- Python has no Wi-Fi, Bluetooth, I2C, SPI or light strips yet, and how long each step takes is only roughly right.
+- Arduino code can use the standard functions and the usual libraries for the screens, light strips, sensors and cards in the app, about 30 of them, unchanged. If a sketch needs another one, it says so.
+- Add-on modules answer the way their data sheets say. They have not been compared with real ones yet.
+- Wi-Fi and Bluetooth work for Python on a Pico W and an ESP32, with a pretend router, phone and sites. Nothing goes to the real internet. Range, joining times and radio currents are typical values, never compared with real boards.
+- How long each step of Python takes is only roughly right.
 - Messages sent from one board to another over a wire are not followed.
 - It has not been compared with real boards yet.
+
+## Match it to the real thing
+
+No two real motors, prints or resistors are quite alike, so no app can say exactly what yours will do. Science Lab closes that gap in two ways:
+
+- **Ranges.** Motors, load and pressure tests say between which numbers a real one will most likely land. In Circuits, **Will it work with real parts?** builds your circuit up to 24 times with parts that are a little off, as real ones are, and names the part that decides it.
+- **Match my real one.** Type in what you measured on a motor you built, or the weight that broke a test strip you printed. The results then follow yours, and measurements that can't be right are pointed out.
+
+Test the real thing before you trust it with anything that could hurt someone.
 
 ## Design the circuit board
 
@@ -57,12 +68,12 @@ Any circuit can become a board of your own. In **Circuits**, choose **Board**: s
 - **Fluids.** Nozzle tests account for viscosity, density and surface tension. ([`physics.ts`](src/lib/physics.ts))
 - **Circuits.** Every voltage and current is worked out as the circuit runs, with heat and breakage from data sheets, and checked against ngspice. ([`src/lib/circuit`](src/lib/circuit))
 - **Motors and engines.** Magnetic fields are worked out from the shape of the magnets and coils, and checked against three measured machines (within 13 %). Engines are checked against 30 real ones: most petrol four-strokes come out within 15 %, and kinds that miss by too much are marked as not proven. ([`src/lib/motion`](src/lib/motion))
-- **Machines and robots.** Gears, belts, screws and hoses follow textbook formulas. A robot runs the whole circuit and code while its body moves through the room, so a weak battery or a slow sensor shows. Neither has been compared with a real one. ([`src/lib/machine`](src/lib/machine), [`src/lib/robot`](src/lib/robot))
+- **Machines and robots.** Gears, belts, screws and hoses follow textbook formulas. A robot runs the whole circuit and code while its body moves through the room, so a weak battery or a slow sensor shows. Propellers follow 182 measured ones: nine in ten are within 22 %. No whole machine or robot has been compared with a real one. ([`src/lib/machine`](src/lib/machine), [`src/lib/robot`](src/lib/robot))
 - **Boards.** Track width follows the usual IPC formula, and the limits of several board makers are built in. ([`src/lib/board`](src/lib/board))
 - **Code.** The same compiler version as in the Arduino program, built for the browser, and the Uno's chip simulated one instruction at a time with [avr8js](https://github.com/wokwi/avr8js). Python is checked line for line against MicroPython itself. Your code never leaves your device unless you share it. ([`src/lib/code`](src/lib/code), [`src/lib/python`](src/lib/python), [`scripts/uno`](scripts/uno))
 - **Nuclei.** Weights, half-lives and ways of decaying are the measured ones for about 3,300 nuclei (NUBASE2020). Beyond those a simple liquid-drop model takes over. The chance of making a new element is fitted to published experiments: usually within 5 times, at worst 50 times. ([`nuclear.ts`](src/lib/nuclear.ts), [`nuclearFusion.ts`](src/lib/nuclearFusion.ts), [`makeElement.ts`](src/lib/makeElement.ts))
 
-The models are kept separate from the interface and covered by about 1,700 automated tests. The app is in English and Spanish, works on phones and with a keyboard, and has reduced-motion and display settings.
+The models are kept separate from the interface and covered by about 2,000 automated tests. The app is in English and Spanish, works on phones and with a keyboard, and has reduced-motion and display settings.
 
 ## Run it on your own computer
 
@@ -82,7 +93,7 @@ Built with TypeScript, Next.js, React, Tailwind CSS, three.js, Manifold and Vite
 
 ## What comes next
 
-More boards and sensors that run your code, legs and drones for robots, and comparing results with real parts. See the [roadmap](docs/ROADMAP.md).
+Testing a whole project at once (body, circuit, code and motors), more boards that run your code, and more ways to compare results with real parts. See the [roadmap](docs/ROADMAP.md).
 
 ## Good to know
 

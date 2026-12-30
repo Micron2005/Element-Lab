@@ -6,7 +6,8 @@ import { copyPart, joinBetween, patchPart, seatOn, setJoin, sizeToFit } from "@/
 import { evaluate } from "@/lib/build/expr";
 import { nice } from "@/lib/build/format";
 import { isMaterial, MATERIAL_IDS, MATERIALS } from "@/lib/build/materials";
-import { makingsOf, MIX, stockOf } from "@/lib/build/mixes";
+import { bookStock, makingsOf, MIX, stockOf } from "@/lib/build/mixes";
+import { canTry, triedKey } from "@/lib/build/tried";
 import { kindDef } from "@/lib/build/parts";
 import { MM_PER, type Resolved } from "@/lib/build/resolve";
 import { AXES, msg, type Design, type Making, type Msg, type Part, type Step } from "@/lib/build/types";
@@ -14,6 +15,7 @@ import { elementStructure } from "@/lib/inside/elements";
 import { elementsIn, exampleAtom, structureFor } from "@/lib/inside/structures";
 import ElementCard from "../ElementCard";
 import { useT } from "../LocaleProvider";
+import TriedPanel from "./TriedPanel";
 import Structure3D from "../Structure3D";
 import { Choice, SizeField, Tick } from "./fields";
 import type { Chosen, Edit } from "./StepsPanel";
@@ -127,6 +129,7 @@ function PartSettings({ design, resolved, chosen, onChoose, edit, say, volumes, 
   const [inside, setInside] = useState(false);
   const patch = (change: Partial<Part>, tag?: string) => edit((now) => patchPart(now, part.id, change), tag);
   const stock = stockOf(design, part);
+  const book = bookStock(design, part);
   const makings = makingsOf(part.material);
   const mixes = design.mixes.filter((mix) => mix.use === "material");
   const gone = !isMaterial(part.material) && !mixes.some((mix) => MIX + mix.id === part.material);
@@ -205,6 +208,8 @@ function PartSettings({ design, resolved, chosen, onChoose, edit, say, volumes, 
           {stock.grade.sources.length > 0 && <p className="build-hint">{t("build.part.sources")}: {stock.grade.sources.map((url, i) => <a key={url} href={url} target="_blank" rel="noreferrer">{t("build.part.source", { n: i + 1 })}</a>)}</p>}
         </div>
       )}
+
+      {book && canTry(book) && <TriedPanel key={triedKey(part)} design={design} part={part} book={book} edit={edit} say={say} />}
 
       {!part.seat && <Placing design={design} resolved={resolved} say={say} at={part.at} turn={part.turn} onAt={(at) => patch({ at }, `${part.id}:at`)} onTurn={(turn) => patch({ turn }, `${part.id}:turn`)} />}
       {others.length > 0 && (

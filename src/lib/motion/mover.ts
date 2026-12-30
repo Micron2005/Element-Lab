@@ -1,5 +1,6 @@
 import { FOR_GOOD, type Warmth } from "./heat";
 import { armOf } from "./job";
+import { ranged } from "./ranges";
 import { a, cannot, HEAT_OFF, heatUsed, level, m, meant, outside, row, sumUp, time } from "./turner";
 import type { Design, Finding, Msg, Report, Test } from "./types";
 
@@ -30,6 +31,7 @@ export interface Mover {
   safe?: number;
   off: number;
   heatOff?: number;
+  ohmsSure?: boolean;
   size: Report["numbers"];
   extra: (stroke: Stroke, job: Design["job"], /** Seconds it takes to get there. */ spent: number) => Finding[];
   uses?: (stroke: Stroke, job: Design["job"]) => Report["numbers"];
@@ -41,13 +43,17 @@ export function strokeOf(job: Design["job"], unit: Mover["unit"]): Stroke {
   if (unit === "N·m") { const arm = armOf(job); return { load: arm.weight + arm.rub, mass: arm.inertia, way: job.angle }; }
   return { load: job.force, mass: job.moveKg, way: job.kind === "hold" ? job.apart : job.travel };
 }
-export function tryMover(mover: Mover, { job }: Pick<Design, "job">, test: Test): Report {
+export function tryMover(mover: Mover, design: Pick<Design, "job">, test: Test): Report {
+  const report = moverReport(mover, design, test);
+  return { ...report, numbers: ranged(report.numbers, { off: mover.off, heat: mover.heatOff ?? HEAT_OFF, ohms: mover.ohmsSure }) };
+}
+function moverReport(mover: Mover, { job }: Pick<Design, "job">, test: Test): Report {
   const { off, unit, far } = mover;
   const heatOff = mover.heatOff ?? HEAT_OFF;
   if (mover.problem) return cannot(mover.problem, off);
   const place = PLACE[unit];
   const curve = Array.from({ length: 41 }, (_, k) => { const left = (far * k) / 40; return { rpm: left, torque: Math.max(0, mover.force(left)), watts: 0 }; });
-  const base = { curve, off, notes: [...mover.notes, ...(mover.heat ? [m("note.heat")] : [])], along: place as Report["along"], unit };
+  const base = { curve, off, notes: [...mover.notes, ...(mover.heat && heatOff >= HEAT_OFF ? [m("note.heat")] : [])], along: place as Report["along"], unit };
   const stroke = strokeOf(job, unit);
   const { electric, heat } = mover;
 

@@ -1,7 +1,7 @@
 import { GEAR_MOTORS, partDef, SMALL_MOTOR } from "../circuit/catalog";
 import { OWN } from "../circuit/own";
 import type { Circuit, CircuitPart, OwnPart } from "../circuit/types";
-import type { Eye, Sees } from "./types";
+import type { Eye, Robot, Sees } from "./types";
 
 const behaviourOf = (part: CircuitPart, circuit: Circuit) => circuit.own.find((item) => OWN + item.id === part.kind)?.behaviour;
 /** Parts that can turn a wheel or a joint. */
@@ -11,18 +11,33 @@ export const isServo = (part: CircuitPart, circuit: Circuit) => part.kind === "s
 export const motorsOf = (circuit: Circuit | null) => circuit?.parts.filter((part) => turns(part, circuit)) ?? [];
 
 /** What a sensor of the circuit can watch in the room. The first is what it is put to at first. */
-const WATCHES: Record<string, Sees[]> = { distance: ["ahead", "nothing"], ldr: ["floor", "light", "nothing"], button: ["bump", "wheel", "nothing"], switch: ["nothing", "bump", "wheel"], hall: ["wheel", "nothing"], tilt: ["tilt", "nothing"] };
-export const watches = (part: CircuitPart, circuit: Circuit): Sees[] => WATCHES[part.kind] ?? (behaviourOf(part, circuit) === "sensor" ? ["ahead", "floor", "light", "bump", "wheel", "tilt", "nothing"] : []);
+const WATCHES: Record<string, Sees[]> = {
+  distance: ["ahead", "down", "nothing"], sonar: ["ahead", "down", "nothing"], mpu6050: ["lean", "nothing"], bme280: ["height", "nothing"], bh1750: ["light", "nothing"],
+  ldr: ["floor", "light", "nothing"], button: ["bump", "wheel", "nothing"], switch: ["nothing", "bump", "wheel"], hall: ["wheel", "nothing"], tilt: ["tilt", "nothing"],
+};
+export const watches = (part: CircuitPart, circuit: Circuit): Sees[] => WATCHES[part.kind] ?? (behaviourOf(part, circuit) === "sensor" ? ["ahead", "down", "floor", "light", "bump", "wheel", "tilt", "nothing"] : []);
+/** Everything a motor of the robot turns, whatever kind of robot it is. */
+export function moversOf(robot: Robot): { id: string; motor: string; flip: boolean; gear: number }[] {
+  const { kind, wheels, legs, props, joints, hand } = robot;
+  if (kind === "wheels") return wheels.filter((wheel) => wheel.kind !== "ball");
+  if (kind === "balance") return wheels.filter((wheel) => wheel.kind === "wheel");
+  if (kind === "legs") return legs.flatMap((leg) => leg.joints);
+  if (kind === "drone") return props.map((prop) => ({ ...prop, gear: 1 }));
+  return [...joints, ...(hand ? [{ ...hand, id: "hand" }] : [])];
+}
 export const sensorsOf = (circuit: Circuit | null) => circuit?.parts.filter((part) => watches(part, circuit).length) ?? [];
 
 /** Sets a sensor to what it sees: cm ahead, the light off the floor as a share, lux, or yes and no. */
 export function setting(kind: string, eye: Eye, seen: number): [values: Record<string, number>, options: Record<string, string>] {
-  if (kind === "distance") return [{ cm: Math.min(500, seen) }, {}];
+  if (kind === "distance" || kind === "sonar") return [{ cm: Math.min(500, Math.max(kind === "sonar" ? 2 : 0, seen)) }, {}];
+  // Near the ground the air gets thinner by 12 Pa with every metre.
+  if (kind === "bme280") return [{ hpa: 1013.25 - 0.12 * seen }, {}];
+  if (kind === "bh1750") return [{ light: Math.max(0.1, seen) }, {}];
   if (kind === "ldr") return [{ light: Math.max(0.1, seen) }, {}];
   if (kind === "hall") return [{ field: seen ? 25 : 0 }, {}];
   if (kind === "tilt") return [{}, { tilted: seen ? "yes" : "no" }];
   if (kind === "button" || kind === "switch") return [{}, { closed: seen ? "yes" : "no" }];
-  const full = eye.sees === "ahead" ? eye.far : eye.sees === "light" ? 1000 : eye.sees === "floor" ? 1 : 1;
+  const full = eye.sees === "ahead" || eye.sees === "down" ? eye.far : eye.sees === "light" ? 1000 : eye.sees === "floor" ? 1 : 1;
   return [{ level: Math.min(100, Math.max(0, (100 * seen) / full)) }, {}];
 }
 

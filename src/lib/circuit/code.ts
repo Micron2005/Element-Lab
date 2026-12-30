@@ -1,5 +1,6 @@
 import { chipOf, langOf, pinId } from "../code/boards";
 import { pinsOf, programOf } from "../code/brains";
+import { hasRadio } from "../air/room";
 import { isPython } from "../code/program";
 import { ranAll } from "../code/uno";
 import { everyLine } from "../python/check";
@@ -111,7 +112,10 @@ export function codeTrouble(graph: Graph, all: Board[], idle: boolean): Finding[
     const absent = uses.find((use) => use.absent)?.absent;
     if (absent) add(absent.needs ? "absentNeeds" : "absent", "unknown", { what: absent.what, line: line(absent.line) });
     const fault = (uses.find((use) => use.fault?.stopped) ?? uses.find((use) => use.fault))?.fault;
-    if (fault) add(!fault.stopped ? "faultBetween" : FAULTS.has(fault.kind) ? `fault.${fault.kind}` : "fault", "fail", { line: line(fault.line), words: fault.words });
+    // A plain Pico has no radio, and so nothing to import for it.
+    const radio = fault && part.kind === "pico" && !hasRadio(part) && /no module named '(?:u?(?:network|socket|bluetooth|requests|ssl)|aioble|ntptime|umqtt[\w.]*)'/.test(fault.words);
+    if (radio) add("noRadio", "fail", {}, { text: msg("circuit.air.noRadio", { board: { part: part.id }, line: line(fault.line) }) });
+    else if (fault) add(!fault.stopped ? "faultBetween" : FAULTS.has(fault.kind) ? `fault.${fault.kind}` : "fault", "fail", { line: line(fault.line), words: fault.words });
     const shared = uses.find((use) => use.shares)?.shares;
     if (shared) add("shares", "warn", { pin: ref(part, shared.a), to: ref(part, shared.b), now: amount(shared.hz, "Hz"), line: line(shared.line) }, { pin: pinName(shared.b) });
     const twins = uses.find((use) => use.twins)?.twins;
@@ -130,7 +134,7 @@ export function codeTrouble(graph: Graph, all: Board[], idle: boolean): Finding[
       const at = { pin: ref(part, n) };
       const more = { pin: pinName(n) };
       // HIGH on a pin that is read turns on its pull-up. That is how it was done before INPUT_PULLUP.
-      if (pin.wroteHigh && !pin.output && !pin.readLine && !pin.analogLine && !loose(graph, part, n)) add("noPinMode", hard, { ...at, line: line(pin.wroteHigh) }, more);
+      if (pin.wroteHigh && !pin.output && !pin.readLine && !pin.analogLine && !loose(graph, part, n) && !around(n).some((node) => node.pin.role === "out" || /^(SDA|SCL)$/.test(node.pin.mark ?? ""))) add("noPinMode", hard, { ...at, line: line(pin.wroteHigh) }, more);
       if (pin.pwmLine && !chip.dims.has(n) && pin.pwmMost > 0 && pin.pwmLeast < 255) add("cannotDim", "warn", { ...at, line: line(pin.pwmLine) }, more);
       // Pins 9 and 10 have a timer that counts further, so there it is simply on.
       if (!python(part) && pin.pwmLine && (pin.pwmMost > 255 || pin.pwmLeast < 0) && chip.dims.has(n)) add(n === 9 || n === 10 ? "dimWide" : "dimRange", "warn", { ...at, line: line(pin.pwmLine), now: pin.pwmMost > 255 ? pin.pwmMost : pin.pwmLeast }, more);

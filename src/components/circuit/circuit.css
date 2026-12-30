@@ -155,3 +155,18 @@ html[data-motion="reduce"] :is(.circuit-flow, .circuit-spin) { animation: none; 
 .code-messages pre span { color: #9db3af; }
 @media (pointer: coarse) { .code-editor { font-size: 16px; } }
 .code-licences { display: inline-flex; min-height: 44px; align-items: center; }
+
+/* Wi-Fi and Bluetooth: the phone, and what goes on in the network. */
+.air-panel { display: grid; min-width: 0; gap: 14px; margin-top: 16px; }
+.air-panel h2, .air-panel h3, .air-panel p { margin: 0; }
+.air-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); align-items: start; gap: 18px; }
+.air-phone, .air-net { display: grid; min-width: 0; gap: 12px; }
+.air-phone { padding: 14px; border: 1px solid #35524d; border-radius: 22px; background: #0c1315; }
+.air-frame { display: block; width: 100%; height: clamp(320px, 56vh, 520px); border: 1px solid #35524d; border-radius: 12px; background: #fff; color-scheme: light; }
+.air-log, .air-items { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; font-size: .93rem; }
+.air-log:empty { display: none; }
+.air-log li, .air-items li { min-width: 0; overflow-wrap: anywhere; }
+.air-items li { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid #263b41; border-radius: 12px; }
+.air-bytes { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: .86rem; white-space: pre-wrap; }
+.air-unknown { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: #ffcf9a; }
+.air-text textarea { min-height: 96px; padding: 10px 12px; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 16px; resize: vertical; }

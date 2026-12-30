@@ -4,6 +4,7 @@ import { isQuick, newDesign, newTests, tidy } from "./doc";
 import { evaluate, NAME_PATTERN, namesIn, resolveNames, type Evaluated } from "./expr";
 import { kindDef, SITS_ON } from "./parts";
 import { MM_PER } from "./resolve";
+import { cleanTried } from "./tried";
 import { AXES, type Design, type Join, type JoinKind, type Making, type NamedSize, type Part, type SavedMix, type Step, type StepKind, type Unit } from "./types";
 
 export const LIMITS = { parts: 40, steps: 100, names: 60, mixes: 20, text: 120, name: 60 };
@@ -78,6 +79,7 @@ export function cleanDesign(raw: unknown): Design | null {
     const lost = [...new Set([...(Array.isArray(item.dropped) ? item.dropped.filter(isId) : []), ...dropped.map((id) => text(id, 64))])].slice(0, 20);
     mixes.push({ id: item.id, name: text(item.name, LIMITS.name) || "?", use: pick(item.use, ["fluid", "material"], "fluid"), experiment, custom, ...(lost.length ? { dropped: lost } : {}) });
   }
+  const tried = cleanTried(raw.tried);
   const tests = isRaw(raw.tests) ? raw.tests : {};
   const [p, s, l] = [tests.pressure, tests.spray, tests.load].map((item) => (isRaw(item) ? item : {}));
   const d = newTests();
@@ -85,6 +87,7 @@ export function cleanDesign(raw: unknown): Design | null {
   return {
     ...base, id: isId(raw.id) ? raw.id : base.id, names, joins, mixes,
     parts: parts.map((item) => ({ ...item, seat: item.seat && known.has(item.seat.on) ? item.seat : null })),
+    ...(tried ? { tried } : {}),
     tests: {
       pressure: { part: part(p.part), bar: number(p.bar, 0.01, 10_000, d.pressure.bar), margin: number(p.margin, 1, 20, d.pressure.margin), staysOn: p.staysOn !== false },
       spray: { mode: pick(s.mode, ["now", "best", "wanted"], d.spray.mode), fluid: text(s.fluid, 80, d.spray.fluid), whole: s.whole === true, distanceM: number(s.distanceM, 0.05, 200, d.spray.distanceM), strandMm: number(s.strandMm, 0.05, 50, d.spray.strandMm) },

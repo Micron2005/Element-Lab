@@ -1,7 +1,8 @@
+import type { Files } from "./files";
 import * as O from "./compile";
 import type { CallShape, Code, MakeFunction } from "./compile";
 import { arrange } from "./format";
-import { Arr, Bound, Builtin, Bytes, ClassM, Cls, Dict, Field, Flt, type Fn, Frame, Func, Gen, idOf, Iter, LATER, List, MISSING, Mod, Obj, Prop, PyError, PySet, Range, Slice, Static, STOP, Super, Thing, Tuple, type Value, type Wait } from "./values";
+import { Arr, Bound, Builtin, Bytes, ClassM, Cls, Dict, Field, Flt, type Fn, Frame, Func, Gen, idOf, Iter, LATER, List, MISSING, Mod, Obj, Prop, PyError, PySet, Range, Slice, Static, STOP, Super, Thing, Tuple, type Value, View, type Wait } from "./values";
 
 /** Runs a compiled program one small step at a time, and keeps count of the time that takes on the board. */
 
@@ -27,6 +28,9 @@ export interface Board {
   say: (text: string) => void;
   /** Modules besides those of the language itself. */
   module: (vm: Vm, name: string) => Mod | null;
+  /** A module was used that has to be copied onto a real board first. */
+  copied?: (name: string) => void;
+  files?: () => Files;
 }
 /** The program was sent back to its start, or stopped for good. */
 export class Halt extends Error { constructor(readonly why: "reset" | "exit" | "endless") { super(why); } }
@@ -174,6 +178,7 @@ export class Vm {
       }
     }
     if (op === "%" && typeof x === "string") return arrange(this, x, b);
+    if (op === "%" && x instanceof Bytes) return new Bytes(Array.from(arrange(this, String.fromCharCode(...x.d), b), (c) => c.charCodeAt(0) & 255), x.mut);
     if (x instanceof PySet && y instanceof PySet) {
       if (op === "&") return x === y ? x.copy() : new PySet(this, y.list().filter((v) => x.has(v)));
       if (["|", "-", "^"].includes(op)) { const out = x.copy(); for (const v of y.list()) if (op === "|" || (op === "^" && !out.has(v))) out.add(v); else out.delete(v); return out; }
@@ -448,6 +453,7 @@ export class Vm {
     if (v instanceof Arr) return key instanceof Slice ? new Arr(this.cut(v.a.length, key).map((k) => v.a[k]), v.kind, v.cls, v.one) : v.a[this.place(v.a.length, key, "array")];
     if (v instanceof List) return key instanceof Slice ? new List(this.cut(v.a.length, key).map((k) => v.a[k])) : v.a[this.place(v.a.length, key, "list")];
     if (v instanceof Tuple) return key instanceof Slice ? new Tuple(this.cut(v.a.length, key).map((k) => v.a[k])) : v.a[this.place(v.a.length, key, "tuple")];
+    if (v instanceof View && key instanceof Slice) { const places = this.cut(v.d.length, key); return new View(v.d, places[0] ?? 0, places.length, v.mut); }
     if (v instanceof Bytes) return key instanceof Slice ? new Bytes(this.cut(v.d.length, key).map((k) => v.d[k]), v.mut) : v.d[this.place(v.d.length, key, v.mut ? "bytearray" : "bytes")];
     if (v instanceof Range) {
       if (!(key instanceof Slice)) return v.from + v.by * this.place(v.size, key, "range");
@@ -469,6 +475,7 @@ export class Vm {
       const places = this.cut(all.length, key);
       if (value === null || (typeof value !== "object" && typeof value !== "string")) throw this.error("TypeError", `object '${this.name(value)}' isn't a tuple or list`);
       const fresh = this.list(value).map(one);
+      if (v instanceof View) { if (fresh.length !== places.length) throw this.error("ValueError", "lhs and rhs should be compatible"); fresh.forEach((item, k) => { all[places[k]] = item; }); return; }
       if (key.c === null || key.c === 1) all.splice(places[0] ?? this.cut(all.length + 1, new Slice(key.a, null, null))[0] ?? all.length, places.length, ...fresh);
       else throw this.error("NotImplementedError");
       return;
@@ -660,7 +667,8 @@ export class Vm {
     const wait = this.wait!;
     this.wait = null;
     if (wait.until === Infinity && !wait.ready?.()) throw this.error("NotImplementedError", "waiting for input here");
-    if (wait.until !== Infinity) this.time = Math.max(this.time, wait.until);
+    if (wait.step) while (this.time < wait.until && !wait.ready?.()) this.time = Math.min(wait.until, this.time + wait.step());
+    else if (wait.until !== Infinity) this.time = Math.max(this.time, wait.until);
     return wait.result?.() ?? null;
   }
   /** Runs a function of the program as soon as it can, in between two steps of what is running, and lets go of its answer. */
@@ -668,7 +676,15 @@ export class Vm {
     const depth = this.frames.length;
     const held = this.wait;
     this.wait = null;
-    const out = this.begin(f, args, new Map());
+    let out: Value;
+    // One that cannot even be called, as it takes another number of things, is told like any other mistake in it.
+    try { out = this.begin(f, args, new Map()); } catch (error) {
+      if (!(error instanceof PyError)) throw error;
+      this.board.say(this.report(error.value));
+      this.onCallback(error.value);
+      this.wait = held;
+      return;
+    }
     if (out === LATER && this.frames.length > depth) { const frame = this.frames[depth]; frame.how = "drop"; frame.held = held; } else this.wait = held;
   }
 
@@ -802,6 +818,8 @@ export class Vm {
     if (v !== undefined) return v;
     const b = this.builtins.get(name);
     if (b !== undefined) return b;
+    // The compiler of the board knows this one by itself: X = const(5) needs no import.
+    if (name === "const") return CONST;
     throw this.error("NameError", `name '${name}' isn't defined`);
   }
   /** Hands an answer to whoever called. True when the loop that was started for it is over. */
@@ -915,6 +933,14 @@ export class Vm {
       case O.FOR: {
         const it = s[s.length - 1];
         if (it instanceof Gen && it.state !== "done") { this.resume(it, null, "for"); return false; }
+        const own = it instanceof Thing ? it.cls.find("__next__") : undefined;
+        if (own instanceof Builtin) {
+          // One that waits, as for a message, hands over what came once it is there.
+          const out = own.fn(this, [it], new Map());
+          if (this.wait) { f.pc += 1; return false; }
+          s.push(out);
+          break;
+        }
         const v = it instanceof Gen ? STOP : this.next(it);
         if (v === STOP) { s.pop(); f.pc = arg as number; return false; }
         s.push(v);
@@ -1086,5 +1112,6 @@ export class Vm {
   format: (v: Value, spec: string) => string = () => "";
 }
 export const DUNDER: Record<string, string> = { "+": "__add__", "-": "__sub__", "*": "__mul__", "/": "__truediv__", "//": "__floordiv__", "%": "__mod__", "**": "__pow__", "@": "__matmul__", "&": "__and__", "|": "__or__", "^": "__xor__", "<<": "__lshift__", ">>": "__rshift__", "<": "__lt__", ">": "__gt__", "<=": "__le__", ">=": "__ge__", "==": "__eq__" };
-export const ERRNO: Record<number, string> = { 1: "EPERM", 2: "ENOENT", 5: "EIO", 9: "EBADF", 11: "EAGAIN", 12: "ENOMEM", 13: "EACCES", 17: "EEXIST", 19: "ENODEV", 21: "EISDIR", 22: "EINVAL", 110: "ETIMEDOUT", 116: "ETIMEDOUT" };
+const CONST = new Builtin("const", (_, [v]) => v, 0);
+export const ERRNO: Record<number, string> = { 1: "EPERM", 2: "ENOENT", 5: "EIO", 9: "EBADF", 11: "EAGAIN", 12: "ENOMEM", 13: "EACCES", 17: "EEXIST", 19: "ENODEV", 20: "ENOTDIR", 21: "EISDIR", 22: "EINVAL", 28: "ENOSPC", 98: "EADDRINUSE", 103: "ECONNABORTED", 104: "ECONNRESET", 105: "ENOBUFS", 106: "EISCONN", 107: "ENOTCONN", 110: "ETIMEDOUT", 111: "ECONNREFUSED", 112: "EADDRINUSE", 113: "EHOSTUNREACH", 114: "EALREADY", 115: "EINPROGRESS", 116: "ETIMEDOUT", 118: "EHOSTUNREACH", 119: "EINPROGRESS", 128: "ENOTCONN" };
 export type { Code, Fn };

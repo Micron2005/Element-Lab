@@ -6,7 +6,7 @@ export interface Msg {
   key: string;
   vars?: Record<string, string | number | Msg | Amount | Ref>;
 }
-export type Unit = "V" | "A" | "Ω" | "W" | "F" | "H" | "Hz" | "Ah" | "°C" | "s" | "h" | "rpm" | "°" | "%" | "lx" | "cm" | "mT" | "N·m" | "×" | "N" | "m" | "m/s" | "mm" | "g" | "g·cm²" | "N·m/A" | "N/A";
+export type Unit = "V" | "A" | "Ω" | "W" | "F" | "H" | "Hz" | "Ah" | "°C" | "s" | "h" | "rpm" | "°" | "%" | "lx" | "cm" | "mT" | "N·m" | "×" | "N" | "m" | "m/s" | "mm" | "g" | "g·cm²" | "N·m/A" | "N/A" | "hPa" | "°/s" | "kg" | "km/h" | "ppm" | "dB";
 export interface Amount {
   n: number;
   u: Unit;
@@ -30,6 +30,12 @@ export interface CircuitPart {
   turn: 0 | 90 | 180 | 270;
   /** What a board that runs code is told to do. */
   code?: string;
+  /** What a part is told in writing, such as the name of a network. */
+  texts?: Record<string, string>;
+  /** How a real one differs inside from what its sheet says. Only set while a test tries that, and never kept. */
+  differs?: Record<string, number>;
+  /** What a robot that carries it does to it, for a sensor of tilt and turning. Only set while the robot runs, and never kept. */
+  moves?: readonly number[];
 }
 
 /** Joins two pins, each written "part.pin". */
@@ -85,9 +91,11 @@ export interface Finding {
   where?: "code" | "wiring";
   /** A wire that would help at another pin of the same part. */
   move?: { from: string; to: string };
+  /** Pins that the code uses and nothing is joined to. A loose signal wire most likely belongs at one of them. */
+  goes?: string[];
 }
-export type TestId = "work" | "burn" | "battery";
-export const TEST_IDS: TestId[] = ["work", "burn", "battery"];
+export type TestId = "work" | "vary" | "burn" | "battery";
+export const TEST_IDS: TestId[] = ["work", "vary", "burn", "battery"];
 export interface TestReport {
   verdict: "pass" | "fail" | "unknown";
   blame?: Blame;

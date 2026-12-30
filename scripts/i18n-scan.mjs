@@ -59,6 +59,19 @@ Circuit test failed
 `.trim().split("\n");
 
 const STATIC_ALLOWLIST = new Set(`
+123A456B789C*0#D
+UART RX
+UART TX
+essid|ssid
+password|key
+SCIENCE LAB
+SD card (SPI)
+GPRMC,,A,,,,,,,A
+GPGGA,,,1,08,1.01,35.0,M,47.0,M,,
+GPRMC,,V,,,,,,,,,,N
+https://www.handsontec.com/dataspecs/module/Rotary%20Encoder.pdf
+https://content.u-blox.com/sites/default/files/products/documents/NEO-6_DataSheet_%28GPS.G6-HW-09005%29.pdf
+https://www.allegromicro.com/~/media/files/datasheets/acs712-datasheet.ashx
 -gerber.zip
 -parts.csv
 -placement.csv
@@ -330,6 +343,10 @@ function scanI18n({ root = DEFAULT_ROOT } = {}) {
     !relativePath.startsWith("src/lib/python/") &&
     // The Arduino code written for a motor. Its comments come in both languages from the same place.
     relativePath !== "src/lib/circuit/fromMotion.ts" &&
+    relativePath !== "src/lib/circuit/modules/demos.ts" &&
+    relativePath !== "src/lib/circuit/airDemos.ts" &&
+    // What boards, browsers and sites say to each other, word for word.
+    !relativePath.startsWith("src/lib/air/") &&
     // Names from shops and the language of machines.
     !/^src\/lib\/board\/(footprints|gerber|makers|read|zip)\.ts$/.test(relativePath),
   );

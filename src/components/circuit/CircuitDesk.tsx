@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
-import { partDef } from "@/lib/circuit/catalog";
+import { partDef, type OptionDef, type PartDef, type ValueDef } from "@/lib/circuit/catalog";
 import { cleanCircuit, connect, cut, dropOwn, fromFile, keepOwn, LIMITS, patch, removePart, toFile, withOwn } from "@/lib/circuit/clean";
 import type { Break } from "@/lib/circuit/engine";
 import { emptyCircuit, makePart, newId } from "@/lib/circuit/doc";
@@ -9,6 +9,8 @@ import { makeSay, partNames, showAmount } from "@/lib/circuit/format";
 import { brokeText } from "@/lib/circuit/limits";
 import { arrange, freeSpot, roomOf } from "@/lib/circuit/layout";
 import { makeCircuit, type Plan } from "@/lib/circuit/make";
+import { demo, DEMOS, type DemoBoard } from "@/lib/circuit/modules/demos";
+import { AIR_DEMOS, airDemo } from "@/lib/circuit/airDemos";
 import { starter, STARTERS } from "@/lib/circuit/starters";
 import { CIRCUIT_KEY, CIRCUIT_OPEN_KEY, circuits } from "@/lib/circuit/store";
 import type { Circuit, CircuitPart, Msg, OwnPart, TestId } from "@/lib/circuit/types";
@@ -27,9 +29,10 @@ import ShareButton from "../ShareButton";
 import ToRobot from "./ToRobot";
 import BoardDesk from "./board/BoardDesk";
 import CircuitTests from "./CircuitTests";
+import AirPanel from "./AirPanel";
 import CodePanel from "./CodePanel";
 import CircuitView, { type Chosen } from "./CircuitView";
-import { Slider } from "./fields";
+import { OptionField, Slider } from "./fields";
 import Library from "./Library";
 import MakeForm from "./MakeForm";
 import OwnForm from "./OwnForm";
@@ -101,7 +104,7 @@ export default function CircuitDesk() {
   const code = useCode(useCallback(() => live.current(), []));
   const loaded = useMemo(() => asLoaded(circuit, code.loaded), [circuit, code.loaded]);
   const running = useMemo(() => (pressed.size ? { ...loaded, parts: loaded.parts.map((part) => (pressed.has(part.id) ? { ...part, options: { ...part.options, closed: "yes" } } : part)) } : loaded), [loaded, pressed]);
-  const { readings, restart, step, type, clear } = useLive(running, going, slower, code.programs);
+  const { readings, restart, step, type, clear, air } = useLive(running, going, slower, code.programs);
   useEffect(() => { live.current = () => { restart(); setGoing(true); }; }, [restart]);
   const { empty } = code;
 
@@ -125,6 +128,7 @@ export default function CircuitDesk() {
     if (how === "saved") show(next);
     else setWaiting({ circuit: next, why: how });
   }, [circuit, saved, show]);
+  const openDemo = (kind: string, board: DemoBoard) => { const made = demo(kind, board, t(`circuit.part.${kind}`), locale); if (made) openCircuit(made); };
 
   const latest = useRef({ circuit, saved: saved.circuit, openCircuit });
   useEffect(() => { latest.current = { circuit, saved: saved.circuit, openCircuit }; }, [circuit, saved, openCircuit]);
@@ -256,6 +260,14 @@ export default function CircuitDesk() {
           <ul className="build-picker">
             {STARTERS.map((id) => <li key={id}><button type="button" onClick={() => openCircuit(starter(id, t(`circuit.starter.${id}`), locale))}><strong>{t(`circuit.starter.${id}`)}</strong><span>{t(`circuit.starter.${id}.copy`)}</span></button></li>)}
           </ul>
+          <h3>{t("circuit.start.air")}</h3>
+          <p className="build-hint">{t("circuit.start.air.copy")}</p>
+          <ul className="build-picker">
+            {AIR_DEMOS.map((id) => <li key={id}><button type="button" onClick={() => openCircuit(airDemo(id, t(`circuit.starter.${id}`), locale))}><strong>{t(`circuit.starter.${id}`)}</strong><span>{t(`circuit.starter.${id}.copy`)}</span></button></li>)}
+          </ul>
+          <h3>{t("circuit.start.modules")}</h3>
+          <p className="build-hint">{t("circuit.start.modules.copy")}</p>
+          <DemoPick onOpen={openDemo} />
         </section>
       )}
 
@@ -301,9 +313,10 @@ export default function CircuitDesk() {
                     <Tick label={t("circuit.view.volts")} checked={volts} onChange={setVolts} />
                   </div>
                 </div>
-                <PartPanel circuit={circuit} names={names} readings={readings} chosen={chosen} edit={edit} onChoose={setChosen} onJoin={join} onDelete={remove} onCopy={copy} onOwn={setOwning} />
+                <PartPanel circuit={circuit} names={names} readings={readings} chosen={chosen} edit={edit} onChoose={setChosen} onJoin={join} onDelete={remove} onCopy={copy} onOwn={setOwning} onDemo={openDemo} />
               </div>
               <CodePanel circuit={circuit} names={names} readings={readings} code={code} going={going} chosen={chosen && "part" in chosen ? chosen.part : null} edit={edit} onGoing={setGoing} onStep={step} onType={type} onClear={clear} />
+              <AirPanel circuit={circuit} names={names} readings={readings} edit={edit} onAir={air} onChoose={(id) => setChosen({ part: id })} />
               {circuit.parts.length > 0 && <CircuitTests circuit={loaded} programs={code.programs} test={test} onTest={setTest} say={say} edit={edit} onFault={setFault} onShow={(what) => { setChosen(what); document.querySelector(".circuit-view")?.scrollIntoView({ block: "center" }); }} onFix={(fix) => edit((now) => takeFix(now, fix.circuit))} />}
             </>
           )}
@@ -354,10 +367,12 @@ function Broken({ readings, circuit, say }: { readings: Readings; circuit: Circu
   return <div role="alert">{breaks.map((item) => <p key={item.part} className="circuit-state is-bad">{say(brokeText(item))}</p>)}</div>;
 }
 
+/** What can be turned or pressed while it runs. */
+const touchOf = (def: PartDef | undefined): (ValueDef | OptionDef)[] => (!def ? [] : def.look === "module" || def.group === "sense" ? [...def.values, ...def.options].filter((item) => item.live) : def.values.filter((item) => item.live && (item.key === "level" || item.key === "against")));
 /** Buttons, switches, knobs and what the sensors sense: everything a person would touch while it runs. */
 function TryIt({ circuit, names, pressed, onPress, onToggle, edit }: { circuit: Circuit; names: Map<string, string>; pressed: ReadonlySet<string>; onPress: (id: string, down: boolean) => void; onToggle: (id: string) => void; edit: Edit }) {
   const { t } = useT();
-  const touch = circuit.parts.filter((part) => ["button", "switch", "tilt", "knob"].includes(part.kind) || partDef(part.kind, circuit.own)?.values.some((item) => item.live && (["ldr", "ntc", "distance", "hall"].includes(part.kind) || item.key === "level" || item.key === "against")));
+  const touch = circuit.parts.filter((part) => ["button", "switch", "tilt", "knob"].includes(part.kind) || touchOf(partDef(part.kind, circuit.own)).length > 0);
   if (!touch.length) return null;
   const holdOn = (part: CircuitPart) => ({
     onPointerDown: (event: PointerEvent<HTMLButtonElement>) => { if (event.button) return; event.currentTarget.setPointerCapture(event.pointerId); onPress(part.id, true); },
@@ -375,7 +390,12 @@ function TryIt({ circuit, names, pressed, onPress, onToggle, edit }: { circuit: 
           const name = names.get(part.id) ?? "";
           if (part.kind === "button") return <button key={part.id} type="button" aria-pressed={pressed.has(part.id)} className={`button circuit-hold ${pressed.has(part.id) ? "button-primary" : "button-secondary"}`} {...holdOn(part)}>{t("circuit.controls.press", { part: name })}</button>;
           if (part.kind === "switch" || part.kind === "tilt") { const on = (part.options.closed ?? part.options.tilted) === "yes"; return <button key={part.id} type="button" className={`button ${on ? "button-primary" : "button-secondary"}`} aria-pressed={on} onClick={() => onToggle(part.id)}>{part.kind === "tilt" ? `${name}: ${t("circuit.option.tilted")}` : t(on ? "circuit.controls.on" : "circuit.controls.off", { part: name })}</button>; }
-          return partDef(part.kind, circuit.own)!.values.filter((item) => item.live).map((item) => <Slider key={`${part.id}${item.key}`} def={item} label={item.key === "against" ? `${name}: ${t("circuit.value.against")}` : name} value={part.values[item.key]} onChange={(value) => edit((now) => patch(now, part.id, (one) => ({ ...one, values: { ...one.values, [item.key]: value } })), `${part.id}:${item.key}`)} />);
+          const def = partDef(part.kind, circuit.own)!;
+          const list = touchOf(def);
+          const set = (key: string, value: string) => edit((now) => patch(now, part.id, (one) => ({ ...one, options: { ...one.options, [key]: value } })), `${part.id}:${key}`);
+          if (part.kind === "knob" || !list.length) return def.values.filter((item) => item.live).map((item) => <Slider key={`${part.id}${item.key}`} def={item} label={name} value={part.values[item.key]} onChange={(value) => edit((now) => patch(now, part.id, (one) => ({ ...one, values: { ...one.values, [item.key]: value } })), `${part.id}:${item.key}`)} />);
+          return list.map((item) => "values" in item ? <OptionField key={`${part.id}${item.key}`} def={item} label={`${name}: ${t(`circuit.option.${item.key}`)}`} value={part.options[item.key]} onChange={(value) => set(item.key, value)} />
+            : <Slider key={`${part.id}${item.key}`} def={item} label={list.length > 1 || item.key === "against" ? `${name}: ${t(`circuit.value.${item.key}`)}` : name} value={part.values[item.key]} onChange={(value) => edit((now) => patch(now, part.id, (one) => ({ ...one, values: { ...one.values, [item.key]: value } })), `${part.id}:${item.key}`)} />);
         })}
       </div>
     </section>
@@ -438,5 +458,17 @@ function Files({ circuit, page, onOpen, onNew, onMake, saved, children }: { circ
         </ul>
       )}
     </section>
+  );
+}
+
+/** A module, and the board to try it with. */
+function DemoPick({ onOpen }: { onOpen: (kind: string, board: DemoBoard) => void }) {
+  const { t } = useT();
+  const [kind, setKind] = useState(DEMOS[0]);
+  return (
+    <div className="code-row">
+      <Choice label={t("circuit.start.module")} value={kind} onChange={setKind}>{DEMOS.map((item) => <option key={item} value={item}>{t(`circuit.part.${item}`)}</option>)}</Choice>
+      {(["uno", "pico"] as const).map((board) => <button key={board} type="button" className="button button-secondary" onClick={() => onOpen(kind, board)}>{t("circuit.demo.with", { board: t(`circuit.part.${board}`) })}</button>)}
+    </div>
   );
 }

@@ -1,4 +1,5 @@
 import { needOf } from "./job";
+import { ranged } from "./ranges";
 import type { CurvePoint, Design, Finding, Msg, Report, Test } from "./types";
 import type { Warmth } from "./heat";
 
@@ -26,6 +27,8 @@ export interface Turner {
   room: number;
   off: number;
   heatOff?: number;
+  /** Its wire was measured. */
+  ohmsSure?: boolean;
   most: (omega: number) => number;
   lasting: (omega: number) => number;
   /** Fastest with nothing to turn, turns a minute. */
@@ -77,7 +80,11 @@ export const cannot = (problem: string, off: number): Report => ({ verdict: "fai
 
 /** Numbers worth showing. Past 400 °C a coil is gone, and how hot the sum says it gets means nothing. */
 export const meant = ({ value }: Report["numbers"][number]) => { const { n, u } = value.vars!.n as { n: number; u: string }; return Number.isFinite(n) && !(u === "°C" && n > 400); };
-export function tryTurner(turner: Turner, { job }: Pick<Design, "job">, test: Test): Report {
+export function tryTurner(turner: Turner, design: Pick<Design, "job">, test: Test): Report {
+  const report = turnerReport(turner, design, test);
+  return { ...report, numbers: ranged(report.numbers, { off: turner.off, heat: turner.heatOff ?? HEAT_OFF, ohms: turner.ohmsSure }) };
+}
+function turnerReport(turner: Turner, { job }: Pick<Design, "job">, test: Test): Report {
   const { off, stands, room } = turner;
   const heatOff = turner.heatOff ?? HEAT_OFF;
   const knows = turner.knows?.heat !== false;
@@ -85,7 +92,7 @@ export function tryTurner(turner: Turner, { job }: Pick<Design, "job">, test: Te
   const curve = curveOf(turner);
   const need = needOf(job, turner.inertia);
   const omega = need.rpm * TURN;
-  const notes = [...turner.notes, ...(knows ? [m("note.heat")] : []), ...(["lift", "drive"].includes(job.kind) && test === "job" ? [m("note.speeding")] : []), ...(job.kind === "push" && test === "job" ? [m("note.screw")] : [])];
+  const notes = [...turner.notes, ...(knows && heatOff >= HEAT_OFF ? [m("note.heat")] : []), ...(["lift", "drive"].includes(job.kind) && test === "job" ? [m("note.speeding")] : []), ...(job.kind === "push" && test === "job" ? [m("note.screw")] : [])];
   const base = { curve, notes, off };
 
   if (test === "jam") {

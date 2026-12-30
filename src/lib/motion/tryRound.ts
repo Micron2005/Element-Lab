@@ -1,7 +1,8 @@
+import { forceSure, heatSure } from "./fitted";
 import { FOR_GOOD, hotter, OUTSIDE as OUT, warmBoth, type Warmth } from "./heat";
 import { GRADES } from "./motor";
 import { type RoundDesign, type RoundFacts, roundFacts, kvOf } from "./round";
-import { a, m, row, type Turner, TURN, tryTurner } from "./turner";
+import { a, HEAT_OFF, m, row, type Turner, TURN, tryTurner } from "./turner";
 import type { Design, Report, Test } from "./types";
 
 const STANDS = 140;
@@ -53,7 +54,7 @@ export function roundTurner(d: RoundDesign): Turner {
   if (!facts.problem) for (let k = 0; k < 34; k += 1) { const mid = (low + high) / 2; if (most(mid) > 0) low = mid; else high = mid; }
   const amount = (n: number) => m("amount", { n });
   return {
-    problem: facts.problem, volts: d.volts, limit: d.limit, stands: STANDS, room, off: roundOff(d), most, lasting, top: Math.max(1, low / TURN), run, warm: heat,
+    problem: facts.problem, volts: d.volts, limit: d.limit, stands: STANDS, room, off: forceSure(d, roundOff(d)), heatOff: heatSure(d, HEAT_OFF), ohmsSure: d.fit?.ohms !== undefined, most, lasting, top: Math.max(1, low / TURN), run, warm: heat,
     jam: () => {
       const amps = (ohms: number) => (d.limit > 0 ? Math.min(d.limit, has / ohms) : has / ohms);
       const first = amps(facts.r);
@@ -68,7 +69,7 @@ export function roundTurner(d: RoundDesign): Turner {
     flies: facts.flies, inertia: facts.inertia, magnets: { hot: grade.hot, at: (warmth) => (d.drive === "brushed" ? OUT + 0.4 * (warmth.body - OUT) : OUT + 0.7 * (warmth.body - OUT)) },
     size: [row(facts.m === 1 ? "ohmsAll" : "ohms", facts.r, "Ω"), { label: m("num.kv"), value: m("amount", { n: a(kvOf(facts), "rpm/V") }) }, row("gapTesla", facts.tesla, "T"), row("toothTesla", facts.toothTesla, "T"), { label: m("num.fill"), value: m("amount", { n: a(facts.fill * 100, "%") }) }, row("across", facts.across, "mm"), row("weight", (facts.copperKg + facts.magnetKg + facts.ironKg) * 1000, "g"), { label: m("num.turnsAll"), value: amount(d.turns * d.slots) }],
     extra: facts.toothTesla > 1.75 ? [{ id: "full", level: "warn", text: m("find.full", { n: a(facts.toothTesla, "T") }) }] : [],
-    notes: [m(d.drive === "brushed" ? "note.brushed" : "note.round", { off: a(roundOff(d) * 100, "%") }), m(d.drive === "brushed" ? "note.wears" : "note.driver")],
+    notes: [m(d.fit ? "note.matched" : d.drive === "brushed" ? "note.brushed" : "note.round", { off: a(roundOff(d) * 100, "%") }), m(d.drive === "brushed" ? "note.wears" : "note.driver")],
   };
 }
 export const factsFor = (d: RoundDesign): RoundFacts => roundFacts(d);

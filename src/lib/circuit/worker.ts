@@ -1,4 +1,5 @@
-import { brainsFor, programs, type Coded } from "../code/brains";
+import { actOnAir, airNow, type Fetched } from "../air/now";
+import { brainsFor, programs, roomOf, type Coded } from "../code/brains";
 import { Sim, Unsettled } from "./engine";
 import type { Ask, BoardNow, Programs, Ran } from "./live";
 import type { Circuit } from "./types";
@@ -13,6 +14,10 @@ let brains = new Map<string, Coded>();
 let going = false;
 let speed = 1;
 let last = 0;
+/** What screens showed when it was last sent. A picture is only sent again when it is another one. */
+let sent = new Map<string, unknown>();
+let air = "";
+let fetched: Fetched[] = [];
 
 function tick() {
   if (!sim || !going) return;
@@ -38,6 +43,11 @@ function tick() {
 }
 function readings(from: Sim, pace: number): Ran {
   const parts = from.glance();
+  for (const [id, part] of Object.entries(parts)) {
+    if (!part.show) { sent.delete(id); continue; }
+    if (sent.get(id) === part.show) parts[id] = { ...part, show: "same" };
+    else sent.set(id, part.show);
+  }
   const boards: Record<string, BoardNow> = {};
   for (const [id, brain] of brains) {
     const { use, lost, baud } = brain;
@@ -46,7 +56,14 @@ function readings(from: Sim, pace: number): Ran {
     // The board has a light of its own.
     if (parts[id]) parts[id] = { ...parts[id], read: { ...parts[id].read, glow: brain.glow() } };
   }
-  return { t: from.t, parts, breaks: [...from.breaks], pace, boards };
+  const room = roomOf(brains);
+  const seen = room ? airNow(room, from.t) : null;
+  const text = JSON.stringify(seen);
+  const got = fetched;
+  fetched = [];
+  const more = { ...(text === air ? {} : { air: seen }), ...(got.length ? { fetched: got } : {}) };
+  air = text;
+  return { ...more, t: from.t, parts, breaks: [...from.breaks], pace, boards };
 }
 
 function begin(circuit: Circuit, made: Programs) {
@@ -54,6 +71,8 @@ function begin(circuit: Circuit, made: Programs) {
   programs.clear();
   for (const [code, program] of made) programs.set(code, program);
   brains = brainsFor(circuit);
+  sent = new Map();
+  [air, fetched] = ["", []];
   sim = new Sim(circuit, undefined, brains);
   going = true;
   last = performance.now();
@@ -62,7 +81,8 @@ function begin(circuit: Circuit, made: Programs) {
 port.onmessage = ({ data }) => {
   try {
     if (data.do === "run") begin(data.circuit, data.programs);
-    else if (data.do === "set") sim?.update(data.circuit);
+    else if (data.do === "set") { sim?.update(data.circuit); roomOf(brains)?.update(data.circuit); }
+    else if (data.do === "air") { const room = roomOf(brains); if (room && sim) actOnAir(room, data.act, sim.t, (answer) => { fetched.push(answer); }); }
     else if (data.do === "pace") speed = data.speed;
     else if (data.do === "pause") going = false;
     else if (data.do === "type") brains.get(data.part)?.type(data.text);

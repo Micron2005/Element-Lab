@@ -77,5 +77,5 @@ describe("code in a file or a link", () => {
     expect(withCode("x".repeat(LIMITS.code + 5)).parts[0].code).toHaveLength(LIMITS.code);
     expect(withCode({ evil: 1 }).parts[0].code).toBeUndefined();
   });
-  it("names the libraries it has", () => expect(codeEn["code.mistake.library"]).toMatch(/Servo\.h.*Stepper\.h.*EEPROM\.h/));
+  it("names the libraries it has", () => expect(codeEn["code.mistake.library"]).toMatch(/Servo\.h.*Wire\.h.*SD\.h/));
 });

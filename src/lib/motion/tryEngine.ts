@@ -1,5 +1,7 @@
 import { type Engine, type EngineAt, runAt, sizeOf, sureness } from "./engine";
+import { forceSure } from "./fitted";
 import { needOf } from "./job";
+import { ranged } from "./ranges";
 import type { Design, EngineDesign, Finding, Msg, Report, Test } from "./types";
 
 const TURN = Math.PI / 30;
@@ -14,7 +16,7 @@ export const engineOf = (design: EngineDesign): Engine => ({
   bore: design.bore / 1000, stroke: design.stroke / 1000, cylinders: design.cylinders, squeeze: design.squeeze, strokes: design.strokes, fuel: design.fuel,
   valves: design.valves, breathing: design.breathing, bestAt: design.bestAt, variable: design.variable, boost: design.boost * 1e5,
   // A turbo is chosen to blow freely up to a bit above the speed the engine is made for.
-  holdsTo: design.boost > 0 ? design.bestAt * 1.3 : undefined,
+  holdsTo: design.boost > 0 ? design.bestAt * 1.3 : undefined, breathes: design.fit?.flux,
 });
 /** The highest pressure when it burns, from the average over the stroke. */
 export const peakOf = (engine: Engine, at: EngineAt) => at.gas * (engine.fuel === "diesel" ? 7 : engine.boost ? 5 : 5.8);
@@ -56,16 +58,22 @@ function harms(design: EngineDesign, rpm: number, watts: number): Finding[] {
 }
 
 export function tryEngine(design: Design, test: Test): Report {
+  const report = engineReport(design, test);
+  return { ...report, numbers: ranged(report.numbers, { off: report.off, heat: 0 }) };
+}
+function engineReport(design: Design, test: Test): Report {
   const { job } = design;
   const plan = design.engine;
   const engine = engineOf(plan);
-  const { off, proven } = sureness(engine);
+  const checked = sureness(engine);
+  // One that was measured needs no other to be compared with.
+  const [off, proven] = [forceSure(plan, checked.off), checked.proven || plan.fit?.flux !== undefined];
   const need = needOf(job);
   const slowest = plan.bestAt * 0.25;
   const fastest = Math.min(plan.bestAt * 1.8, (26 * 30) / engine.stroke);
   const curve = proven ? Array.from({ length: 41 }, (_, k) => slowest + ((fastest - slowest) * k) / 40).map((rpm) => { const at = runAt(engine, rpm); return { rpm, torque: Math.max(0, at.torque), watts: Math.max(0, at.watts) }; }) : [];
   const size = row("size", sizeOf(engine) * 1e6, "cc");
-  const notes = [m(proven ? "note.engine" : "note.unproven", { off: a(off * 100, "%") }), m("note.parts"), ...(job.kind === "spin" || test !== "job" ? [] : [m("note.speeding")])];
+  const notes = [m(plan.fit ? "note.matched" : proven ? "note.engine" : "note.unproven", { off: a(off * 100, "%") }), m("note.parts"), ...(job.kind === "spin" || test !== "job" ? [] : [m("note.speeding")])];
   const base = { curve, notes, off };
   const cannot: Finding[] = [];
   if (plan.rod > plan.bore * 0.6) cannot.push({ id: "made", used: 9, level: "fail", text: m("cannot.rod") });

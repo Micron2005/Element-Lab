@@ -33,7 +33,7 @@ export function shopping(laid: Laid, circuit: Circuit, names: Map<string, string
   return [...list.values()];
 }
 /** Spreadsheets run what starts like a sum, so such a cell gets a quote in front. */
-const cell = (text: string) => { const safe = /^[=+@\t\r-]/.test(text) && !/^-?\d+(\.\d+)?$/.test(text) ? `'${text}` : text; return /[",\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe; };
+const cell = (text: string) => { const safe = /^[=+@\t\r-]/.test(text) && !/^-?\d+(\.\d+)?(mm)?$/.test(text) ? `'${text}` : text; return /[",\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe; };
 export const table = (rows: string[][]): string => `\ufeff${rows.map((row) => row.map(cell).join(",")).join("\r\n")}\r\n`;
 /** Where a machine puts each part, in the columns that board makers ask for. y goes up there. */
 export function placement(laid: Laid): string {

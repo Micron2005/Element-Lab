@@ -3,6 +3,7 @@ import type { Family } from "./materials";
 import { cannotJudge, unknown } from "./pressure";
 import { applyPose, applyRotation, compose, invert, isSound, SAME_MM, type Resolved, type ResolvedPart, type ResolvedStep } from "./resolve";
 import { screwHeights } from "./shape";
+import { bendsOff, between, givesWay } from "./tried";
 import { axisOf, dot, holdAlong } from "./strength";
 import { msg, type Design, type Finding, type Msg, type TestReport, type Vec } from "./types";
 
@@ -122,6 +123,10 @@ function finish(design: Design, target: ResolvedPart, stock: Stock, named: Msg, 
   const safeKg = Math.min(...upTo.map((item) => item.kg));
   // What breaks it and what bends it too far are two limits. Each is told with its own weight.
   const holdsKg = Math.min(...upTo.filter((item) => item.id !== "droop").map((item) => item.kg));
+  // And without anything held back, where it really gives way. Going over sideways is worked out from how stiff it is.
+  const { margin } = design.tests.load;
+  const breaksKg = Math.min(...checksAt(1).flatMap((check, i) => (check.id === "droop" ? [] : [Math.max(0, (margin - own[i].used) / Math.max(1e-12, check.used - own[i].used))])));
+  const off = bendsOff(stock, staysOn);
   const droop = checks.find((check) => check.id === "droop");
   const findings: Finding[] = checks.map((check) => ({
     id: check.id, level: check.used > 1 + 1e-9 ? "fail" : "ok", used: check.used, part: target.id, place: check.place,
@@ -135,6 +140,7 @@ function finish(design: Design, target: ResolvedPart, stock: Stock, named: Msg, 
   if (staysOn && stock.longTermGuess) notes.push(msg("build.note.lastingGuess"));
   if (stock.grade.acrossGuess && worst.weak) notes.push(msg("build.note.layerGuess"));
   if (target.part.making === "moulded") notes.push(msg("build.note.moulded"));
+  if (stock.tried) notes.push(msg("build.tried.used"));
   if (stock.density === null) notes.push(msg("build.load.note.noWeight"));
   const verdict = !passes ? "fail" : stock.grade.stiffnessGPa === null ? "unknown" : "pass";
   return {
@@ -146,7 +152,8 @@ function finish(design: Design, target: ResolvedPart, stock: Stock, named: Msg, 
     notes: [msg("build.load.note.estimate"), ...notes],
     numbers: [
       { label: msg("build.number.safeLoad"), value: msg("build.unit.kg", { n: safeKg }) },
-      ...(droop ? [{ label: msg("build.number.droop"), value: msg("build.unit.length", { n: { mm: droop.value } }) }] : []),
+      { label: msg("build.number.breaks"), value: between(breaksKg, givesWay(stock, target.part, true, staysOn), "kg") },
+      ...(droop ? [{ label: msg("build.number.droop"), value: msg("build.unit.length", { n: { mm: droop.value } }) }, { label: msg("build.number.droopReal"), value: msg("build.between", { low: msg("build.unit.length", { n: { mm: droop.value * (1 - off) } }), high: msg("build.unit.length", { n: { mm: droop.value * (1 + off) } }) }) }] : []),
     ],
     worst, target, safeKg,
   };

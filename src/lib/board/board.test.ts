@@ -3,6 +3,7 @@ import { cleanCircuit } from "../circuit/clean";
 import { wire } from "../circuit/doc";
 import { fromMotion, wireUp } from "../circuit/fromMotion";
 import { partNames } from "../circuit/format";
+import { airDemo } from "../circuit/airDemos";
 import { STARTERS, starter } from "../circuit/starters";
 import type { Circuit } from "../circuit/types";
 import { plateFrom } from "../build/fromBoard";
@@ -43,6 +44,15 @@ describe("boards from circuits", () => {
     expect(checked.problems.filter((item) => item.level === "fail")).toEqual([]);
     const { proof } = finish(circuit, board);
     expect(proof).toMatchObject({ ok: true, shorts: [], opens: [] });
+  });
+  it("leaves the router and the phone off the board", () => {
+    const circuit = airDemo("webLamp", "x");
+    expect(circuit.parts.map((part) => part.kind)).toEqual(expect.arrayContaining(["router", "phone"]));
+    const { board, checked } = makeBoard(circuit, suggest(circuit, startBoard(), {}), {});
+    expect(lay(circuit, board).items.map((item) => item.part?.kind)).not.toContain("phone");
+    expect(checked.open).toEqual([]);
+    expect(checked.problems.filter((item) => item.level === "fail")).toEqual([]);
+    expect(finish(circuit, board).proof.ok).toBe(true);
   });
   it("sizes tracks for a motor that only runs with the power on and one button pressed", () => {
     expect(pinAmps(starter("driver", "x")).amps["m.1"]).toBeGreaterThan(0.2);
@@ -157,6 +167,9 @@ describe("numbers and files", () => {
     const list = shopping(laid, circuit, partNames(circuit, (key) => key), { cap: "Capacitor", resistor: "Resistor" }, "en");
     expect(list.reduce((sum, item) => sum + item.items.length, 0)).toBe(laid.items.length);
     expect(placement(laid).split("\r\n").length).toBe(laid.items.filter((item) => !item.foot.off).length + 2);
+    // A machine reads these places, so none of them may be written as text.
+    expect(placement(laid)).toMatch(/,-\d+\.\d{3}mm,/);
+    expect(placement(laid)).not.toContain("'");
     expect(table([["=1+1", "-2.5", "a,b"]])).toBe("\ufeff'=1+1,-2.5,\"a,b\"\r\n");
   });
   it("becomes a plate with holes for the Build page", () => {

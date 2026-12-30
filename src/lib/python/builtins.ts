@@ -1,6 +1,6 @@
 import { ELLIPSIS } from "./compile";
 import { formatOf, reprOf } from "./format";
-import { Arr, Bound, Builtin, Bytes, ClassM, Cls, Dict, Field, Flt, type Fn, Func, Gen, idOf, Iter, LATER, List, MISSING, Mod, Obj, Prop, PySet, Range, Static, STOP, Super, Thing, Tuple, type Value } from "./values";
+import { Arr, Bound, Builtin, Bytes, ClassM, Cls, Dict, Field, Flt, type Fn, Func, Gen, idOf, Iter, LATER, List, MISSING, Mod, Obj, Prop, PySet, Range, Static, STOP, Super, Thing, Tuple, type Value, View } from "./values";
 import { Halt, type Vm } from "./vm";
 
 /** What every program has at hand without asking for it: print, len, lists, texts and the rest. */
@@ -130,9 +130,11 @@ export function install(vm: Vm) {
   /** The only way of writing texts as bytes that the boards know. */
   const utf8 = (v: Value) => { if (v !== undefined && !/^(utf-?8|ascii)$/i.test(text(vm, v))) throw vm.error("LookupError", "unknown encoding"); };
   const negative = (): never => { throw vm.error("ValueError"); };
-  const bytes = kind("bytes", (_, args, kw) => { const [v] = args; return (v === undefined ? new Bytes([]) : typeof v === "string" && !kw.size && args.length < 2 ? encoding() : typeof v === "number" ? (args.length > 1 ? wrongCount() : v < 0 ? negative() : vm.room(v), new Bytes(new Array(v).fill(0))) : v instanceof Arr ? new Bytes(packed(v)) : new Bytes(v instanceof Bytes ? v.d.slice() : typeof v === "string" ? toBytes(vm, v) : vm.list(v).map((n) => byte(n)))); });
+  /** Such as a UUID, which is one of a kind and a row of bytes too. */
+  const insides = (v: Value) => (v instanceof Thing && v.data instanceof Bytes ? v.data : v);
+  const bytes = kind("bytes", (_, args, kw) => { const v = insides(args[0]); return (v === undefined ? new Bytes([]) : typeof v === "string" && !kw.size && args.length < 2 ? encoding() : typeof v === "number" ? (args.length > 1 ? wrongCount() : v < 0 ? negative() : vm.room(v), new Bytes(new Array(v).fill(0))) : v instanceof Arr ? new Bytes(packed(v)) : new Bytes(v instanceof Bytes ? v.d.slice() : typeof v === "string" ? toBytes(vm, v) : vm.list(v).map((n) => byte(n)))); });
   const byte = (v: Value) => { const n = vm.int(v); if (n < 0 || n > 255) throw vm.error("ValueError", "bytes value out of range"); return n; };
-  const bytearray = kind("bytearray", (_, args, kw) => { const [v] = args; const plain = v !== undefined && v !== null && typeof v === "object" && !(v instanceof Bytes) && !(v instanceof Arr); return new Bytes(plain ? vm.list(v).map((n) => vm.int(n) & 255) : (bytes.make!(vm, args, kw) as Bytes).d.slice(), true); });
+  const bytearray = kind("bytearray", (_, args, kw) => { const v = insides(args[0]); const plain = v !== undefined && v !== null && typeof v === "object" && !(v instanceof Bytes) && !(v instanceof Arr); return new Bytes(plain ? vm.list(v).map((n) => vm.int(n) & 255) : (bytes.make!(vm, args, kw) as Bytes).d.slice(), true); });
   /** Texts and bytes know the same tricks. Bytes are worked on as text, one letter for each. */
   const both = (name: string, least: number, most: number, f: S) => {
     method(str, name, least, most, (self: string, args, kw) => f(self, args, kw));
@@ -207,7 +209,7 @@ export function install(vm: Vm) {
   for (const cls of [bytes, bytearray]) { method(cls, "hex", 0, 1, (self: Bytes, [sep]) => self.d.map((n) => n.toString(16).padStart(2, "0")).join(none(sep) ? "" : text(vm, sep))); cls.d.set("fromhex", new Static(fn("fromhex", 1, 1, (_, [s]) => new Bytes((text(vm, s).replace(/\s/g, "").match(/../g) ?? []).map((v) => parseInt(v, 16)), cls === bytearray)))); }
   method(bytearray, "append", 1, 1, (self: Bytes, [v]) => { self.d.push(vm.int(v) & 255); return null; });
   method(bytearray, "extend", 1, 1, (self: Bytes, [v]) => { self.d.push(...(v instanceof Bytes || typeof v === "string" ? toBytes(vm, v) : vm.list(v).map((n) => vm.int(n) & 255))); return null; });
-  kind("memoryview", (_, [v]) => { if (v instanceof Bytes) return v; throw vm.error("TypeError", "object with buffer protocol required"); }, object, true, 1);
+  kind("memoryview", (_, [v]) => { v = vm.raw(v); if (v instanceof Bytes) return new View(v.d, 0, v.d.length, v.mut); throw vm.error("TypeError", "object with buffer protocol required"); }, object, true, 1);
 
   // ---- Lists ----
   const list = kind("list", (_, [v]) => new List(v === undefined ? [] : vm.list(v)), object, true, 1);
@@ -400,7 +402,7 @@ export function install(vm: Vm) {
   add("dir", 0, 1, (_, [v]) => new List(v === undefined ? [...vm.globals.keys()] : v instanceof Mod ? [...v.d.keys()] : [...new Set([...(v instanceof Obj ? v.d.keys() : []), ...(v instanceof Cls ? v : vm.type(v)).mro.flatMap((cls) => [...cls.d.keys()])])].sort()));
   add("__import__", 1, 5, (_, [name]) => vm.import(text(vm, name)));
   add("exit", 0, 1, () => { throw new Halt("exit"); });
-  for (const name of ["exec", "eval", "compile", "open", "complex", "execfile", "help"]) add(name, 0, 9, () => { throw missing(vm, name); });
+  for (const name of ["exec", "eval", "compile", "complex", "execfile", "help"]) add(name, 0, 9, () => { throw missing(vm, name); });
 }
 const even = (v: number) => { const r = Math.round(v); return Math.abs(v % 1) === 0.5 && r % 2 !== 0 ? r - 1 : r; };
 export const missing = (vm: Vm, what: string) => vm.lacks(what);

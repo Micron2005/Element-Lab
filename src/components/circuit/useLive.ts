@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import type { AirAct, AirNow, Fetched } from "@/lib/air/now";
 import type { Break, PartState } from "@/lib/circuit/engine";
 import { startLive, type BoardNow, type Live, type Programs, type Ran } from "@/lib/circuit/live";
 import type { Circuit } from "@/lib/circuit/types";
@@ -15,8 +16,10 @@ export interface Now {
   /** Boards that run code, and everything each has sent so far. */
   boards: Record<string, BoardNow>;
   sent: Record<string, string>;
+  /** What goes on without wires. Null when no board that runs has a radio. */
+  air: AirNow | null;
 }
-const NOTHING: Now = { t: 0, parts: {}, breaks: [], kept: 1, stuck: false, fault: "", boards: {}, sent: {} };
+const NOTHING: Now = { t: 0, parts: {}, breaks: [], kept: 1, stuck: false, fault: "", boards: {}, sent: {}, air: null };
 /** The message window keeps the newest letters. */
 const KEEP = 20000;
 
@@ -24,6 +27,8 @@ const KEEP = 20000;
 export interface Readings {
   get: () => Now;
   subscribe: (heard: () => void) => () => void;
+  /** Answers for the scripts of a page that a phone shows. */
+  fetched: (heard: (answer: Fetched) => void) => () => void;
 }
 class Store implements Readings {
   private now = NOTHING;
@@ -33,6 +38,9 @@ class Store implements Readings {
     this.heard.add(heard);
     return () => { this.heard.delete(heard); };
   };
+  private readonly asks = new Set<(answer: Fetched) => void>();
+  fetched = (heard: (answer: Fetched) => void) => { this.asks.add(heard); return () => { this.asks.delete(heard); }; };
+  answer(answer: Fetched) { for (const heard of this.asks) heard(answer); }
   set(next: Now) {
     this.now = next;
     for (const heard of this.heard) heard();
@@ -58,7 +66,9 @@ export function useLive(circuit: Circuit, going: boolean, slower: number, progra
       const kept = Math.min(1, ran.pace * wanted.current.slower);
       const talked = Object.entries(ran.boards).filter(([, board]) => board.said);
       const sent = talked.length ? { ...now.sent, ...Object.fromEntries(talked.map(([id, board]) => [id, `${now.sent[id] ?? ""}${board.said}`.slice(-KEEP)])) } : now.sent;
-      store.set({ t: ran.t, parts: ran.parts, breaks: ran.breaks, kept: now.kept * 0.95 + kept * 0.05, stuck: false, fault: "", boards: ran.boards, sent });
+      const parts = Object.fromEntries(Object.entries(ran.parts).map(([id, part]) => [id, part.show === "same" ? { ...part, show: now.parts[id]?.show } : part]));
+      store.set({ t: ran.t, parts, breaks: ran.breaks, kept: now.kept * 0.95 + kept * 0.05, stuck: false, fault: "", boards: ran.boards, sent, air: ran.air === undefined ? now.air : ran.air });
+      for (const answer of ran.fetched ?? []) store.answer(answer);
     };
     try {
       live.current = startLive(heard);
@@ -91,6 +101,7 @@ export function useLive(circuit: Circuit, going: boolean, slower: number, progra
     readings: store as Readings, restart: useCallback(() => setAgain((n) => n + 1), []),
     step: useCallback((part: string) => live.current?.ask({ do: "step", part }), []),
     type: useCallback((part: string, text: string) => live.current?.ask({ do: "type", part, text }), []),
+    air: useCallback((act: AirAct) => live.current?.ask({ do: "air", act }), []),
     clear: useCallback((part: string) => { const now = store.get(); store.set({ ...now, sent: { ...now.sent, [part]: "" } }); }, [store]),
   };
 }

@@ -20,15 +20,26 @@ export interface Shape {
 const row = (ids: string[], y: number, side: Side, gap = 2): Record<string, Spot> => Object.fromEntries(ids.map((id, k) => [id, { x: (k - (ids.length - 1) / 2) * gap, y, side }]));
 const column = (ids: string[], x: number, side: Side, top: number): Record<string, Spot> => Object.fromEntries(ids.map((id, k) => [id, { x, y: top + 2 * k, side }]));
 
+/** Bodies of modules that need more room than their pins do, in steps. */
+const SIZES: Record<string, (part: CircuitPart) => [number, number]> = {
+  oled: () => [12, 8], keypad: () => [16, 14], tft: () => [18, 20], rfid: () => [16, 8], sonar: () => [10, 4],
+  lcd: ({ options }) => (options.size === "20 × 4" ? [22, 10] : [20, 6]), lcdWires: ({ options }) => (options.size === "20 × 4" ? [32, 10] : [32, 6]),
+  matrix: ({ options }) => (options.blocks === "4" ? [30, 8] : [10, 10]),
+  strip: ({ options, values }) => { const n = Math.round(values.count); const side = Math.ceil(Math.sqrt(n)); return options.shape === "ring" ? [n > 24 ? 18 : 12, n > 24 ? 18 : 12] : options.shape === "square" ? [Math.max(6, 2 * Math.ceil(side * 0.8)), Math.max(6, 2 * Math.ceil(side * 0.8))] : [Math.max(6, 2 * Math.min(18, Math.ceil(Math.min(30, n) * 0.6))), Math.max(4, 2 * Math.ceil((1.4 * Math.ceil(n / 30)) / 2))]; },
+};
 /** Body and pins of a part before it is turned. */
 export function shapeOf(def: PartDef, part: CircuitPart): Shape {
   const ids = def.pins(part).map((pin) => pin.id);
+  if (def.kind === "router") return { w: 8, h: 6, pins: {} };
+  if (def.kind === "phone") return { w: 6, h: 9, pins: {} };
   if (def.group === "power") return { w: 8, h: 4, pins: column(ids, 5, "right", -1) };
+  if (SIZES[def.kind]) { const [w, h] = SIZES[def.kind](part); return { w, h, pins: row(ids, h / 2 + 1, "bottom") }; }
+  if (def.kind === "relayBoard") return { w: 8, h: 6, pins: { ...column(["vcc", "gnd", "in"], -5, "left", -2), ...column(["no", "com", "nc"], 5, "right", -2) } };
   if (def.kind === "relay") return { w: 8, h: 6, pins: { ...column(["c1", "c2"], -5, "left", -1), ...column(["no", "com", "nc"], 5, "right", -2) } };
   if (def.look === "servo") return { w: 8, h: 6, pins: column(ids, -5, "left", -2) };
   if (["npn", "pnp"].includes(def.kind)) return { w: 4, h: 4, pins: { c: { x: 1, y: -3, side: "top" }, b: { x: -3, y: 0, side: "left" }, e: { x: 1, y: 3, side: "bottom" } } };
   if (["nmos", "pmos"].includes(def.kind)) return { w: 4, h: 4, pins: { d: { x: 1, y: -3, side: "top" }, g: { x: -3, y: 0, side: "left" }, s: { x: 1, y: 3, side: "bottom" } } };
-  if (def.look === "chip" || def.look === "board") {
+  if (def.look === "chip" || def.kind === "shifter" || def.kind === "servos16" || def.look === "board") {
     const left = BOARDS[def.kind]?.left ?? Math.ceil(ids.length / 2);
     const high = Math.max(left, ids.length - left);
     const w = def.look === "board" ? 14 : 8;

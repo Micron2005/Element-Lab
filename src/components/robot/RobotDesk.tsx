@@ -11,6 +11,7 @@ import { takeOver } from "@/lib/handover";
 import { cleanRobot, emptyRobot, newId, withCircuit } from "@/lib/robot/doc";
 import { isServo, motorsOf } from "@/lib/robot/parts";
 import { exampleOf } from "@/lib/robot/examples";
+import type { Often } from "@/lib/robot/differs";
 import { startRunner, type Runner, type Tried } from "@/lib/robot/live";
 import { missing } from "@/lib/robot/report";
 import { fromFile, ROBOT_KEY, ROBOT_OPEN_KEY, robots, toFile } from "@/lib/robot/store";
@@ -77,6 +78,7 @@ export default function RobotDesk() {
   const [film, setFilm] = useState<{ n: number; key: string; frames: Frame[] }>({ n: 0, key: "", frames: [] });
   const [ran, setRan] = useState<Ran | null>(null);
   const [tried, setTried] = useState<{ list: Tried[]; left: number; stopped?: boolean } | null>(null);
+  const [often, setOften] = useState<(Often & { stopped?: boolean }) | null>(null);
   const [shown, setShown] = useState<Frame | null>(null);
   const code = useCode(useCallback(() => undefined, []));
   const runner = useRef<Runner | null>(null);
@@ -87,12 +89,13 @@ export default function RobotDesk() {
       frames: (frames) => setFilm((now) => ({ ...now, frames: [...now.frames, ...frames] })),
       ran: (_, result) => { setRan(result); setFilm((now) => ({ ...now, frames: result.frames })); setState(""); },
       tried: (_, list, left) => setTried({ list, left }),
+      often: setOften,
       fault: (why) => { setState(""); setProblem(why); },
     });
     runner.current = made;
-    return () => { made.stop(); runner.current = null; setState(""); setTried((now) => now && now.left > 0 ? { ...now, left: 0, stopped: true } : now); };
+    return () => { made.stop(); runner.current = null; setState(""); setTried((now) => now && now.left > 0 ? { ...now, left: 0, stopped: true } : now); setOften((now) => now && now.left > 0 ? { ...now, stopped: true } : now); };
   }, []);
-  const clear = useCallback(() => { halt(); setProblem(""); setRan(null); setTried(null); setShown(null); setFilm((now) => ({ n: now.n + 1, key: "", frames: [] })); }, [halt]);
+  const clear = useCallback(() => { halt(); setProblem(""); setRan(null); setTried(null); setOften(null); setShown(null); setFilm((now) => ({ n: now.n + 1, key: "", frames: [] })); }, [halt]);
 
   const show = useCallback((next: Robot | null) => {
     setWaiting(null);
@@ -130,7 +133,7 @@ export default function RobotDesk() {
     const lacks = missing(from);
     if (lacks) {
       setProblem(t(`robot.missing.${lacks}`));
-      setGroup({ circuit: "circuit", motor: from.circuit ? (from.kind === "arm" ? "joints" : "wheels") : "circuit", spots: "job", line: "room", place: "room", code: "circuit" }[lacks] ?? "");
+      setGroup({ circuit: "circuit", motor: from.circuit ? ({ arm: "joints", legs: "legs", drone: "props", wheels: "wheels", balance: "wheels" }[from.kind]) : "circuit", spots: "job", twoSpots: "job", held: "job", hand: "hand", line: "room", place: "room", code: "circuit" }[lacks] ?? "");
       return;
     }
     for (const part of coded(from)) if (code.loaded.get(part.id) !== part.code) code.upload(part);
@@ -246,7 +249,7 @@ export default function RobotDesk() {
           <RobotView key={`${robot.id}:${film.n}`} robot={robot} frames={stale && !state ? [] : film.frames} reached={ran?.reached ?? []} busy={state === "run"} until={robot.job.seconds} onFrame={setShown} edit={edit} onOpen={openGroup} names={names} />
           <div className="machine-layout">
             <Panels robot={robot} edit={edit} names={names} open={group} onOpen={setGroup} answers={code.answers} line={shown?.line ?? 0} />
-            <RobotTests ran={ran} stale={stale} busy={busy} tried={tried} say={say} onTake={(next) => { edit((now) => ({ ...next, id: now.id, name: now.name })); start({ ...next, id: robot.id, name: robot.name }); }} onOpen={goTo} />
+            <RobotTests ran={ran} stale={stale} busy={busy} tried={tried} often={often} blind={robot.kind === "drone" ? "drone" : robot.kind === "wheels" && robot.job.kind === "spots" && !robot.eyes.some((eye) => eye.sees !== "nothing") ? "wheels" : ""} say={say} onOften={() => { setTried((now) => now && now.left > 0 ? { ...now, left: 0, stopped: true } : now); runner.current?.often(cleanRobot(robot) ?? robot, code.programs); }} onTake={(next) => { edit((now) => ({ ...next, id: now.id, name: now.name })); start({ ...next, id: robot.id, name: robot.name }); }} onOpen={goTo} />
           </div>
         </>
       )}

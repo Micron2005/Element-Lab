@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { partDef } from "./catalog";
+import { checkWiring } from "./check";
 import { wire } from "./doc";
 import { Sim } from "./engine";
 import { runTest } from "./tests";
@@ -32,4 +33,9 @@ describe("ground pins", { timeout: 30_000 }, () => {
     const first = at("gnd");
     for (const other of minuses("pico").slice(1)) expect([at(other).verdict, at(other).findings.map((item) => item.id)], other).toEqual([first.verdict, first.findings.map((item) => item.id)]);
   });
+});
+
+it("two level shifters joined to each other in a ring do not stop the test", () => {
+  const ring = wire("x", { s1: ["levelsFast"], s2: ["levelsFast"], q: ["nmos"] }, ["s1.a1 s2.a1", "s1.b1 s2.b1 q.g"]);
+  expect(checkWiring(ring).length).toBeGreaterThan(0);
 });

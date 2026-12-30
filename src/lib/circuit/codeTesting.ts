@@ -1,6 +1,7 @@
 import { expect } from "vitest";
 import { programs } from "../code/brains";
 import { build } from "../code/testing";
+import { airEn, airEs } from "../i18n/messages/air";
 import { circuitEn, circuitEs } from "../i18n/messages/circuit";
 import { check } from "../python/check";
 import { wire } from "./doc";
@@ -29,7 +30,7 @@ export const blink = sketch(OUT, `${ON}\ndelay(300);\ndigitalWrite(5, LOW);\ndel
 
 /** Every message has words in both languages, and no gap is left open. */
 export function read(circuit: Circuit, report: TestReport, more: Msg[] = []) {
-  for (const book of [circuitEn, circuitEs] as Record<string, string>[]) {
+  for (const book of [{ ...circuitEn, ...airEn }, { ...circuitEs, ...airEs }] as Record<string, string>[]) {
     const say = makeSay((key, vars = {}) => { if (!book[key]) throw new Error(`no words for ${key}`); return book[key].replace(/\{(\w+)\}/g, (gap, name) => String(vars[name] ?? gap)); }, "en-US", circuit);
     for (const message of [report.headline, ...report.findings.map((item) => item.text), ...report.notes, ...more]) expect(say(message)).not.toMatch(/[{}](?! )|undefined/);
   }

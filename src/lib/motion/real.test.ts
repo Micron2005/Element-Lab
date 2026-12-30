@@ -97,3 +97,21 @@ describe("flat machines that were measured", () => {
     expect(Math.abs((ke * speed(206)) / Math.SQRT2 / 61.8 - 1)).toBeLessThan(0.15);
   });
 });
+
+describe("engines matched to one published point", () => {
+  // Set by the first point alone, the others have to come out better than without it.
+  it("come closer at the other points", () => {
+    const misses = { before: [] as number[], after: [] as number[] };
+    for (const [, engine, points] of realEngines) {
+      const [[rpm, torque], ...others] = points;
+      if (!others.length) continue;
+      let breathes = 1;
+      for (let k = 0; k < 60; k += 1) breathes *= (torque / runAt({ ...engine, breathes }, rpm).torque) ** 0.7;
+      for (const [at, is] of others) { misses.before.push(Math.abs(runAt(engine, at).torque / is - 1)); misses.after.push(Math.abs(runAt({ ...engine, breathes }, at).torque / is - 1)); }
+    }
+    const mean = (list: number[]) => list.reduce((sum, n) => sum + n, 0) / list.length;
+    expect(mean(misses.after)).toBeLessThan(mean(misses.before));
+    expect(mean(misses.after)).toBeLessThan(0.075);
+    expect(Math.max(...misses.after)).toBeLessThan(0.2);
+  });
+});
