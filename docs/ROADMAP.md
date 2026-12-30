@@ -23,6 +23,7 @@ each of the others gets its own design first.
 2. **Built:** "See inside" teaching panel, and all 118 elements. Grade levels were removed: the app is no longer aimed at schools. The AI assistant is switched off for now (`src/lib/features.ts`).
 3. *Stage 1 built:* **Build**: parametric 3D parts from real materials, including ones made on the Bench; weight, cost, load tests; STL.
    Design: `docs/superpowers/specs/2026-12-27-build-page-design.md`.
+   Also built (2026-12-30): a strength test for any shape in every material, with the bend and the load shown in colour and tried changes (`src/lib/strong`). Not built: knocks and drops, heat, wear over time, several parts loaded together.
 4. **Built (Machines page):** **Moving parts and fluids**: gears, springs, valves, pressurised reservoirs, nozzles, bearings. Anything that holds
    or moves a fluid can use one from the Bench: force, range, capacity, and safe pressure for the walls.
 5. **Electronics**, in the owner's words (2026-12-27): "all the parts and electronics and chips and drivers are just that, virtual parts you can test
