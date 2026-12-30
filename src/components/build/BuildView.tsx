@@ -16,12 +16,13 @@ const zoomLimit = (value: number) => Math.max(0.3, Math.min(40, value));
 function overall(parts: ScenePart[]): Vec | null {
   const low = [Infinity, Infinity, Infinity];
   const high = [-Infinity, -Infinity, -Infinity];
-  for (const { mesh, pose: now, room, see } of parts) {
+  for (const { mesh, rest, pose: now, room, see } of parts) {
     if (!see) continue;
+    const points = rest ?? mesh.points;
     const pose = room ?? now;
-    for (let i = 0; i < mesh.points.length; i += 6) for (let axis = 0; axis < 3; axis += 1) {
+    for (let i = 0; i < points.length; i += 6) for (let axis = 0; axis < 3; axis += 1) {
       const row = pose.r[axis];
-      const at = row[0] * mesh.points[i] + row[1] * mesh.points[i + 1] + row[2] * mesh.points[i + 2] + pose.t[axis];
+      const at = row[0] * points[i] + row[1] * points[i + 1] + row[2] * points[i + 2] + pose.t[axis];
       if (at < low[axis]) low[axis] = at;
       if (at > high[axis]) high[axis] = at;
     }

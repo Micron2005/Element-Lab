@@ -24,6 +24,8 @@ export interface ScenePart {
   print?: Print;
   /** How hard each point is loaded, instead of its own look: 1 is all that is allowed, -1 marks what is held, -2 what is pushed. */
   paint?: Float32Array;
+  /** Where each point is before it bends, one after another with its direction, as in the mesh. */
+  rest?: Float32Array;
 }
 export interface Spotted { part: string; /** In the part's own mm. */ at: Vec }
 export interface Print { colour: HTMLCanvasElement; shine: HTMLCanvasElement; height: HTMLCanvasElement; box: [x0: number, y0: number, x1: number, y1: number] }
@@ -220,11 +222,21 @@ export function startScene(canvas: HTMLCanvasElement, onMark: (at: { x: number; 
           let edges: EdgesGeometry | null = null;
           if (part.mesh.triangles.length < 90_000) {
             const plain = new BufferGeometry();
-            const flat = new Float32Array((part.mesh.points.length / 6) * 3);
-            for (let i = 0; i < flat.length / 3; i += 1) flat.set(part.mesh.points.subarray(i * 6, i * 6 + 3), i * 3);
+            // Edges are those of the part as it was designed: a bend drawn larger makes creases that are not there.
+            const real = part.rest ?? part.mesh.points;
+            const flat = new Float32Array((real.length / 6) * 3);
+            for (let i = 0; i < flat.length / 3; i += 1) flat.set(real.subarray(i * 6, i * 6 + 3), i * 3);
             plain.setAttribute("position", new Float32BufferAttribute(flat, 3));
             plain.setIndex(geometry.getIndex());
             edges = new EdgesGeometry(plain, 35);
+            if (part.rest) {
+              const name = (list: ArrayLike<number>, i: number) => `${list[i]},${list[i + 1]},${list[i + 2]}`;
+              const from = new Map<string, number>();
+              for (let i = 0; i < flat.length; i += 3) from.set(name(flat, i), i / 3);
+              const ends = edges.getAttribute("position").array as Float32Array;
+              for (let i = 0; i < ends.length; i += 3) { const p = from.get(name(ends, i)); if (p !== undefined) ends.set(part.mesh.points.subarray(p * 6, p * 6 + 3), i); }
+              edges.computeBoundingSphere();
+            }
             group.add(new LineSegments(edges, line));
           }
           holder.add(group);

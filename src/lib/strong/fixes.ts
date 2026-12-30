@@ -11,8 +11,12 @@ import { strongReport, type StrongReport } from "./report";
 /** Fewer bricks than the first look: a try has to be quick, and each one still goes through the whole test. */
 const TRY_POINTS = 7000;
 const MOST = 4;
+/** Nobody wants a part that is more than about three times as thick to hold the same thing. */
+const MUCH = 3.2;
 /** Sizes that make a shape stouter, the most telling first. */
 const STOUTER = ["thick", "wall", "height", "wire", "width", "across", "outside"];
+
+const rounded = (mm: number): number => (mm < 2 ? Math.ceil(mm * 10) / 10 : Math.ceil(mm * 2) / 2);
 
 export function judgeDesign(k: Kernel, design: Design, partId: string): StrongReport | null {
   const target = resolveDesign(design).byId.get(partId);
@@ -23,6 +27,11 @@ export function judgeDesign(k: Kernel, design: Design, partId: string): StrongRe
   if (!asked) return null;
   asked.job.most = TRY_POINTS;
   try {
+    // A rough look first: what clearly fails there needs no closer one. What passes goes through the whole test.
+    if (!asked.soft) {
+      const rough = strongReport(design, asked, judge(asked, undefined, true));
+      if (Math.max(0, ...rough.findings.map((item) => (item.level === "fail" ? item.used ?? 2 : 0))) > 1.15) return rough;
+    }
     return strongReport(design, asked, judge(asked));
   } catch (error) {
     if (error instanceof CannotRun) return null;
@@ -77,11 +86,11 @@ export function tryFixes(k: Kernel, design: Design, partId: string, report: Stro
   for (const { step, key } of levers) {
     if (stouter >= 2) break;
     // A bend takes stress down with the square of the height and sag with its cube.
-    let by = Math.min(4, Math.max(1.08, Math.sqrt(strength) * 1.04, Math.cbrt(sag) * 1.03));
-    let worst = Math.max(strength, sag);
+    let by = Math.min(MUCH, Math.max(1.08, Math.sqrt(strength) * 1.04, Math.cbrt(sag) * 1.03));
+    let [worst, was] = [Math.max(strength, sag), 1];
     for (let go = 0; go < 3; go += 1) {
       const mm = step.v[key] * by;
-      const next = setSize(design, step.id, key, mm < 2 ? Math.ceil(mm * 10) / 10 : Math.ceil(mm * 2) / 2);
+      const next = setSize(design, step.id, key, rounded(mm));
       if (!isSound(resolveDesign(next).byId.get(partId)!)) break;
       const found = good(next);
       if (!found) break;
@@ -90,10 +99,24 @@ export function tryFixes(k: Kernel, design: Design, partId: string, report: Stro
         break;
       }
       const now = Math.max(...found.findings.map((item) => (item.level === "fail" ? item.used ?? 1 : 0)), 1.001);
-      // This size hardly helps: another one will.
-      if (now > worst * 0.97 || by >= 6) break;
-      worst = now;
-      by = Math.min(6, by * Math.max(1.06, Math.sqrt(now) * 1.04));
+      // How much the last change helped says how much more it takes. If that is a lot, another size does better.
+      const helps = Math.log(worst / now) / Math.log(by / was);
+      if (!(helps > 0.2)) break;
+      const more = by * Math.max(1.05, now ** (1 / helps) * 1.03);
+      if (more > MUCH) break;
+      [worst, was, by] = [now, by, more];
+    }
+  }
+  // Where no single size does it, a little of each may.
+  const together = levers.filter((item) => item.step === steps[0]);
+  if (!stouter && together.length > 1) {
+    let by = Math.min(MUCH, Math.max(1.1, Math.cbrt(strength) * 1.05, sag ** 0.25 * 1.05));
+    for (let go = 0; go < 2 && by <= MUCH; go += 1) {
+      const next = together.reduce((now, { step, key }) => setSize(now, step.id, key, rounded(step.v[key] * by)), design);
+      if (!isSound(resolveDesign(next).byId.get(partId)!)) break;
+      const found = good(next);
+      if (found?.verdict === "pass") { if (makes(next)) offer("size-all", "stronger", next, describe(design, next)); break; }
+      by *= Math.max(1.08, Math.cbrt(Math.max(1, ...(found?.findings ?? []).map((item) => (item.level === "fail" ? item.used ?? 1 : 0)))) * 1.05);
     }
   }
   // Something stronger or stiffer, the cheapest first that ought to do.

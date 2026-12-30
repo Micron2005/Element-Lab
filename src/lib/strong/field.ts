@@ -129,18 +129,19 @@ export function sizeFor(tri: Triangles, bricks: number): number {
 const add = (a: ArrayLike<number>, b: ArrayLike<number>, k: number): number[] => Array.from(a, (v, i) => v * k + b[i]);
 
 /** Its own weight is next to nothing beside most pushes, and then need not be known as closely. */
-const lightly = ({ own, force }: Setup, about: number): number => { const size = (v: Float64Array) => Math.sqrt(v.reduce((sum, n) => sum + n * n, 0)); return Math.min(0.02, Math.max(1e-4, (3e-4 * size(force) * about) / (size(own) || 1))); };
+const lightly = ({ own, force }: Setup, about: number): number => { const size = (v: Float64Array) => Math.sqrt(v.reduce((sum, n) => sum + n * n, 0)); return Math.min(0.02, Math.max(1e-3, (1e-3 * size(force) * about) / (size(own) || 1))); };
 
-export function run(job: Job, told: (share: number) => void = () => {}): Answer {
+/** `quick`: a rough look with few bricks, to see whether a full one is worth its time. */
+export function run(job: Job, told: (share: number) => void = () => {}, quick = false): Answer {
   const tri = trianglesOf(job.mesh);
   if (!(tri.volume > 0)) throw new CannotRun("thin");
-  const size = sizeFor(tri, 420);
-  const most = job.most ?? 11_000;
+  const size = sizeFor(tri, quick ? 200 : 420);
+  const most = quick ? 3500 : job.most ?? 11_000;
   let near: { at: Vec; size: Vec }[] = [];
   let before = 0;
   let change = 1;
   let last: { setup: Setup; load: Float64Array; own: Float64Array; a: Stretch; b: Stretch; spots: Spot[] } | null = null;
-  for (let go = 0; go < 4; go += 1) {
+  for (let go = 0; go < (quick ? 2 : 4); go += 1) {
     // Finer bricks run right through the part, so when there would be too many, all of them are made a little larger.
     for (let tries = 0; go > 0 && tries < 8 && 9 * cutUp(tri, { size, near }).bricks.length > most; tries += 1) near = near.map((spot) => ({ at: spot.at, size: spot.size.map((v) => v * 1.25) as Vec }));
     const setup = setUp(job, tri, { size, near });

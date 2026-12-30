@@ -123,11 +123,12 @@ export interface Strong extends Answer {
   ms: number;
 }
 
-export function judge(asked: Asked, told: (share: number) => void = () => {}): Strong {
+export function judge(asked: Asked, told: (share: number) => void = () => {}, quick = false): Strong {
   const start = performance.now();
   const { job, target } = asked;
   if (asked.soft) return bendRubber(asked, told, start);
-  const answer = run(job, (share) => told(share * 0.85));
+  const answer = run(job, (share) => told(share * 0.85), quick);
+  if (quick) return { ...answer, part: target.id, force: asked.force, sideways: Infinity, ms: performance.now() - start };
   // Only thin things give way sideways, and they show it with coarse bricks too.
   const tri = trianglesOf(job.mesh);
   const setup = setUp(job, tri, { size: sizeFor(tri, 160) });

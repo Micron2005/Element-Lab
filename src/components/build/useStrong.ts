@@ -66,7 +66,7 @@ export function useStrong(on: boolean, design: Design, resolved: Resolved, shape
 
   const id = fixesKey(design, key);
   const mine = found.key === id ? found : null;
-  const state: StrongState = { asked, solved, share: share.key === key ? share.share : 0, fixes: mine?.fixes ?? [], trying: Boolean(mine && !mine.done) };
+  const state: StrongState = { asked, solved, share: share.key === key ? share.share : 0, fixes: mine?.fixes ?? [], trying: !mine?.done };
   /** Looks for changes once a part that only the solver can judge has failed. */
   const seek = (report: TestReport) => report.verdict === "fail" && Boolean(solved) && report.headline.key.startsWith("build.strong.fail");
   return { state, id, seek, find: () => { if (found.key === id) return; setFound({ key: id, fixes: [], done: false }); engine.current?.fixes(id, now.current.design, part); } };
@@ -90,7 +90,9 @@ export function paintedPart(design: Design, part: ScenePart, strong: StrongState
   const size = Math.max(...trianglesOf(part.mesh).high.map((v, i) => v - trianglesOf(part.mesh).low[i]));
   const report = strongReport(design, asked, solved);
   const view = shown(design, asked, solved, report.worstUsed ?? 1, size);
-  const { at } = solved.field;
+  const { at, out } = solved.field;
+  const rest = new Float32Array(at.length * 2);
+  for (let i = 0; i < at.length; i += 3) { rest.set(at.subarray(i, i + 3), i * 2); rest.set(out.subarray(i, i + 3), i * 2 + 3); }
   const move = (world: Vec): Vec => {
     // The mark goes along with the place it marks.
     const home = applyPose(invert(part.pose), world);
@@ -99,7 +101,7 @@ export function paintedPart(design: Design, part: ScenePart, strong: StrongState
     return applyPose(part.pose, [view.points[best * 6], view.points[best * 6 + 1], view.points[best * 6 + 2]]);
   };
   const { kg, turn, margin } = design.tests.load;
-  return { part: { ...part, key: `${part.key}:bent:${solved.ms}:${kg}:${turn}:${margin}`, mesh: { points: view.points, triangles: view.triangles }, paint: view.used }, times: view.times, move };
+  return { part: { ...part, key: `${part.key}:bent:${solved.ms}:${kg}:${turn}:${margin}`, mesh: { points: view.points, triangles: view.triangles }, paint: view.used, rest }, times: view.times, move };
 }
 
 /** Adds the face under a tap to those chosen, or takes it away again. */

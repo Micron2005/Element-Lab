@@ -279,7 +279,8 @@ export function solver(a0: Blocks, ways0: Float64Array): Solver {
   };
   const dot = (p: Float64Array, q: Float64Array) => { let s = 0; for (let i = 0; i < p.length; i += 1) s += p[i] * q[i]; return s; };
   return {
-    solve(b, exact = 1e-4, from) {
+    // One part in a thousand of the work: far closer than bricks of this size are to the truth.
+    solve(b, exact = 1e-3, from) {
       const size = b.length;
       const x = from ? from.slice() : new Float64Array(size);
       const r = b.slice();
