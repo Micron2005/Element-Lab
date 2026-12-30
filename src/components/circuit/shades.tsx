@@ -1,4 +1,5 @@
 import { memo } from "react";
+import { words } from "@/lib/board/letters";
 
 /** Light and shade shared by all drawings of parts, put on the page once. Light comes from the upper left. */
 const stops = (list: [number, string, number?][]) => list.map(([at, colour, much]) => <stop key={at} offset={at} stopColor={colour} stopOpacity={much} />);
@@ -48,8 +49,8 @@ export const Lead = ({ d, thick = 3 }: { d: string; thick?: number }) => <><path
 export const Legs = ({ from, to = 36 }: { from: number; to?: number }) => <Lead d={`M${-to} 0H${-from}M${from} 0H${to}`} />;
 /** Legs that go down from the bottom, one for each pin in a row. Those that stand wider than the body are bent out to their place. */
 export const Feet = ({ n, from, to = 36, half = 400 }: { n: number; from: number; to?: number; half?: number }) => <Lead d={Array.from({ length: n }, (_, k) => { const x = (k - (n - 1) / 2) * 24; const at = Math.max(-half, Math.min(half, x)); return at === x ? `M${x} ${to}V${from}` : `M${x} ${to}V${from + 7}L${at} ${from}V${from - 6}`; }).join("")} />;
-/** Printing on a part. */
-export const Print = ({ x = 0, y = 0, size = 6, fill = "#ffffffb0", children }: { x?: number; y?: number; size?: number; fill?: string; children: string }) => <text x={x} y={y} textAnchor="middle" fontSize={size} fontWeight={600} fill={fill} className="circuit-print">{children}</text>;
+/** Printing on a part, drawn with strokes: it is part of the picture, not something to read out. */
+export const Print = ({ x = 0, y = 0, size = 6, fill = "#ffffffb0", children }: { x?: number; y?: number; size?: number; fill?: string; children: string }) => <path className="circuit-print" fill="none" stroke={fill} strokeWidth={size * 0.11} strokeLinecap="round" strokeLinejoin="round" d={words(children, [x, y - size * 0.36], size * 0.7).map((line) => `M${line.map(([a, b]) => `${a.toFixed(2)} ${b.toFixed(2)}`).join("L")}`).join("")} />;
 /** A chip lying on a board: black, with little legs on two or four sides. */
 export function Smd({ x, y, w, h, four = false }: { x: number; y: number; w: number; h: number; four?: boolean }) {
   const teeth = (long: number) => Array.from({ length: Math.max(2, Math.floor(long / 3)) }, (_, k, all = Math.max(2, Math.floor(long / 3))) => ((k + 0.5) / all - 0.5) * (long - 1.5));

@@ -455,7 +455,7 @@ export interface Now { parts: Map<string, Placed>; /** Where the robot is, and h
 export function placed(robot: Robot, frame: Frame | null, angles: ArrayLike<number> | null): Now {
   const { world, kind, body } = robot;
   const parts = new Map<string, Placed>();
-  const room = { at: [world.long * 500, world.wide * 500, 0] as P3, far: Math.hypot(world.long, world.wide) * 420 + 60 };
+  const room = { at: [world.long * 500, world.wide * 500, 0] as P3, far: Math.hypot(world.long, world.wide) * 465 + 60 };
   if (kind === "arm") return placedArm(robot, frame, parts);
   const at = (m: M3, own: V3, from: V3): V3 => [from[0] + m[0] * own[0] + m[1] * own[1] + m[2] * own[2], from[1] + m[3] * own[0] + m[4] * own[1] + m[5] * own[2], from[2] + m[6] * own[0] + m[7] * own[1] + m[8] * own[2]];
   let [axes, spot]: [M3, V3] = [STAND, [0, 0, 0]];
