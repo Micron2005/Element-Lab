@@ -154,6 +154,16 @@ it("wheels without rollers cannot go sideways", async () => {
   expect(got.report.verdict).toBe("fail");
 }, 90_000);
 
+it("does not count as flying on the floor, nor as standing while somebody holds it", async () => {
+  const drone = exampleOf("drone", "x");
+  const low = { ...drone, job: { ...drone.job, high: 0.05 } };
+  const flat = { ...trip({ ...(await made("balance")), job: { ...exampleOf("balance", "x").job, seconds: 0.2 } }), t: 6, tipped: null, stay: { off: 0, low: 0, high: 0 } };
+  expect(reportOf(low, flat).verdict).toBe("fail");
+  const balance = exampleOf("balance", "x");
+  expect(missing(balance)).toBeNull();
+  expect(missing({ ...balance, job: { ...balance.job, seconds: 5, held: 5 } })).toBe("held");
+}, 60_000);
+
 it("one that stood longer was closer than one that fell at once", async () => {
   const robot = await made("balance");
   const out = trip({ ...robot, job: { ...robot.job, seconds: 1.5 } });

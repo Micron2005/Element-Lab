@@ -35,6 +35,8 @@ export function missing(robot: Robot): string | null {
   if (!moversOf(robot).some((item) => item.motor && item.id !== "hand")) return "motor";
   if (job.kind === "carry" && !robot.hand?.motor) return "hand";
   if (job.kind === "carry" && job.spots.length < 2) return "twoSpots";
+  // One that somebody holds until the end has not shown that it can stand.
+  if (robot.kind === "balance" && job.held + 1 > job.seconds) return "held";
   if (job.kind === "spots" && !job.spots.length) return "spots";
   if (job.kind === "line" && world.line.length < 2) return "line";
   if (robot.kind !== "arm" && touches(footOf(robot, world.start.x, world.start.y, world.start.turn * DEG), wallsOf(world)).some((hit) => hit.deep > 1e-3)) return "place";
@@ -114,6 +116,8 @@ export function outOfReach({ kind, joints: all, job, circuit }: Robot): { spot: 
 const roomOf = ({ frames }: Trip): number => { const [xs, ys] = [0, 1].map((k) => frames.map(({ at }) => at[k])); return Math.hypot(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)); };
 /** How far above and below its height a drone may be, in metres. */
 export const roomFor = (high: number) => Math.max(0.1, 0.25 * high);
+/** The lowest it may be. Standing on the floor never counts as flying. */
+const leastFor = (high: number) => Math.max(high / 2, high - roomFor(high));
 export function reportOf(robot: Robot, trip: Trip): Report {
   const { job, circuit, kind } = robot;
   const arm = kind === "arm";
@@ -127,7 +131,7 @@ export function reportOf(robot: Robot, trip: Trip): Report {
   const bumps = robot.eyes.some((eye) => eye.sees === "bump");
   const roamed = job.kind === "roam" && !trip.cut && !trip.tipped && (bumps || !trip.hits.length) && trip.went > Math.max(0.5, (3 * robot.body.long) / 1000) && roomOf(trip) > Math.max(0.25, (1.5 * robot.body.long) / 1000) && trip.late > 0.1;
   const { stay, carried } = trip;
-  const [low, high] = [job.high - roomFor(job.high), job.high + roomFor(job.high)];
+  const [low, high] = [leastFor(job.high), job.high + roomFor(job.high)];
   const level = !drone || (stay.low >= low && stay.high <= high);
   const stood = job.kind === "stay" && !trip.cut && trip.t > job.seconds - 0.01 && stay.off <= job.near / 1000 && level;
   const good = (done || roamed || stood) && trip.tipped === null && !trip.breaks.length;
@@ -308,7 +312,7 @@ export function progress(robot: Robot, trip: Trip): number {
   if (trip.tipped !== null) return robot.kind === "wheels" ? 0 : 0.5 * Math.min(1, Math.max(0, trip.tipped - job.held) / job.seconds);
   if (job.kind === "stay") {
     const off = Math.max(0, trip.stay.off - job.near / 1000);
-    const wrong = robot.kind === "drone" ? Math.max(0, job.high - roomFor(job.high) - Math.max(0, trip.stay.low), trip.stay.high - job.high - roomFor(job.high)) / job.high : 0;
+    const wrong = robot.kind === "drone" ? Math.max(0, leastFor(job.high) - Math.max(0, trip.stay.low), trip.stay.high - job.high - roomFor(job.high)) / job.high : 0;
     return 0.5 + 0.5 / (1 + off + 2 * wrong);
   }
   if (job.kind === "carry") { const now = trip.carried; return trip.reached.length ? 1 : !now || now.taken === null ? 0.2 / (1 + 10 * (now?.missed ?? 1)) : now.lost === null ? 0.6 : 0.3 + 0.1 * Math.min(1, now.lost / job.seconds); }

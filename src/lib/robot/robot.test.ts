@@ -220,7 +220,7 @@ it("every message the robot pages use has words in both languages", () => {
     "robot.sees.": [...SEES], "robot.floor.": ["hard", "carpet", "wet", "sand"], "robot.line.": ["none", "oval", "straight", "snake", "own"], "robot.job.": ["spots", "line", "roam", "stay", "carry"],
     "robot.thing.": ["wall.n", "ramp.n", "lamp.n", "step.n", "wall.add", "ramp.add", "lamp.add", "step.add"], "robot.group.": ["circuit", "body", "wheels", "legs", "props", "hand", "eyes", "joints", "room", "job"].flatMap((id) => [id, `${id}.about`]),
     "robot.example.": EXAMPLES.flatMap((id) => [id, `${id}.copy`]), "robot.start.": KINDS.flatMap((id) => [id, `${id}.copy`]), "robot.note.": [...KINDS], "robot.view.": ["room", "arm", "side"],
-    "robot.rollers.": [...ROLLERS], "robot.way.": [...WAYS], "robot.spin.": ["left", "right"], "robot.kind.": ["wheel", "track", "ball"], "robot.missing.": ["circuit", "motor", "hand", "twoSpots", "spots", "line", "place", "outside", "offLine", "code", "mistake"],
+    "robot.rollers.": [...ROLLERS], "robot.way.": [...WAYS], "robot.spin.": ["left", "right"], "robot.kind.": ["wheel", "track", "ball"], "robot.missing.": ["circuit", "motor", "hand", "twoSpots", "held", "spots", "line", "place", "outside", "offLine", "code", "mistake"],
   };
   for (const [start, ends] of Object.entries(grouped)) for (const end of ends) words(start + end);
   // The names of the fields.

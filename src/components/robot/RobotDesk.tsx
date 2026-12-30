@@ -133,7 +133,7 @@ export default function RobotDesk() {
     const lacks = missing(from);
     if (lacks) {
       setProblem(t(`robot.missing.${lacks}`));
-      setGroup({ circuit: "circuit", motor: from.circuit ? ({ arm: "joints", legs: "legs", drone: "props", wheels: "wheels", balance: "wheels" }[from.kind]) : "circuit", spots: "job", twoSpots: "job", hand: "hand", line: "room", place: "room", code: "circuit" }[lacks] ?? "");
+      setGroup({ circuit: "circuit", motor: from.circuit ? ({ arm: "joints", legs: "legs", drone: "props", wheels: "wheels", balance: "wheels" }[from.kind]) : "circuit", spots: "job", twoSpots: "job", held: "job", hand: "hand", line: "room", place: "room", code: "circuit" }[lacks] ?? "");
       return;
     }
     for (const part of coded(from)) if (code.loaded.get(part.id) !== part.code) code.upload(part);

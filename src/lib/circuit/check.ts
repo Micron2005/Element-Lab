@@ -293,14 +293,14 @@ function toWhich(graph: Graph, net: number): "needsPull" | "needsPullPlus" | nul
 }
 
 /** Does something always set this input's voltage, even with every switch open? */
-function holds(graph: Graph, net: number, self: { part: string }): boolean {
+function holds(graph: Graph, net: number, self: { part: string }, been: ReadonlySet<number> = new Set()): boolean {
   // Another input of the same chip with a resistor inside holds it too, as RESET joined to SLEEP does.
   if (graph.nets[net].some((node) => node.part.id === self.part && node.pin.held && graph.nets[net].length > 1)) return true;
   if (graph.nets[net].some((node) => node.part.id !== self.part && (drives(node) || node.mode === "pull" || ["give", "minus", "plus", "set"].includes(node.pin.role)))) return true;
   // The signal goes on through a level shifter. The slower kind has a resistor of its own on each side.
   for (const { part, def, pin } of graph.nets[net]) if (LEVELS.has(def.kind) && part.id !== self.part && /^[ab]\d$/.test(pin.id)) {
     const other = graph.netOf(part.id, `${pin.id[0] === "a" ? "b" : "a"}${pin.id[1]}`);
-    if (def.kind === "levels" || (other !== undefined && other !== net && holds(graph, other, { part: part.id }))) return true;
+    if (def.kind === "levels" || (other !== undefined && other !== net && !been.has(other) && holds(graph, other, { part: part.id }, new Set([...been, net])))) return true;
   }
   const open = reach(graph, [net], { parts: (part, def) => part.id === self.part || CONTACTS.includes(def.kind) || TRANSISTORS.includes(def.kind) || def.group === "chip" || def.group === "drive" || def.group === "board" });
   // A resistor to its own source keeps a transistor off, wherever that source is.
