@@ -1,9 +1,11 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BOARD_LIMITS } from "@/lib/board/clean";
 import type { Problem } from "@/lib/board/check";
 import { coilBoard, startBoard } from "@/lib/board/doc";
+import { boardTitle } from "@/lib/board/gerber";
 import { startBoards, type BoardWorker, type Job } from "@/lib/board/live";
 import type { Finished, Made } from "@/lib/board/make";
 import { lay } from "@/lib/board/netlist";
@@ -25,6 +27,8 @@ import { Bit, Drop, Facts, footWords, Needs, Order, Settings, ToBuild, Unloaded 
 import BoardView, { copperColor, turnOf, type Drawing, type Picked } from "./BoardView";
 import "./board.css";
 
+const BoardSolid = dynamic(() => import("./BoardSolid"), { ssr: false });
+
 interface Seen { made: Made; key: string; board: Board; finished?: Finished; whole: boolean }
 const SCREW = 3.2;
 const RANK = { fail: 0, warn: 1, ok: 2 };
@@ -45,6 +49,7 @@ export default function BoardDesk({ circuit, names, programs, code, edit }: { ci
   const [tool, setTool] = useState<"move" | "draw" | "hole">("move");
   const [layer, setLayer] = useState(-1);
   const [below, setBelow] = useState(false);
+  const [solid, setSolid] = useState(false);
   const [follow, setFollow] = useState(true);
   const [mark, setMark] = useState<XY | null>(null);
   /** Parts that were moved, on the board as it was right after that. Their tracks are still where they were. */
@@ -206,6 +211,10 @@ export default function BoardDesk({ circuit, names, programs, code, edit }: { ci
       {problem}
       <div className="circuit-layout">
         <div className="circuit-middle">
+          <div className="circuit-looks" role="group" aria-label={t("board.look")}>
+            {([false, true] as const).map((on) => <button key={String(on)} type="button" className="button button-secondary" aria-pressed={solid === on} onClick={() => setSolid(on)}>{t(on ? "board.look.solid" : "board.look.plan")}</button>)}
+          </div>
+          {solid ? <BoardSolid circuit={boardless} laid={laid} title={boardTitle(circuit.name)} picked={picked && "item" in picked ? picked.item : ""} onPick={(id) => { setPicked(id ? { item: id } : null); setMark(null); }} /> : <>
           <div className="build-row circuit-viewing">
             <div className="circuit-looks" role="group" aria-label={t("board.tool")}>
               {(["move", "draw", "hole"] as const).map((id) => <button key={id} type="button" className="button button-secondary" aria-pressed={tool === id} onClick={() => { setTool(id); if (id === "draw" && layer < 0) setLayer(0); }}>{t(`board.tool.${id}`)}</button>)}
@@ -217,6 +226,7 @@ export default function BoardDesk({ circuit, names, programs, code, edit }: { ci
             onPick={(next) => { setPicked(next); setMark(null); }} onMove={(id, to) => place(id, () => ({ at: [Math.max(-500, Math.min(500, to[0])), Math.max(-500, Math.min(500, to[1]))] }), `${id}:at`)} onTurn={(id) => place(id, (now) => ({ turn: turnOf(now) }))}
             onDraw={draw} onHole={(to) => { if (board.holes.length < BOARD_LIMITS.holes) change((now) => ({ ...now, holes: [...now.holes, { id: newId(), at: to, across: SCREW }] })); }} onDelete={remove} />
           <ul className="board-legend">{Array.from({ length: board.layers }, (_, k) => <li key={k}><span style={{ background: copperColor(k, board.layers) }} />{layerName(k)}</li>)}<li><span className="is-open" />{t("board.legend.open")}</li></ul>
+          </>}
           <div className="build-row">
             <button type="button" className="button button-primary" disabled={busyNow} onClick={() => ask({ do: "make" }, board, "make")}>{t("board.do.make")}</button>
             <button type="button" className="button button-secondary" disabled={busyNow || !checked?.open.length} onClick={() => ask({ do: "route", keep: true }, board, "route")}>{t("board.do.rest")}</button>

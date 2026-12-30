@@ -15,11 +15,11 @@ It works for any project, and you don't need to know how to do it already.
 | Tool | What it does |
 | --- | --- |
 | [**Bench**](https://element-lab-seven.vercel.app/bench) | Mix 60+ ingredients and any of the 118 elements, set temperature, pressure and pH, then run the experiment and test the material. "See inside" shows what it is made of, down to the atoms |
-| [**Build**](https://element-lab-seven.vercel.app/build) | Design 3D parts from real materials, or from ones you mixed on the Bench. Choose whether they are 3D printed, cut or moulded, then test load, fit, pressure and spray. Download STL files for printing |
+| [**Build**](https://element-lab-seven.vercel.app/build) | Design 3D parts from real materials, or from ones you mixed on the Bench. Draw outlines, sink screw holes, cut threads and gears, press in letters and round off edges. Choose whether they are 3D printed, cut or moulded, then test load, fit, pressure and spray. Download STL files for printing |
 | [**Circuits**](https://element-lab-seven.vercel.app/circuits) | Wire up more than 80 kinds of virtual parts, from batteries and LEDs to motors, screens, sensors, driver chips and boards. Press the buttons, see the current flow, and find out what burns |
 | [**Motors**](https://element-lab-seven.vercel.app/motors) | Make your own motor, solenoid, servo, actuator or engine, or pick one of the real ones in the library. Run it, jam it, and see what breaks first and which changes would help. Then put it in a circuit, a machine or a housing |
 | [**Machines**](https://element-lab-seven.vercel.app/machines) | Put gears, belts, screws, levers and shafts behind a motor or a hand, or send a liquid through a hose. See if it does the job and what gives way first |
-| [**Robots**](https://element-lab-seven.vercel.app/robots) | Give your own circuit and code a body: wheels, tracks, legs, propellers, or an arm with a gripper. Send it through a room, and see if it would work each time |
+| [**Robots**](https://element-lab-seven.vercel.app/robots) | Give your own circuit and code a body: wheels, tracks, legs, propellers, or an arm with a gripper. Send it through a room, and watch it in 3D to see if it would work each time |
 | [**Elements**](https://element-lab-seven.vercel.app/elements) | Explore binding energy, stability, decay, fission and fusion for known and hypothetical nuclei. Ask "could I make this element?" and see which beam and target it takes, how likely it is and how long it would last |
 | [**Lab**](https://element-lab-seven.vercel.app/lab) | Design a material formula and estimate its strength, stretch, tack, cost and safety |
 | [**Chemicals**](https://element-lab-seven.vercel.app/chemicals) | Look up compound properties and hazard classifications from PubChem |
@@ -59,7 +59,7 @@ Test the real thing before you trust it with anything that could hurt someone.
 
 ## Design the circuit board
 
-Any circuit can become a board of your own. In **Circuits**, choose **Board**: set the shape and the number of layers, place the parts, and draw the tracks or let the app help. It checks tracks that are too thin for their current, gaps, holes, edges, and whether the board still matches your circuit, and it says what to change and why. Coils made on the Motors page become copper on the board. The files it gives you (Gerber, drill, parts list) are read back in and compared before you can download them.
+Any circuit can become a board of your own. In **Circuits**, choose **Board**: set the shape and the number of layers, place the parts, and draw the tracks or let the app help. It checks tracks that are too thin for their current, gaps, holes, edges, and whether the board still matches your circuit, and it says what to change and why. **Finished, in 3D** shows it with lacquer, gold pads and every part on it, as you would hold it in your hand. Coils made on the Motors page become copper on the board. The files it gives you (Gerber, drill, parts list) are read back in and compared before you can download them.
 
 ## How it works
 
@@ -98,3 +98,7 @@ Testing a whole project at once (body, circuit, code and motors), more boards th
 ## Good to know
 
 Every result is an estimate from simplified models and published data, not a lab measurement or proof that something is safe. Treat it as a way to find problems early, then test the real thing carefully.
+
+## Credits
+
+The letters you can press into parts in Build are outlines of [Geist Regular](https://github.com/vercel/geist-font), Copyright 2024 The Geist Project Authors, under the [SIL Open Font License 1.1](https://openfontlicense.org).

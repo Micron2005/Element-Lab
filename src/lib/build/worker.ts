@@ -22,7 +22,7 @@ function shapeKeys(resolved: Resolved): Map<string, string> {
     if (done) return done;
     const text = JSON.stringify(part.steps.map((step) => {
       const other = step.source ? resolved.byId.get(step.source) : undefined;
-      return [step.kind, step.op, step.v, step.options, step.pose, other ? [visit(other), compose(invert(part.pose), other.pose)] : 0];
+      return [step.kind, step.op, step.v, step.options, step.pose, step.text, step.outline, other ? [visit(other), compose(invert(part.pose), other.pose)] : 0];
     }));
     const key = texts.get(text) ?? `s${(lastKey += 1)}`;
     texts.set(text, key);

@@ -2,12 +2,13 @@ import { parseStoredCustom } from "../bench/custom";
 import { cleanExperiment } from "../share";
 import { isQuick, newDesign, newTests, tidy } from "./doc";
 import { evaluate, NAME_PATTERN, namesIn, resolveNames, type Evaluated } from "./expr";
-import { kindDef, SITS_ON } from "./parts";
+import { DRAWN_MOST, MAX_POINTS } from "./outline";
+import { kindDef, SITS_ON, unwritten } from "./parts";
 import { MM_PER } from "./resolve";
 import { cleanTried } from "./tried";
-import { AXES, type Design, type Join, type JoinKind, type Making, type NamedSize, type Part, type SavedMix, type Step, type StepKind, type Unit } from "./types";
+import { AXES, type Copies, type Design, type Join, type JoinKind, type Making, type NamedSize, type OutlinePoint, type Part, type SavedMix, type Step, type StepKind, type Unit } from "./types";
 
-export const LIMITS = { parts: 40, steps: 100, names: 60, mixes: 20, text: 120, name: 60 };
+export const LIMITS = { parts: 40, steps: 100, names: 60, mixes: 20, text: 120, name: 60, words: 60 };
 export const FILE_KIND = "element-lab-build";
 export const JOIN_KINDS: JoinKind[] = ["one-piece", "glued", "screwed", "push-fit", "loose"];
 
@@ -24,6 +25,15 @@ const number = (value: unknown, low: number, high: number, fallback: number): nu
   (typeof value === "number" && Number.isFinite(value) ? Math.min(high, Math.max(low, value)) : fallback);
 const three = (value: unknown): [string, string, string] => [0, 1, 2].map((i) => size(Array.isArray(value) ? value[i] : undefined, "0")) as [string, string, string];
 
+function cleanCopies(raw: unknown): Copies | null {
+  if (!isRaw(raw) || !["row", "circle", "mirror"].includes(String(raw.way))) return null;
+  const along = pick(raw.along, AXES, "x");
+  return {
+    way: raw.way as Copies["way"], along, count: size(raw.count, "1"), gap: size(raw.gap, "0"),
+    beside: pick(raw.beside, AXES.filter((axis) => axis !== along), along === "x" ? "y" : "x"), rows: size(raw.rows, "1"), rowGap: size(raw.rowGap, "0"), angle: size(raw.angle, "360"),
+  };
+}
+
 function cleanStep(raw: Raw, seen: Set<string>): Step | null {
   if (!isId(raw.id) || seen.has(raw.id) || typeof raw.kind !== "string" || (raw.kind !== "part" && !isQuick(raw.kind))) return null;
   seen.add(raw.id);
@@ -31,11 +41,15 @@ function cleanStep(raw: Raw, seen: Set<string>): Step | null {
   const def = kindDef(kind);
   const sizes = isRaw(raw.sizes) ? raw.sizes : {};
   const options = isRaw(raw.options) ? raw.options : {};
+  const copies = cleanCopies(raw.copies);
   return {
-    id: raw.id, kind, op: kind === "hole" ? "cut" : pick(raw.op, ["add", "cut"], "add"),
-    sizes: Object.fromEntries(def.sizes.map((item) => [item.key, size(sizes[item.key])])),
+    id: raw.id, kind, op: def.cutOnly ? "cut" : pick(raw.op, ["add", "cut"], "add"),
+    sizes: Object.fromEntries(def.sizes.map((item) => [item.key, size(sizes[item.key], unwritten(item))])),
     options: kind === "part" ? { part: isId(options.part) ? options.part : "" } : Object.fromEntries(def.options.map((item) => [item.key, pick(options[item.key], item.values, item.values[0])])),
     at: three(raw.at), turn: three(raw.turn), hidden: raw.hidden === true,
+    ...(kind === "text" ? { text: text(raw.text, LIMITS.words) } : {}),
+    ...(kind === "drawn" ? { outline: list(raw.outline, MAX_POINTS).map((point): OutlinePoint => ({ x: number(point.x, -DRAWN_MOST, 2 * DRAWN_MOST, 0), y: number(point.y, -DRAWN_MOST, DRAWN_MOST, 0), r: number(point.r, 0, DRAWN_MOST, 0) })) } : {}),
+    ...(copies ? { copies } : {}),
   };
 }
 
@@ -47,6 +61,7 @@ function cleanPart(raw: Raw, seen: Set<string>): Part | null {
     id: raw.id, name: text(raw.name, LIMITS.name) || "?", material: text(raw.material, 80, "petg"), making: pick<Making>(raw.making, ["printed", "cut", "moulded"], "printed"),
     up: pick(raw.up, AXES, "z"), grain: pick(raw.grain, AXES, "x"), hollowInfill: raw.hollowInfill === true, seat, at: three(raw.at), turn: three(raw.turn),
     steps: list(raw.steps, LIMITS.steps).map((step) => cleanStep(step, seen)).filter((step) => step !== null), hidden: raw.hidden === true,
+    ...(typeof raw.colour === "string" && /^#[0-9a-f]{6}$/i.test(raw.colour) ? { colour: raw.colour.toLowerCase() } : {}),
   };
 }
 
@@ -149,7 +164,8 @@ export function changeUnit(design: Design, unit: Unit): Design {
     ...design, unit, names,
     parts: design.parts.map((part) => ({
       ...part, at: lengths(part.at), turn: angles(part.turn),
-      steps: part.steps.map((step) => ({ ...step, sizes: Object.fromEntries(Object.entries(step.sizes).map(([key, value]) => [key, convert(value, factor)])), at: lengths(step.at), turn: angles(step.turn) })),
+      steps: part.steps.map((step) => ({ ...step, sizes: Object.fromEntries(Object.entries(step.sizes).map(([key, value]) => [key, convert(value, kindDef(step.kind).sizes.find((item) => item.key === key)?.type ? 1 : factor)])),
+        ...(step.copies ? { copies: { ...step.copies, gap: convert(step.copies.gap, factor), rowGap: convert(step.copies.rowGap, factor), count: convert(step.copies.count, 1), rows: convert(step.copies.rows, 1), angle: convert(step.copies.angle, 1) } } : {}), at: lengths(step.at), turn: angles(step.turn) })),
     })),
   };
 }

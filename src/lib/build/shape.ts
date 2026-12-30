@@ -1,13 +1,9 @@
-import type { Manifold, ManifoldToplevel } from "manifold-3d";
+import type { Manifold } from "manifold-3d";
+import { buildDetail, flatsFor, PAST, ROUND, softBlock, softPull, softRing, type Kernel } from "./detail";
 import { compose, invert, nozzleEntry, type Pose, type Resolved, type ResolvedPart, type ResolvedStep } from "./resolve";
 import { msg, type Join, type Msg, type Vec } from "./types";
 
-/** Most flats round a circle. Volumes come out about 0.07 % under the true round shape. */
-export const ROUND = 96;
-/** Small circles need fewer flats to stay within a hundredth of a millimetre, and every flat costs time. */
-export const flatsFor = (across: number): number => (across <= 4 ? 32 : across <= 9 ? 48 : across <= 16 ? 64 : ROUND);
-/** Lets a cut pass clean through a face instead of ending exactly on it. */
-const PAST = 0.01;
+export { flatsFor, ROUND };
 
 export interface BuiltPart {
   id: string;
@@ -16,15 +12,11 @@ export interface BuiltPart {
   errors: Record<string, Msg>;
 }
 
-type Kernel = Pick<ManifoldToplevel, "Manifold">;
-
 const matrix = ({ r, t }: Pose) =>
   [r[0][0], r[1][0], r[2][0], 0, r[0][1], r[1][1], r[2][1], 0, r[0][2], r[1][2], r[2][2], 0, t[0], t[1], t[2], 1] as Parameters<Manifold["transform"]>[0];
 
 const place = (shape: Manifold, pose: Pose): Manifold => shape.transform(matrix(pose));
 
-/** A block centred on x and y with its bottom at z. */
-const block = (k: Kernel, x: number, y: number, z0: number, z1: number) => k.Manifold.cube([x, y, z1 - z0]).translate([-x / 2, -y / 2, z0]);
 const rod = (k: Kernel, across: number, z0: number, z1: number, topAcross = across) =>
   k.Manifold.cylinder(z1 - z0, across / 2, topAcross / 2, flatsFor(Math.max(across, topAcross))).translate([0, 0, z0]);
 
@@ -47,6 +39,7 @@ function closure(k: Kernel, v: Record<string, number>): Manifold {
 
 export function buildKind(k: Kernel, step: ResolvedStep): Manifold {
   const { v, options } = step;
+  const bevel = options.edges === "bevel";
   switch (step.kind) {
     case "tube": return rod(k, v.outside, 0, v.length).subtract(rod(k, v.outside - 2 * v.wall, v.floor > 0 ? v.floor : -PAST, v.length + PAST));
     case "tank":
@@ -65,20 +58,20 @@ export function buildKind(k: Kernel, step: ResolvedStep): Manifold {
     case "bar":
       return options.shape === "round"
         ? k.Manifold.cylinder(v.length, 0.5, 0.5, ROUND).rotate([0, 90, 0]).scale([1, v.width, v.height]).translate([-v.length / 2, 0, v.height / 2])
-        : block(k, v.length, v.width, 0, v.height);
-    case "plate": return block(k, v.length, v.width, 0, v.thick);
-    case "box": return block(k, v.length, v.width, 0, v.height).subtract(block(k, v.length - 2 * v.wall, v.width - 2 * v.wall, v.floor, v.height + PAST));
+        : softBlock(k, v.length, v.width, 0, v.height, bevel ? 0 : v.edge, v.edge, bevel);
+    case "plate": return softBlock(k, v.length, v.width, 0, v.thick, v.corners, v.edge, bevel);
+    case "box": return softBlock(k, v.length, v.width, 0, v.height, v.corners, v.edge, bevel).subtract(softBlock(k, v.length - 2 * v.wall, v.width - 2 * v.wall, v.floor, v.height + PAST, Math.max(0, v.corners - v.wall)));
     case "lid": {
-      const top = block(k, v.length, v.width, 0, v.thick);
-      return v.lip > 0 ? top.add(block(k, v.length - 2 * v.inset, v.width - 2 * v.inset, -v.lip, PAST)) : top;
+      const top = softBlock(k, v.length, v.width, 0, v.thick, v.corners, v.edge, bevel);
+      return v.lip > 0 ? top.add(softBlock(k, v.length - 2 * v.inset, v.width - 2 * v.inset, -v.lip, PAST, Math.max(0, v.corners - v.inset))) : top;
     }
-    case "bracket": return bracket(k, v);
-    case "ring": return rod(k, v.outside, 0, v.height).subtract(rod(k, v.inside, -PAST, v.height + PAST));
+    case "bracket": return bracket(k, v, bevel);
+    case "ring": return v.edge > 0 ? softRing(k, v.outside, v.inside, v.height, v.edge, bevel) : rod(k, v.outside, 0, v.height).subtract(rod(k, v.inside, -PAST, v.height + PAST));
     case "hole": {
       const rodShape = rod(k, v.across, -v.depth / 2, v.depth / 2);
       return options.along === "x" ? rodShape.rotate([0, 90, 0]) : options.along === "y" ? rodShape.rotate([90, 0, 0]) : rodShape;
     }
-    default: throw new Error(`No shape for ${step.kind}`);
+    default: return buildDetail(k, step);
   }
 }
 
@@ -88,7 +81,7 @@ export const screwHeights = (v: Record<string, number>): [number, number] => {
   return [top, Math.max(v.thick + v.corner + v.screw, (v.thick + v.corner + top) / 2)];
 };
 
-function bracket(k: Kernel, v: Record<string, number>): Manifold {
+function bracket(k: Kernel, v: Record<string, number>, bevel: boolean): Manifold {
   const { arm, height, thick: t, corner: c } = v;
   const outline: [number, number][] = [[0, 0], [arm, 0], [arm, t]];
   const steps = c > 0 ? ROUND / 4 : 0;
@@ -98,7 +91,7 @@ function bracket(k: Kernel, v: Record<string, number>): Manifold {
   }
   outline.push([t, height], [0, height]);
   // Drawn flat in x and z, pulled to its width along y.
-  let shape = k.Manifold.extrude([outline], v.width).rotate([90, 0, 0]).translate([0, v.width / 2, 0]);
+  let shape = softPull(k, [outline], v.width, v.edge, bevel).rotate([90, 0, 0]).translate([0, v.width / 2, 0]);
   if (v.screw > 0) {
     const holes = screwHeights(v);
     for (const z of holes[0] - holes[1] > v.screw * 1.5 ? holes : [holes[0]]) {
@@ -124,8 +117,8 @@ export function trackShapes(k: Kernel): () => void {
       };
     }
   };
-  note(k.Manifold as unknown as Record<string, unknown>, ["cube", "cylinder", "revolve", "extrude", "difference", "union"]);
-  note(k.Manifold.prototype as unknown as Record<string, unknown>, ["translate", "rotate", "scale", "transform", "add", "subtract", "intersect", "calculateNormals"]);
+  note(k.Manifold as unknown as Record<string, unknown>, ["cube", "cylinder", "sphere", "revolve", "extrude", "difference", "union", "hull"]);
+  note(k.Manifold.prototype as unknown as Record<string, unknown>, ["translate", "rotate", "scale", "transform", "add", "subtract", "intersect", "minkowskiSum", "calculateNormals"]);
   return () => {
     for (const shape of made) shape.delete();
     made.clear();
@@ -148,8 +141,13 @@ export function buildDesign(k: Kernel, resolved: Resolved, only?: ReadonlySet<st
       for (; at < target.steps.length && (target.steps[at].op === op || !shape); at += 1) {
         const step = target.steps[at];
         const piece = step.kind === "part"
-          ? place(build(resolved.byId.get(step.source!)!).shape, compose(invert(target.pose), resolved.byId.get(step.source!)!.pose))
+          ? place(build(resolved.byId.get(step.source!)!).shape, compose(step.pose, compose(invert(target.pose), resolved.byId.get(step.source!)!.pose)))
           : place(buildKind(k, step), step.pose);
+        if (step.kind === "drawn" && piece.isEmpty()) {
+          errors[step.id] = msg("build.fault.edgeEats");
+          missed = true;
+          break;
+        }
         if (!shape) {
           shape = piece;
           if (target.steps[at + 1]?.op !== op) {

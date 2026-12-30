@@ -26,7 +26,7 @@
 .circuit-part:hover .circuit-body { stroke: #3d6a66; }
 .circuit-part.is-chosen .circuit-body { stroke: var(--accent); stroke-dasharray: 5 4; }
 .circuit-part:focus-visible .circuit-body { stroke: #fff; stroke-width: 3; stroke-dasharray: none; }
-.circuit-part.is-broken > g:first-child { opacity: .45; }
+.circuit-part.is-broken > g:first-child { opacity: .62; }
 .circuit-svg .circuit-name { font-size: calc(10.5px * var(--big)); fill: #dcebe8; paint-order: stroke; stroke: #0b1315; stroke-width: 3px; }
 .circuit-svg .circuit-mark { font-size: calc(8.5px * var(--big)); fill: #f0f6f5; paint-order: stroke; stroke: #0b1315cc; stroke-width: 2px; }
 .circuit-svg .circuit-hot { font-size: calc(10.5px * var(--big)); fill: #ffb27a; paint-order: stroke; stroke: #0b1315; stroke-width: 3px; }
@@ -63,6 +63,9 @@
 .circuit-spin.is-8 { animation-duration: .25s; }
 .circuit-spin.is-back { animation-direction: reverse; }
 @keyframes circuit-spin { to { transform: rotate(360deg); } }
+.circuit-shades { position: absolute; }
+.circuit-svg .circuit-print, .circuit-parts .circuit-print { font-family: inherit; letter-spacing: .02em; pointer-events: none; }
+.circuit-core { filter: blur(3px); }
 .circuit-glow { filter: blur(7px); }
 @media (prefers-reduced-motion: reduce) { .circuit-flow, .circuit-spin { animation: none; } }
 html[data-motion="reduce"] :is(.circuit-flow, .circuit-spin) { animation: none; }

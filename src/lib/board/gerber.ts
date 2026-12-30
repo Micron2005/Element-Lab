@@ -117,6 +117,8 @@ function drill(tools: { at: XY; across: number }[], plated: boolean, layers: num
   return ["M48", `; #@! TF.FileFunction,${plated ? "Plated" : "NonPlated"},1,${layers},${plated ? "PTH" : "NPTH"}`, "FMAT,2", "METRIC", "G90", ...sizes.map((mm, k) => `T${k + 1}C${mm}`), "%", "G05",
     ...sizes.flatMap((mm, k) => [`T${k + 1}`, ...tools.filter((hole) => hole.across.toFixed(3) === mm).map(({ at }) => `X${at[0].toFixed(4)}Y${(-at[1]).toFixed(4)}`)]), "M30", ""].join("\n");
 }
+/** What is printed on the board as its name. */
+export const boardTitle = (name: string) => safeName(name).replace(/-/g, " ").toUpperCase().slice(0, 24);
 export const safeName = (name: string) => name.normalize("NFD").replace(/[^\w -]/g, "").trim().replace(/\s+/g, "-").slice(0, 40) || "board";
 
 /** All files a board maker needs. */
@@ -124,7 +126,7 @@ export function makerFiles(laid: Laid, circuit: Circuit): MadeFile[] {
   const { board, pads } = laid;
   const name = safeName(circuit.name);
   const last = board.layers - 1;
-  const printed = silk(laid, circuit.own, name.replace(/-/g, " ").toUpperCase().slice(0, 24)).lines;
+  const printed = silk(laid, circuit.own, boardTitle(name)).lines;
   const ink = (side: "top" | "bottom") => { const out = new Layer(`Legend,${side === "top" ? "Top" : "Bot"}`); for (const line of printed) if (line.side === side) out.line(line.points, line.width); return out.text(); };
   const edge = new Layer("Profile,NP");
   const around = outline(board);

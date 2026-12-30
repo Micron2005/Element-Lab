@@ -9,7 +9,7 @@ import type { Fix } from "@/lib/build/fix";
 import { makeSay } from "@/lib/build/format";
 import { MATERIALS, isMaterial } from "@/lib/build/materials";
 import { MIX, stockOf } from "@/lib/build/mixes";
-import { STARTER_KINDS } from "@/lib/build/parts";
+import { FINE_KINDS, STARTER_KINDS } from "@/lib/build/parts";
 import { HOME, resolveDesign, withFaults } from "@/lib/build/resolve";
 import { STARTERS, starter } from "@/lib/build/starters";
 import { makeStl, printPose } from "@/lib/build/stl";
@@ -227,7 +227,7 @@ export default function BuildDesk() {
     const part = resolved.byId.get(shape.id);
     if (!part || !shape.mesh.triangles.length) return [];
     const material = part.part.material;
-    return [{ id: shape.id, key: shape.key, mesh: shape.mesh, pose: part.pose, see: !part.part.hidden, colour: isMaterial(material) ? MATERIALS[material].colour : stockOf(design, part.part)?.colour ?? "#c79be0" }];
+    return [{ id: shape.id, key: shape.key, mesh: shape.mesh, pose: part.pose, see: !part.part.hidden, colour: part.part.colour ?? (isMaterial(material) ? MATERIALS[material].colour : stockOf(design, part.part)?.colour ?? "#c79be0"), finish: { of: isMaterial(material) ? material : "plastic", making: part.part.making, up: part.part.up, grain: part.part.grain, dyed: Boolean(part.part.colour) } }];
   }), [shapes, resolved, design]);
   const marked = report.verdict === "fail" ? report.findings.filter((item) => item.level === "fail" && item.place).sort((a, b) => Number(a.id === "droop") - Number(b.id === "droop") || (b.used ?? 0) - (a.used ?? 0))[0] : undefined;
   const mark: Vec | null = marked?.place ?? null;
@@ -268,11 +268,18 @@ export default function BuildDesk() {
   const saving = saved.design !== design && design.parts.length > 0;
 
   const picker = (
-    <ul className="build-picker">
-      {STARTER_KINDS.map((kind) => (
-        <li key={kind}><button type="button" disabled={design.parts.length >= LIMITS.parts} onClick={() => add(kind)}><strong>{t(`build.kind.${kind}`)}</strong><span>{t(`build.kind.${kind}.for`)}</span></button></li>
+    <>
+      {[false, true].map((fine) => (
+        <div key={String(fine)} className="build-pickers">
+          <h3>{t(fine ? "build.kinds.fine" : "build.kinds.plain")}</h3>
+          <ul className="build-picker">
+            {STARTER_KINDS.filter((kind) => FINE_KINDS.includes(kind) === fine).map((kind) => (
+              <li key={kind}><button type="button" disabled={design.parts.length >= LIMITS.parts} onClick={() => add(kind)}><strong>{t(`build.kind.${kind}`)}</strong><span>{t(`build.kind.${kind}.for`)}</span></button></li>
+            ))}
+          </ul>
+        </div>
       ))}
-    </ul>
+    </>
   );
 
   return (

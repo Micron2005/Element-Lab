@@ -129,3 +129,28 @@
 .build-table th, .build-table td { padding: 7px 10px 7px 0; border-bottom: 1px solid #22343a; color: inherit; font-size: .9rem; font-weight: 400; letter-spacing: normal; text-align: left; text-transform: none; white-space: normal; hyphens: auto; overflow-wrap: anywhere; }
 .build-table thead th { color: #9eb1b5; font-size: .84rem; }
 .build-place > * + * { margin-top: 12px; }
+
+.build-pickers + .build-pickers { margin-top: 20px; }
+.build-pickers h3 { margin-top: 0; }
+.build-words { margin-bottom: 14px; }
+.build-colour { width: 100%; height: 44px; padding: 4px; border: 1px solid #334447; border-radius: 8px; background: #11191b; cursor: pointer; }
+.build-draw { min-width: 0; margin: 0 0 16px; padding: 12px; border: 1px solid #263b41; border-radius: 12px; }
+.build-draw legend { padding: 0 6px; color: #cfe3e0; font-size: .95rem; }
+.build-draw svg { display: block; width: 100%; height: auto; margin: 10px 0; border-radius: 8px; background: #0a1316; user-select: none; -webkit-user-select: none; }
+.build-draw > .build-row, .build-draw > .build-field { margin-top: 12px; }
+.build-draw-grid line { stroke: #17282d; }
+.build-draw-grid .is-axis { stroke: #35525a; }
+.build-draw-line { fill: #1f6f6440; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; }
+.build-draw-ghost { fill: #1f6f6420; stroke: #3f7f76; stroke-dasharray: 4 4; }
+.build-draw-spin { stroke: #f0c469; stroke-width: 2; stroke-dasharray: 8 5; }
+.build-draw .is-touch { fill: transparent; stroke: none; }
+/* Only the points hold the finger; the rest of the drawing lets the page scroll. */
+.build-draw-point { cursor: grab; touch-action: none; }
+.build-draw-point circle:last-child { fill: #0a1316; stroke: var(--accent); stroke-width: 2.5; }
+.build-draw-point.is-chosen circle:last-child { fill: var(--accent); }
+.build-draw-add { cursor: pointer; }
+.build-draw-add circle:nth-child(2) { fill: #16292e; stroke: #5f8088; }
+.build-draw-add path { stroke: #cfe3e0; stroke-width: 1.5; }
+.build-draw g:focus { outline: none; }
+.build-draw g:focus-visible circle:nth-child(2) { stroke: #fff; stroke-width: 4; }
+.build-draw-scale { fill: #9eb1b5; font-size: 13px; }

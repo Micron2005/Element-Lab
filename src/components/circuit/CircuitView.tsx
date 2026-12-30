@@ -351,6 +351,7 @@ const PartOnDesk = memo(function PartOnDesk({ circuit, part, name, show, broken,
         {(inside || (def.group === "power" && !symbols)) && pins.map((pin) => { const spot = shape.pins[pin.id]; const [dx, dy] = OUT[spot.side]; return <path key={pin.id} d={`M${spot.x * STEP} ${spot.y * STEP}l${-dx * STEP} ${-dy * STEP}`} stroke="#a9b4b8" strokeWidth={symbols ? 1.8 : 3} />; })}
         <PartArt part={part} def={def} shape={shape} show={show} symbols={symbols} />
       </g>
+      {broken && !symbols && <ellipse rx={Math.min(w, 60) / 2} ry={Math.min(h, 48) / 2} fill="url(#cs-burnt)" className="circuit-burnt" />}
       {broken && <path d="M-15 -15L15 15M15 -15L-15 15" className="circuit-cross" />}
     </g>
     <g transform={place} className="circuit-words" aria-hidden="true">
@@ -359,7 +360,8 @@ const PartOnDesk = memo(function PartOnDesk({ circuit, part, name, show, broken,
           if (!pin.mark) return null;
           const spot = shape.pins[pin.id];
           const [dx, dy] = OUT[spot.side];
-          const off = inside ? -1.35 : 0.9;
+          // On a board the names stand beside its rows of sockets.
+          const off = inside ? (def.look === "board" && !symbols ? -1.95 : -1.35) : 0.9;
           const [x, y] = inside ? [(spot.x + dx * off) * STEP, (spot.y + dy * off) * STEP] : dx ? [(spot.x - dx * 0.3) * STEP, spot.y * STEP - 8] : [spot.x * STEP, (spot.y - dy) * STEP];
           return <text key={pin.id} transform={`translate(${x} ${y})${upright ? ` ${upright}` : ""}`} dy={3.4} textAnchor={part.turn || !inside || dy ? "middle" : dx > 0 ? "end" : "start"} className="circuit-mark">{pin.mark}</text>;
         })}

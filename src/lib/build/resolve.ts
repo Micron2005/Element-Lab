@@ -1,11 +1,15 @@
 import { evaluate, resolveNames, type Evaluated } from "./expr";
-import { ENTRY_HALF_ANGLE, kindDef, SITS_ON } from "./parts";
-import { msg, type Design, type Msg, type Part, type Step, type StepKind, type Unit, type Vec } from "./types";
+import { crosses, loopOf } from "./outline";
+import { asked, ENTRY_HALF_ANGLE, kindDef, SITS_ON, sizeName, unwritten } from "./parts";
+import { AXES, msg, type Copies, type Design, type Msg, type OutlinePoint, type Part, type Step, type StepKind, type Unit, type Vec } from "./types";
 
 export const MM_PER: Record<Unit, number> = { mm: 1, in: 25.4 };
 export const MAX_PLACE_MM = 5000;
 /** Copies of copies grow fast: ten parts, each made of two of the last, are already 1,024 shapes. */
 export const MAX_SHAPES = 1000;
+const MAX_COPIES = 500;
+/** Half a side or half a tooth cannot be made. Turns of a spring can. */
+const WHOLE = new Set(["sides", "teeth"]);
 /** Closer than this is the same size. Rounding between inches and mm must not change an answer. */
 export const SAME_MM = 0.001;
 
@@ -24,6 +28,8 @@ export interface ResolvedStep {
   pose: Pose;
   /** For kind "part": where the other part sits, seen from this one. */
   source?: string;
+  text?: string;
+  outline?: OutlinePoint[];
 }
 
 export interface ResolvedPart {
@@ -77,10 +83,40 @@ export function makePose(turn: Vec, t: Vec): Pose {
   };
 }
 
+/** A thread longer than this many turns, or one with finer grooves, takes too long to work out. */
+const MAX_TURNS = 200;
+/** A drawing is only good when it has an inside: at least three corners, and no line across another. */
+export function checkOutline(outline: readonly OutlinePoint[], options: Record<string, string>): Msg | null {
+  if (outline.length < 3) return msg("build.fault.outlineFew");
+  if (options.made === "spun" && outline.some((point) => point.x < -SAME_MM)) return msg("build.fault.outlineAxis");
+  return crosses(loopOf(outline, options.line === "smooth")) ? msg("build.fault.outlineCrosses") : null;
+}
+
 /** Sizes that are fine one by one but make no sense together. */
 export function checkTogether(kind: StepKind, v: Record<string, number>, options: Record<string, string>): Msg | null {
   const bad = (key: string, mm?: number) => msg(`build.fault.${key}`, mm === undefined ? undefined : { size: { mm } });
+  // Two softened edges of one side have to leave something between them.
+  const soft = (...sides: number[]) => (v.edge * 2 > Math.min(...sides) + SAME_MM ? bad("edgeBig", Math.min(...sides) / 2) : null);
+  const turned = (a: number, b: number) => (v.corners * 2 > Math.min(a, b) + SAME_MM ? bad("cornersBig", Math.min(a, b) / 2) : null);
   switch (kind) {
+    case "bar": return options.shape === "round" ? null : soft(v.length, v.width, v.height);
+    case "plate": return turned(v.length, v.width) ?? soft(v.length, v.width, v.thick);
+    case "polygon": return soft(v.across, v.height);
+    case "donut": return v.thick * 2 >= v.outside ? bad("donutFull", v.outside / 2) : null;
+    case "cone": return v.across <= 0 && v.top <= 0 ? bad("coneNothing") : null;
+    case "drawn": return options.made === "pulled" ? (v.twist && v.edge ? bad("twistEdge") : soft(v.height)) : null;
+    case "thread":
+      if (v.pitch * 1.5 >= v.across) return bad("pitchBig", v.across / 1.5);
+      return v.length / v.pitch > MAX_TURNS ? bad("threadLong", v.pitch * MAX_TURNS) : null;
+    case "gear":
+      if (options.side === "out" && v.bore >= v.tooth * (v.teeth - 2.5) - SAME_MM) return bad("boreBig", v.tooth * (v.teeth - 2.5));
+      return v.play >= v.tooth ? bad("playBig", v.tooth) : null;
+    case "spring":
+      if (v.wire * 2 >= v.outside) return bad("wireThick", v.outside / 2);
+      return (v.length - v.wire) / v.turns < v.wire - SAME_MM ? bad("coilsTouch", v.wire * (v.turns + 1)) : null;
+    case "screwhole":
+      if (v.head < v.across - SAME_MM) return bad("headSmall", v.across);
+      return (options.sink === "round" ? v.headDeep : (v.head - v.across) / 2) >= v.depth ? bad("headDeep", v.depth) : null;
     case "tube":
       if (v.wall * 2 >= v.outside) return bad("wallFills", v.outside / 2);
       return v.floor >= v.length ? bad("floorFills", v.length) : null;
@@ -99,16 +135,17 @@ export function checkTogether(kind: StepKind, v: Record<string, number>, options
       return null;
     case "box":
       if (v.wall * 2 >= Math.min(v.length, v.width)) return bad("wallFills", Math.min(v.length, v.width) / 2);
-      return v.floor >= v.height ? bad("floorFills", v.height) : null;
+      if (v.floor >= v.height) return bad("floorFills", v.height);
+      return turned(v.length, v.width) ?? (v.edge > Math.min(v.wall, v.floor) + SAME_MM ? bad("edgeWall", Math.min(v.wall, v.floor)) : null);
     case "lid":
-      return v.inset * 2 >= Math.min(v.length, v.width) ? bad("insetFills", Math.min(v.length, v.width) / 2) : null;
+      return v.inset * 2 >= Math.min(v.length, v.width) ? bad("insetFills", Math.min(v.length, v.width) / 2) : turned(v.length, v.width) ?? soft(v.thick);
     case "bracket":
       if (v.thick >= Math.min(v.arm, v.height)) return bad("bracketThick", Math.min(v.arm, v.height));
       if (v.corner > Math.min(v.arm, v.height) - v.thick + SAME_MM) return bad("cornerBig", Math.min(v.arm, v.height) - v.thick);
       if (v.screw >= v.width) return bad("screwWide", v.width);
-      return v.screw > 0 && v.height - v.thick - v.corner < v.screw * 3 - SAME_MM ? bad("screwRoom") : null;
+      return v.screw > 0 && v.height - v.thick - v.corner < v.screw * 3 - SAME_MM ? bad("screwRoom") : soft(v.thick, v.width);
     case "ring":
-      return v.inside >= v.outside ? bad("ringHole", v.outside) : null;
+      return v.inside >= v.outside ? bad("ringHole", v.outside) : soft((v.outside - v.inside) / 2, v.height);
     default:
       return null;
   }
@@ -132,28 +169,72 @@ function three(texts: readonly string[], names: Map<string, Evaluated>, scale: n
 
 function resolveStep(step: Step, names: Map<string, Evaluated>, scale: number): ResolvedStep | Msg {
   const def = kindDef(step.kind);
-  const v: Record<string, number> = {};
-  for (const size of def.sizes) {
-    const label = msg(`build.size.${size.key}`);
-    const result = evaluate(step.sizes[size.key] ?? "", names);
-    if (result.error) return msg("build.fault.size", { size: label, why: result.error });
-    const value = result.value * (size.type === "angle" ? 1 : scale);
-    if (value < size.min - SAME_MM) return msg("build.fault.small", { what: label, size: { mm: size.min } });
-    if (value > size.max + SAME_MM) return msg("build.fault.large", { what: label, size: { mm: size.max } });
-    v[size.key] = value;
-  }
   const options: Record<string, string> = {};
   for (const option of def.options) {
     const chosen = step.options[option.key];
     options[option.key] = option.values.includes(chosen) ? chosen : option.values[0];
   }
-  const together = checkTogether(step.kind, v, options);
+  const v: Record<string, number> = {};
+  for (const size of def.sizes) {
+    if (!asked(size, options)) { v[size.key] = size.min === 0 ? 0 : size.start; continue; }
+    const label = msg(sizeName(step.kind, size.key));
+    const result = evaluate(step.sizes[size.key] ?? unwritten(size), names);
+    if (result.error) return msg("build.fault.size", { size: label, why: result.error });
+    const value = result.value * (size.type ? 1 : scale);
+    if (size.type && (value < size.min || value > size.max)) return msg(value < size.min ? "build.fault.few" : "build.fault.many", { what: label, n: value < size.min ? size.min : size.max });
+    if (WHOLE.has(size.key) && !Number.isInteger(value)) return msg("build.fault.whole", { what: label });
+    if (value < size.min - SAME_MM) return msg("build.fault.small", { what: label, size: { mm: size.min } });
+    if (value > size.max + SAME_MM) return msg("build.fault.large", { what: label, size: { mm: size.max } });
+    v[size.key] = value;
+  }
+  const together = checkTogether(step.kind, v, options) ?? (step.kind === "drawn" ? checkOutline(step.outline ?? [], options) : null);
   if (together) return together;
+  if (step.kind === "text" && !(step.text ?? "").trim()) return msg("build.fault.noText");
   const at = three(step.at, names, scale);
   if ("error" in at) return msg("build.fault.size", { size: msg("build.place"), why: at.error });
   const turn = three(step.turn, names, 1);
   if ("error" in turn) return msg("build.fault.size", { size: msg("build.turn"), why: turn.error });
-  return { id: step.id, kind: step.kind, op: step.kind === "hole" ? "cut" : step.op, v, options, pose: makePose(turn.value, at.value) };
+  return {
+    id: step.id, kind: step.kind, op: def.cutOnly ? "cut" : step.op, v, options, pose: makePose(turn.value, at.value),
+    ...(step.kind === "text" ? { text: step.text } : {}), ...(step.kind === "drawn" ? { outline: step.outline } : {}),
+  };
+}
+
+/** Where each of the copies goes, the first one included, as moves in the part's own space. */
+export function placesOf(copies: Copies, names: Map<string, Evaluated>, scale: number): Pose[] | Msg {
+  const read = (key: "count" | "rows" | "gap" | "rowGap" | "angle", kind: "count" | "length" | "angle"): number | Msg => {
+    const label = msg(`build.copies.${key}`);
+    const result = evaluate(copies[key], names);
+    if (result.error) return msg("build.fault.size", { size: label, why: result.error });
+    if (kind === "count" && !Number.isInteger(result.value)) return msg("build.fault.whole", { what: label });
+    if (kind === "count" && (result.value < 1 || result.value > MAX_COPIES)) return msg(result.value < 1 ? "build.fault.few" : "build.fault.many", { what: label, n: result.value < 1 ? 1 : MAX_COPIES });
+    if (kind === "angle" && Math.abs(result.value) > 360) return msg("build.fault.many", { what: label, n: 360 });
+    const value = result.value * (kind === "length" ? scale : 1);
+    return kind === "length" && Math.abs(value) > MAX_PLACE_MM ? msg("build.fault.large", { what: label, size: { mm: MAX_PLACE_MM } }) : value;
+  };
+  const unit = (axis: Copies["along"], n: number): Vec => AXES.map((one) => (one === axis ? n : 0)) as Vec;
+  if (copies.way === "mirror") {
+    const r = HOME.r.map((row, i) => row.map((n) => (AXES[i] === copies.along ? -n : n) + 0)) as Pose["r"];
+    return [HOME, { r, t: [0, 0, 0] }];
+  }
+  const count = read("count", "count");
+  if (typeof count !== "number") return count;
+  if (copies.way === "circle") {
+    const angle = read("angle", "angle");
+    if (typeof angle !== "number") return angle;
+    // All the way round, the last one would land on the first.
+    const step = Math.abs(angle) >= 360 ? angle / count : count > 1 ? angle / (count - 1) : 0;
+    return Array.from({ length: count }, (_, i) => makePose(unit(copies.along, step * i), [0, 0, 0]));
+  }
+  const rows = read("rows", "count");
+  const gap = read("gap", "length");
+  const rowGap = read("rowGap", "length");
+  for (const item of [rows, gap, rowGap]) if (typeof item !== "number") return item;
+  if (count * (rows as number) > MAX_COPIES) return msg("build.fault.many", { what: msg("build.copies.count"), n: MAX_COPIES });
+  return Array.from({ length: (rows as number) * count }, (_, i) => {
+    const [a, b] = [unit(copies.along, (i % count) * (gap as number)), unit(copies.beside, Math.floor(i / count) * (rowGap as number))];
+    return { r: HOME.r, t: a.map((n, k) => n + b[k]) as Vec };
+  });
 }
 
 /** The step a closure can sit on: the first one in the part, if it is the right kind. */
@@ -198,7 +279,15 @@ export function resolveDesign(design: Design): Resolved {
           }
           result.source = other;
         }
-        steps.push(result);
+        const places = step.copies ? placesOf(step.copies, names, scale) : [HOME];
+        if (!Array.isArray(places)) {
+          errors[step.id] = places;
+          stopped = true;
+          continue;
+        }
+        // Another part already has its own place, so its copies are only moved from there.
+        const from = step.kind === "part" ? HOME : result.pose;
+        for (const pose of places) steps.push({ ...result, pose: places.length > 1 ? compose(pose, from) : from });
       }
     }
     byId.set(part.id, { id: part.id, part, pose: HOME, steps, errors });

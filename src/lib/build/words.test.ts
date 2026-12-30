@@ -1,14 +1,16 @@
+import Module from "manifold-3d";
 import { describe, expect, it } from "vitest";
 import { benchPresets } from "../bench/presets";
 import { tr } from "../i18n";
-import { addPart, addStep, copyPart, seatOn, setJoin, sizeToFit } from "./edits";
+import { addPart, addStep, copyPart, firstCopies, seatOn, setJoin, sizeToFit } from "./edits";
 import { newDesign } from "./doc";
 import { suggestFixes } from "./fix";
 import { makeSay, nice, showLength } from "./format";
 import { MATERIAL_IDS } from "./materials";
 import { PLAIN_FLUIDS } from "./mixes";
-import { KINDS, STARTER_KINDS } from "./parts";
+import { FINE_KINDS, KINDS, STARTER_KINDS } from "./parts";
 import { resolveDesign } from "./resolve";
+import { buildDesign } from "./shape";
 import { STARTERS, starter } from "./starters";
 import { runTest } from "./tests";
 import { TEST_IDS, type Design, type JoinKind, type Msg, type QuickKind } from "./types";
@@ -109,6 +111,23 @@ describe("adding parts", () => {
     expect(runTest(box, "fit", []).verdict).toBe("pass");
     box.parts[0].steps[0].sizes.length = "140";
     expect(runTest(sizeToFit(box, box.parts[1].id), "fit", []).verdict).toBe("pass");
+  });
+  it("puts finer shapes where they touch the part, in both units, with copies side by side", async () => {
+    const m = await Module();
+    m.setup();
+    for (const unit of ["mm", "in"] as const) for (const kind of FINE_KINDS) for (const op of ["add", "cut"] as const) {
+      const { design, part } = addPart({ ...newDesign("t"), unit }, "plate", "plate");
+      const before = buildDesign(m, resolveDesign(design)).get(part.id)!.shape.volume();
+      const added = addStep(design, part.id, kind, op);
+      const step = added.design.parts[0].steps[1];
+      const one = (now: Design) => { const built = buildDesign(m, resolveDesign(now)).get(part.id)!; expect(built.errors, `${kind} ${op}`).toEqual({}); return built.shape; };
+      const [plain, sign] = [one(added.design).volume() - before, step.op === "cut" ? -1 : 1];
+      expect(plain * sign, `${kind} ${op} ${unit}`).toBeGreaterThan(1);
+      if (kind !== "text") continue;
+      step.copies = { ...firstCopies(added.design, part.id, step.id, "row"), along: "y", count: "2" };
+      step.copies.gap = step.copies.rowGap;
+      expect((one(added.design).volume() - before) / plain, unit).toBeCloseTo(2, 2);
+    }
   });
   it("gives each part its own name and room of its own", () => {
     const design = add(["bar", "bar", "plate", "bracket", "bar"]);

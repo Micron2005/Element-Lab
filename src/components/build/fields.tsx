@@ -35,7 +35,7 @@ export function SizeField({ label, value, mm, unit, problem, step, least, suffix
         <span className="build-suffix" aria-hidden="true">{suffix ?? unit}</span>
         {plain && <button type="button" className="build-nudge" aria-label={t("build.sizes.more", { what: label })} onClick={() => nudge(step)}><span aria-hidden="true">+</span></button>}
       </div>
-      {!plain && !problem && mm !== undefined && <span className="build-hint" id={`${id}-is`}>{t("build.sizes.is", { size: suffix ? `${mm}${suffix}` : showLength(mm, unit, locale) })}</span>}
+      {!plain && !problem && mm !== undefined && <span className="build-hint" id={`${id}-is`}>{t("build.sizes.is", { size: suffix !== undefined ? `${nice(mm, locale)}${suffix}` : showLength(mm, unit, locale) })}</span>}
       {problem && <span className="build-problem" id={`${id}-problem`}>{problem}</span>}
     </div>
   );

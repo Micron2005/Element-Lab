@@ -1,11 +1,12 @@
 import { seatsFor } from "./clean";
-import { newId, newPart, newStep, tidy } from "./doc";
+import { newCopies, newId, newPart, newStep, tidy } from "./doc";
 import { closureGap } from "./fit";
 import { setSize } from "./fix";
-import { reach } from "./making";
-import { SITS_ON } from "./parts";
+import { boundsOf, reach } from "./making";
+import { DRAWN_MOST } from "./outline";
+import { FINE_KINDS, kindDef, SITS_ON } from "./parts";
 import { MM_PER, resolveDesign } from "./resolve";
-import type { Design, JoinKind, Part, QuickKind, StepKind } from "./types";
+import type { Copies, Design, JoinKind, Part, QuickKind, Step, StepKind } from "./types";
 
 export const patchPart = (design: Design, id: string, patch: Partial<Part>): Design =>
   ({ ...design, parts: design.parts.map((part) => (part.id === id ? { ...part, ...patch } : part)) });
@@ -79,7 +80,7 @@ export function addPart(design: Design, kind: QuickKind, name: string): { design
 
 /** Adds a step, with a hole starting where it goes right through. */
 export function addStep(design: Design, partId: string, kind: StepKind, op: "add" | "cut", other = ""): { design: Design; step: string } {
-  const step = { ...newStep(kind, design.unit), op };
+  const step = { ...newStep(kind, design.unit), op: kind !== "part" && kindDef(kind).cutOnly ? "cut" as const : op };
   if (kind === "part") step.options = { part: other };
   const base = resolveDesign(design).byId.get(partId)?.steps[0];
   if (kind === "hole" && base) {
@@ -91,7 +92,36 @@ export function addStep(design: Design, partId: string, kind: StepKind, op: "add
     if (across === "x") step.at = ["0", "0", size(base.kind === "cap" || base.kind === "nozzle" ? base.v.thick / 2 : height / 2)];
     if (base.kind === "bracket") step.at = [size(base.v.arm * 0.7), "0", "0"];
   }
+  if (base && FINE_KINDS.includes(kind as QuickKind)) {
+    // Finer things start where they can be seen: on top of the part, or cut into its top.
+    const size = (mm: number) => tidy(mm / MM_PER[design.unit]);
+    const top = boundsOf(base)[1][2];
+    if (step.op === "add" || kind === "screwhole" || kind === "text") step.at = ["0", "0", size(top)];
+    else if (kind === "thread") step.sizes.length = size(Math.min(200, Math.max(1, top)));
+  }
   return { design: { ...design, parts: design.parts.map((part) => (part.id === partId ? { ...part, steps: [...part.steps, step] } : part)) }, step: step.id };
+}
+
+/** Moves a drawing to where it can be spun or pulled, always inside what the drawing board and a saved file can hold. */
+export function madeAs(step: Step, made: string): Step {
+  const xs = (step.outline ?? []).map((point) => point.x);
+  const by = made === "spun" ? -Math.min(0, ...xs) : Math.min(0, DRAWN_MOST - Math.max(0, ...xs));
+  return { ...step, options: { ...step.options, made }, ...(by && step.outline ? { outline: step.outline.map((point) => ({ ...point, x: point.x + by })) } : {}) };
+}
+
+/** Copies of a step, set apart by its own size so that they start beside each other. */
+export function firstCopies(design: Design, partId: string, stepId: string, way: Copies["way"]): Copies {
+  const made = newCopies(way, design.unit);
+  const { byId } = resolveDesign(design);
+  const step = byId.get(partId)?.steps.find((item) => item.id === stepId);
+  if (way !== "row" || !step) return made;
+  // Holes need solid between them. Another part is as wide as what it starts with.
+  const hole = step.kind === "hole" || step.kind === "screwhole" ? 2 * (step.v.head ?? step.v.across) : 0;
+  const own = step.source ? byId.get(step.source)?.steps[0] : step;
+  const wide = hole ? [hole, hole] : own && !own.source ? reach(own).map((n) => n * 1.25) : [];
+  if (!(wide[0] > 0 && wide[1] > 0)) return made;
+  const [x, y] = [0, 1].map((i) => tidy(Math.min(5000, Math.ceil(wide[i])) / MM_PER[design.unit]));
+  return { ...made, gap: x, rowGap: y };
 }
 
 export function copyPart(design: Design, id: string, name: string): { design: Design; part: Part } | null {

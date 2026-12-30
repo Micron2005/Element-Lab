@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { lookOf, looksOf } from "@/lib/motion/look";
+import { lookOf, looksOf, surfaceOf } from "@/lib/motion/look";
 import { STILL } from "@/lib/motion/mesh";
 import type { Design } from "@/lib/motion/types";
 import BuildView from "../build/BuildView";
@@ -31,11 +31,11 @@ export default function Picture({ design, onOpen }: { design: Design; onOpen: (i
     frame = requestAnimationFrame(step);
     return () => cancelAnimationFrame(frame);
   }, [going]);
-  const parts: ScenePart[] = useMemo(() => (look?.pieces ?? []).map((piece) => ({
-    id: piece.id, key: `${piece.id}${looks}`, mesh: piece.mesh, colour: piece.colour, see: true,
-    pose: piece.moves ? look!.pose(piece, angle) : STILL, room: piece.moves ? look!.pose(piece, 0) : undefined,
-  })), [look, angle, looks]);
   const { kind } = design;
+  const parts: ScenePart[] = useMemo(() => (look?.pieces ?? []).map((piece) => ({
+    id: piece.id, key: `${piece.id}${looks}`, mesh: piece.mesh, colour: piece.colour, finish: { ...surfaceOf(piece.colour), turned: kind !== "engine" && !piece.id.startsWith("cap") && piece.id !== "stack" }, see: true,
+    pose: piece.moves ? look!.pose(piece, angle) : STILL, room: piece.moves ? look!.pose(piece, 0) : undefined,
+  })), [look, angle, looks, kind]);
   return (
     <div className="motion-picture">
       {!look ? <p className="build-scene build-no3d">{t("motion.view.cannot")}</p> : (

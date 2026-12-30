@@ -246,7 +246,7 @@ export default function RobotDesk() {
             <p className="build-hint">{t("robot.run.about")}</p>
           </div>
           {problem && <p className="build-problem build-problem-box" role="alert">{problem}</p>}
-          <RobotView key={`${robot.id}:${film.n}`} robot={robot} frames={stale && !state ? [] : film.frames} reached={ran?.reached ?? []} busy={state === "run"} until={robot.job.seconds} onFrame={setShown} edit={edit} onOpen={openGroup} names={names} />
+          <RobotView run={`${robot.id}:${film.n}`} robot={robot} frames={stale && !state ? [] : film.frames} reached={ran?.reached ?? []} busy={state === "run"} until={robot.job.seconds} onFrame={setShown} edit={edit} onOpen={openGroup} names={names} />
           <div className="machine-layout">
             <Panels robot={robot} edit={edit} names={names} open={group} onOpen={setGroup} answers={code.answers} line={shown?.line ?? 0} />
             <RobotTests ran={ran} stale={stale} busy={busy} tried={tried} often={often} blind={robot.kind === "drone" ? "drone" : robot.kind === "wheels" && robot.job.kind === "spots" && !robot.eyes.some((eye) => eye.sees !== "nothing") ? "wheels" : ""} say={say} onOften={() => { setTried((now) => now && now.left > 0 ? { ...now, left: 0, stopped: true } : now); runner.current?.often(cleanRobot(robot) ?? robot, code.programs); }} onTake={(next) => { edit((now) => ({ ...next, id: now.id, name: now.name })); start({ ...next, id: robot.id, name: robot.name }); }} onOpen={goTo} />
