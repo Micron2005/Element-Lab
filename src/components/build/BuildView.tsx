@@ -8,6 +8,7 @@ import type { BuildScene, ScenePart, View } from "./scene";
 
 const CORNER: View = { yaw: -0.7, pitch: 0.5, zoom: 1 };
 const VIEWS = { front: { yaw: 0, pitch: 0 }, top: { yaw: 0, pitch: Math.PI / 2 - 0.0001 }, side: { yaw: Math.PI / 2, pitch: 0 }, corner: { yaw: CORNER.yaw, pitch: CORNER.pitch } };
+const NEAR: View = { ...CORNER, zoom: 1.4 };
 const TAP = 6;
 const pitchLimit = (value: number) => Math.max(-VIEWS.top.pitch, Math.min(VIEWS.top.pitch, value));
 const zoomLimit = (value: number) => Math.max(0.3, Math.min(40, value));
@@ -28,7 +29,7 @@ function overall(parts: ScenePart[]): Vec | null {
   return Number.isFinite(low[0]) ? (high.map((n, i) => n - low[i]) as Vec) : null;
 }
 
-export default function BuildView({ parts, selected, onSelect, mark, sags, working, unit, cutAt = 0 }: {
+export default function BuildView({ parts, selected, onSelect, mark, sags, working, unit, cutAt = 0, aim, plain = false, label: words }: {
   parts: ScenePart[];
   selected: string;
   onSelect: (part: string) => void;
@@ -39,15 +40,23 @@ export default function BuildView({ parts, selected, onSelect, mark, sags, worki
   unit: Unit;
   /** How far it is cut open to begin with. */
   cutAt?: number;
+  /** What to look at, when that is not everything. */
+  aim?: { at: Vec; far: number };
+  /** A picture to look at only: without lines, measures and the cut. */
+  plain?: boolean;
+  /** What the picture is of, for who does not see it. */
+  label?: string;
 }) {
   const { locale, t } = useT();
   const canvas = useRef<HTMLCanvasElement>(null);
   const label = useRef<HTMLSpanElement>(null);
   const scene = useRef<BuildScene | null>(null);
   const [state, setState] = useState<"starting" | "on" | "none">("starting");
-  const [view, setView] = useState(CORNER);
+  // What lies flat fills less of its frame than it could.
+  const home = plain ? NEAR : CORNER;
+  const [view, setView] = useState(home);
   const [cut, setCut] = useState(cutAt);
-  const [lines, setLines] = useState(true);
+  const [lines, setLines] = useState(!plain);
   const fingers = useRef(new Map<number, { x: number; y: number }>());
   const moved = useRef(0);
 
@@ -80,7 +89,7 @@ export default function BuildView({ parts, selected, onSelect, mark, sags, worki
   }, []);
 
   useEffect(() => { if (state === "on") scene.current?.look(view); }, [view, state]);
-  useEffect(() => { if (state === "on") scene.current?.show({ parts, selected, cut, mark, lines }); }, [parts, selected, cut, mark, lines, state]);
+  useEffect(() => { if (state === "on") scene.current?.show({ parts, selected, cut, mark, lines, aim, bare: plain }); }, [parts, selected, cut, mark, lines, aim, plain, state]);
 
   // The page must keep scrolling under the pointer unless the picture has focus, or it is a pinch.
   useEffect(() => {
@@ -125,7 +134,7 @@ export default function BuildView({ parts, selected, onSelect, mark, sags, worki
   function key(event: KeyboardEvent<HTMLCanvasElement>) {
     const act: Record<string, () => void> = {
       ArrowLeft: () => turn(-0.15, 0), ArrowRight: () => turn(0.15, 0), ArrowUp: () => turn(0, 0.15), ArrowDown: () => turn(0, -0.15),
-      "+": () => zoom(1.2), "=": () => zoom(1.2), "-": () => zoom(1 / 1.2), Home: () => setView(CORNER),
+      "+": () => zoom(1.2), "=": () => zoom(1.2), "-": () => zoom(1 / 1.2), Home: () => setView(home),
     };
     if (!act[event.key] || event.ctrlKey || event.metaKey || event.altKey) return;
     event.preventDefault();
@@ -133,16 +142,16 @@ export default function BuildView({ parts, selected, onSelect, mark, sags, worki
   }
 
   // While something turns, only its pose changes, so the size is not measured again.
-  const shape = parts.map((part) => `${part.key}${part.see}${part.room ? "" : JSON.stringify(part.pose)}`).join();
+  const shape = plain ? "" : parts.map((part) => `${part.key}${part.see}${part.room ? "" : JSON.stringify(part.pose)}`).join();
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const size = useMemo(() => overall(parts), [shape]);
+  const size = useMemo(() => (plain ? null : overall(parts)), [shape]);
   const icon = (name: string, sign: string, act: () => void) => (
     <button type="button" className="button button-secondary build-icon" aria-label={t(name)} title={t(name)} onClick={act}><span aria-hidden="true">{sign}</span></button>
   );
   return (
     <div className="build-view">
       <div className="build-scene">
-        <canvas ref={canvas} role="img" tabIndex={state === "none" ? -1 : 0} aria-label={t("build.view.label")} hidden={state === "none"}
+        <canvas ref={canvas} role="img" tabIndex={state === "none" ? -1 : 0} aria-label={words ?? t("build.view.label")} hidden={state === "none"}
           onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onKeyDown={key} />
         <span className="build-weak" ref={label} hidden>{t(sags ? "build.view.sags" : "build.view.weak")}</span>
         {state === "none" && <p className="build-no3d">{t("build.view.none")}</p>}
@@ -153,17 +162,17 @@ export default function BuildView({ parts, selected, onSelect, mark, sags, worki
         <div className="build-view-tools">
           <div className="build-row">
             {(["corner", "front", "top", "side"] as const).map((name) => (
-              <button key={name} type="button" className="button button-secondary" onClick={() => setView((now) => ({ ...VIEWS[name], zoom: name === "corner" ? 1 : now.zoom }))}>{t(`build.view.${name}`)}</button>
+              <button key={name} type="button" className="button button-secondary" onClick={() => setView((now) => ({ ...VIEWS[name], zoom: name === "corner" ? home.zoom : now.zoom }))}>{t(`build.view.${name}`)}</button>
             ))}
             {icon("build.view.left", "↺", () => turn(-0.35, 0))}
             {icon("build.view.right", "↻", () => turn(0.35, 0))}
             {icon("build.view.out", "−", () => zoom(1 / 1.25))}
             {icon("build.view.in", "+", () => zoom(1.25))}
           </div>
-          <label className="build-cut"><span>{t("build.view.cut")}</span>
+          {!plain && <label className="build-cut"><span>{t("build.view.cut")}</span>
             <input type="range" min={0} max={95} value={Math.round(cut * 100)} aria-valuetext={cut ? `${Math.round(cut * 100)}%` : t("build.view.cut.off")} onChange={(event) => setCut(Number(event.target.value) / 100)} />
-          </label>
-          <label className="build-tick"><input type="checkbox" checked={lines} onChange={(event) => setLines(event.target.checked)} />{t("build.view.lines")}</label>
+          </label>}
+          {!plain && <label className="build-tick"><input type="checkbox" checked={lines} onChange={(event) => setLines(event.target.checked)} />{t("build.view.lines")}</label>}
         </div>
       )}
     </div>

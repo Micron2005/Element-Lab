@@ -1,7 +1,7 @@
 import {
-  BufferGeometry, DirectionalLight, EdgesGeometry, Float32BufferAttribute, GridHelper, Group, InterleavedBuffer, InterleavedBufferAttribute, LineBasicMaterial,
+  BufferGeometry, CanvasTexture, DirectionalLight, EdgesGeometry, Float32BufferAttribute, GridHelper, Group, InterleavedBuffer, InterleavedBufferAttribute, LineBasicMaterial,
   LineSegments, Matrix4, Mesh, MeshBasicMaterial, NeutralToneMapping, PCFShadowMap, PerspectiveCamera, Plane, PlaneGeometry, PMREMGenerator, Raycaster, Scene,
-  ShadowMaterial, SphereGeometry, Uint32BufferAttribute, Vector2, Vector3, WebGLRenderer,
+  ShadowMaterial, SphereGeometry, SRGBColorSpace, Uint32BufferAttribute, Vector2, Vector3, WebGLRenderer,
 } from "three";
 import type { MeshData } from "@/lib/build/shape";
 import type { Pose } from "@/lib/build/resolve";
@@ -19,7 +19,10 @@ export interface ScenePart {
   /** What its surface is like. Without it, it looks like plain plastic. */
   finish?: Finish;
   see: boolean;
+  /** Something printed on it, seen from above: colours, how metal and how dull each spot is, and how high. */
+  print?: Print;
 }
+export interface Print { colour: HTMLCanvasElement; shine: HTMLCanvasElement; height: HTMLCanvasElement; box: [x0: number, y0: number, x1: number, y1: number] }
 
 export interface SceneState {
   parts: ScenePart[];
@@ -29,6 +32,10 @@ export interface SceneState {
   mark: Vec | null;
   /** Lines along every edge, as in a drawing. */
   lines?: boolean;
+  /** What to look at, when that is not everything: its middle, and how far around it. */
+  aim?: { at: Vec; far: number };
+  /** Without lines on the floor. */
+  bare?: boolean;
 }
 
 export interface View {
@@ -48,6 +55,19 @@ export interface BuildScene {
 
 const FIELD = 24;
 const matrixOf = ({ r, t }: Pose) => new Matrix4().set(r[0][0], r[0][1], r[0][2], t[0], r[1][0], r[1][1], r[1][2], t[1], r[2][0], r[2][1], r[2][2], t[2], 0, 0, 0, 1);
+
+/** Lays a print on a flat part. */
+function printOn(geometry: BufferGeometry, { front }: Coat, { colour, shine, height, box: [x0, y0, x1, y1] }: Print): CanvasTexture[] {
+  const at = geometry.getAttribute("position");
+  const uv = new Float32Array(at.count * 2);
+  for (let k = 0; k < at.count; k += 1) uv.set([(at.getX(k) - x0) / (x1 - x0), (at.getY(k) - y0) / (y1 - y0)], k * 2);
+  geometry.setAttribute("uv", new Float32BufferAttribute(uv, 2));
+  const [a, b, c] = [colour, shine, height].map((canvas) => { const made = new CanvasTexture(canvas); made.anisotropy = 8; return made; });
+  a.colorSpace = SRGBColorSpace;
+  front.color.set(0xffffff);
+  Object.assign(front, { map: a, roughnessMap: b, metalnessMap: b, bumpMap: c, bumpScale: 1.6, roughness: 1, metalness: 1, clearcoat: 0.45, clearcoatRoughness: 0.12 });
+  return [a, b, c];
+}
 
 export function startScene(canvas: HTMLCanvasElement, onMark: (at: { x: number; y: number } | null) => void): BuildScene {
   const renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true });
@@ -84,10 +104,11 @@ export function startScene(canvas: HTMLCanvasElement, onMark: (at: { x: number; 
   scene.add(marker);
   let grid: GridHelper | null = null;
 
-  interface Kept { key: string; geometry: BufferGeometry; edges: EdgesGeometry | null; group: Group; coat: Coat; look: string; line: LineBasicMaterial; body: Mesh; inner: Mesh }
+  interface Kept { prints: CanvasTexture[]; key: string; geometry: BufferGeometry; edges: EdgesGeometry | null; group: Group; coat: Coat; look: string; line: LineBasicMaterial; body: Mesh; inner: Mesh }
   const kept = new Map<string, Kept>();
   const centre = new Vector3();
   let radius = 50;
+  let whole = 50;
   let view: View = { yaw: -0.7, pitch: 0.5, zoom: 1 };
   let frame = 0;
   let mark: Vector3 | null = null;
@@ -96,7 +117,7 @@ export function startScene(canvas: HTMLCanvasElement, onMark: (at: { x: number; 
     const item = kept.get(id);
     if (!item) return;
     holder.remove(item.group);
-    for (const thing of [item.geometry, item.edges, item.coat.front, item.coat.back, item.line]) thing?.dispose();
+    for (const thing of [...item.prints, item.geometry, item.edges, item.coat.front, item.coat.back, item.line]) thing?.dispose();
     kept.delete(id);
   };
 
@@ -107,7 +128,7 @@ export function startScene(canvas: HTMLCanvasElement, onMark: (at: { x: number; 
       centre.x + distance * Math.cos(view.pitch) * Math.sin(view.yaw), centre.y - distance * Math.cos(view.pitch) * Math.cos(view.yaw), centre.z + distance * Math.sin(view.pitch),
     );
     camera.near = Math.max(0.01, distance / 200);
-    camera.far = distance * 4 + radius * 12;
+    camera.far = distance * 4 + Math.max(radius, whole) * 12;
     camera.lookAt(centre);
     camera.updateProjectionMatrix();
     // The lamp hangs above the left shoulder of whoever looks, so what is looked at is always lit, and shadows fall to the right.
@@ -142,7 +163,7 @@ export function startScene(canvas: HTMLCanvasElement, onMark: (at: { x: number; 
   };
 
   return {
-    show: ({ parts, selected, cut, mark: place, lines = false }) => {
+    show: ({ parts, selected, cut, mark: place, lines = false, aim, bare = false }) => {
       const live = new Set(parts.map((part) => part.id));
       for (const id of [...kept.keys()]) if (!live.has(id)) drop(id);
       const low = new Vector3(Infinity, Infinity, Infinity);
@@ -160,6 +181,7 @@ export function startScene(canvas: HTMLCanvasElement, onMark: (at: { x: number; 
           geometry.setIndex(new Uint32BufferAttribute(part.mesh.triangles, 1));
           geometry.computeBoundingBox();
           const coat = coatOf(finish, part.colour, plane, geometry.boundingBox!.getSize(new Vector3()));
+          const prints = part.print ? printOn(geometry, coat, part.print) : [];
           const line = new LineBasicMaterial({ transparent: true, opacity: 0.4, clippingPlanes: [plane] });
           const group = new Group();
           group.matrixAutoUpdate = false;
@@ -178,9 +200,9 @@ export function startScene(canvas: HTMLCanvasElement, onMark: (at: { x: number; 
             group.add(new LineSegments(edges, line));
           }
           holder.add(group);
-          item = { key: part.key, geometry, edges, group, coat, look, line, body, inner };
+          item = { prints, key: part.key, geometry, edges, group, coat, look, line, body, inner };
           kept.set(part.id, item);
-        } else if (item.look !== look) {
+        } else if (item.look !== look && !part.print) {
           item.coat.front.dispose();
           item.coat.back.dispose();
           item.coat = coatOf(finish, part.colour, plane, item.geometry.boundingBox!.getSize(new Vector3()));
@@ -209,6 +231,8 @@ export function startScene(canvas: HTMLCanvasElement, onMark: (at: { x: number; 
       if (Number.isFinite(low.x)) {
         centre.copy(low).add(high).multiplyScalar(0.5);
         radius = Math.max(1, high.distanceTo(low) / 2) * 1.12;
+        whole = radius;
+        if (aim) { centre.set(...aim.at); radius = aim.far; }
         plane.constant = cut > 0 ? -(low.y + (high.y - low.y) * Math.min(0.999, cut)) : 1e6;
         const step = 10 ** Math.max(0, Math.round(Math.log10(radius / 5)));
         const wide = Math.ceil((radius * 3) / step / 10) * 10 * step;
@@ -222,6 +246,7 @@ export function startScene(canvas: HTMLCanvasElement, onMark: (at: { x: number; 
           grid.rotation.x = Math.PI / 2;
           scene.add(grid);
         }
+        grid.visible = !bare;
         grid.position.set(0, 0, low.z - radius * 0.004);
         floor.position.set(centre.x, centre.y, low.z - radius * 0.002);
         floor.scale.setScalar(radius * 14);

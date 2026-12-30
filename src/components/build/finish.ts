@@ -27,7 +27,8 @@ const SKINS: Record<string, Skin> = {
   pine: { rough: 0.72, made: "wood" }, plywood: { rough: 0.74, made: "ply" },
   // Things of motors and machines.
   iron: { colour: "#7d8185", rough: 0.5, metal: 1, made: "tool" }, shaft: { colour: "#d3d5d6", rough: 0.18, metal: 1, made: "tool" }, copper: { colour: "#d98852", rough: 0.32, metal: 1, coat: 0.6, made: "wire" },
-  spring: { colour: "#c6c9cc", rough: 0.24, metal: 1 }, magnet: { rough: 0.3, metal: 0.35, coat: 0.7 }, plastic: { rough: 0.5, coat: 0.1 }, painted: { rough: 0.42, coat: 0.5 }, rubber: { rough: 0.85, sheen: 0.4 }, pcb: { rough: 0.35, coat: 0.7, made: "glass" },
+  spring: { colour: "#c6c9cc", rough: 0.24, metal: 1 }, tin: { colour: "#d3d7d9", rough: 0.3, metal: 1, made: "none" }, gold: { colour: "#e8bf58", rough: 0.28, metal: 1, made: "none" },
+  lens: { rough: 0.08, coat: 1, clear: 0.35 }, floor: { rough: 0.7, coat: 0.15 }, wall: { rough: 0.9 }, magnet: { rough: 0.3, metal: 0.35, coat: 0.7 }, plastic: { rough: 0.5, coat: 0.1 }, painted: { rough: 0.42, coat: 0.5 }, rubber: { rough: 0.85, sheen: 0.4 }, pcb: { rough: 0.35, coat: 0.7, made: "glass" },
 };
 const AXIS = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] } as const;
 

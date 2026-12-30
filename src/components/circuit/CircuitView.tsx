@@ -351,6 +351,7 @@ const PartOnDesk = memo(function PartOnDesk({ circuit, part, name, show, broken,
         {(inside || (def.group === "power" && !symbols)) && pins.map((pin) => { const spot = shape.pins[pin.id]; const [dx, dy] = OUT[spot.side]; return <path key={pin.id} d={`M${spot.x * STEP} ${spot.y * STEP}l${-dx * STEP} ${-dy * STEP}`} stroke="#a9b4b8" strokeWidth={symbols ? 1.8 : 3} />; })}
         <PartArt part={part} def={def} shape={shape} show={show} symbols={symbols} />
       </g>
+      {broken && !symbols && <ellipse rx={Math.min(w, 60) / 2} ry={Math.min(h, 48) / 2} fill="url(#cs-burnt)" className="circuit-burnt" />}
       {broken && <path d="M-15 -15L15 15M15 -15L-15 15" className="circuit-cross" />}
     </g>
     <g transform={place} className="circuit-words" aria-hidden="true">

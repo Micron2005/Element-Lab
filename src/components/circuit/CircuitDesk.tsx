@@ -34,6 +34,7 @@ import CodePanel from "./CodePanel";
 import CircuitView, { type Chosen } from "./CircuitView";
 import { OptionField, Slider } from "./fields";
 import Library from "./Library";
+import { Shades } from "./shades";
 import MakeForm from "./MakeForm";
 import OwnForm from "./OwnForm";
 import PartPanel, { type Edit } from "./PartPanel";
@@ -225,6 +226,7 @@ export default function CircuitDesk() {
 
   return (
     <div className="build circuit">
+      <Shades />
       {notice && (
         <div className={`share-banner${notice.bad ? " share-banner-invalid" : ""}`} role="status">
           <div className="share-banner-copy"><p>{t(notice.key)}</p></div>
