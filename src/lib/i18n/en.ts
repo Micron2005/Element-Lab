@@ -14,6 +14,7 @@ import { insideEn } from "./messages/inside";
 import { machineEn } from "./messages/machine";
 import { robotEn } from "./messages/robot";
 import { airEn } from "./messages/air";
+import { strongEn } from "./messages/strong";
 import { modulesEn } from "./messages/modules";
 import { makeElementEn } from "./messages/makeElement";
 
@@ -836,6 +837,7 @@ export const en = {
   ...robotEn,
   ...modulesEn,
   ...airEn,
+  ...strongEn,
   ...makeElementEn,
   ...buildEn,
   ...circuitEn,

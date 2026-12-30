@@ -18,7 +18,8 @@ import ElementCard from "../ElementCard";
 import { useT } from "../LocaleProvider";
 import TriedPanel from "./TriedPanel";
 import Structure3D from "../Structure3D";
-import { Choice, SizeField, Tick } from "./fields";
+import { Choice, NumberField, SizeField, Tick } from "./fields";
+import { INFILL } from "@/lib/strong/judge";
 import OutlineEditor from "./OutlineEditor";
 import type { Chosen, Edit } from "./StepsPanel";
 
@@ -232,6 +233,12 @@ function PartSettings({ design, resolved, chosen, onChoose, edit, say, volumes, 
         <>
           <Choice label={t("build.part.up")} value={part.up} options={AXES.map((value) => ({ value, label: t(`build.axis.${value}`) }))} onChange={(up) => patch({ up })} />
           <Tick label={t("build.part.hollow")} checked={part.hollowInfill} onChange={(hollowInfill) => patch({ hollowInfill })} />
+          {part.hollowInfill && (
+            <div className="build-fields">
+              <NumberField label={t("build.part.infill")} value={part.infill ?? INFILL.pct} min={0} max={100} onChange={(infill) => patch({ infill }, `${part.id}:infill`)} />
+              <NumberField label={t("build.part.walls")} value={part.walls ?? INFILL.walls} min={0.1} max={100} onChange={(walls) => patch({ walls }, `${part.id}:walls`)} hint={t("build.part.walls.hint")} />
+            </div>
+          )}
         </>
       )}
       {stock?.family === "wood" && <Choice label={t("build.part.grain")} value={part.grain} options={AXES.map((value) => ({ value, label: t(`build.axis.${value}`) }))} onChange={(grain) => patch({ grain })} />}

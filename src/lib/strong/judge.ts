@@ -29,6 +29,8 @@ export function boresOf(target: ResolvedPart): Bore[] {
       half[AXES[step.options.along as "x" | "y" | "z"]] = step.v.depth / 2;
       return [put(half.map((v) => -v) as Vec, half, step.v.across / 2)];
     }
+    if (step.kind === "gear" && step.op === "add" && step.v.bore > 0) return [put([0, 0, 0], [0, 0, step.v.thick], step.v.bore / 2)];
+    if (step.kind === "ring" && step.op === "add") return [put([0, 0, 0], [0, 0, step.v.height], step.v.inside / 2)];
     if (step.kind === "screwhole") {
       const down: Vec = [0, 0, 0];
       down[AXES[step.options.along as "x" | "y" | "z"]] = -step.v.depth;
@@ -114,7 +116,8 @@ export interface Strong extends Answer {
   /** The push this was worked out for, N or N·mm. */
   force: number;
   /** Rubbery parts: the bent shape and how much of its strength is used at that push. What holds for them does not simply grow with the push. */
-  bent?: { moves: Float32Array; used: Float32Array; steps: SoftStep[]; stopped: boolean };
+  /** `stopped`: it stretched further than can be followed, or it took too long to look further. */
+  bent?: { moves: Float32Array; used: Float32Array; steps: SoftStep[]; stopped: "wild" | "late" | null };
   /** The push that makes it give way sideways, N or N·mm. Infinity: none does. */
   sideways: number;
   ms: number;
@@ -135,7 +138,7 @@ export function judge(asked: Asked, told: (share: number) => void = () => {}): S
 }
 
 /** The longest a reader waits for what happens beyond the push asked about. */
-const PATIENCE = 20_000;
+const PATIENCE = 12_000;
 function bendRubber(asked: Asked, told: (share: number) => void, start: number): Strong {
   const { job, force, stock, target } = asked;
   const tri = trianglesOf(job.mesh);
@@ -163,11 +166,11 @@ function bendRubber(asked: Asked, told: (share: number) => void, start: number):
   const answer = bendFar(solid, { ...solid.stiff, val: solid.stiff.val.slice() }, load.map((v) => v * force), own, rubber, [0.25, 0.5, 1, 1.6, 2.5, 4, 7], (step) => {
     steps.push(stepOf(step));
     told(Math.min(1, step.share * 0.9));
-    return step.share < 1 || (steps[steps.length - 1].used < 1 && performance.now() - start < PATIENCE);
-  });
+    return step.share < 1 || steps[steps.length - 1].used < 1;
+  }, () => performance.now() - start > PATIENCE);
   const now = answer.steps.find((step) => step.share === 1) ?? answer.steps[answer.steps.length - 1];
   if (!now) throw new CannotRun("folds");
-  const field = fineSkin(tri, job.mesh, new Set(held.map((q) => q.t)), new Set(pushed.map((q) => q.t)), wide / 24);
+  const field = fineSkin(tri, job.mesh, { skin, held, pushed }, wide / 24);
   const { at, out } = field;
   const all = pullAt(solid, now.moved, rubber, Array.from({ length: at.length / 3 }, (_, i) => ({ at: [at[i * 3], at[i * 3 + 1], at[i * 3 + 2]] as Vec, out: [out[i * 3], out[i * 3 + 1], out[i * 3 + 2]] as Vec })), up);
   let reach = 0;

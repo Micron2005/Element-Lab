@@ -17,6 +17,7 @@ import {
   BUILD_KEY, BUILD_OPEN_KEY, change, clearMix, deleteDesign, designIn, deviceShelf, listDesigns, loadDesign, peekMix, redo, saveDesign, startHistory, undo,
   type History, type SaveResult,
 } from "@/lib/build/store";
+import { loadTarget } from "@/lib/build/load";
 import { runTest } from "@/lib/build/tests";
 import type { Design, Msg, QuickKind, SavedMix, TestId, Vec } from "@/lib/build/types";
 import { download, fileName } from "@/lib/download";
@@ -27,10 +28,12 @@ import { useT } from "../LocaleProvider";
 import { useMeanwhile } from "../useMeanwhile";
 import ShareButton from "../ShareButton";
 import BuildView from "./BuildView";
+import { PAINTS } from "./paint";
 import type { ScenePart } from "./scene";
 import SizesPanel from "./SizesPanel";
 import StepsPanel, { type Chosen, type Edit } from "./StepsPanel";
 import TestsPanel, { isWaiting } from "./TestsPanel";
+import { paintedPart, toggleFace, useStrong } from "./useStrong";
 
 interface Opening {
   design: Design;
@@ -213,7 +216,21 @@ export default function BuildDesk() {
   const otherVersion = useMemo(() => (theirs && JSON.stringify(theirs) !== JSON.stringify(cleanDesign(design)) ? theirs : null), [theirs, design]);
 
   const contacts = shapes?.design === design ? shapes.contacts : null;
-  const report = useMemo(() => runTest(design, test, contacts, resolved), [design, test, contacts, resolved]);
+  const { state: strong, id: strongId, seek, find } = useStrong(test === "load", design, resolved, shapes);
+  const report = useMemo(() => runTest(design, test, contacts, resolved, strong.solved, strong.asked), [design, test, contacts, resolved, strong.solved, strong.asked]);
+  const seeks = seek(report);
+  const look = useRef(find);
+  useEffect(() => { look.current = find; });
+  useEffect(() => {
+    if (!seeks) return;
+    const timer = window.setTimeout(() => look.current(), 700);
+    return () => window.clearTimeout(timer);
+  }, [seeks, strongId]);
+  const [paints, setPaints] = useState(true);
+  /** Which faces the next taps on the picture choose. */
+  const [asking, setChoosing] = useState<"held" | "where" | null>(null);
+  const { load } = design.tests;
+  const choosing = test === "load" && asking && load[asking] === "picked" ? asking : null;
   const errors = useMemo(() => {
     const out: Record<string, Msg> = {};
     for (const part of shapes?.parts ?? []) Object.assign(out, part.errors);
@@ -230,7 +247,14 @@ export default function BuildDesk() {
     return [{ id: shape.id, key: shape.key, mesh: shape.mesh, pose: part.pose, see: !part.part.hidden, colour: part.part.colour ?? (isMaterial(material) ? MATERIALS[material].colour : stockOf(design, part.part)?.colour ?? "#c79be0"), finish: { of: isMaterial(material) ? material : "plastic", making: part.part.making, up: part.part.up, grain: part.part.grain, dyed: Boolean(part.part.colour) } }];
   }), [shapes, resolved, design]);
   const marked = report.verdict === "fail" ? report.findings.filter((item) => item.level === "fail" && item.place).sort((a, b) => Number(a.id === "droop") - Number(b.id === "droop") || (b.used ?? 0) - (a.used ?? 0))[0] : undefined;
-  const mark: Vec | null = marked?.place ?? null;
+  const loaded = test === "load" && report.headline.key !== "build.load.none" ? loadTarget(design, resolved)?.id : undefined;
+  const painted = useMemo(() => {
+    const part = sceneParts.find((item) => item.id === loaded);
+    return part?.see && (choosing || paints) ? paintedPart(design, part, strong, choosing) : null;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sceneParts, loaded, design, strong.solved, strong.asked, choosing, paints]);
+  const viewParts = useMemo(() => (painted ? sceneParts.map((part) => (part.id === painted.part.id ? painted.part : part)) : sceneParts), [sceneParts, painted]);
+  const mark: Vec | null = choosing ? null : marked?.place ? painted?.move(marked.place) ?? marked.place : null;
 
   const link = useMemo(() => encodeShare({ v: 1, kind: "build", design }), [design]);
   const share = useCallback((): SharePayload => ({ v: 1, kind: "build", design }), [design]);
@@ -342,7 +366,24 @@ export default function BuildDesk() {
         <>
           <div className="build-layout">
             <div className="build-middle">
-              <BuildView parts={sceneParts} selected={current.part} onSelect={pickPart} mark={mark} sags={marked?.id === "droop"} working={shapes?.design !== design && !fault} unit={design.unit} />
+              <BuildView parts={viewParts} selected={current.part} onSelect={pickPart} onSpot={choosing ? ({ part, at }) => {
+                const shape = shapes?.parts.find((item) => item.id === part);
+                const key = choosing === "held" ? "heldAt" : "whereAt";
+                if (part === loaded && shape) edit((now) => ({ ...now, tests: { ...now.tests, load: { ...now.tests.load, [key]: toggleFace(shape.mesh, now.tests.load[key] ?? [], at) } } }));
+              } : undefined} mark={mark} sags={marked?.id === "droop"} working={shapes?.design !== design && !fault} unit={design.unit} />
+              {test === "load" && (strong.solved || choosing) && !(strong.solved && "trouble" in strong.solved && !choosing) && (
+                <div className="build-paint">
+                  {!choosing && <label className="build-tick"><input type="checkbox" checked={paints} onChange={(event) => setPaints(event.target.checked)} />{t("build.strong.show")}</label>}
+                  {painted && (
+                    <ul className="build-legend">
+                      {!choosing && <li><span className="build-ramp" style={{ background: PAINTS.ramp }} aria-hidden="true" /><span>{t("build.strong.legend.none")} → {t("build.strong.legend.all")}</span></li>}
+                      <li><span className="build-swatch" style={{ background: PAINTS.held }} aria-hidden="true" />{t("build.strong.legend.held")}</li>
+                      <li><span className="build-swatch" style={{ background: PAINTS.pushed }} aria-hidden="true" />{t("build.strong.legend.pushed")}</li>
+                    </ul>
+                  )}
+                  {painted && !choosing && <p className="build-hint">{painted.times === 0 ? t("build.strong.legend.flat") : painted.times === 1 ? t("build.strong.legend.true") : t("build.strong.legend.times", { n: painted.times.toLocaleString(locale) })}</p>}
+                </div>
+              )}
               <a className="build-jump" href="#build-tests"><span>{t("build.test.title")}: {t(`build.test.${test}`)}</span>{!isWaiting(report) && <span className={`badge ${report.verdict === "pass" ? "badge-good" : report.verdict === "fail" ? "badge-bad" : "badge-warn"}`}>{t(`build.test.verdict.${report.verdict}`)}</span>}</a>
               {total !== null && design.parts.length > 1 && <p className="build-hint">{t("build.part.weight")}: {say(total >= 1000 ? { key: "build.unit.kg", vars: { n: total / 1000 } } : { key: "build.unit.g", vars: { n: total } })}</p>}
             </div>
@@ -351,7 +392,7 @@ export default function BuildDesk() {
             <StepsPanel design={design} resolved={resolved} errors={errors} chosen={current} onChoose={setChosen} edit={edit} say={say} />
             </div>
           </div>
-          <TestsPanel design={design} resolved={resolved} test={test} onTest={setTest} report={report} edit={edit} say={say} onFix={(fix: Fix) => edit(() => fix.design)} />
+          <TestsPanel design={design} resolved={resolved} test={test} onTest={setTest} report={report} edit={edit} say={say} strong={strong} choosing={choosing} onChoose={setChoosing} onFix={(fix: Fix) => edit(() => fix.design)} />
         </>
       )}
 

@@ -213,7 +213,7 @@ export function cutUp(tri: Triangles, fine: Fine): Grid {
         if ([0, 1, 2].every((a) => Math.min(c[t * 9 + a], c[t * 9 + 3 + a], c[t * 9 + 6 + a]) < low[a] + size[a] + skin && Math.max(c[t * 9 + a], c[t * 9 + 3 + a], c[t * 9 + 6 + a]) > low[a] - skin)) near.push(t);
       }
       const close = [...new Set(near)];
-      const list = spots[b] ? Float64Array.from(spots[b]!) : even(size.map((s) => Math.max(3, Math.min(10, Math.ceil(s / skin / 0.5)))) as Vec);
+      const list = spots[b] ? Float64Array.from(spots[b]!) : even(size.map((s) => Math.max(3, Math.min(7, Math.ceil(s / skin / 0.6)))) as Vec);
       const room = size[0] * size[1] * size[2];
       let share = 0;
       for (let q = 0; q < list.length; q += 4) {

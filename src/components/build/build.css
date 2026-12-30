@@ -154,3 +154,11 @@
 .build-draw g:focus { outline: none; }
 .build-draw g:focus-visible circle:nth-child(2) { stroke: #fff; stroke-width: 4; }
 .build-draw-scale { fill: #9eb1b5; font-size: 13px; }
+
+.build-paint { margin-top: 10px; }
+.build-legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0; padding: 0; list-style: none; color: #c2d0ce; font-size: .85rem; }
+.build-legend li { display: inline-flex; align-items: center; gap: 8px; }
+.build-ramp { width: 96px; height: 12px; border-radius: 4px; }
+.build-swatch { width: 14px; height: 14px; border-radius: 4px; }
+.build-progress { display: block; width: 100%; height: 8px; margin-top: 10px; accent-color: var(--accent); }
+.build-pick { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }

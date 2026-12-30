@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerE
 import { showLength } from "@/lib/build/format";
 import type { Unit, Vec } from "@/lib/build/types";
 import { useT } from "../LocaleProvider";
-import type { BuildScene, ScenePart, View } from "./scene";
+import type { BuildScene, ScenePart, Spotted, View } from "./scene";
 
 const CORNER: View = { yaw: -0.7, pitch: 0.5, zoom: 1 };
 const VIEWS = { front: { yaw: 0, pitch: 0 }, top: { yaw: 0, pitch: Math.PI / 2 - 0.0001 }, side: { yaw: Math.PI / 2, pitch: 0 }, corner: { yaw: CORNER.yaw, pitch: CORNER.pitch } };
@@ -29,7 +29,7 @@ function overall(parts: ScenePart[]): Vec | null {
   return Number.isFinite(low[0]) ? (high.map((n, i) => n - low[i]) as Vec) : null;
 }
 
-export default function BuildView({ parts, selected, onSelect, mark, sags, working, unit, cutAt = 0, aim, plain = false, label: words, onNone }: {
+export default function BuildView({ parts, selected, onSelect, mark, sags, working, unit, cutAt = 0, aim, plain = false, label: words, onNone, onSpot }: {
   parts: ScenePart[];
   selected: string;
   onSelect: (part: string) => void;
@@ -48,6 +48,8 @@ export default function BuildView({ parts, selected, onSelect, mark, sags, worki
   label?: string;
   /** Told when this device cannot show it. */
   onNone?: () => void;
+  /** Asks where a tap landed instead of choosing the part. */
+  onSpot?: (spot: Spotted) => void;
 }) {
   const { locale, t } = useT();
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -132,7 +134,8 @@ export default function BuildView({ parts, selected, onSelect, mark, sags, worki
     if (!fingers.current.delete(event.pointerId) || moved.current > TAP || event.type !== "pointerup") return;
     const box = event.currentTarget.getBoundingClientRect();
     const hit = scene.current?.pick((event.clientX - box.left) / box.width, (event.clientY - box.top) / box.height);
-    if (hit) onSelect(hit);
+    if (hit && onSpot) onSpot(hit);
+    else if (hit) onSelect(hit.part);
   }
   function key(event: KeyboardEvent<HTMLCanvasElement>) {
     const act: Record<string, () => void> = {

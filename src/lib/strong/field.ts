@@ -128,6 +128,9 @@ export function sizeFor(tri: Triangles, bricks: number): number {
 
 const add = (a: ArrayLike<number>, b: ArrayLike<number>, k: number): number[] => Array.from(a, (v, i) => v * k + b[i]);
 
+/** Its own weight is next to nothing beside most pushes, and then need not be known as closely. */
+const lightly = ({ own, force }: Setup, about: number): number => { const size = (v: Float64Array) => Math.sqrt(v.reduce((sum, n) => sum + n * n, 0)); return Math.min(0.02, Math.max(1e-4, (3e-4 * size(force) * about) / (size(own) || 1))); };
+
 export function run(job: Job, told: (share: number) => void = () => {}): Answer {
   const tri = trianglesOf(job.mesh);
   if (!(tri.volume > 0)) throw new CannotRun("thin");
@@ -145,7 +148,7 @@ export function run(job: Job, told: (share: number) => void = () => {}): Answer 
     const solve = solver(solid.stiff, solid.ways);
     const load = solve.solve(setup.force);
     if (load.left > 0.02) { if (last) break; throw new CannotRun("loose"); }
-    const own = job.density > 0 ? solve.solve(setup.own).x : new Float64Array(solid.count * 3);
+    const own = job.density > 0 ? solve.solve(setup.own, lightly(setup, job.about)).x : new Float64Array(solid.count * 3);
     const [a, b] = [stretch(solid, load.x), stretch(solid, own)];
     const spots = worstSpots(job, tri, setup, a, b);
     const top = Math.max(...spots.map((spot) => usedAt(job.limits, spot, job.about).used), 1e-30);
@@ -178,7 +181,7 @@ export function run(job: Job, told: (share: number) => void = () => {}): Answer 
   const some = <T,>(list: T[], n: number) => list.filter((_, i) => i % Math.ceil(list.length / n) === 0);
   for (const p of some(pushed, 200)) far = Math.max(far, Math.min(...some(held, 200).map((q) => Math.hypot(...p.at.map((v, i) => v - q.at[i])))));
   return {
-    field: picture(tri, solid, new Set(held.map((q) => q.t)), new Set(pushed.map((q) => q.t)), job, load, own, a, b, size),
+    field: picture(tri, solid, setup, job, load, own, a, b, size),
     spots, loadMove: mean(load), ownMove: mean(own), reach: far, bricks: setup.grid.bricks.length, points: solid.count, change: Math.min(1, change), volume: tri.volume,
     // What the twist does is its turning times the force, so this is how far it turns.
     turns: job.twist ? setup.force.reduce((sum, f, i) => sum + f * load[i], 0) : 0,
@@ -244,7 +247,14 @@ function worstSpots(job: Job, tri: Triangles, { solid, skin, held, pushed }: Set
 }
 
 /** The skin cut into small enough triangles to show how the stress runs over it, still without any stress. */
-export function fineSkin(tri: Triangles, mesh: MeshData, held: Set<number>, pushed: Set<number>, size: number): Field {
+export function fineSkin(tri: Triangles, mesh: MeshData, { skin, held, pushed }: Pick<Setup, "skin" | "held" | "pushed">, size: number): Field {
+  const [holds, pushes] = [new Set(held), new Set(pushed)];
+  const near = new Map<number, { at: Vec; mark: number }[]>();
+  for (const q of skin) {
+    const list = near.get(q.t) ?? [];
+    if (!list.length) near.set(q.t, list);
+    list.push({ at: q.at, mark: holds.has(q) ? 1 : pushes.has(q) ? 2 : 0 });
+  }
   const wide = Math.max(...tri.high.map((v, i) => v - tri.low[i]));
   const side = Math.max(Math.min(size, wide / 30), Math.sqrt(tri.area / 9000));
   const at: number[] = [];
@@ -256,8 +266,17 @@ export function fineSkin(tri: Triangles, mesh: MeshData, held: Set<number>, push
   const { points, triangles: from } = mesh;
   for (let t = 0; t < tri.count; t += 1) {
     const p = [0, 1, 2].map((k) => ({ at: [c[t * 9 + k * 3], c[t * 9 + k * 3 + 1], c[t * 9 + k * 3 + 2]] as Vec, out: [0, 1, 2].map((i) => points[from[t * 3 + k] * 6 + 3 + i]) as Vec }));
-    const mark = (held.has(t) ? 1 : 0) + (pushed.has(t) ? 2 : 0);
-    const vertex = (v: (typeof p)[number]) => {
+    // One side can be held in part: each piece of it goes with the spot nearest to it.
+    const spots = near.get(t) ?? [];
+    const same = spots.every((q) => q.mark === spots[0].mark);
+    const markOf = (list: Vec[]) => {
+      if (same) return spots[0]?.mark ?? 0;
+      const mid = [0, 1, 2].map((i) => (list[0][i] + list[1][i] + list[2][i]) / 3) as Vec;
+      let [mark, best] = [0, Infinity];
+      for (const q of spots) { const d = far(q.at, mid); if (d < best) { best = d; mark = q.mark; } }
+      return mark;
+    };
+    const vertex = (v: (typeof p)[number], mark: number) => {
       const key = [...v.at.map((n) => Math.round((n / wide) * 1e5)), ...v.out.map((n) => Math.round(n * 50)), mark].join();
       let id = names.get(key);
       if (id === undefined) { id = at.length / 3; names.set(key, id); at.push(...v.at); out.push(...v.out); marks.push(mark); }
@@ -269,7 +288,10 @@ export function fineSkin(tri: Triangles, mesh: MeshData, held: Set<number>, push
         const middle = { at: e.x.at.map((n, i) => (n + e.y.at[i]) / 2) as Vec, out: e.x.out.map((n, i) => (n + e.y.out[i]) / 2) as Vec };
         cut(e.x, middle, e.z, deep + 1);
         cut(middle, e.y, e.z, deep + 1);
-      } else triangles.push(vertex(u), vertex(v), vertex(w));
+      } else {
+        const mark = markOf([u.at, v.at, w.at]);
+        triangles.push(vertex(u, mark), vertex(v, mark), vertex(w, mark));
+      }
     };
     cut(p[0], p[1], p[2], 0);
   }
@@ -277,8 +299,8 @@ export function fineSkin(tri: Triangles, mesh: MeshData, held: Set<number>, push
   return { at: Float32Array.from(at), out: Float32Array.from(out), triangles: Uint32Array.from(triangles), load: new Float32Array(n * 6), own: new Float32Array(n * 6), loadMoves: new Float32Array(n * 3), ownMoves: new Float32Array(n * 3), held: Uint8Array.from(marks, (m) => m & 1), pushed: Uint8Array.from(marks, (m) => m >> 1) };
 }
 
-function picture(tri: Triangles, solid: Solid, held: Set<number>, pushed: Set<number>, job: Job, load: Float64Array, own: Float64Array, a: Stretch, b: Stretch, size: number): Field {
-  const field = fineSkin(tri, job.mesh, held, pushed, size);
+function picture(tri: Triangles, solid: Solid, set: Pick<Setup, "skin" | "held" | "pushed">, job: Job, load: Float64Array, own: Float64Array, a: Stretch, b: Stretch, size: number): Field {
+  const field = fineSkin(tri, job.mesh, set, size);
   const { at, out } = field;
   const n = at.length / 3;
   for (let i = 0; i < n; i += 1) {

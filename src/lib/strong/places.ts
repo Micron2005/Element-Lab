@@ -52,7 +52,7 @@ export function reach(tri: Triangles, from: Vec, d: Vec): number {
 }
 
 /** Triangles that run on smoothly from the one nearest to a spot. */
-function faceAt(tri: Triangles, at: Vec): Set<number> {
+export function faceAt(tri: Triangles, at: Vec): Set<number> {
   const c = tri.corners;
   let [first, best] = [0, Infinity];
   const normals = Array.from({ length: tri.count }, (_, t) => { const n = facing(c, t); const l = Math.hypot(...n) || 1; return n.map((v) => v / l) as Vec; });
@@ -98,6 +98,9 @@ export function pickSkin(tri: Triangles, region: Region): (skin: readonly Skin[]
           for (const [band, least] of [[0.05, 0.9], [0.05, 0.3], [0.12, 0.05], [0.25, 0.05]]) { const found = take(band).filter((q) => dot(q.out, region.down) > least); if (found.length) return found; }
           return take(0.05);
         }
+        // A flat rim can be narrow, as on a box or a tube. It still is all there is to press on.
+        const flat = skin.filter((q) => high - dot(q.at, d) <= 0.0005 * (high - low) + 1e-6 && dot(q.out, d) > 0.999);
+        if (flat.reduce((sum, q) => sum + q.area, 0) > 0.03 * seen) return flat;
         const facingIt = (list: Skin[]) => list.reduce((sum, q) => sum + q.area * Math.max(0, dot(q.out, d)), 0);
         for (const band of [0.0005, 0.01, 0.02, 0.04, 0.08]) { const found = take(band); if (facingIt(found) > 0.15 * seen) return band < 0.001 ? found.filter((q) => dot(q.out, d) > 0.5) : found; }
         return take(0.12);

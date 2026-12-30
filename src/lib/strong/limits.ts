@@ -80,7 +80,7 @@ export function limitsOf(stock: Stock, part: Pick<Part, "making" | "up" | "grain
     const all = x + y + z;
     const mises2 = ((x - y) ** 2 + (y - z) ** 2 + (z - x) ** 2) / 2 + 3 * (a * a + b * b + c * c);
     const same = ((m - 1) * all + Math.sqrt((m - 1) ** 2 * all * all + 4 * m * mises2)) / (2 * m);
-    const body = { used: same / along, way: (all < -Math.sqrt(mises2) * 0.7 ? "squash" : "stuff") as Way };
+    const body = { used: same / along, way: (family !== "metal" && all < -Math.sqrt(mises2) * 0.7 ? "squash" : "stuff") as Way };
     if (up < 0) return body;
     // Between printed layers only a pull or a slide hurts.
     const slide = Math.hypot(...[3, 4, 5].filter((i) => i !== up + 3).map((i) => s[at + i]));

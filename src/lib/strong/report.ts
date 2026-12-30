@@ -78,7 +78,7 @@ export function strongReport(design: Design, asked: Asked, strong: Strong): Stro
       // It ran away before the whole push was on.
       findings.push({ id: "runs-away", level: "fail", used: Math.max(1.01, force / last.force), part: target.id, place: inDesign(place), text: msg("build.strong.check.runsAway", { load: amount(last.force), droop: { mm: last.moves } }) });
       holds = Math.min(holds, last.force);
-    } else if (stopped && !Number.isFinite(breaks)) notes.push(msg("build.strong.note.beyond", { load: amount(steps[steps.length - 1].force) }));
+    } else if (!Number.isFinite(breaks)) notes.push(msg(stopped === "wild" ? "build.strong.note.beyond" : "build.strong.note.looked", { load: amount(steps[steps.length - 1].force) }));
     findings.push({ id: "stretch", level: "ok", part: target.id, text: msg("build.strong.check.stretch", { percent: (last.stretch - 1) * 100 }) });
   } else {
     const worst = (f: number) => strong.spots.reduce((best, spot) => { const u = usedAt(job.limits, spot, f); return u.used > best.u.used ? { u, spot } : best; }, { u: { used: -1, way: "stuff" as Way }, spot: strong.spots[0] });

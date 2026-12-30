@@ -16,7 +16,7 @@ async function answer(request: StrongRequest): Promise<StrongReply> {
   if (request.kind === "judge") {
     const target = resolveDesign(design).byId.get(part);
     const asked = target && askFor(design, target, request.mesh);
-    if (!asked) return { run, trouble: "app", detail: "no part" };
+    if (!asked) return { run, trouble: "app", detail: "part?" };
     let last = 0;
     return { run, strong: judge(asked, (share) => { if (share > last + 0.02) { last = share; port.postMessage({ run, share }); } }) };
   }
