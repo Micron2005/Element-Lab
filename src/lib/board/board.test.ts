@@ -17,7 +17,7 @@ import { coilBoard, startBoard } from "./doc";
 import { warmer, widthFor } from "./heat";
 import { finish, freeParts, look, makeBoard, repair, suggest, withLayers } from "./make";
 import { lay } from "./netlist";
-import { placement, shopping, table } from "./parts";
+import { placement, shopping, table, valueOf } from "./parts";
 import { readGerber } from "./read";
 import type { Board, XY } from "./types";
 import { shareAmps } from "./share";
@@ -214,6 +214,19 @@ describe("boards that look fine and are not", { timeout: 60_000 }, () => {
     const crossed = { ...board, tracks: [straight([of("a.1"), of("b.1")])] };
     expect(keys(circuit, crossed)).toContain("fail outside");
     expect(finish(circuit, crossed).proof.opens.map((pair) => [...pair].sort().join())).toContain("a.1,b.1");
+  });
+  it("a part that lies over the hole in the middle is told, though none of its corners is in it", () => {
+    const places: Board["places"] = { b: { at: [18, 0], turn: 90, side: "top", foot: "" }, v: { at: [0, 20], turn: 0, side: "top", foot: "" } };
+    const over = two({ middle: 3, places: { ...places, a: { at: [0, 0], turn: 0, side: "top", foot: "" } } });
+    const beside = two({ middle: 3, places: { ...places, a: { at: [-18, 0], turn: 90, side: "top", foot: "" } } });
+    expect(keys(over.circuit, over.board)).toContain("warn over");
+    expect(keys(beside.circuit, beside.board)).not.toContain("warn over");
+  });
+  it("writes every number of a line to buy with the same sign for decimals", () => {
+    const { circuit, board } = two();
+    const item = lay(circuit, board).items.find((one) => one.id === "a")!;
+    expect(valueOf(item, circuit, "es")).toMatch(/0,25 W$/);
+    expect(valueOf(item, circuit, "en")).toMatch(/0\.25 W$/);
   });
   it("one layer of copper lies where the legs come out", () => {
     for (const style of ["easy", "small"] as const) {

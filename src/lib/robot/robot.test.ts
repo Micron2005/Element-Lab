@@ -215,7 +215,7 @@ it("every message the robot pages use has words in both languages", () => {
   expect(used.size).toBeGreaterThan(120);
   for (const key of used) words(key);
   const grouped: Record<string, string[]> = {
-    "robot.fail.": ["broke", "fault", "absent", "dips", "crash", "bad", "falls", "tips", "idle", "idleNoCode", "heavy", "weak", "one", "spins", "back", "slips", "lost", "hit", "still", "some", "near", "slow", "stops"],
+    "robot.fail.": ["broke", "fault", "absent", "dips", "crash", "bad", "falls", "tips", "idle", "idleNoCode", "heavy", "weak", "one", "spins", "back", "slips", "lost", "hit", "still", "some", "near", "slow", "stops", "circles", "cramped", "quits"],
     "robot.number.": ["time", "went", "speed", "watts"], "robot.pass.": ["roam", "arm", "spots", "line"], "robot.where.": ["body", "code", "circuit", "limit", "fault"],
     "robot.sees.": [...SEES], "robot.floor.": ["hard", "carpet", "wet", "sand"], "robot.line.": ["none", "oval", "straight", "snake", "own"], "robot.job.": ["spots", "line", "roam", "stay", "carry"],
     "robot.thing.": ["wall.n", "ramp.n", "lamp.n", "step.n", "wall.add", "ramp.add", "lamp.add", "step.add"], "robot.group.": ["circuit", "body", "wheels", "legs", "props", "hand", "eyes", "joints", "room", "job"].flatMap((id) => [id, `${id}.about`]),

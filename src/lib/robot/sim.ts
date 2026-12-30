@@ -28,8 +28,8 @@ export interface Did {
   ahead: number;
   back: number;
   most: number;
-  slid: number;
-  rolled: number;
+  /** The same seconds, counted only while the robot leaned against nothing. */
+  free: { fed: number; stuck: number; crawl: number };
   temp: number;
   hot: number;
   hotMax: number;
@@ -48,9 +48,9 @@ export interface Trip {
   /** Metres it went in the last third of the time. */
   late: number;
   hits: { t: number; x: number; y: number }[];
-  /** Seconds it leaned against something, and how far its wheels had rolled and slid before it first did. */
+  /** Seconds it leaned against something. And the seconds it did not, with how far its wheels rolled and slid in them. */
   against: number;
-  free: { slid: number; rolled: number } | null;
+  free: { t: number; slid: number; rolled: number };
   tipped: number | null;
   /** Along the line: metres gained, and when it lost it. */
   along: number;
@@ -105,13 +105,13 @@ export function trip(robot: Robot, { end = Infinity, onFrames, seed = 1 }: { end
     ["hand", () => fingers?.speed ?? 0],
   ]);
   const { world, job } = robot;
-  const did: Did[] = moved.filter((item) => item.motor).map((item) => ({ part: item.motor, id: item.id, fed: 0, stuck: 0, crawl: 0, ahead: 0, back: 0, most: 0, slid: 0, rolled: 0, temp: 25, hot: 25, hotMax: Infinity }));
+  const did: Did[] = moved.filter((item) => item.motor).map((item) => ({ part: item.motor, id: item.id, fed: 0, stuck: 0, crawl: 0, ahead: 0, back: 0, most: 0, free: { fed: 0, stuck: 0, crawl: 0 }, temp: 25, hot: 25, hotMax: Infinity }));
   // Volts and amps of each motor, smoothed, as a driver switches them on and off all the time.
   const mean = did.map((item) => ({ volts: 0, amps: 0, ohms: ohmsOf(circuit.parts.find((part) => part.id === item.part)!, circuit) }));
   const supplies = circuit.parts.filter((part: CircuitPart) => ["aa", "coin", "nine", "lithium", "usb", "bench"].includes(part.kind)).map((part) => part.id);
   const whole = lineLong(world.line);
   const loop = isLoop(world.line);
-  const out: Trip = { frames: [], said: [], reached: [], t: 0, cut: false, fault: "", unsettled: false, went: 0, late: 0, hits: [], against: 0, free: null, tipped: null, along: 0, whole, lost: null, nearest: Infinity, nearestAt: 0, did, joints: [], stay: { off: 0, low: Infinity, high: -Infinity }, highest: 0, round: 0, lifts: 0, chase: 0, carried: null, watts: 0, joules: 0, breaks: sim.breaks, boards, circuit };
+  const out: Trip = { frames: [], said: [], reached: [], t: 0, cut: false, fault: "", unsettled: false, went: 0, late: 0, hits: [], against: 0, free: { t: 0, slid: 0, rolled: 0 }, tipped: null, along: 0, whole, lost: null, nearest: Infinity, nearestAt: 0, did, joints: [], stay: { off: 0, low: Infinity, high: -Infinity }, highest: 0, round: 0, lifts: 0, chase: 0, carried: null, watts: 0, joules: 0, breaks: sim.breaks, boards, circuit };
 
   const seen = new Map<Eye, number>();
   const turnsOf = () => (body instanceof Drive ? body.live.map((item) => (item.spin * 30) / Math.PI) : body instanceof Stand ? body.turns() : body.live.map((item) => item.at / DEG));
@@ -166,7 +166,8 @@ export function trip(robot: Robot, { end = Infinity, onFrames, seed = 1 }: { end
   const [ahead, behind] = rooms.map((room) => (room < 0.5 * Math.max(...rooms) ? Infinity : room));
   let [last, since, touched, sum, stayed] = [from, 0, -Infinity, 0, 0];
   let [px, py] = place();
-  let facing = stand?.turn ?? 0;
+  let facing = drive?.turn ?? 0;
+  let [wasSlid, wasRolled] = [0, 0];
   const film = () => {
     // The last picture can come right after the one before it. So short a time says nothing about the watts.
     const watts = since * h < 0.01 && out.frames.length ? out.frames.at(-1)!.watts : sum / Math.max(1, since);
@@ -186,7 +187,11 @@ export function trip(robot: Robot, { end = Infinity, onFrames, seed = 1 }: { end
       body.step(h);
       see(sim.t);
       const t = sim.t;
+      // For a moment after it leaned against something its wheels are not themselves yet.
+      const free = t - touched > 0.5 && !drive?.hits.length;
+      if (free) out.free.t += h;
       for (const [n, item] of did.entries()) {
+        const { fed, stuck, crawl } = item;
         const state = sim.state(item.part)!;
         const speed = speeds.get(item.id)!();
         const amps = Math.max(...state.amps.map(Math.abs));
@@ -200,6 +205,7 @@ export function trip(robot: Robot, { end = Infinity, onFrames, seed = 1 }: { end
           push.amps += ((state.amps[0] - push.amps) * h) / 0.02;
           if (push.ohms && Math.abs(push.volts) > 0.5 && (push.amps * push.ohms) / push.volts > 0.9) item.crawl += h;
         }
+        if (free) { item.free.fed += item.fed - fed; item.free.stuck += item.stuck - stuck; item.free.crawl += item.crawl - crawl; }
         if (speed > 0) item.ahead += speed * h; else item.back -= speed * h;
         item.most = Math.max(item.most, (Math.abs(speed) * 30) / Math.PI);
       }
@@ -221,10 +227,15 @@ export function trip(robot: Robot, { end = Infinity, onFrames, seed = 1 }: { end
         if (k % every === 0) film();
         continue;
       }
+      if (drive) {
+        out.round += Math.atan2(Math.sin(drive.turn - facing), Math.cos(drive.turn - facing)) / DEG;
+        facing = drive.turn;
+        const [slid, rolled] = [drive.live.reduce((all, item) => all + item.slid, 0), drive.live.reduce((all, item) => all + item.rolled, 0)];
+        if (free) { out.free.slid += slid - wasSlid; out.free.rolled += rolled - wasRolled; }
+        [wasSlid, wasRolled] = [slid, rolled];
+      }
       if (stand) {
         out.highest = Math.max(out.highest, stand.height);
-        out.round += Math.atan2(Math.sin(stand.turn - facing), Math.cos(stand.turn - facing)) / DEG;
-        facing = stand.turn;
         out.lifts = Math.max(out.lifts, stand.lifts);
         if (robot.kind === "balance" && Math.abs(stand.up[1]) > 4) out.chase += Math.sign(stand.up[1]) * h * stand.live.reduce((sum, item) => sum + (item.speed * item.wheel!.size) / 2000, 0) / Math.max(1, stand.live.length);
         out.stay.off = Math.max(out.stay.off, Math.hypot(x - world.start.x, y - world.start.y));
@@ -236,7 +247,6 @@ export function trip(robot: Robot, { end = Infinity, onFrames, seed = 1 }: { end
         if (carried.state === "down" && t > carried.put! + 0.5) { out.reached.push(carried.put!); film(); break; }
       }
       if (drive?.hits.length) {
-        out.free ??= { slid: drive.live.reduce((all, item) => all + item.slid, 0), rolled: drive.live.reduce((all, item) => all + item.rolled, 0) };
         out.against += h;
         if (t - touched > 0.5) out.hits.push({ t, x: drive.hits[0].x, y: drive.hits[0].y });
         touched = t;
@@ -276,8 +286,6 @@ export function trip(robot: Robot, { end = Infinity, onFrames, seed = 1 }: { end
   for (const item of did) {
     const hot = sim.finalTemp(item.part);
     if (hot) [item.hot, item.hotMax] = [hot.temp, hot.max];
-    const live = (drive?.live as { wheel?: { id: string }; slid: number; rolled: number }[] | undefined)?.find((entry) => entry.wheel?.id === item.id);
-    if (live) [item.slid, item.rolled] = [live.slid, live.rolled];
   }
   if (body instanceof Arm) { out.joints = body.live.map((item) => ({ id: item.joint.id, needs: item.needsMost, ended: item.endedFor > 0.2 })); out.carried = body.grip?.carried ?? null; }
   if (stand) out.joints = stand.live.flatMap((item) => (item.joint ? [{ id: item.id, needs: item.needsMost, usual: item.needsSum / Math.max(0.01, out.t), ended: item.endedFor > 0.2 }] : []));

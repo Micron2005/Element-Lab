@@ -72,13 +72,15 @@ const CHOICES: Record<string, readonly unknown[]> = {
   drive: ["brushless", "brushed"], magnets: ["outside", "inside"], join: ["star", "delta"], brush: ["metal", "carbon"], steps: [200, 400], works: ["plunger", "voice", "hold"], face: ["flat", "cone"], metal: ["copper", "aluminium"],
 };
 const WHOLE = new Set(["count", "poles", "layers", "cylinders", "turns", "strands", "slots"]);
+/** Things that are counted have no fractions. Whoever types one gets the nearest whole number at once, not only when the design is opened again. */
+export const isWhole = (key: string): boolean => WHOLE.has(key);
 function clean<T extends object>(raw: unknown, base: T, limits: Limits<T>): T {
   const from = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
   const out = { ...base } as Record<string, unknown>;
   for (const key of Object.keys(base)) {
     const [value, was] = [from[key], out[key]];
     const range = limits[key as keyof T];
-    if (range) { if (typeof value === "number" && Number.isFinite(value)) out[key] = Math.min(range[1], Math.max(range[0], WHOLE.has(key) ? Math.round(value) : value)); }
+    if (range) { if (typeof value === "number" && Number.isFinite(value)) out[key] = Math.min(range[1], Math.max(range[0], isWhole(key) ? Math.round(value) : value)); }
     else if (typeof was === "boolean") { if (typeof value === "boolean") out[key] = value; }
     // The swing design counts its coils; the flat motor says what they are made of.
     else if (key === "coils" && typeof was === "number") { if (value === 1 || value === 2) out[key] = value; }

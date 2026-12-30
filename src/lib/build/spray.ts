@@ -140,7 +140,7 @@ export function testSpray(design: Design, resolved: Resolved): SprayReport {
   if (!vessel.nozzle) return unknown("build.spray.noNozzle", undefined, vessel.body.id);
   const { nozzle } = vessel;
   const { v } = nozzle.step;
-  const attack = attackFindings(fluid, [vessel.body, ...vessel.ends.filter((end) => end.kind === "closure").map((end) => end.part)].map((part) => ({ part, stock: stockOf(design, part.part)! })));
+  const attack = attackFindings(fluid, [vessel.body, ...vessel.ends.filter((end) => end.part !== vessel.body).map((end) => end.part)].map((part) => ({ part, stock: stockOf(design, part.part)! })));
   const ruined = attack.find((item) => item.level === "fail");
   const doubt = liquidDoubt(attack, design.tests.pressure.staysOn);
   const notes: Msg[] = [msg(settings.whole ? "build.spray.note.reach" : "build.spray.note.air"), msg("build.spray.note.push")];

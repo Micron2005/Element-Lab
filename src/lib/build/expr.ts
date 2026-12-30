@@ -65,6 +65,11 @@ export function readNumber(raw: string): Evaluated {
   const value = /^[-+]?(\d+[.,]?\d*|[.,]\d+)(e[-+]?\d+)?$/i.test(text) ? Number(text.replace(",", ".")) : NaN;
   return Number.isFinite(value) ? { value } : { error: msg("build.expr.notNumber") };
 }
+/** What is used of a typed number: nothing when it is no number or out of range, and the nearest whole one for things that are counted. */
+export function usedNumber(typed: string, min: number, max: number, whole = false): number | undefined {
+  const { value } = readNumber(typed);
+  return value === undefined || value < min || value > max ? undefined : whole ? Math.round(value) : value;
+}
 
 export function evaluate(raw: string, names: ReadonlyMap<string, Evaluated>): Evaluated {
   // "2,5" is how many people type 2.5.

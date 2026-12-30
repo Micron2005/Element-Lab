@@ -12,7 +12,8 @@ export function valueOf(item: Item, circuit: Circuit, locale: string): string {
   const part = item.part!;
   const def = partDef(part.kind, circuit.own);
   const plain = (key: string, unit: Unit) => (part.values[key] === undefined ? "" : showAmount(part.values[key], unit, locale));
-  if (part.kind === "resistor") return [plain("ohms", "Ω"), `${part.options.watts ?? "0.25"} W`].join(", ");
+  // The same sign for decimals as in the rest of the line.
+  if (part.kind === "resistor") return [plain("ohms", "Ω"), `${new Intl.NumberFormat(locale, { maximumFractionDigits: 3 }).format(Number(part.options.watts ?? 0.25))} W`].join(", ");
   if (part.kind === "cap") return [plain("farads", "F"), plain("rated", "V")].filter(Boolean).join(", ");
   if (part.kind === "coil") return plain("henry", "H");
   if (part.kind === "knob") return plain("ohms", "Ω");

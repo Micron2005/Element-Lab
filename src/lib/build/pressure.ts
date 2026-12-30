@@ -94,6 +94,14 @@ function checksFor(vessel: Vessel, stocks: Map<string, Stock>, lasting: boolean)
   // Metal gives a little at such a corner before it breaks, which is why pressure-vessel codes allow it there. Plastic may simply crack.
   const cracks = stock.family === "plastic";
   for (const end of vessel.ends) {
+    if (end.kind === "piston") {
+      const [own, along] = [stocks.get(end.part.id)!, axisOf(end.step.pose, "z")];
+      const bore = end.step.v.outside / 2 - end.step.v.wall;
+      const [plate, pull] = [holdAcrossPlane(own, end.part.part, along, lasting), holdAlong(own, end.part.part, along, lasting)];
+      add("floor", flatEnd(bore, end.thick), plate.mpa, plate.weak, end.part, end.place);
+      if (own.family === "plastic") add("joint", jointPull(bore, end.step.v.wall, end.thick), pull.mpa, pull.weak, end.part, end.rim);
+      continue;
+    }
     if (cracks && end.kind !== "dome") {
       const held = end.kind === "closure" && end.join!.kind !== "one-piece";
       add("joint", held ? OFF_CENTRE * endPull(inner, outer) : jointPull(inner, outer - inner, end.thick), lengthwise.mpa, lengthwise.weak, body, end.rim);
@@ -155,7 +163,7 @@ export function testPressure(design: Design, resolved: Resolved): PressureReport
     return { verdict: found.blame === "design" ? "fail" : "unknown", blame: found.blame, headline: found.problem.text, findings: [found.problem], notes: [], numbers: [], safeBar: null };
   }
   const { vessel } = found;
-  const involved = [vessel.body, ...vessel.ends.filter((end) => end.kind === "closure").map((end) => end.part)];
+  const involved = [vessel.body, ...vessel.ends.filter((end) => end.part !== vessel.body).map((end) => end.part)];
   const stocks = new Map<string, Stock>();
   for (const target of involved) {
     const stock = stockOf(design, target.part, true);
@@ -197,6 +205,7 @@ export function testPressure(design: Design, resolved: Resolved): PressureReport
   if (printed) notes.push(msg("build.pressure.note.seep"));
   if (vessel.nozzle) notes.push(msg("build.pressure.note.plugged"));
   if (vessel.ports.length) notes.push(msg("build.pressure.note.ports"));
+  if (vessel.ends.some((end) => end.kind === "piston")) notes.push(msg("build.pressure.note.piston"));
   if (vessel.ends.some((end) => end.join?.kind === "screwed")) notes.push(msg("build.pressure.note.threads"));
   if (staysOn && [...stocks.values()].some((stock) => stock.longTermGuess)) notes.push(msg("build.note.lastingGuess"));
   if (involved.some((target) => target.part.making === "printed" && stocks.get(target.id)!.grade.acrossGuess)) notes.push(msg("build.note.layerGuess"));

@@ -1,6 +1,6 @@
-import { describe, failures, setSize, withPart, type Fix } from "../build/fix";
+import { describe, failures, setBoxWall, setSize, setWall, withPart, type Fix } from "../build/fix";
 import { MATERIALS, MATERIAL_IDS, type MaterialId } from "../build/materials";
-import { isSound, resolveDesign } from "../build/resolve";
+import { isSound, resolveDesign, type ResolvedStep } from "../build/resolve";
 import { buildDesign, meshOf, type Kernel } from "../build/shape";
 import { runTest } from "../build/tests";
 import { AXES, msg, type Design, type Msg } from "../build/types";
@@ -45,14 +45,18 @@ export function tryFixes(k: Kernel, design: Design, partId: string, report: Stro
   const steps = resolveDesign(design).byId.get(partId)?.steps ?? [];
   if (!part || !steps.length) return;
   const named = msg("build.plainText", { text: part.name });
-  const wrong = failures(runTest(design, "make"));
+  const [wrong, loose] = [failures(runTest(design, "make")), failures(runTest(design, "fit"))];
   const before = report.findings.filter((item) => item.level === "fail" && item.used);
   const strength = Math.max(1, ...before.filter((item) => item.id !== "droop").map((item) => item.used!));
   const sag = before.find((item) => item.id === "droop")?.used ?? 1;
   let told = 0;
   const seen = new Set<string>();
   const good = (next: Design): StrongReport | null => { const found = judgeDesign(k, next, partId); free(); return found; };
-  const makes = (next: Design) => failures(runTest(next, "make")) <= wrong;
+  // The wall of a tube, tank or box grows outwards, so the room inside stays.
+  const sized = (from: Design, step: ResolvedStep, key: string, mm: number) => (key !== "wall" ? setSize(from, step.id, key, mm)
+    : step.kind === "tube" || step.kind === "tank" ? setWall(from, partId, step, mm) : step.kind === "box" ? setBoxWall(from, partId, step, mm) : setSize(from, step.id, key, mm));
+  // A change after which it cannot be made, or its cap or lid no longer fits, is no help.
+  const makes = (next: Design) => failures(runTest(next, "make")) <= wrong && failures(runTest(next, "fit")) <= loose;
   const offer = (id: string, label: string, next: Design, changes: Msg[]) => {
     const key = JSON.stringify(next);
     if (told >= MOST || seen.has(key)) return;
@@ -90,7 +94,7 @@ export function tryFixes(k: Kernel, design: Design, partId: string, report: Stro
     let [worst, was] = [Math.max(strength, sag), 1];
     for (let go = 0; go < 3; go += 1) {
       const mm = step.v[key] * by;
-      const next = setSize(design, step.id, key, rounded(mm));
+      const next = sized(design, step, key, rounded(mm));
       if (!isSound(resolveDesign(next).byId.get(partId)!)) break;
       const found = good(next);
       if (!found) break;
@@ -112,7 +116,7 @@ export function tryFixes(k: Kernel, design: Design, partId: string, report: Stro
   if (!stouter && together.length > 1) {
     let by = Math.min(MUCH, Math.max(1.1, Math.cbrt(strength) * 1.05, sag ** 0.25 * 1.05));
     for (let go = 0; go < 2 && by <= MUCH; go += 1) {
-      const next = together.reduce((now, { step, key }) => setSize(now, step.id, key, rounded(step.v[key] * by)), design);
+      const next = together.reduce((now, { step, key }) => sized(now, step, key, rounded(step.v[key] * by)), design);
       if (!isSound(resolveDesign(next).byId.get(partId)!)) break;
       const found = good(next);
       if (found?.verdict === "pass") { if (makes(next)) offer("size-all", "stronger", next, describe(design, next)); break; }

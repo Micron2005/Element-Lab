@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { LIMITS, safeLink } from "@/lib/circuit/clean";
 import { newId } from "@/lib/circuit/doc";
 import { isMove } from "@/lib/circuit/moves";
@@ -18,8 +18,14 @@ export default function OwnForm({ own, onKeep, onCancel, onDrop }: { own: OwnPar
   const [part, setPart] = useState<OwnPart>(() => own ?? { id: newId(), name: "", sheet: "", behaviour: "none", pins: marksFor("none"), numbers: {} });
   const { roles, numbers } = OWN_SHAPE[part.behaviour];
   const set = (change: Partial<OwnPart>) => setPart({ ...part, ...change });
+  // It opens above the list that its button is in, so it is brought into view, with the first thing to fill in ready.
+  const form = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    form.current?.scrollIntoView({ block: "start" });
+    form.current?.querySelector<HTMLInputElement>("#circuit-own-name")?.focus({ preventScroll: true });
+  }, []);
   return (
-    <form className="panel circuit-own" aria-labelledby="circuit-own-title" onSubmit={(event) => { event.preventDefault(); onKeep({ ...part, name: part.name.trim() || t("circuit.part.own"), sheet: safeLink(part.sheet) }); }}>
+    <form ref={form} className="panel circuit-own" aria-labelledby="circuit-own-title" onSubmit={(event) => { event.preventDefault(); onKeep({ ...part, name: part.name.trim() || t("circuit.part.own"), sheet: safeLink(part.sheet) }); }}>
       <h2 id="circuit-own-title">{t("circuit.own.title")}</h2>
       <p>{t("circuit.own.copy")}</p>
       <div className="build-fields">

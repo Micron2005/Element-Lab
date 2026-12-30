@@ -1,4 +1,5 @@
 import { itemOf } from "../motion/bought";
+import { needOf } from "../motion/job";
 import { lookOf } from "../motion/look";
 import type { Piece } from "../motion/mesh";
 import { strains } from "../motion/tryEngine";
@@ -6,6 +7,8 @@ import type { Design as Motion } from "../motion/types";
 import { newDesign, newPart, newStep, tidy } from "./doc";
 import { PRINTER } from "./making";
 import { NAME_PATTERN } from "./expr";
+import { resolveDesign } from "./resolve";
+import { runTest } from "./tests";
 import type { Design, Part, Step } from "./types";
 
 /** What cannot be housed or drawn: a bare wire or hose, or sizes that do not work out. */
@@ -38,7 +41,7 @@ export function buildFrom(motion: Motion, say: Say): Design | NotBuilt {
   const design = newDesign(motion.name.slice(0, 80) || say("build.motor.name"));
   const named = (key: string) => { const word = say(`build.name.${key}`); return NAME_PATTERN.test(word) ? word : key; };
   const [wall, gap] = [named("wall"), named("gap")];
-  if (engine) return motion.kind === "engine" ? cylinderOf(design, motion, say, wall, gap) : { why: "engine" };
+  if (engine) return motion.kind === "engine" ? cylinderOf(design, motion, say, wall, gap, named("head")) : { why: "engine" };
 
   const bodies = look.pieces.filter((piece) => !RODS.includes(piece.id) && !LOOSE.includes(piece.id) && !piece.id.startsWith("spring"));
   const [low, high] = boxOf(bodies);
@@ -88,25 +91,48 @@ export function buildFrom(motion: Motion, say: Say): Design | NotBuilt {
   if (wide) lid.steps.push({ ...newStep("hole", "mm", { across: `${size(wide)} + 2*${gap}`, depth: `4*${wall} + ${size(4 * lip)}` }), at: [size(x), size(y), "0"] });
   design.parts.push(housing, lid);
   design.joins = [{ id: `${lid.id}-${housing.id}`, a: housing.id, b: lid.id, kind: square ? "push-fit" : "screwed", glue: "epoxy" }];
-  const { job } = motion;
-  const newtons = job.kind === "lift" ? job.liftKg * 9.81 : job.kind === "drive" ? (job.driveKg * 9.81) / 4 : job.kind === "push" || job.kind === "hold" ? job.force : (job.torque || 0.1) / 0.02;
-  if (wide) design.tests.load = { ...design.tests.load, part: design.parts[1].id, kg: Math.max(0.01, Number((newtons / 9.81).toPrecision(2))) };
+  if (wide) design.tests.load = { ...design.tests.load, part: design.parts[1].id, ...askedOf(motion.job, rods[0].moves === "slide") };
   return design;
 }
 
+/** What the job asks of what comes out of the motor. A rod is pushed back along itself. A shaft is held at its foot and twisted, as hard as the motor has to turn at the worst moment. */
+function askedOf(job: Motion["job"], slides: boolean): Partial<Design["tests"]["load"]> {
+  const newtons = job.kind === "lift" ? job.liftKg * 9.81 : job.kind === "drive" ? (job.driveKg * 9.81) / 4 : job.force;
+  if (slides) return { kg: Math.max(0.01, Number((newtons / 9.81).toPrecision(2))) };
+  return { way: "twist", turn: Number((needOf(job).torque || 0.1).toPrecision(2)) };
+}
+
 /** An engine as far as a workshop can make it from here: a cylinder closed at one end, and a piston in it. Its pressure test starts at the peak it gets when it fires. */
-function cylinderOf(design: Design, motion: Motion, say: Say, wall: string, gap: string): Design {
+function cylinderOf(design: Design, motion: Motion, say: Say, wall: string, gap: string, head: string): Design {
   const { engine } = motion;
   const { bore, stroke } = engine;
   const crown = round1(Math.max(1.5, bore * 0.09));
   const tall = round1(Math.max(4, bore * 0.65));
   const left = round1(Math.max(0.3, stroke / (engine.squeeze - 1)));
   const slack = Math.max(0.02, Math.round(bore * 0.5) / 1000);
-  design.names = [{ name: wall, value: size(engine.wall) }, { name: gap, value: tidy(slack) }];
-  const head = `1.4*${wall}`;
+  design.names = [{ name: wall, value: size(engine.wall) }, { name: gap, value: tidy(slack) }, { name: head, value: `1.4*${wall}` }];
   const cylinder = newPart(say("build.motor.cylinder"), newStep("tube", "mm", { outside: `${size(bore)} + 2*${wall}`, wall, length: `${size(stroke + tall + left)} + ${head}`, floor: head }), { material: engine.block === "aluminium" ? "aluminium" : "steel", making: "cut" });
   const piston = newPart(say("build.motor.piston"), newStep("tube", "mm", { outside: `${size(bore)} - 2*${gap}`, wall: size(Math.max(0.6, bore * 0.06)), length: size(tall), floor: size(crown) }), { material: "aluminium", making: "cut", at: ["0", "0", `${head} + ${size(left)}`] });
   design.parts = [cylinder, piston];
   design.tests.pressure = { part: cylinder.id, bar: Math.round(strains(engine, engine.bestAt).peak / 1e5), margin: 2, staysOn: false };
-  return design;
+  return firmEnds(design, head);
+}
+
+/**
+ * The wall is the person's own choice in Motors, and is checked there. The face of the piston and the closed end of the cylinder are chosen here,
+ * so they are made thick enough for the peak, with the margin the test asks. A flat plate bends with the square of its thickness.
+ */
+function firmEnds(design: Design, head: string): Design {
+  let next = design;
+  for (let round = 0; round < 3; round += 1) {
+    const report = runTest(next, "pressure");
+    const [cylinder, piston] = resolveDesign(next).parts;
+    const used = (id: string) => Math.max(0, ...report.findings.filter((item) => item.id === "floor" && item.part === id).map((item) => item.used ?? 0));
+    const thicker = (mm: number, by: number) => Math.ceil(mm * Math.sqrt(by) * 10 + 0.5) / 10;
+    const [end, face] = [used(cylinder.id), used(piston.id)];
+    if (end <= 1 && face <= 1) break;
+    if (end > 1) next = { ...next, names: next.names.map((item) => (item.name === head ? { ...item, value: size(thicker(cylinder.steps[0].v.floor, end)) } : item)) };
+    if (face > 1) next = { ...next, parts: next.parts.map((part) => (part.id === piston.id ? { ...part, steps: part.steps.map((step, i) => (i ? step : { ...step, sizes: { ...step.sizes, floor: size(thicker(piston.steps[0].v.floor, face)) } })) } : part)) };
+  }
+  return next;
 }

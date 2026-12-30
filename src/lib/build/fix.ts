@@ -6,6 +6,7 @@ import { kindDef, sizeName } from "./parts";
 import { isSound, MM_PER, resolveDesign, type ResolvedStep } from "./resolve";
 import type { SprayReport } from "./spray";
 import { runTest } from "./tests";
+import { findVessel } from "./vessel";
 import { AXES, msg, type Design, type JoinKind, type Msg, type TestId, type TestReport } from "./types";
 
 export interface Fix {
@@ -36,6 +37,13 @@ const sizeOf = (design: Design, stepId: string, key: string): number => {
 };
 const round = (mm: number): number => (mm < 2 ? Math.ceil(mm * 10 - 1e-6) / 10 : Math.ceil(mm * 2 - 1e-6) / 2);
 
+/** The ends of a tank or tube are part of its length: when they get thicker it gets longer, so the room inside stays. */
+function keepRoom(before: Design, next: Design, step: ResolvedStep): Design {
+  const ends = (design: Design) => (step.kind === "tank" ? 2 * sizeOf(design, step.id, "wall") : sizeOf(design, step.id, "floor"));
+  const long = step.v.length - ends(before) + ends(next);
+  return Math.abs(sizeOf(next, step.id, "length") - long) > 1e-3 ? setSize(next, step.id, "length", long) : next;
+}
+
 /** Thicker walls grow outwards, so what is inside still fits. Closures as wide as the tube stay as wide. */
 export function setWall(design: Design, partId: string, step: ResolvedStep, wall: number): Design {
   const bore = step.v.outside - 2 * step.v.wall;
@@ -47,6 +55,25 @@ export function setWall(design: Design, partId: string, step: ResolvedStep, wall
     if (Math.abs(sizeOf(design, closure.id, "flange") - step.v.outside) < 0.01 && Math.abs(sizeOf(next, closure.id, "flange") - (bore + 2 * wall)) > 1e-3) {
       next = setSize(next, closure.id, "flange", bore + 2 * wall);
     }
+  }
+  return keepRoom(design, next, step);
+}
+
+/** A box keeps its room too: thicker walls go outwards, and a lid as large as the box stays as large, with its lip where the opening is. */
+export function setBoxWall(design: Design, partId: string, step: ResolvedStep, wall: number): Design {
+  const more = wall - step.v.wall;
+  let next = setSize(design, step.id, "wall", wall);
+  const lids = design.parts.filter((part) => part.seat?.on === partId && part.steps[0]?.kind === "lid").map((part) => part.steps[0]);
+  for (const key of ["length", "width"]) {
+    const want = step.v[key] + 2 * more;
+    if (Math.abs(sizeOf(next, step.id, key) - want) > 1e-3) next = setSize(next, step.id, key, want);
+    for (const lid of lids) {
+      if (Math.abs(sizeOf(design, lid.id, key) - step.v[key]) < 0.01 && Math.abs(sizeOf(next, lid.id, key) - want) > 1e-3) next = setSize(next, lid.id, key, want);
+    }
+  }
+  for (const lid of lids) {
+    const want = sizeOf(design, lid.id, "inset") + more;
+    if (Math.abs(sizeOf(next, lid.id, "inset") - want) > 1e-3) next = setSize(next, lid.id, "inset", want);
   }
   return next;
 }
@@ -65,6 +92,10 @@ function leversFor(design: Design, test: TestId, finding: { id: string; part?: s
   const single = (key: string): Lever[] => (step.v[key] > 0
     ? [{ start: step.v[key], most: Math.min(kindDef(step.kind).sizes.find((size) => size.key === key)!.max, step.v[key] * 12), set: (d, mm) => setSize(d, step.id, key, mm) }] : []);
   if (test === "pressure") {
+    const found = findVessel(design, resolveDesign(design), design.tests.pressure.part);
+    // The face of a piston may grow into its own hollow. The floor of the container may not.
+    const floor = (): Lever[] => single("floor").map((lever) => ("vessel" in found && found.vessel.body.id !== part.id ? lever
+      : { ...lever, set: (d, mm) => keepRoom(d, setSize(d, step.id, "floor", mm), resolveDesign(d).byId.get(part.id)!.steps[0]) }));
     switch (finding.id) {
       case "wall": case "wall-split": case "axial-split": case "port": case "dome": case "flat":
         return [{ start: step.v.wall, most: step.v.wall * 12, set: (d, mm) => {
@@ -73,10 +104,10 @@ function leversFor(design: Design, test: TestId, finding: { id: string; part?: s
         } }];
       case "joint": {
         const wall: Lever = { start: step.v.wall, most: step.v.wall * 12, set: (d, mm) => setWall(d, part.id, resolveDesign(d).byId.get(part.id)!.steps[0], mm) };
-        return [wall, ...single("floor")];
+        return [wall, ...floor()];
       }
       case "plug": return single("wall");
-      case "floor": return single("floor");
+      case "floor": return floor();
       case "closure": return single("thick");
       case "glue": case "thread": return single("plug");
       default: return [];
@@ -91,7 +122,8 @@ function leversFor(design: Design, test: TestId, finding: { id: string; part?: s
   return [];
 }
 
-const usedBy = (report: TestReport, id: string): number => report.findings.find((finding) => finding.id === id && finding.level === "fail")?.used ?? 0;
+/** Two parts can fail in the same way: a floor and the face of a piston. */
+const usedBy = (report: TestReport, worst: { id: string; part?: string }): number => report.findings.find((finding) => finding.id === worst.id && finding.part === worst.part && finding.level === "fail")?.used ?? 0;
 
 /** Raises one size at a time, always for whatever is weakest now, until the test passes. */
 function strengthen(design: Design, test: TestId, first: TestReport): Design | null {
@@ -104,7 +136,7 @@ function strengthen(design: Design, test: TestId, first: TestReport): Design | n
       const good = (mm: number): Design | null => {
         const tried = lever.set(now, mm);
         const result = runTest(tried, test);
-        return (result.verdict !== "unknown" || result.strong) && usedBy(result, worst.id) === 0 && resolveDesign(tried).parts.every((part) => part.part.hidden || isSound(part)) ? tried : null;
+        return (result.verdict !== "unknown" || result.strong) && usedBy(result, worst) === 0 && resolveDesign(tried).parts.every((part) => part.part.hidden || isSound(part)) ? tried : null;
       };
       let high = lever.start;
       while (high < lever.most && !good(high)) high *= 1.25;

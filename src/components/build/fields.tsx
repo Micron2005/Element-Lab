@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useState } from "react";
-import { readNumber } from "@/lib/build/expr";
+import { readNumber, usedNumber } from "@/lib/build/expr";
 import { makeSay, nice, showLength } from "@/lib/build/format";
 import type { Unit } from "@/lib/build/types";
 import { useT } from "../LocaleProvider";
@@ -42,7 +42,7 @@ export function SizeField({ label, value, mm, unit, problem, step, least, suffix
 }
 
 /** A plain number. What is typed stays in the box, and when it cannot be used the box says so and names the value still in use. */
-export function NumberField({ label, value, min, max, onChange, hint }: { label: string; value: number; min: number; max: number; onChange: (value: number) => void; hint?: string }) {
+export function NumberField({ label, value, min, max, onChange, hint, whole }: { label: string; value: number; min: number; max: number; onChange: (value: number) => void; hint?: string; /** For things that are counted: the nearest whole number is used. */ whole?: boolean }) {
   const { locale, t } = useT();
   const id = useId();
   const [draft, setDraft] = useState<{ text: string; used: number } | null>(null);
@@ -57,10 +57,9 @@ export function NumberField({ label, value, min, max, onChange, hint }: { label:
       <label htmlFor={id}>{label}</label>
       <input id={id} className="input" type="text" inputMode="decimal" autoComplete="off" value={text ?? String(Number(value.toPrecision(6)))} aria-invalid={problem ? true : undefined} aria-describedby={[problem && `${id}-problem`, hint && `${id}-hint`].filter(Boolean).join(" ") || undefined}
         onChange={(event) => {
-          const next = readNumber(event.target.value).value;
-          const good = next !== undefined && next >= min && next <= max;
-          setDraft({ text: event.target.value, used: good ? next : value });
-          if (good) onChange(next);
+          const next = usedNumber(event.target.value, min, max, whole);
+          setDraft({ text: event.target.value, used: next ?? value });
+          if (next !== undefined) onChange(next);
         }}
         onBlur={() => { if (!problem || !text?.trim()) setDraft(null); }} />
       {problem && <span className="build-problem" id={`${id}-problem`} role="alert">{problem}</span>}

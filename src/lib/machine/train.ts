@@ -271,8 +271,6 @@ export function trouble(machine: Machine, test: MachineTest): { score: number; w
   if (test === "jam") {
     const answer = runTrain(machine, "jam");
     checks = answer.findings.map((item) => ({ id: item.id, at: 0, used: item.used ?? 0, text: item.text }));
-    // The job still has to go well.
-    if (jobChecks(machine).some((check) => levelOf(check) === "fail")) return { score: 1e6, worst: 99, passes: false };
   } else checks = jobChecks(machine);
   const over = checks.filter((check) => test === "jam" ? check.used > LIMIT : levelOf(check) !== "ok");
   return {

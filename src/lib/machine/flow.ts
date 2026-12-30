@@ -187,7 +187,8 @@ function withBar(flow: Flow, fluid: Fluid, bar: number): Flow {
   }
 }
 
-export function flowTrouble(machine: Machine, test: MachineTest = "job"): { score: number; worst: number; passes: boolean } {
+/** How bad it is. Blocked ("jam"), only its strength counts, and with "works" only what it is for. */
+export function flowTrouble(machine: Machine, test: MachineTest | "works" = "job"): { score: number; worst: number; passes: boolean } {
   const { flow } = machine;
   const fluid = fluidOf(flow);
   if (!fluid || fluid.blocked) return { score: 1e9, worst: 99, passes: false };
@@ -205,13 +206,9 @@ export function flowTrouble(machine: Machine, test: MachineTest = "job"): { scor
     const good = flow.end === "nozzle" && flow.reach > 0 ? run.moments.filter((item) => item.reach >= flow.reach) : run.moments;
     if (flow.seconds > 0) shares.push(flow.seconds / Math.max(flow.seconds / 50, good.length ? good[good.length - 1].t : 0));
   }
-  if (test === "jam") {
-    // Blocked, only its strength counts. The job still has to go well.
-    if (shares.slice(safe).some((share) => share > LIMIT)) return { score: 1e6, worst: 99, passes: false };
-    shares.length = safe;
-  }
-  const over = shares.filter((share) => share > LIMIT);
-  return { score: over.reduce((sum, share) => sum + Math.log(1 + share) * 3, 0), worst: Math.max(...shares), passes: !over.length };
+  const asked = test === "jam" ? shares.slice(0, safe) : test === "works" ? shares.slice(safe) : shares;
+  const over = asked.filter((share) => share > LIMIT);
+  return { score: over.reduce((sum, share) => sum + Math.log(1 + share) * 3, 0), worst: Math.max(0, ...asked), passes: !over.length };
 }
 const round = (value: number) => Number(value.toPrecision(2));
 export function flowIdeas(machine: Machine): Idea[] {

@@ -26,7 +26,7 @@ export function ideas(robot: Robot, report: Report): Idea[] {
     const weak = key.endsWith("weak") || has("load");
     if (robot.load > 1) add(weak ? 0 : 3, "load", msg("robot.idea.load", { g: amount(tidy(robot.load / 2), "g") }), { ...robot, load: tidy(robot.load / 2) });
     const out = outOfReach(robot);
-    const [far, close] = [Math.max(0, ...out.filter(({ why }) => why === "reach").map(({ way }) => way * 1000)), Math.min(Infinity, ...out.filter(({ why }) => why === "reachNear").map(({ way }) => way * 1000))];
+    const [far, close] = [Math.max(0, ...out.filter(({ why }) => why === "reach" || why === "reachBent").map(({ way }) => way * 1000)), Math.min(Infinity, ...out.filter(({ why }) => why === "reachNear").map(({ way }) => way * 1000))];
     const whole = joints.reduce((sum, item) => sum + item.long, 0);
     if (robot.hand && job.kind === "carry") {
       const { hand, item } = robot;
@@ -45,9 +45,11 @@ export function ideas(robot: Robot, report: Report): Idea[] {
       if (turned) add(-1, `mount:${item.id}`, msg("robot.idea.mount", { part: part(motor.id), from: amount(item.rest, "°"), to: amount(turned.rest, "°") }), joint(k, turned));
       add(2, `flip:${item.id}`, msg("robot.idea.flipJoint", { part: part(motor.id) }), joint(k, { flip: !item.flip }));
       if (!isServo(motor, circuit)) add(weak ? 0 : 3, `gear:${item.id}`, msg("robot.idea.gearJoint", { part: part(motor.id), n: tidy(item.gear * 3) }), joint(k, { gear: tidy(item.gear * 3) }));
-      // A little more than the way there, so that it does not have to stand quite straight.
-      const long = far ? Math.ceil((item.long + far * 1.05 - whole) / 5) * 5 : close < Infinity && item.long === Math.max(...joints.map((other) => other.long)) ? Math.floor((whole - item.long + close * 0.9) / 5) * 5 : 0;
-      if (long >= 5 && long !== item.long) add(-1, `reach:${item.id}`, msg(long > item.long ? "robot.idea.long" : "robot.idea.short", { part: part(motor.id), mm: amount(long, "mm") }), joint(k, { long, grams: tidy((item.grams * long) / Math.max(1, item.long)) }));
+      // A little more than the way there, so that it does not have to stand quite straight. A joint that never gets straight needs more still.
+      const sized = (long: number) => joint(k, { long, grams: tidy((item.grams * long) / Math.max(1, item.long)) });
+      const wish = far ? Math.max(item.long, item.long + far * 1.05 - whole) : close < Infinity && item.long === Math.max(...joints.map((other) => other.long)) ? whole - item.long + close * 0.9 : 0;
+      const long = wish ? Array.from({ length: 6 }, (_, n) => (far ? Math.ceil((wish + 0.2 * n * far) / 5) : Math.floor((wish * (1 - 0.15 * n)) / 5)) * 5).find((mm) => mm >= 5 && mm !== item.long && outOfReach(sized(mm)).length < out.length) ?? 0 : 0;
+      if (long) add(-1, `reach:${item.id}`, msg(long > item.long ? "robot.idea.long" : "robot.idea.short", { part: part(motor.id), mm: amount(long, "mm") }), sized(long));
       add(weak ? 1 : 4, `short:${item.id}`, msg("robot.idea.short", { part: part(motor.id), mm: amount(tidy(item.long * 0.7), "mm") }), joint(k, { long: tidy(item.long * 0.7), grams: tidy(item.grams * 0.7) }));
     });
   } else if (robot.kind === "drone") {

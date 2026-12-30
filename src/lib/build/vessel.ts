@@ -1,10 +1,11 @@
-import { applyPose, SAME_MM, type Resolved, type ResolvedPart, type ResolvedStep } from "./resolve";
+import { applyPose, compose, invert, isSound, SAME_MM, type Resolved, type ResolvedPart, type ResolvedStep } from "./resolve";
 import { axisOf } from "./strength";
 import { msg, type Design, type Finding, type Join, type Vec } from "./types";
 
 export interface VesselEnd {
   where: "top" | "bottom";
-  kind: "floor" | "flat" | "dome" | "closure";
+  /** A piston stands loose in the bore: whatever is behind it takes the push, not the wall. */
+  kind: "floor" | "flat" | "dome" | "closure" | "piston";
   /** Thickness of the end, mm. */
   thick: number;
   part: ResolvedPart;
@@ -36,10 +37,26 @@ const no = (blame: "design" | "limit", key: string, part?: string, vars?: Parame
 
 /** Holes with their middles closer than this many times their size raise the stress beside each other. */
 const HOLE_ROOM = 3;
+/** With more air round it than this, mm, no ring or seal closes the gap beside a piston. */
+const PISTON_GAP = 0.2;
 
 /** Parts that could hold something under pressure. */
 export const vesselBodies = (resolved: Resolved): ResolvedPart[] =>
   resolved.parts.filter((part) => !part.part.hidden && ["tube", "tank"].includes(part.part.steps.find((step) => !step.hidden)?.kind ?? ""));
+
+/** A piston for this open end: a cup that slides in the bore, with its closed face towards the pressure. `inner` is the bore's radius. */
+function pistonIn(resolved: Resolved, body: ResolvedPart, step: ResolvedStep, inner: number, where: "top" | "bottom"): { part: ResolvedPart; crown: number } | undefined {
+  const full = compose(body.pose, step.pose);
+  for (const part of resolved.parts) {
+    const cup = part.steps[0];
+    if (part === body || part.part.hidden || part.part.seat || part.steps.length !== 1 || cup.kind !== "tube" || !(cup.v.floor > 0) || !isSound(part)) continue;
+    const placed = compose(invert(full), compose(part.pose, cup.pose));
+    const gap = inner - cup.v.outside / 2;
+    const crown = placed.t[2];
+    if (axisOf(placed, "z")[2] * (where === "top" ? 1 : -1) < 0.9999 || gap < -SAME_MM || gap > Math.max(PISTON_GAP, inner * 0.01)) continue;
+    if (Math.hypot(placed.t[0], placed.t[1]) <= gap + PISTON_GAP / 2 && crown > step.v.floor && crown < step.v.length) return { part, crown };
+  }
+}
 
 /** Finds a round container the pressure formulas really cover, or says why there is none. */
 export function findVessel(design: Design, resolved: Resolved, chosen: string): VesselResult {
@@ -92,6 +109,14 @@ export function findVessel(design: Design, resolved: Resolved, chosen: string): 
         continue;
       }
       const closures = resolved.parts.filter((part) => part.part.seat?.on === body.id && part.part.seat.end === where && !part.part.hidden);
+      const piston = closures.length ? undefined : pistonIn(resolved, body, step, inner, where);
+      if (piston) {
+        // Only the room in front of it is under pressure.
+        depth -= where === "top" ? v.length - piston.crown : piston.crown;
+        const { part, crown } = piston;
+        ends.push({ where, kind: "piston", thick: part.steps[0].v.floor, part, step: part.steps[0], place: world([0, 0, crown]), rim: world([inner, 0, crown]) });
+        continue;
+      }
       if (!closures.length) return no("design", where === "top" ? "openTop" : "openBottom", body.id);
       if (closures.length > 1) return no("design", "twoClosures", closures[1].id);
       const closure = closures[0];

@@ -371,47 +371,78 @@ P16 [x] LOW /elements: 7 buttons with a name that lacks their visible text
 P17 [x] LOW /motors: a scrolling box that takes no keyboard focus
 
 # ROUND 6 — C (chemistry, atoms). Kept for the debugging stage, after the new tools are built
-Q1 [ ] MED bench/reactions.ts:607-624, materialTests.ts:56,448: a trace of crosslinker (activity 0.01) makes gelatin a permanent gel; ask for activity >= SETS_FROM (also genipin, transglutaminase, alginate film with a trace of CaCl2)
-Q2 [ ] MED bench/custom.ts:173: English "1,000" is read as 1 without a word; keep the decimal comma for Spanish only
-Q3 [ ] MED bench/shootTest.ts:82, BenchTool: after an own ingredient is deleted, the nozzle test of an old run tests plain water
-Q4 [ ] MED bench/simulate.ts: running a mix with a deleted ingredient (or bath) gives a sure answer without it; clear bathId on delete
-Q5 [ ] MED bench/compare.ts: shows internal ids of deleted ingredients; no word when an ingredient's own values were changed
-Q6 [ ] MED ingredients.ts:199: Lab says chitosan does not dissolve in dilute formic acid
-Q7 [ ] LOW ElementCard: arsenic "melts at 817, boils at 616"; it turns straight to gas at 616 °C
-Q8 [ ] LOW elements.data.json: nobelium's usual charge is 2+
-Q9 [ ] LOW api/chemical pickHazards drops H360F beside H360D; Spanish H360D, H350i, H361d/f texts
-Q10 [ ] LOW Spanish form: "Espesor" for viscosity -> "Viscosidad"
-Q11 [ ] LOW custom.ts:269,285: an ingredient made in Spanish gets an English note after a reload
-Q12 [ ] LOW bench/compare.ts: the same mix in other amounts is told as different; parts of 0 % are told
-Q13 [ ] LOW reactions.ts:71 copper sulfate counted with 249.7 g/mol (use 159.6); own polymer ticked "Protein" needs almost no enzyme
+Q1 [x] MED bench/reactions.ts:607-624, materialTests.ts:56,448: a trace of crosslinker (activity 0.01) makes gelatin a permanent gel; ask for activity >= SETS_FROM (also genipin, transglutaminase, alginate film with a trace of CaCl2) — fixed: a gel only counts as permanent from the activity where it really sets
+Q2 [x] MED bench/custom.ts:173: English "1,000" is read as 1 without a word; keep the decimal comma for Spanish only — fixed for English
+Q3 [x] MED bench/shootTest.ts:82, BenchTool: after an own ingredient is deleted, the nozzle test of an old run tests plain water — fixed: the nozzle test refuses and says an ingredient is gone
+Q4 [x] MED bench/simulate.ts: running a mix with a deleted ingredient (or bath) gives a sure answer without it; clear bathId on delete — fixed: a warning and low confidence
+Q5 [x] MED bench/compare.ts: shows internal ids of deleted ingredients; no word when an ingredient's own values were changed — fixed
+Q6 [x] MED ingredients.ts:199: Lab says chitosan does not dissolve in dilute formic acid — fixed
+Q7 [x] LOW ElementCard: arsenic "melts at 817, boils at 616"; it turns straight to gas at 616 °C — fixed: shown as turning straight to gas at 616 °C
+Q8 [x] LOW elements.data.json: nobelium's usual charge is 2+ — fixed
+Q9 [x] LOW api/chemical pickHazards drops H360F beside H360D; Spanish H360D, H350i, H361d/f texts — fixed
+Q10 [x] LOW Spanish form: "Espesor" for viscosity -> "Viscosidad" — fixed
+Q11 [x] LOW custom.ts:269,285: an ingredient made in Spanish gets an English note after a reload — fixed
+Q12 [x] LOW bench/compare.ts: the same mix in other amounts is told as different; parts of 0 % are told — fixed
+Q13 [x] LOW reactions.ts:71 copper sulfate counted with 249.7 g/mol (use 159.6); own polymer ticked "Protein" needs almost no enzyme — fixed
 
 # ROUND 6 — B (mechanics) and D (browser)
 R1 [x] HIGH build/fromMotion.ts:111: an engine sent to Build was tested at a third of its real peak pressure (mm taken for metres), so walls that burst passed
-R2 [ ] MED robot/report.ts:149-180, sim.ts:184: one short touch at the start hides crawling and slipping, and the code is blamed
-R3 [ ] MED robot/report.ts:122,170,210: a robot that goes round in a small circle is told it moved too little
-R4 [ ] MED machine/better.ts:238: the blocked test of a flow machine passes, then offers a change that makes it unsafe
-R5 [ ] MED build/fromMotion.ts:94,108: the tests prepared for motors (shaft stands upright) and engines (piston is no closure) cannot give an answer
-R6 [ ] LOW robot/report.ts:109: "further away than the arm is long" when a joint limit is the reason; better.ts:40 works the new length out from the full arm
-R7 [ ] LOW build/fix.ts:40-52: "make it stronger" on a tank shrinks the room inside without a word
-R8 [ ] LOW build/load.ts:186: wrong reason for a hole that runs sideways through a bar
-R9 [ ] LOW build/making.ts:113: a tank with an opening is still "closed all round"
+R2 [x] MED robot/report.ts:149-180, sim.ts:184: one short touch at the start hides crawling and slipping, and the code is blamed — fixed: what the motors do while it leans on something is left out, and the rest is judged on its own
+R3 [x] MED robot/report.ts:122,170,210: a robot that goes round in a small circle is told it moved too little — fixed: it is told that it goes round in one small place
+R4 [x] MED machine/better.ts:238: the blocked test of a flow machine passes, then offers a change that makes it unsafe — fixed: no change is offered that puts more pressure on a tank or hose than it holds
+R5 [x] MED build/fromMotion.ts:94,108: the tests prepared for motors (shaft stands upright) and engines (piston is no closure) cannot give an answer — fixed: a shaft is twisted with what its job asks (within 15 % of the textbook), and a piston that fits closes its cylinder
+R6 [x] LOW robot/report.ts:109: "further away than the arm is long" when a joint limit is the reason; better.ts:40 works the new length out from the full arm — fixed: a joint limit has its own text, and the new length allows for it
+R7 [x] LOW build/fix.ts:40-52: "make it stronger" on a tank shrinks the room inside without a word — fixed: the room inside stays, and every changed size is listed
+R8 [x] LOW build/load.ts:186: wrong reason for a hole that runs sideways through a bar — out of date: the page hands this case to the solver, which answers it
+R9 [x] LOW build/making.ts:113: a tank with an opening is still "closed all round" — fixed: only closed when no cut reaches the room; a narrow opening has its own text
 S1 [x] HIGH board/parts.ts:36: every negative place in the file for board makers had an apostrophe in front
-S2 [ ] MED BenchTool swapMix, LabTool: a typed mix is lost after looking at two presets; old undo stays after an edit
-S3 [ ] MED CustomIngredientForm: Save with a missing field seems dead (message far above, no focus, no alert)
-S4 [ ] MED CircuitDesk OwnForm: "Make a part from its data sheet" opens out of view
-S5 [ ] MED bench/compare.ts:191: a mix that never sets is shown as setting faster
-S6 [ ] LOW KeepFocus: focus lands past the thing that just opened (quest, empty table, help me make it, new, show everything)
-S7 [ ] LOW replaced.ts: missing or null values and unknown keys not told; an empty name is told wrongly
+S2 [x] MED BenchTool swapMix, LabTool: a typed mix is lost after looking at two presets; old undo stays after an edit — fixed: Undo leads back to what was typed, in Lab and Bench
+S3 [x] MED CustomIngredientForm: Save with a missing field seems dead (message far above, no focus, no alert) — fixed: the first wrong box gets the focus and an alert says why
+S4 [x] MED CircuitDesk OwnForm: "Make a part from its data sheet" opens out of view — fixed: the form comes into view with its first box ready
+S5 [x] MED bench/compare.ts:191: a mix that never sets is shown as setting faster — fixed
+S6 [x] LOW KeepFocus: focus lands past the thing that just opened (quest, empty table, help me make it, new, show everything) — fixed
+S7 [x] LOW replaced.ts: missing or null values and unknown keys not told; an empty name is told wrongly — fixed
 S8 [ ] LOW motion: a fraction of a turn is used until reload, then rounded
-S9 [ ] LOW board/parts.ts:15: Spanish parts list mixes decimal signs
+S9 [x] LOW board/parts.ts:15: Spanish parts list mixes decimal signs — fixed
 
 # ROUND 6 — A (circuits, code, boards)
-T1 [ ] HIGH circuit/tests.ts staysLit: a power LED across the battery is told "never goes off" because the search goes through plus and minus nets; stop there, and only when it is brightest while the pin is high
-T2 [ ] MED fix.ts missing(): offers to power a servo from its own signal pin, and the servo test passes with half the way; never join a plus to a signal pin, and ask for the angle it was told
-T3 [ ] MED fix.ts crossed(): swaps a relay's coil pin with a contact and the relay never pulls again, yet passes
-T4 [ ] MED tests.ts neverOff: any capacitor on the gate switches the test off, however small
-T5 [ ] MED circuit.fix.npnBetweenUp does not say that high and low change places
-T6 [ ] LOW models.ts Reserve: a bench supply used as a steady current is called too much for an LED because of the first moment
-T7 [ ] LOW fix.ts: finding fixes took 31 s with a limit of 25 s
-T8 [ ] LOW board/check.ts:262: a part lying over the hole in the middle gets no warning
-T9 [ ] LOW no fix offered for a relay coil straight on a pin, nor for a servo on a Pico with + forgotten
+T1 [x] HIGH circuit/tests.ts staysLit: a power LED across the battery is told "never goes off" because the search goes through plus and minus nets; stop there, and only when it is brightest while the pin is high — fixed: the search stops at plus and minus, and the other end of the light has to hang on plus
+T2 [x] MED fix.ts missing(): offers to power a servo from its own signal pin, and the servo test passes with half the way; never join a plus to a signal pin, and ask for the angle it was told — fixed: a wire is never offered from a plus to a signal pin; a servo fed only in pulses does not start; a new finding says "fed from a signal pin" with a fix that moves the wire to a supply
+T3 [x] MED fix.ts crossed(): swaps a relay's coil pin with a contact and the relay never pulls again, yet passes — fixed: the two ends of a coil are never swapped with a contact; a relay that never pulls in is now told
+T4 [x] MED tests.ts neverOff: any capacitor on the gate switches the test off, however small — fixed: only a capacitor slow enough to smooth pulses (5 ms with the largest resistor there) switches the test off
+T5 [x] MED circuit.fix.npnBetweenUp does not say that high and low change places — fixed in both languages
+T6 [x] LOW models.ts Reserve: a bench supply used as a steady current is called too much for an LED because of the first moment — fixed: the cause was the current limit itself, which let 1 mA through for every volt above the load (25 mA at a limit of 15 mA); now 15.00 mA at a limit of 15 mA
+T7 [x] LOW fix.ts: finding fixes took 31 s with a limit of 25 s — not seen again: the search stopped 4 ms after a limit of 2 s, and a test now keeps it; found and fixed on the way: a fix whose own test was cut short by the clock is no longer offered
+T8 [x] LOW board/check.ts:262: a part lying over the hole in the middle gets no warning — fixed
+T9 [x] LOW no fix offered for a relay coil straight on a pin, nor for a servo on a Pico with + forgotten — fixed: a relay, motor or solenoid straight on a pin gets a transistor (with its diode, and moved up to 5 V when it hung on minus); the servo on a Pico is joined to VBUS
+
+# ROUND 7 — C (chemistry, atoms). The reviewer confirmed Q1–Q13, S2, S3, S5–S7 and found these
+U1 [ ] HIGH ingredients.ts:161: a plain sodium alginate film is said to swell and not dissolve in water; only its calcium (or iron, zinc, copper) gel is insoluble
+U2 [ ] MED bench/reactions.ts SULFUR_LEAST: rubber jumps from 4.7 to 30 MPa at 0.25 parts of sulfur per hundred and stays flat above; let strength rise to full at about 1–2 parts; one threshold in both texts
+U3 [ ] MED bench/reactions.ts:740: heated rubber with too little sulfur is told it was not heated
+U4 [ ] MED LabTool: the Undo beside "Loaded" or "Imported" undoes an earlier save or delete
+U5 [ ] MED bench/custom.ts:126: the Spanish form reads "1.000" as 1; "100 000" as the message shows it is refused; "0x10" is read as 16
+U6 [ ] MED bench/compare.ts:335: a change of less than one point is not told, so the wrong cause is named
+U7 [ ] MED BenchTool:582: after "Edit" on an own ingredient the form opens out of view and the keyboard stays below it
+U8 [ ] LOW bench/reactions.ts:148: an own filler ticked "Protein" gives a "crosslinked gel" of 0 MPa beside "no polymer is present"
+U9 [ ] LOW bench/simulate.ts:49: chitosan in neat formic acid makes a film but the reaction says "blocked: no water"; a pH is shown without water
+U10 [ ] LOW bench/materialTests.ts:500: pure arsenic at 900 °C "dries out"; all of it has left as gas
+U11 [ ] LOW ghsSpanish.ts:155: joined hazard lines have small letters after full stops
+U12 [ ] LOW inside/elements.ts: nobelium's card says 2+ and then that 3+ is most common
+
+# ROUND 7 — A (circuits, code, boards). The reviewer confirmed T1, T3, T5, T6, T7, T8 and found these
+V1 [ ] HIGH circuit/power.ts:42, engine.ts:560: a step-up or step-down module on a supply too weak for it gives "could not follow this circuit" with no reason (coin cell, boost to 5 V, motor)
+V2 [ ] HIGH circuit/check.ts:129 fedByPin: false alarm when a pin only reads a rail that a transistor switches (PNP or P-MOSFET high side, plus on A0 as well)
+V3 [ ] MED circuit/fix.ts:318 npnLow: the fix drags everything else on the pin up to plus (a second relay stays pulled, an indicator light stays lit)
+V4 [ ] MED circuit/tests.ts:32: a servo that never gets near its angle (weak supply) is told "It works"
+V5 [ ] MED circuit/fix.ts:322: on an ESP32 the 5 V of VIN is never used as a feed: the servo is moved to 3.3 V (too little), and a relay or motor on a pin gets no fix
+V6 [ ] MED circuit/fix.ts:302: for a solenoid the offered small transistor cannot carry the load, and no further fix comes
+V7 [ ] MED circuit/fix.ts:571: with a loose button about, "Join − of LED 2 to the other end of the push button" is offered instead of GND
+V8 [ ] LOW circuit/tests.ts:230 lag(): neverOff is still switched off by 100 nF at a gate driven through 220 Ω, because the largest resistor on the net is taken
+V9 [ ] LOW circuit/catalog.ts:172: "holding the current at its limit" goes off while the supply is at its limit and its output is still rising
+
+# ROUND 7 — B (mechanics): found while R2–R9 were fixed
+W1 [x] MED build/fromMotion.ts: an engine sent from Motors arrived with a piston face and cylinder end too thin for its own peak pressure, so its first test failed — fixed: both are made thick enough for the peak with the test's margin (about a tenth of the bore, as in real engines); the wall stays the person's choice
+W2 [x] LOW strong/fixes.ts: "stronger" on a box made its walls grow inwards — fixed: outwards, and its lid with it; a change after which a cap or lid no longer fits is not offered
+W3 [x] LOW build/making.ts: a tank cut open with a tube, ring or box was still called closed — fixed; where another part does the cutting nothing is claimed
+W4 [ ] LOW build load test: one kind of load at a time, so the shaft test prepared for a motor leaves out the sideways pull of a drum or wheel (limit to state on the page)

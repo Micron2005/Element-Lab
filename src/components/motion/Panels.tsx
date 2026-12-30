@@ -1,7 +1,7 @@
 "use client";
 
 import { ELECTRIC, FAMILIES, FAMILY_NAMES, blank, fromItem, itemOf, jobsFor, needsOf, SUPPLY_LIMITS, type BoughtDesign, type Family } from "@/lib/motion/bought";
-import { ENGINE_LIMITS, fitJob, HOLD, MOTOR_LIMITS, PULL, PULL_LIMITS, ROUND_LIMITS, STEP_LIMITS, SWING_LIMITS, VOICE } from "@/lib/motion/doc";
+import { ENGINE_LIMITS, fitJob, HOLD, isWhole, MOTOR_LIMITS, PULL, PULL_LIMITS, ROUND_LIMITS, STEP_LIMITS, SWING_LIMITS, VOICE } from "@/lib/motion/doc";
 import { factorOf } from "@/lib/motion/flat";
 import { LIBRARY } from "@/lib/motion/library";
 import { fitTracks } from "@/lib/motion/motor";
@@ -32,8 +32,8 @@ export default function Panels({ design, edit, open, onOpen }: { design: Design;
   const setMotor: Set<MotorDesign> = (patch, tag) => edit((now) => ({ ...now, motor: { ...now.motor, ...patch } }), tag);
   const setEngine: Set<EngineDesign> = (patch, tag) => edit((now) => ({ ...now, engine: { ...now.engine, ...patch } }), tag);
   const setJob: Set<Job> = (patch, tag) => edit((now) => ({ ...now, job: { ...now.job, ...patch } }), tag);
-  const m = (key: keyof MotorDesign, hint?: boolean) => <NumberField key={key} label={t(`motion.m.${key}`)} hint={hint ? t(`motion.m.${key}.hint`) : undefined} value={motor[key] as number} min={MOTOR_LIMITS[key]![0]} max={MOTOR_LIMITS[key]![1]} onChange={(value) => setMotor({ [key]: value }, key)} />;
-  const e = (key: keyof EngineDesign, hint?: boolean) => <NumberField key={key} label={t(`motion.e.${key}`)} hint={hint ? t(`motion.e.${key}.hint`) : undefined} value={engine[key] as number} min={ENGINE_LIMITS[key]![0]} max={ENGINE_LIMITS[key]![1]} onChange={(value) => setEngine({ [key]: value }, key)} />;
+  const m = (key: keyof MotorDesign, hint?: boolean) => <NumberField key={key} label={t(`motion.m.${key}`)} hint={hint ? t(`motion.m.${key}.hint`) : undefined} value={motor[key] as number} min={MOTOR_LIMITS[key]![0]} max={MOTOR_LIMITS[key]![1]} whole={isWhole(key)} onChange={(value) => setMotor({ [key]: value }, key)} />;
+  const e = (key: keyof EngineDesign, hint?: boolean) => <NumberField key={key} label={t(`motion.e.${key}`)} hint={hint ? t(`motion.e.${key}.hint`) : undefined} value={engine[key] as number} min={ENGINE_LIMITS[key]![0]} max={ENGINE_LIMITS[key]![1]} whole={isWhole(key)} onChange={(value) => setEngine({ [key]: value }, key)} />;
   const pick = <T extends string>(name: string, value: T, values: readonly T[], onChange: (value: T) => void) => <Choice label={t(`motion.${name}`)} value={value} options={values.map((item) => ({ value: item, label: t(`motion.${name}.${item}`) }))} onChange={onChange} />;
   const metal = (key: "block" | "rodOf", values: readonly EngineDesign["block"][]) => <Choice label={t(`motion.e.${key}`)} value={engine[key]} options={values.map((item) => ({ value: item, label: t(`motion.e.metal.${item}`) }))} onChange={(value) => setEngine({ [key]: value } as Partial<EngineDesign>, "")} />;
   const group = (id: string, children: React.ReactNode) => <Group id={id} open={open} onOpen={onOpen}>{children}</Group>;
@@ -111,7 +111,7 @@ function useFields<K extends "round" | "step" | "pull" | "swing">({ design, edit
   const set = (patch: Partial<Design[K]>, tag = "") => edit((now) => ({ ...now, [kind]: { ...now[kind], ...patch } }), tag);
   const has = (key: string) => t(key) !== key;
   const word = (key: string) => (has(`motion.${kind}.${key}`) ? `motion.${kind}.${key}` : `motion.m.${key}`);
-  const n = (key: keyof Design[K] & string, hint?: boolean) => { const label = word(key); return <NumberField key={key} label={t(label)} hint={hint ? t(`${label}.hint`) : undefined} value={own[key] as number} min={limits[key]![0]} max={limits[key]![1]} onChange={(value) => set({ [key]: value } as Partial<Design[K]>, key)} />; };
+  const n = (key: keyof Design[K] & string, hint?: boolean) => { const label = word(key); return <NumberField key={key} label={t(label)} hint={hint ? t(`${label}.hint`) : undefined} value={own[key] as number} min={limits[key]![0]} max={limits[key]![1]} whole={isWhole(key)} onChange={(value) => set({ [key]: value } as Partial<Design[K]>, key)} />; };
   const pick = <V extends string>(key: keyof Design[K] & string, values: readonly V[], also?: (value: V) => Partial<Design[K]>) => { const label = word(key); return <Choice key={key} label={t(label)} value={String(own[key]) as V} options={values.map((value) => ({ value, label: has(`${label}.${value}`) ? t(`${label}.${value}`) : value }))} onChange={(value) => set({ [key]: typeof own[key] === "number" ? Number(value) : value, ...also?.(value) } as Partial<Design[K]>)} />; };
   return { own, set, n, pick };
 }

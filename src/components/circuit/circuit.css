@@ -173,3 +173,4 @@ html[data-motion="reduce"] :is(.circuit-flow, .circuit-spin) { animation: none; 
 .air-bytes { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: .86rem; white-space: pre-wrap; }
 .air-unknown { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: #ffcf9a; }
 .air-text textarea { min-height: 96px; padding: 10px 12px; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 16px; resize: vertical; }
+.circuit-own { scroll-margin-top: 90px; }

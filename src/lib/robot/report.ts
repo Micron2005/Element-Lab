@@ -95,7 +95,7 @@ export function nearestOf(joints: Joint[], [x, y]: [number, number]): number {
   return best;
 }
 /** Places that an arm cannot get to whatever its motors do: too far, too near, or where its joints do not turn to. In metres. */
-export function outOfReach({ kind, joints: all, job, circuit }: Robot): { spot: number; way: number; least: number; most: number; off: number; why: "reach" | "reachNear" | "reachTurn" }[] {
+export function outOfReach({ kind, joints: all, job, circuit }: Robot): { spot: number; way: number; least: number; most: number; off: number; why: "reach" | "reachBent" | "reachNear" | "reachTurn" }[] {
   if (kind !== "arm" || (job.kind !== "spots" && job.kind !== "carry") || !all.length) return [];
   // A servo only turns so far to each side of its middle, whatever the piece on it could do.
   const joints = all.map((joint) => {
@@ -110,7 +110,9 @@ export function outOfReach({ kind, joints: all, job, circuit }: Robot): { spot: 
   // How far away it gets does not depend on the first joint. The furthest is the nearest it comes to something very far off.
   const round = joints.map((joint, k) => (k ? joint : { ...joint, low: -180, high: 180 }));
   const [least, most] = [nearestOf(round, [0, 0]), 100 - nearestOf(round, [100, 0])];
-  return missed.map((item) => ({ ...item, least, most, why: item.way > most + near ? "reach" : item.way < least - near ? "reachNear" : "reachTurn" }));
+  // Pieces that would be long enough in one straight line are no use when a joint cannot get straight.
+  const whole = joints.reduce((sum, { long }) => sum + long / 1000, 0);
+  return missed.map((item) => ({ ...item, least, most, why: item.way > most + near ? (item.way > whole + near ? "reach" : "reachBent") : item.way < least - near ? "reachNear" : "reachTurn" }));
 }
 /** How wide the room is that it drove through, corner to corner. One that turns on the spot goes a long way and gets nowhere. */
 const roomOf = ({ frames }: Trip): number => { const [xs, ys] = [0, 1].map((k) => frames.map(({ at }) => at[k])); return Math.hypot(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)); };
@@ -129,7 +131,10 @@ export function reportOf(robot: Robot, trip: Trip): Report {
   const { did } = trip;
   const done = job.kind === "spots" ? trip.reached.length >= job.spots.length : job.kind === "line" || job.kind === "carry" ? trip.reached.length > 0 : false;
   const bumps = robot.eyes.some((eye) => eye.sees === "bump");
-  const roamed = job.kind === "roam" && !trip.cut && !trip.tipped && (bumps || !trip.hits.length) && trip.went > Math.max(0.5, (3 * robot.body.long) / 1000) && roomOf(trip) > Math.max(0.25, (1.5 * robot.body.long) / 1000) && trip.late > 0.1;
+  const room = roomOf(trip);
+  // What keeps its way from counting as driving around.
+  const short = job.kind !== "roam" ? null : trip.went <= Math.max(0.5, (3 * robot.body.long) / 1000) ? "stops" : room <= Math.max(0.25, (1.5 * robot.body.long) / 1000) ? (Math.abs(trip.round) > 270 ? "circles" : "cramped") : trip.late <= 0.1 ? "quits" : null;
+  const roamed = job.kind === "roam" && !trip.cut && !trip.tipped && (bumps || !trip.hits.length) && !short;
   const { stay, carried } = trip;
   const [low, high] = [leastFor(job.high), job.high + roomFor(job.high)];
   const level = !drone || (stay.low >= low && stay.high <= high);
@@ -170,17 +175,25 @@ export function reportOf(robot: Robot, trip: Trip): Report {
     if (!balance || driven.some((item) => item.fed >= 0.05)) blame(balance || drone ? "code" : "body", balance ? "fell" : drone ? "flips" : fell < 0.2 ? "falls" : "tips", { t: at(trip.tipped) });
   }
   const idle = driven.filter((item) => item.fed < 0.05);
-  const jammed = driven.filter((item) => item.id !== "hand" && item.stuck > 0.3 * trip.t && item.fed >= 0.05);
+  // What the motors did while it leaned against something is not their fault, so that is left out, unless next to nothing is left then.
+  const { free } = trip;
+  const clear = !trip.hits.length || free.t > 1;
+  const alone = (item: Did) => clear && item.free.stuck > 0.3 * free.t;
+  const jammed = driven.filter((item) => item.id !== "hand" && (item.stuck > 0.3 * trip.t || alone(item)) && item.fed >= 0.05);
+  // Past the place by a hand's width, and only then into the wall: the miss is what went wrong first.
+  const past = job.kind === "spots" && trip.nearest < 0.1 && trip.hits.length > 0 && trip.nearestAt < trip.hits[0].t;
+  const wall = !arm && !past && !good && trip.hits.length > 0 && trip.against > 0.2 * (trip.t - trip.hits[0].t) && !(trip.lost !== null && trip.lost < trip.hits[0].t);
   const kept = new Map(idle.flatMap((item) => { const why = !cause && circuit ? codeKeeps(circuit, trip, item.part) : null; return why ? [[item.part, why] as const] : []; }));
   const inCode = (item: Did) => kept.get(item.part)?.where === "code";
   for (const item of idle) { const why = kept.get(item.part); findings.push(need("fail", `idle:${item.part}`, why ? why.text : msg("robot.find.idle", { part: part(item.part) }), { about: item.part })); }
   if (driven.length && idle.length === driven.length) { if (idle.every(inCode)) blame("code", "idleCode"); else blame("circuit", trip.boards.size ? "idle" : "idleNoCode"); }
-  for (const item of jammed) findings.push(need("fail", `stuck:${item.part}`, msg(trip.hits.length && !arm ? "robot.find.stuckWall" : "robot.find.stuck", { part: part(item.part), t: at(item.stuck) }), { about: item.part }));
-  if (jammed.length && !trip.hits.length && !good) blame("body", arm ? "weak" : legs ? "weakLeg" : drone ? "weakProp" : "heavy", { part: part(jammed[0].part) });
+  for (const item of jammed) findings.push(need("fail", `stuck:${item.part}`, alone(item) ? msg("robot.find.stuck", { part: part(item.part), t: at(item.free.stuck) }) : msg("robot.find.stuckWall", { part: part(item.part), t: at(item.stuck) }), { about: item.part }));
+  const held = jammed.find(alone);
+  if (held && !wall && !good) blame("body", arm ? "weak" : legs ? "weakLeg" : drone ? "weakProp" : "heavy", { part: part(held.part) });
   // Its wheels turn, but so slowly that nearly all of the current only pushes: that is a load, not the code.
-  const crawls = !rolls ? [] : driven.filter((item) => !jammed.includes(item) && item.crawl + item.stuck > 0.5 * item.fed && item.fed > 0.3 * trip.t);
-  if (!good && !trip.hits.length) for (const item of crawls) findings.push(need("fail", `stuck:${item.part}`, msg("robot.find.crawl", { part: part(item.part), t: at(item.crawl) }), { about: item.part }));
-  if (crawls.length && !trip.hits.length && !good) blame("body", "crawl", { part: part(crawls[0].part) });
+  const crawls = !rolls || !clear ? [] : driven.filter((item) => !jammed.includes(item) && item.free.crawl + item.free.stuck > 0.5 * item.free.fed && item.free.fed > 0.3 * free.t);
+  if (!good) for (const item of crawls) findings.push(need("fail", `stuck:${item.part}`, msg("robot.find.crawl", { part: part(item.part), t: at(item.free.crawl) }), { about: item.part }));
+  if (crawls.length && !wall && !good) blame("body", "crawl", { part: part(crawls[0].part) });
   if (idle.length) { if (inCode(idle[0])) blame("code", "oneCode", { part: part(idle[0].part) }); else blame("circuit", "one", { part: part(idle[0].part) }); }
 
   if (rolls && !good && job.kind !== "stay" && trip.tipped === null && !robot.wheels.some((wheel) => wheel.motor && wheel.rollers !== "none")) {
@@ -201,14 +214,9 @@ export function reportOf(robot: Robot, trip: Trip): Report {
       if (told(driven.filter((item) => side(item) > 0)) * told(driven.filter((item) => side(item) < 0)) > 0) blame("body", "spins"); else blame("told", "spinsTold");
     } else if (left < -3 && right < -3) { findings.push(need("fail", "back", msg("robot.find.back"))); if (told(driven) < 0) blame("told", "backTold"); else blame("body", "back"); }
   }
-  // Once it leans against something its wheels slip or stand still. That is not their fault.
-  // Past the place by a hand's width, and only then into the wall: the miss is what went wrong first.
-  const past = job.kind === "spots" && trip.nearest < 0.1 && trip.hits.length > 0 && trip.nearestAt < trip.hits[0].t;
-  const wall = !arm && !past && !good && trip.hits.length > 0 && trip.against > 0.2 * (trip.t - trip.hits[0].t) && !(trip.lost !== null && trip.lost < trip.hits[0].t);
   if (wall && !(bumps && job.kind === "roam")) blame("code", "hit", { t: at(trip.hits[0].t) });
-  const [slid, rolled] = trip.free ? [trip.free.slid, trip.free.rolled] : [did.reduce((all, item) => all + item.slid, 0), did.reduce((all, item) => all + item.rolled, 0)];
-  if (rolls && rolled > 0.05 && trip.tipped === null) {
-    const share = slid / rolled;
+  if (rolls && free.rolled > 0.05 && trip.tipped === null) {
+    const share = free.slid / free.rolled;
     if (share > 0.15) findings.push(need(share > 0.4 && !good ? "fail" : "warn", "slips", msg("robot.find.slips", { share: amount(100 * Math.min(1, share), "%") })));
     if (share > 0.4) blame("body", "slips");
   }
@@ -260,7 +268,8 @@ export function reportOf(robot: Robot, trip: Trip): Report {
     if (job.kind === "carry") blame("code", carried?.taken == null ? "notTaken" : "notPut");
     if (job.kind === "spots") blame("code", trip.reached.length ? "some" : "near", { n: trip.reached.length, all: job.spots.length, off: trip.nearest < 0.1 ? amount(trip.nearest * 1000, "mm") : amount(trip.nearest, "m") });
     if (job.kind === "line") blame("code", "slow", { way: amount(Math.abs(trip.along), "m"), all: amount(trip.whole, "m") });
-    blame("code", "stops");
+    if (short === "circles" || short === "cramped") { findings.push(need("fail", short, msg(`robot.find.${short}`, { way: amount(trip.went, "m"), room: amount(room, "m"), n: Math.round(Math.abs(trip.round) / 36) / 10 }))); blame("told", short); }
+    blame("code", short ?? "stops", { way: amount(trip.went, "m") });
   }
   // Watts are measured, so how long a battery lasts can be told.
   const numbers: Report["numbers"] = [];

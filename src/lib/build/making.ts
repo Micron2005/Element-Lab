@@ -1,9 +1,9 @@
 import { makingsOf, stockOf } from "./mixes";
 import { STROKE, wide } from "./detail";
 import { boxOfLoop, loopOf } from "./outline";
-import { applyPose, nozzleEntry, SAME_MM, type Resolved, type ResolvedPart, type ResolvedStep } from "./resolve";
+import { applyPose, compose, invert, nozzleEntry, SAME_MM, type Resolved, type ResolvedPart, type ResolvedStep } from "./resolve";
 import { axisOf } from "./strength";
-import { msg, type Design, type Finding, type TestReport, type Vec } from "./types";
+import { AXES, msg, type Design, type Finding, type TestReport, type Vec } from "./types";
 
 /** A common home printer. An app assumption, shown with the result. */
 export const PRINTER: Vec = [220, 220, 250];
@@ -111,6 +111,34 @@ function wholeBox(adds: readonly ResolvedStep[]): [Vec, Vec] {
   return [low, high];
 }
 
+/** A cut with a hollow shape leaves a loose plug behind, and the tank is as open as with a solid one. */
+const SOLID = ["hole", "screwhole", "bar", "plate", "ball", "cone", "polygon", "tube", "ring", "box", "drawn"];
+/** How wide the widest cut is that goes through the wall of a tank to the room inside, mm. 0 when it is closed all round. */
+function openingOf(steps: readonly ResolvedStep[], tank: ResolvedStep): number {
+  const { outside, wall, length } = tank.v;
+  /** How far a spot lies inside the tank's outer skin, mm. */
+  const under = (p: Vec): number => {
+    const [r, far] = [Math.hypot(p[0], p[1]), Math.min(p[2], length - p[2])];
+    return tank.options.ends === "flat" ? Math.min(outside / 2 - r, far) : outside / 2 - Math.hypot(r, Math.max(0, outside / 2 - far));
+  };
+  let most = 0;
+  for (const cut of steps.slice(steps.indexOf(tank) + 1)) {
+    if (cut.op !== "cut" || !SOLID.includes(cut.kind)) continue;
+    const drilled = cut.kind === "hole" || cut.kind === "screwhole";
+    const lies = AXES.indexOf(cut.options.along as "x" | "y" | "z");
+    const [low, high] = drilled ? [0, 1].map((end) => AXES.map((_, i) => (i === lies ? cut.v.depth * (cut.kind === "hole" ? end - 0.5 : end - 1) : 0)) as Vec) : boundsOf(cut);
+    const middle = low.map((n, i) => (n + high[i]) / 2) as Vec;
+    const from = compose(invert(tank.pose), cut.pose);
+    // From end to end along its middle: once in the room and once in the open, it has gone through the wall.
+    const through = (drilled ? [lies] : [0, 1, 2]).some((i) => {
+      const deep = Array.from({ length: 201 }, (_, n) => under(applyPose(from, middle.map((at, k) => (k === i ? low[i] + ((high[i] - low[i]) * n) / 200 : at)) as Vec)));
+      return Math.max(...deep) > wall + SAME_MM && Math.min(...deep) < SAME_MM;
+    });
+    if (through) most = Math.max(most, drilled ? cut.v.across : reach(cut).sort((a, b) => a - b)[1]);
+  }
+  return most;
+}
+
 function checkPart(design: Design, target: ResolvedPart): Finding[] {
   const out: Finding[] = [];
   const { part } = target;
@@ -143,7 +171,14 @@ function checkPart(design: Design, target: ResolvedPart): Finding[] {
       if (walls.length > 1 && thickest > thinnest * 1.5) say("warn", "uneven", { thick: { mm: thickest }, thin: { mm: thinnest } });
       if (step.kind === "bracket" && step.v.corner < step.v.thick / 2 - SAME_MM) say("warn", "sharpMould", { size: { mm: step.v.thick / 2 } }, { step: step.id, key: "corner", mm: step.v.thick / 2 });
     }
-    if (step.kind === "tank" && part.making !== "printed") say("fail", "closed");
+    if (step.kind === "tank") {
+      const [open, room] = [openingOf(target.steps, step), step.v.outside - 2 * step.v.wall];
+      const way = part.making === "printed" ? { level: "warn" as const, shut: "trapped", narrow: "narrowOut" } : { level: "fail" as const, shut: "closed", narrow: "narrowIn" };
+      // What another part cuts away is not followed here, so nothing is said about it either way.
+      const unseen = target.steps.slice(target.steps.indexOf(step) + 1).some((cut) => cut.op === "cut" && cut.kind === "part");
+      if (!open && !unseen) say(way.level, way.shut);
+      else if (open < room - SAME_MM) say(way.level, way.narrow, { size: { mm: open }, room: { mm: room } });
+    }
     if (part.making === "cut") {
       if (step.kind === "plate" || step.kind === "lid") {
         const sizes = SHEETS[stock.family];
@@ -157,7 +192,6 @@ function checkPart(design: Design, target: ResolvedPart): Finding[] {
       if (stock.family === "wood" && step.kind !== "bar" && step.kind !== "plate" && step.kind !== "ring") say("warn", "woodShape");
     }
     if (part.making === "printed") {
-      if (step.kind === "tank") say("warn", "trapped");
       if (step.kind === "nozzle") {
         if (step.v.hole < 0.4 - SAME_MM) say("fail", "nozzleHole", { size: { mm: step.v.hole }, least: { mm: 0.4 } }, { step: step.id, key: "hole", mm: 0.4 });
         else if (step.v.hole < SMALL_PRINTED_HOLE - SAME_MM) say("warn", "closesUp", { size: { mm: step.v.hole } });

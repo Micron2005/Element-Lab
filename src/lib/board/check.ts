@@ -259,7 +259,7 @@ export function checkBoard(laid: Laid, amps: (ref: string) => number): Checked {
     // The room kept free around each part may overlap a little. The parts themselves may not.
     if (a.boxes.some((p) => b.boxes.some((q) => Math.min(p[2], q[2]) - Math.max(p[0], q[0]) > 0.3 && Math.min(p[3], q[3]) - Math.max(p[1], q[1]) > 0.3))) problems.push({ id: `bump:${a.item.id}:${b.item.id}`, level: "fail", key: "bump", parts: [a.item.id, b.item.id], at: b.item.place.at, fix: { do: "place", parts: [b.item.id] } });
   }
-  for (const { item, boxes: mine } of boxes) if (!item.foot.coils && !item.waiting && mine.some(([l, t, r, b]) => ([[l, t], [r, t], [r, b], [l, b]] as XY[]).some((p) => inside(board, p) < -0.3)) && !item.foot.pads.some((_, k) => edge.has(`${item.id}.${item.foot.pads[k].pin}`))) problems.push({ id: `over:${item.id}`, level: item.foot.off ? "ok" : "warn", key: "over", parts: [item.id], at: item.place.at });
+  for (const { item, boxes: mine } of boxes) if (!item.foot.coils && !item.waiting && mine.some((box) => insideAll(board, { box }) < -0.3) && !item.foot.pads.some((_, k) => edge.has(`${item.id}.${item.foot.pads[k].pin}`))) problems.push({ id: `over:${item.id}`, level: item.foot.off ? "ok" : "warn", key: "over", parts: [item.id], at: item.place.at });
   for (const item of items) if (item.need && !item.waiting) {
     const chip = items.find((other) => other.id === item.need!.chip)!;
     const goals = pads.filter((pad) => pad.item === chip.id && pad.pin === item.need!.a);
