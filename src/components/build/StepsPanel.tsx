@@ -4,7 +4,7 @@ import { useState } from "react";
 import { LIMITS } from "@/lib/build/clean";
 import { addStep } from "@/lib/build/edits";
 import { NAME_PATTERN } from "@/lib/build/expr";
-import { STARTER_KINDS } from "@/lib/build/parts";
+import { FINE_KINDS, kindDef, STARTER_KINDS } from "@/lib/build/parts";
 import { MM_PER, uses, type Resolved } from "@/lib/build/resolve";
 import type { Design, Msg, StepKind } from "@/lib/build/types";
 import { useT } from "../LocaleProvider";
@@ -33,6 +33,7 @@ export default function StepsPanel({ design, resolved, errors, chosen, onChoose,
   const part = design.parts.find((item) => item.id === chosen.part);
   const byId = new Map(design.parts.map((item) => [item.id, item]));
   const others = part ? design.parts.filter((item) => item.id !== part.id && !uses(byId, item.id, part.id, new Set())) : [];
+  const cutOnly = !shape.startsWith("part:") && kindDef(shape as StepKind).cutOnly;
   const full = (part?.steps.length ?? 0) >= LIMITS.steps;
 
   const add = (kind: StepKind, how: "add" | "cut", other = "") => {
@@ -78,11 +79,12 @@ export default function StepsPanel({ design, resolved, errors, chosen, onChoose,
       {part && adding && (
         <div className="build-adding">
           <Choice label={t("build.steps.shape")} value={shape} onChange={setShape}>
-            {STARTER_KINDS.map((kind) => <option key={kind} value={kind}>{t(`build.kind.${kind}`)}</option>)}
+            <optgroup label={t("build.kinds.plain")}>{STARTER_KINDS.filter((kind) => !FINE_KINDS.includes(kind)).map((kind) => <option key={kind} value={kind}>{t(`build.kind.${kind}`)}</option>)}</optgroup>
+            <optgroup label={t("build.kinds.fine")}>{FINE_KINDS.map((kind) => <option key={kind} value={kind}>{t(`build.kind.${kind}`)}</option>)}</optgroup>
             {others.map((item) => <option key={item.id} value={`part:${item.id}`}>{t("build.steps.fromPart", { name: item.name })}</option>)}
           </Choice>
-          <Choice label={t("build.step.op")} value={op} onChange={setOp} options={[{ value: "add", label: t("build.steps.join") }, { value: "cut", label: t("build.steps.cut") }]} />
-          <button type="button" className="button button-primary" onClick={() => (shape.startsWith("part:") ? add("part", op, shape.slice(5)) : add(shape as StepKind, op))}>{t(op === "cut" ? "build.steps.cut" : "build.steps.join")}</button>
+          {!cutOnly && <Choice label={t("build.step.op")} value={op} onChange={setOp} options={[{ value: "add", label: t("build.steps.join") }, { value: "cut", label: t("build.steps.cut") }]} />}
+          <button type="button" className="button button-primary" onClick={() => (shape.startsWith("part:") ? add("part", op, shape.slice(5)) : add(shape as StepKind, cutOnly ? "cut" : op))}>{t(op === "cut" || cutOnly ? "build.steps.cut" : "build.steps.join")}</button>
         </div>
       )}
       <Names design={design} resolved={resolved} edit={edit} say={say} />

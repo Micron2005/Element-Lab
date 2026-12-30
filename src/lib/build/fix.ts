@@ -2,7 +2,7 @@ import { tidy } from "./doc";
 import { closureGap } from "./fit";
 import { evaluate, resolveNames } from "./expr";
 import { makingsOf } from "./mixes";
-import { kindDef } from "./parts";
+import { kindDef, sizeName } from "./parts";
 import { isSound, MM_PER, resolveDesign, type ResolvedStep } from "./resolve";
 import type { SprayReport } from "./spray";
 import { runTest } from "./tests";
@@ -137,8 +137,9 @@ export function describe(before: Design, after: Design): Msg[] {
     for (const step of next.steps) {
       const was = old.steps.find((item) => item.id === step.id);
       for (const size of kindDef(step.kind).sizes) {
+        if (size.type) continue;
         if (was && Math.abs(was.v[size.key] - step.v[size.key]) > 1e-3) {
-          out.push(msg("build.fix.size", { part: msg("build.plainText", { text: part.name }), what: msg(`build.size.${size.key}`), from: { mm: was.v[size.key] }, to: { mm: step.v[size.key] } }));
+          out.push(msg("build.fix.size", { part: msg("build.plainText", { text: part.name }), what: msg(sizeName(step.kind, size.key)), from: { mm: was.v[size.key] }, to: { mm: step.v[size.key] } }));
         }
       }
     }

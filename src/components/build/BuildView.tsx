@@ -10,7 +10,7 @@ const CORNER: View = { yaw: -0.7, pitch: 0.5, zoom: 1 };
 const VIEWS = { front: { yaw: 0, pitch: 0 }, top: { yaw: 0, pitch: Math.PI / 2 - 0.0001 }, side: { yaw: Math.PI / 2, pitch: 0 }, corner: { yaw: CORNER.yaw, pitch: CORNER.pitch } };
 const TAP = 6;
 const pitchLimit = (value: number) => Math.max(-VIEWS.top.pitch, Math.min(VIEWS.top.pitch, value));
-const zoomLimit = (value: number) => Math.max(0.3, Math.min(12, value));
+const zoomLimit = (value: number) => Math.max(0.3, Math.min(40, value));
 
 function overall(parts: ScenePart[]): Vec | null {
   const low = [Infinity, Infinity, Infinity];
@@ -47,6 +47,7 @@ export default function BuildView({ parts, selected, onSelect, mark, sags, worki
   const [state, setState] = useState<"starting" | "on" | "none">("starting");
   const [view, setView] = useState(CORNER);
   const [cut, setCut] = useState(cutAt);
+  const [lines, setLines] = useState(true);
   const fingers = useRef(new Map<number, { x: number; y: number }>());
   const moved = useRef(0);
 
@@ -79,7 +80,7 @@ export default function BuildView({ parts, selected, onSelect, mark, sags, worki
   }, []);
 
   useEffect(() => { if (state === "on") scene.current?.look(view); }, [view, state]);
-  useEffect(() => { if (state === "on") scene.current?.show({ parts, selected, cut, mark }); }, [parts, selected, cut, mark, state]);
+  useEffect(() => { if (state === "on") scene.current?.show({ parts, selected, cut, mark, lines }); }, [parts, selected, cut, mark, lines, state]);
 
   // The page must keep scrolling under the pointer unless the picture has focus, or it is a pinch.
   useEffect(() => {
@@ -162,6 +163,7 @@ export default function BuildView({ parts, selected, onSelect, mark, sags, worki
           <label className="build-cut"><span>{t("build.view.cut")}</span>
             <input type="range" min={0} max={95} value={Math.round(cut * 100)} aria-valuetext={cut ? `${Math.round(cut * 100)}%` : t("build.view.cut.off")} onChange={(event) => setCut(Number(event.target.value) / 100)} />
           </label>
+          <label className="build-tick"><input type="checkbox" checked={lines} onChange={(event) => setLines(event.target.checked)} />{t("build.view.lines")}</label>
         </div>
       )}
     </div>

@@ -2,15 +2,16 @@
 
 import { useState } from "react";
 import { JOIN_KINDS, LIMITS, removePart, seatsFor } from "@/lib/build/clean";
-import { copyPart, joinBetween, patchPart, seatOn, setJoin, sizeToFit } from "@/lib/build/edits";
+import { copyPart, joinBetween, patchPart, seatOn, setJoin, sizeToFit, firstCopies } from "@/lib/build/edits";
 import { evaluate } from "@/lib/build/expr";
 import { nice } from "@/lib/build/format";
 import { isMaterial, MATERIAL_IDS, MATERIALS } from "@/lib/build/materials";
 import { bookStock, makingsOf, MIX, stockOf } from "@/lib/build/mixes";
 import { canTry, triedKey } from "@/lib/build/tried";
-import { kindDef } from "@/lib/build/parts";
+import { LETTER_WIDTHS } from "@/lib/build/letterWidths";
+import { asked, kindDef, sizeName, unwritten } from "@/lib/build/parts";
 import { MM_PER, type Resolved } from "@/lib/build/resolve";
-import { AXES, msg, type Design, type Making, type Msg, type Part, type Step } from "@/lib/build/types";
+import { AXES, msg, type Design, type Copies, type Making, type Msg, type Part, type Step } from "@/lib/build/types";
 import { elementStructure } from "@/lib/inside/elements";
 import { elementsIn, exampleAtom, structureFor } from "@/lib/inside/structures";
 import ElementCard from "../ElementCard";
@@ -18,6 +19,7 @@ import { useT } from "../LocaleProvider";
 import TriedPanel from "./TriedPanel";
 import Structure3D from "../Structure3D";
 import { Choice, SizeField, Tick } from "./fields";
+import OutlineEditor from "./OutlineEditor";
 import type { Chosen, Edit } from "./StepsPanel";
 
 interface Props {
@@ -57,26 +59,37 @@ export default function SizesPanel(props: Props) {
         <>
           <h2 id="build-sizes-title">{step.kind === "part" ? t("build.kind.part") : t(`build.kind.${step.kind}`)}</h2>
           {error && <p className="build-problem build-problem-box" role="alert">{say(error)}</p>}
-          {index > 0 && step.kind !== "hole" && (
+          {index > 0 && !def.cutOnly && (
             <Choice label={t("build.step.op")} value={step.op} options={[{ value: "add", label: t("build.op.add") }, { value: "cut", label: t("build.op.cut") }]} onChange={(op) => edit((now) => patchStep(now, step.id, (old) => ({ ...old, op })))} />
           )}
+          {step.kind === "text" && <Words step={step} edit={edit} />}
+          {step.kind === "drawn" && (
+            <OutlineEditor key={step.id} points={step.outline ?? []} smooth={step.options.line === "smooth"} spun={step.options.made === "spun"} unit={design.unit}
+              onChange={(outline, tag) => edit((now) => patchStep(now, step.id, (old) => ({ ...old, outline })), tag && `${step.id}:${tag}`)}
+              onReady={(id, outline) => edit((now) => patchStep(now, step.id, (old) => ({ ...old, outline, options: { ...old.options, made: id === "bowl" || id === "knob" ? "spun" : "pulled", line: "straight" } })))} />
+          )}
           <div className="build-fields">
-            {def.sizes.map((size) => {
-              const text = step.sizes[size.key] ?? "";
+            {def.sizes.filter((size) => asked(size, step.options)).map((size) => {
+              const text = step.sizes[size.key] ?? unwritten(size);
               const found = evaluate(text, resolved.names);
               return (
-                <SizeField key={size.key} label={t(`build.size.${size.key}`)} value={text} unit={design.unit} mm={found.value === undefined ? undefined : found.value * MM_PER[design.unit]} problem={found.error && say(found.error)}
-                  step={nudgeFor(text)} least={Number((size.min / MM_PER[design.unit]).toFixed(4))} onChange={(value) => edit((now) => patchStep(now, step.id, (old) => ({ ...old, sizes: { ...old.sizes, [size.key]: value } })), `${step.id}:${size.key}`)} />
+                <SizeField key={size.key} label={t(sizeName(step.kind, size.key))} value={text} unit={design.unit} suffix={size.type === "angle" ? "°" : size.type === "count" ? "" : undefined} mm={found.value === undefined ? undefined : size.type ? found.value : found.value * MM_PER[design.unit]} problem={found.error && say(found.error)}
+                  step={size.type === "count" ? 1 : size.type === "angle" ? 5 : nudgeFor(text)} least={size.type ? size.min : Number((size.min / MM_PER[design.unit]).toFixed(4))} onChange={(value) => edit((now) => patchStep(now, step.id, (old) => ({ ...old, sizes: { ...old.sizes, [size.key]: value } })), `${step.id}:${size.key}`)} />
               );
             })}
             {def.options.map((option) => (
               <Choice key={option.key} label={t(`build.option.${option.key}`)} value={step.options[option.key]} options={option.values.map((value) => ({ value, label: t(`build.option.${option.key}.${value}`) }))}
-                onChange={(value) => edit((now) => patchStep(now, step.id, (old) => ({ ...old, options: { ...old.options, [option.key]: value } })))} />
+                onChange={(value) => edit((now) => patchStep(now, step.id, (old) => {
+                  // To be spun, a drawing has to lie right of the line it turns about.
+                  const left = old.outline && value === "spun" ? Math.min(0, ...old.outline.map((point) => point.x)) : 0;
+                  return { ...old, options: { ...old.options, [option.key]: value }, ...(left < 0 ? { outline: old.outline!.map((point) => ({ ...point, x: point.x - left })) } : {}) };
+                }))} />
             ))}
           </div>
           {index > 0 && step.kind !== "part" && (
             <Placing design={design} resolved={resolved} say={say} at={step.at} turn={step.turn} onAt={(at) => edit((now) => patchStep(now, step.id, (old) => ({ ...old, at })), `${step.id}:at`)} onTurn={(turn) => edit((now) => patchStep(now, step.id, (old) => ({ ...old, turn })), `${step.id}:turn`)} open />
           )}
+          {(index > 0 || step.copies) && <CopiesBox part={part} design={design} resolved={resolved} say={say} step={step} edit={edit} />}
           {part.steps.length > 1 && (
             <div className="build-row">
               <button type="button" className="button button-secondary" disabled={index === 0} onClick={() => move(index - 1)}>{t("build.step.up")}</button>
@@ -92,6 +105,49 @@ export default function SizesPanel(props: Props) {
       )}
       <PartSettings key={part.id} {...props} part={part} />
     </section>
+  );
+}
+
+function Words({ step, edit }: { step: Step; edit: Edit }) {
+  const { t } = useT();
+  const strange = [...new Set(step.text ?? "")].filter((letter) => !(letter in LETTER_WIDTHS));
+  return (
+    <div className="build-field build-words">
+      <label htmlFor="build-words">{t("build.text.label")}</label>
+      <input id="build-words" className="input" value={step.text ?? ""} maxLength={LIMITS.words} autoComplete="off" aria-invalid={strange.length ? true : undefined} aria-describedby={strange.length ? "build-words-problem" : undefined}
+        onChange={(event) => edit((now) => patchStep(now, step.id, (old) => ({ ...old, text: event.target.value })), `${step.id}:text`)} />
+      {strange.length > 0 && <span className="build-problem" id="build-words-problem">{t("build.text.unknown", { letters: strange.join(" ") })}</span>}
+    </div>
+  );
+}
+
+function CopiesBox({ design, resolved, say, part, step, edit }: Pick<Props, "design" | "resolved" | "say" | "edit"> & { part: Part; step: Step }) {
+  const { t } = useT();
+  const { copies } = step;
+  const set = (change: Partial<Copies>, tag?: string) => edit((now) => patchStep(now, step.id, (old) => (old.copies ? { ...old, copies: { ...old.copies, ...change } } : old)), tag && `${step.id}:copies:${tag}`);
+  const field = (key: "count" | "gap" | "rows" | "rowGap" | "angle") => {
+    if (!copies) return null;
+    const found = evaluate(copies[key], resolved.names);
+    const [length, angle] = [key === "gap" || key === "rowGap", key === "angle"];
+    return (
+      <SizeField key={key} label={t(`build.copies.${key}`)} value={copies[key]} unit={design.unit} suffix={length ? undefined : angle ? "°" : ""} mm={found.value === undefined ? undefined : length ? found.value * MM_PER[design.unit] : found.value} problem={found.error && say(found.error)}
+        step={length ? (design.unit === "in" ? 0.05 : 1) : angle ? 15 : 1} least={length ? -10_000 : angle ? -360 : 1} onChange={(value) => set({ [key]: value }, key)} />
+    );
+  };
+  const axes = (from: readonly Copies["along"][]) => from.map((value) => ({ value, label: t(`build.option.along.${value}`) }));
+  return (
+    <details className="build-place" open={Boolean(copies) || undefined}>
+      <summary>{t("build.copies.title")}</summary>
+      <div className="build-fields">
+        <Choice<Copies["way"] | ""> label={t("build.copies.way")} value={copies?.way ?? ""} options={(["", "row", "circle", "mirror"] as const).map((value) => ({ value, label: t(`build.copies.${value || "none"}`) }))}
+          onChange={(way) => edit((now) => patchStep(now, step.id, (old) => { const next = { ...old }; if (way) next.copies = firstCopies(now, part.id, step.id, way); else delete next.copies; return next; }))} />
+        {copies && <Choice label={t(`build.copies.along.${copies.way}`)} value={copies.along} options={axes(AXES)} onChange={(along) => set({ along, ...(copies.beside === along ? { beside: AXES.find((axis) => axis !== along)! } : {}) })} />}
+        {copies && copies.way !== "mirror" && field("count")}
+        {copies?.way === "row" && [field("gap"), field("rows"), copies.rows.trim() !== "1" && <Choice key="beside" label={t("build.copies.beside")} value={copies.beside} options={axes(AXES.filter((axis) => axis !== copies.along))} onChange={(beside) => set({ beside })} />, copies.rows.trim() !== "1" && field("rowGap")]}
+        {copies?.way === "circle" && field("angle")}
+      </div>
+      {copies && copies.way !== "row" && <p className="build-hint">{t("build.copies.middle")}</p>}
+    </details>
   );
 }
 
@@ -163,6 +219,15 @@ function PartSettings({ design, resolved, chosen, onChoose, edit, say, volumes, 
         {mixes.length > 0 && <optgroup label={t("build.part.mixes")}>{mixes.map((mix) => <option key={mix.id} value={MIX + mix.id}>{mix.name}</option>)}</optgroup>}
       </Choice>
       {gone && <p className="build-problem">{t("build.part.missing")}</p>}
+      <div className="build-fields">
+        <Choice label={t("build.colour.title")} value={part.colour ? "own" : "bare"} options={(["bare", "own"] as const).map((value) => ({ value, label: t(`build.colour.${value}`) }))} onChange={(value) => patch({ colour: value === "own" ? "#2f6fd6" : undefined })} />
+        {part.colour && (
+          <div className="build-field">
+            <label htmlFor="build-colour">{t("build.colour.pick")}</label>
+            <input id="build-colour" type="color" className="build-colour" value={part.colour} onChange={(event) => patch({ colour: event.target.value }, `${part.id}:colour`)} />
+          </div>
+        )}
+      </div>
       {makings.length > 0 && (
         <Choice<Making> label={t("build.part.making")} value={part.making} options={makings.map((value) => ({ value, label: t(`build.making.${value}`) }))} hint={t(`build.making.${part.making}.note`)} onChange={(making) => patch({ making })} />
       )}

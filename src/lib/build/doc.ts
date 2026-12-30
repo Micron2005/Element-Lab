@@ -1,6 +1,7 @@
 import { KINDS, kindDef } from "./parts";
+import { startOutline } from "./outline";
 import { MM_PER } from "./resolve";
-import type { Design, Part, Step, StepKind, TestSettings, Unit } from "./types";
+import type { Copies, Design, Part, Step, StepKind, TestSettings, Unit } from "./types";
 
 let counter = 0;
 /** Short ids that stay unique when designs are merged from files and other tabs. */
@@ -14,14 +15,17 @@ export function newStep(kind: StepKind, unit: Unit = "mm", sizes: Record<string,
   return {
     id: newId(),
     kind,
-    op: kind === "hole" ? "cut" : "add",
-    sizes: { ...Object.fromEntries(def.sizes.map((size) => [size.key, tidy(size.start / MM_PER[unit])])), ...sizes },
+    op: def.cutOnly ? "cut" : "add",
+    sizes: { ...Object.fromEntries(def.sizes.map((size) => [size.key, tidy(size.start / (size.type ? 1 : MM_PER[unit]))])), ...sizes },
     options: { ...Object.fromEntries(def.options.map((option) => [option.key, option.values[0]])), ...options },
     at: ["0", "0", "0"],
     turn: ["0", "0", "0"],
     hidden: false,
+    ...(kind === "text" ? { text: "ABC" } : {}), ...(kind === "drawn" ? { outline: startOutline() } : {}),
   };
 }
+
+export const newCopies = (way: Copies["way"], unit: Unit): Copies => ({ way, along: way === "circle" ? "z" : "x", count: way === "circle" ? "6" : "3", gap: tidy(15 / MM_PER[unit]), beside: "y", rows: "1", rowGap: tidy(15 / MM_PER[unit]), angle: "360" });
 
 export function newPart(name: string, step: Step, more: Partial<Part> = {}): Part {
   return {

@@ -50,9 +50,19 @@ interface Beam {
   width: number;
   height: number;
   round: boolean;
+  /** Long edges rounded or bevelled by this much. */
+  edge?: number;
+  bevel?: boolean;
 }
 
-export const secondMoment = (b: Beam): number => (b.round ? (Math.PI / 64) * b.width * b.height ** 3 : (b.width * b.height ** 3) / 12);
+/** What each softened edge takes away: its area, how far its middle is from the two faces, and how it bends about that middle. */
+const nick = ({ edge: e = 0, bevel }: Beam) => (bevel ? { area: e ** 2 / 2, at: e / 3, own: e ** 4 / 36 } : { area: e ** 2 * (1 - Math.PI / 4), at: 0.2234 * e, own: 0.00755 * e ** 4 });
+export const sectionArea = (b: Beam): number => (b.round ? (Math.PI / 4) * b.width * b.height : b.width * b.height - 4 * nick(b).area);
+export function secondMoment(b: Beam): number {
+  if (b.round) return (Math.PI / 64) * b.width * b.height ** 3;
+  const { area, at, own } = nick(b);
+  return (b.width * b.height ** 3) / 12 - 4 * (own + area * (b.height / 2 - at) ** 2);
+}
 
 export interface Bending {
   /** N·mm, worst place, and where along the length (from the middle). */
@@ -83,8 +93,8 @@ export function bend(b: Beam, stiffness: number, held: "one" | "both", tip: numb
 export function flopsOver(b: Beam, stiffness: number, family: Family, held: "one" | "both", tip: number, spread: number): number {
   const { length: L, width: w, height: h } = b;
   if (h <= w) return 0;
-  const sideways = b.round ? (Math.PI / 64) * h * w ** 3 : (h * w ** 3) / 12;
-  const twist = b.round ? (Math.PI / 16) * ((h * w) ** 3 / (h ** 2 + w ** 2)) : ((h * w ** 3) / 3) * (1 - 0.63 * (w / h));
+  const sideways = secondMoment({ ...b, width: h, height: w });
+  const twist = b.round ? (Math.PI / 16) * ((h * w) ** 3 / (h ** 2 + w ** 2)) : ((h * w ** 3) / 3) * (1 - 0.63 * (w / h)) * (sectionArea(b) / (h * w)) ** 2;
   const both = Math.sqrt(sideways * twist * TWIST[family]) * stiffness;
   const above = (h / 2 / L) * Math.sqrt(sideways / (twist * TWIST[family]));
   const most = (plain: number, lowers: number) => ((plain * both) / L ** 2) * Math.max(0.2, 1 - lowers * above);
@@ -167,7 +177,7 @@ function beam(design: Design, target: ResolvedPart, stock: Stock, named: Msg): L
   const sideways = Math.abs(down[1]) > 0.999;
   if (Math.abs(down[2]) < 0.999 && !sideways) return { ...unknown("build.load.tilted", { part: named }, target.id), target };
   const thick = step.kind === "plate" ? step.v.thick : step.v.height;
-  const b: Beam = { length: step.v.length, width: sideways ? thick : step.v.width, height: sideways ? step.v.width : thick, round: step.options.shape === "round" };
+  const b: Beam = { length: step.v.length, width: sideways ? thick : step.v.width, height: sideways ? step.v.width : thick, round: step.options.shape === "round", edge: step.v.edge, bevel: step.options.edges === "bevel" };
   if (b.length < MIN_SLENDER * b.height) return { ...unknown("build.load.stubby", { part: named, times: MIN_SLENDER }, target.id), target };
 
   const pull = axisOf(step.pose, "x");
@@ -176,7 +186,7 @@ function beam(design: Design, target: ResolvedPart, stock: Stock, named: Msg): L
   const stiffness = stock.grade.stiffnessGPa === null ? null
     : stock.grade.stiffnessGPa * 1000 * (across ? stock.grade.stiffAcross ?? 1 : 1) * (staysOn ? LASTING_STIFFNESS[stock.family] : 1);
   if (held === "both" && b.height > RESTS_TALL * b.width) return { ...unknown("build.load.fallsOver", { part: named, times: RESTS_TALL }, target.id), target };
-  const area = b.round ? (Math.PI / 4) * b.width * b.height : b.width * b.height;
+  const area = sectionArea(b);
   const own = ((stock.density ?? 0) * area * b.length * GRAVITY) / 1e6;
   const section = secondMoment(b) / (b.height / 2);
   const local = (x: number): Vec => worldOf(target, step, [x, 0, thick]);
@@ -248,11 +258,12 @@ function bracket(design: Design, target: ResolvedPart, stock: Stock, named: Msg)
   const armHold = holdAlong(stock, target.part, axisOf(step.pose, "x"), staysOn);
   const backHold = holdAlong(stock, target.part, axisOf(step.pose, "z"), staysOn);
   const hold = backHold.mpa < armHold.mpa ? backHold : armHold;
-  const own = ((stock.density ?? 0) * reach * width * t * GRAVITY) / 1e6;
+  const b: Beam = { length: reach, width, height: t, round: false, edge: step.v.edge, bevel: step.options.edges === "bevel" };
+  const own = ((stock.density ?? 0) * reach * sectionArea(b) * GRAVITY) / 1e6;
   const checksAt = (load: number): LoadCheck[] => {
     const force = load * GRAVITY;
     const moment = (where === "tip" ? force * reach : (force * reach) / 2) + (own * reach) / 2;
-    const section = (width * t * t) / 6;
+    const section = secondMoment(b) / (t / 2);
     const raise = stock.family === "metal" ? 1 : cornerFactor(corner, t);
     const at = (p: Vec) => worldOf(target, step, p);
     const checks: LoadCheck[] = [{
@@ -269,13 +280,13 @@ function bracket(design: Design, target: ResolvedPart, stock: Stock, named: Msg)
     }
     if (stock.grade.stiffnessGPa !== null) {
       const weakBend = stock.family === "wood" && hold.weak ? stock.grade.stiffAcross ?? 1 : 1;
-      const EI = stock.grade.stiffnessGPa * 1000 * weakBend * (staysOn ? LASTING_STIFFNESS[stock.family] : 1) * ((width * t ** 3) / 12);
+      const EI = stock.grade.stiffnessGPa * 1000 * weakBend * (staysOn ? LASTING_STIFFNESS[stock.family] : 1) * secondMoment(b);
       const free = screw > 0 ? screwHeights(step.v)[0] - t : 0;
       const tipDrop = where === "tip" ? (force * reach ** 3) / 3 : (force * reach ** 3) / 8;
       const droop = (tipDrop + (own * reach ** 3) / 8 + (moment * free * reach) / 3) / EI;
       checks.push({ id: "droop", value: droop, limit: arm / limit, used: droop / (arm / limit), weak: false, place: at([arm, 0, t]) });
       if (t > width) {
-        const over = flopsOver({ length: reach, width, height: t, round: false }, EI / ((width * t ** 3) / 12), stock.family, "one", where === "tip" ? force : 0, (where === "tip" ? 0 : force) + own) * margin;
+        const over = flopsOver(b, EI / secondMoment(b), stock.family, "one", where === "tip" ? force : 0, (where === "tip" ? 0 : force) + own) * margin;
         checks.push({ id: "sideways", value: over, limit: 1, used: over, weak: false, place: at([arm, 0, t]) });
       }
     }

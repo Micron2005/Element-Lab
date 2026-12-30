@@ -6,9 +6,28 @@ export type Axis = "x" | "y" | "z";
 export type Vec = [number, number, number];
 
 export type QuickKind =
-  | "tube" | "tank" | "nozzle" | "cap" | "bar" | "plate" | "box" | "lid" | "bracket" | "ring" | "hole";
+  | "tube" | "tank" | "nozzle" | "cap" | "bar" | "plate" | "box" | "lid" | "bracket" | "ring" | "hole"
+  | "ball" | "cone" | "polygon" | "donut" | "drawn" | "text" | "thread" | "gear" | "spring" | "screwhole";
 /** "part" joins or cuts away another part of the same design. */
 export type StepKind = QuickKind | "part";
+
+/** A corner of a drawn outline, in mm. r rounds it. */
+export interface OutlinePoint { x: number; y: number; r: number }
+
+/** The same shape again: in rows, round in a circle, or mirrored. Sizes are typed text, as everywhere. */
+export interface Copies {
+  way: "row" | "circle" | "mirror";
+  /** The direction of the row, the line it goes round, or the direction the mirror faces. */
+  along: Axis;
+  count: string;
+  gap: string;
+  /** More rows beside the first. */
+  beside: Axis;
+  rows: string;
+  rowGap: string;
+  /** How far round the circle, in degrees. */
+  angle: string;
+}
 
 /** Sizes are kept as typed text, in the design's unit, so "wall * 2" survives saving. */
 export interface Step {
@@ -20,6 +39,11 @@ export interface Step {
   at: [string, string, string];
   turn: [string, string, string];
   hidden: boolean;
+  /** What it says, for "text". */
+  text?: string;
+  /** For "drawn". */
+  outline?: OutlinePoint[];
+  copies?: Copies;
 }
 
 /** A closure sits on the end of another part and moves with it. */
@@ -42,6 +66,8 @@ export interface Part {
   turn: [string, string, string];
   steps: Step[];
   hidden: boolean;
+  /** Painted, or plastic of this colour. Without it, the colour of the bare material. */
+  colour?: string;
 }
 
 export type JoinKind = "one-piece" | "glued" | "screwed" | "push-fit" | "loose";

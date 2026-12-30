@@ -1,4 +1,6 @@
 import { makingsOf, stockOf } from "./mixes";
+import { STROKE, wide } from "./detail";
+import { boxOfLoop, loopOf } from "./outline";
 import { applyPose, nozzleEntry, SAME_MM, type Resolved, type ResolvedPart, type ResolvedStep } from "./resolve";
 import { axisOf } from "./strength";
 import { msg, type Design, type Finding, type TestReport, type Vec } from "./types";
@@ -13,6 +15,10 @@ const SHEETS: Record<string, number[]> = {
   plastic: [1, 1.5, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 25, 30], rubbery: [1, 2, 3, 5, 10],
 };
 const DEEP = 8;
+/** Threads finer than this come out as mush on a common home printer. An app estimate. */
+const FINE_THREAD = 1;
+/** Below this, teeth of the usual 20° kind dig into the foot of the other gear. */
+const FEW_TEETH = 17;
 
 /** Every wall of a step: its name and thickness. */
 export function wallsOf(step: ResolvedStep): { key: string; mm: number }[] {
@@ -26,12 +32,40 @@ export function wallsOf(step: ResolvedStep): { key: string; mm: number }[] {
     case "box": return [{ key: "wall", mm: v.wall }, { key: "floor", mm: v.floor }];
     case "lid": return [{ key: "thick", mm: v.thick }];
     case "ring": return [{ key: "wall", mm: (v.outside - v.inside) / 2 }];
+    case "polygon": return [{ key: "height", mm: v.height }];
+    case "donut": return [{ key: "thick", mm: v.thick }];
+    case "drawn": return step.options.made === "pulled" ? [{ key: "height", mm: v.height }] : [];
+    // The thinnest that a tooth gets is its tip, about three quarters of the tooth size.
+    case "gear": return [{ key: "thick", mm: v.thick }, { key: "toothTip", mm: 0.75 * v.tooth }, ...(step.options.side === "in" ? [{ key: "rim", mm: v.rim }] : [])];
+    case "spring": return [{ key: "wire", mm: v.wire }];
+    case "text": return [{ key: "stroke", mm: STROKE[step.options.weight as keyof typeof STROKE] * v.tall }];
     default: return [];
   }
 }
 
 /** Rough outside size of a step, before turning. */
 export function reach(step: ResolvedStep): Vec {
+  const [low, high] = boundsOf(step);
+  return high.map((n, i) => n - low[i]) as Vec;
+}
+
+/** Corners of the space a step takes, in its own coordinates. */
+export function boundsOf(step: ResolvedStep): [Vec, Vec] {
+  const { v, options } = step;
+  if (step.kind === "drawn") {
+    const loop = loopOf(step.outline ?? [], options.line === "smooth");
+    const [low, high] = boxOfLoop(loop);
+    if (options.made === "spun") return [[-high[0], -high[0], low[1]], [high[0], high[0], high[1]]];
+    const far = v.twist ? Math.max(...loop.map(([x, y]) => Math.hypot(x, y))) : 0;
+    return far ? [[-far, -far, 0], [far, far, v.height]] : [[low[0], low[1], 0], [high[0], high[1], v.height]];
+  }
+  const size = sizeOf(step);
+  // Closures hang below their zero, and a bracket starts at its back. Everything else is centred and stands on zero.
+  const from: Vec = [step.kind === "bracket" ? 0 : -size[0] / 2, -size[1] / 2, -(v.plug ?? v.lip ?? 0)];
+  return [from, from.map((n, i) => n + size[i]) as Vec];
+}
+
+function sizeOf(step: ResolvedStep): Vec {
   const { v } = step;
   switch (step.kind) {
     case "tube": case "tank": return [v.outside, v.outside, v.length];
@@ -42,28 +76,33 @@ export function reach(step: ResolvedStep): Vec {
     case "lid": return [v.length, v.width, v.thick + v.lip];
     case "bracket": return [v.arm, v.width, v.height];
     case "ring": return [v.outside, v.outside, v.height];
+    case "ball": return [v.across, v.across, step.options.part === "half" ? v.across / 2 : v.across];
+    case "cone": return [Math.max(v.across, v.top), Math.max(v.across, v.top), v.height];
+    case "polygon": { const d = v.across / Math.cos(Math.PI / v.sides); return [d, d, v.height]; }
+    case "donut": return [v.outside, v.outside, v.thick];
+    case "thread": return [v.across, v.across, v.length];
+    case "gear": { const d = step.options.side === "in" ? v.tooth * (v.teeth + 2.5) + 2 * v.rim : v.tooth * (v.teeth + 2); return [d, d, v.thick]; }
+    case "spring": return [v.outside, v.outside, v.length];
+    case "text": return [wide(step.text ?? "", v.tall), v.tall, v.deep];
     default: return [0, 0, 0];
   }
 }
 
-/** Outside size of everything added to a part, along the part's own x, y and z. */
-function wholeSize(adds: readonly ResolvedStep[]): Vec {
+/** The space that everything added to a part takes, along the part's own x, y and z. */
+function wholeBox(adds: readonly ResolvedStep[]): [Vec, Vec] {
   const low: Vec = [Infinity, Infinity, Infinity];
   const high: Vec = [-Infinity, -Infinity, -Infinity];
   for (const step of adds) {
-    const size = reach(step);
-    // Closures hang below their zero, and a bracket starts at its back. Everything else is centred and stands on zero.
-    const down = step.v.plug ?? step.v.lip ?? 0;
-    const from: Vec = [step.kind === "bracket" ? 0 : -size[0] / 2, -size[1] / 2, -down];
+    const ends = boundsOf(step);
     for (let corner = 0; corner < 8; corner += 1) {
-      const p = applyPose(step.pose, from.map((n, i) => n + ((corner >> i) & 1) * size[i]) as Vec);
+      const p = applyPose(step.pose, [0, 1, 2].map((i) => ends[(corner >> i) & 1][i]) as Vec);
       p.forEach((n, i) => {
         low[i] = Math.min(low[i], n);
         high[i] = Math.max(high[i], n);
       });
     }
   }
-  return high.map((n, i) => n - low[i]) as Vec;
+  return [low, high];
 }
 
 function checkPart(design: Design, target: ResolvedPart): Finding[] {
@@ -83,7 +122,9 @@ function checkPart(design: Design, target: ResolvedPart): Finding[] {
   }
   const { grade } = stock;
   const adds = target.steps.filter((step) => step.op === "add");
-  for (const step of adds) {
+  // Copies are as easy or hard to make as the first one, so it is said once.
+  const once = target.steps.filter((step, i) => target.steps.findIndex((other) => other.id === step.id) === i);
+  for (const step of once.filter((item) => item.op === "add")) {
     if (step.kind === "part") say("unknown", "joined");
     const walls = wallsOf(step);
     for (const wall of walls) {
@@ -118,8 +159,11 @@ function checkPart(design: Design, target: ResolvedPart): Finding[] {
     } else if (step.kind === "nozzle" && step.v.hole < 0.3 - SAME_MM) say("warn", "tinyDrill", { size: { mm: step.v.hole } });
     if (step.kind === "nozzle" && nozzleEntry(step.v) < step.v.hole) say("fail", "broken");
   }
-  for (const step of target.steps) {
-    if (step.kind !== "hole") continue;
+  for (const step of once) {
+    if (step.kind === "thread" && part.making === "printed" && step.v.pitch < FINE_THREAD - SAME_MM) say("warn", "fineThread", { size: { mm: step.v.pitch }, least: { mm: FINE_THREAD } });
+    if (step.kind === "gear" && step.v.teeth < FEW_TEETH && step.options.side === "out") say("warn", "fewTeeth", { n: step.v.teeth, least: FEW_TEETH });
+    if (step.kind === "text" && step.op === "cut" && part.making === "printed" && STROKE[step.options.weight as keyof typeof STROKE] * step.v.tall < 0.4 - SAME_MM) say("warn", "thinLetters", { size: { mm: STROKE[step.options.weight as keyof typeof STROKE] * step.v.tall }, least: { mm: 0.4 } });
+    if (step.kind !== "hole" && step.kind !== "screwhole") continue;
     if (part.making === "printed" && step.v.across < SMALL_PRINTED_HOLE - SAME_MM) say("warn", "closesUp", { size: { mm: step.v.across } });
     if (part.making === "cut") {
       // How deep the drill really goes is limited by the part, not by the length typed for the hole.
@@ -129,13 +173,14 @@ function checkPart(design: Design, target: ResolvedPart): Finding[] {
     }
   }
   if (part.making === "printed") {
-    const size = wholeSize(adds);
+    const [low, high] = wholeBox(adds);
+    const size = high.map((n, i) => n - low[i]);
     const order: [number, number, number] = part.up === "x" ? [1, 2, 0] : part.up === "y" ? [0, 2, 1] : [0, 1, 2];
     const [a, b, tall] = order.map((i) => size[i]);
     const fits = tall <= PRINTER[2] + SAME_MM && Math.min(a, b) <= PRINTER[1] + SAME_MM && Math.max(a, b) <= PRINTER[0] + SAME_MM;
     if (!fits) say("fail", "tooBig", { x: { mm: PRINTER[0] }, y: { mm: PRINTER[1] }, z: { mm: PRINTER[2] } });
-    if (part.up !== "z" && ["tube", "tank", "cap", "nozzle", "box"].includes(adds[0].kind)) say("warn", "supports");
-    if (part.up === "z" && ["cap", "nozzle", "lid", "bracket"].includes(adds[0].kind)) say("warn", "overhang");
+    if (part.up !== "z" && ["tube", "tank", "cap", "nozzle", "box", "thread", "gear", "spring", "polygon", "cone"].includes(adds[0].kind)) say("warn", "supports");
+    if (part.up === "z" && ["cap", "nozzle", "lid", "bracket", "ball", "donut", "spring"].includes(adds[0].kind) && adds[0].options.part !== "half") say("warn", "overhang");
   }
   if (part.making === "moulded" && !out.some((item) => item.level === "fail")) say("warn", "draft");
   if (!out.length) say("ok", "fine", { how: msg(`build.making.${part.making}`) });

@@ -10,6 +10,16 @@ import type { Design } from "./types";
 /** What a design looks like, and where its moving pieces are at each moment. `angle` runs from 0 to 4π and starts again. */
 export interface Look { pieces: Piece[]; pose: (piece: Piece, angle: number) => Pose; /** Where to cut it open at first, 0 is not at all. */ cut: number; /** Whether it can be pulled apart. */ apart: boolean }
 const COLOUR = { steel: "#7f8d92", iron: "#5c676c", shaft: "#c4cdd0", north: "#cf5b5b", south: "#5b7fd0", copper: "#d08a45", case: "#8c989d", plastic: "#39474d", brass: "#c9ab5a", spring: "#b8c4c8", tube: "#2f3b40" };
+/** What each colour above is made of, for how it shines. The rest is plain metal. */
+const MADE: Record<string, string> = {
+  [COLOUR.iron]: "iron", [COLOUR.shaft]: "shaft", [COLOUR.north]: "magnet", [COLOUR.south]: "magnet", [COLOUR.copper]: "copper", [COLOUR.plastic]: "plastic", [COLOUR.brass]: "brass", [COLOUR.spring]: "spring", [COLOUR.tube]: "painted",
+  "#aab7bc": "aluminium", "#d3dbde": "aluminium", "#bcc7cb": "aluminium", "#6d777b": "iron", "#1f5c43": "pcb", "#e4e0d2": "painted",
+};
+/** The surface of a piece, and whether its colour is only a coat that tells it from others. */
+export const surfaceOf = (colour: string): { of: string; dyed: boolean } => {
+  const of = PHASES.indexOf(colour) > 0 ? "copper" : MADE[colour] ?? "steel";
+  return { of, dyed: ["magnet", "plastic", "painted", "pcb"].includes(of) || PHASES.indexOf(colour) > 0 };
+};
 const arc = (r: number, from: number, to: number): P[] => { const steps = Math.max(2, Math.ceil(Math.abs(to - from) / 0.12)); return Array.from({ length: steps + 1 }, (_, k) => { const by = from + ((to - from) * k) / steps; return [r * Math.cos(by), r * Math.sin(by)]; }); };
 const slab = (x: P, y: P, by: number) => { const [out, inn] = [turned([[x[1], y[0]], [x[1], y[1]]], by), turned([[x[0], y[0]], [x[0], y[1]]], by)]; return [out, inn] as const; };
 /** To and fro, resting nowhere: 0 at the start, 1 half-way round. */
