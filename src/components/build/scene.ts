@@ -6,7 +6,7 @@ import {
 import type { MeshData } from "@/lib/build/shape";
 import type { Pose } from "@/lib/build/resolve";
 import type { Vec } from "@/lib/build/types";
-import { coatOf, studio, type Coat, type Finish } from "./finish";
+import { coatOf, isClear, studio, type Coat, type Finish } from "./finish";
 
 export interface ScenePart {
   id: string;
@@ -104,7 +104,7 @@ export function startScene(canvas: HTMLCanvasElement, onMark: (at: { x: number; 
   scene.add(marker);
   let grid: GridHelper | null = null;
 
-  interface Kept { prints: CanvasTexture[]; key: string; geometry: BufferGeometry; edges: EdgesGeometry | null; group: Group; coat: Coat; look: string; line: LineBasicMaterial; body: Mesh; inner: Mesh }
+  interface Kept { prints: CanvasTexture[]; key: string; geometry: BufferGeometry; edges: EdgesGeometry | null; group: Group; coat: Coat; look: string; line: LineBasicMaterial; body: Mesh; inner: Mesh; veil: Mesh | null }
   const kept = new Map<string, Kept>();
   const centre = new Vector3();
   let radius = 50;
@@ -117,7 +117,7 @@ export function startScene(canvas: HTMLCanvasElement, onMark: (at: { x: number; 
     const item = kept.get(id);
     if (!item) return;
     holder.remove(item.group);
-    for (const thing of [...item.prints, item.geometry, item.edges, item.coat.front, item.coat.back, item.line]) thing?.dispose();
+    for (const thing of [...item.prints, item.geometry, item.edges, item.coat.front, item.coat.back, item.line, item.veil?.material as MeshBasicMaterial | undefined]) thing?.dispose();
     kept.delete(id);
   };
 
@@ -172,7 +172,7 @@ export function startScene(canvas: HTMLCanvasElement, onMark: (at: { x: number; 
         let item = kept.get(part.id);
         const finish = part.finish ?? { of: "plastic" };
         const look = `${JSON.stringify(finish)}${part.colour}`;
-        if (!item || item.key !== part.key) {
+        if (!item || item.key !== part.key || Boolean(item.veil) !== isClear(finish)) {
           drop(part.id);
           const geometry = new BufferGeometry();
           const buffer = new InterleavedBuffer(part.mesh.points, 6);
@@ -185,6 +185,9 @@ export function startScene(canvas: HTMLCanvasElement, onMark: (at: { x: number; 
           const line = new LineBasicMaterial({ transparent: true, opacity: 0.4, clippingPlanes: [plane] });
           const group = new Group();
           group.matrixAutoUpdate = false;
+          // Something clear is first laid down without colour, so that only its nearest skin is painted and never a stray piece behind it.
+          const veil = coat.clear ? new Mesh(geometry, new MeshBasicMaterial({ colorWrite: false, transparent: true, clippingPlanes: [plane] })) : null;
+          if (veil) group.add(veil);
           const body = new Mesh(geometry, coat.front);
           body.name = part.id;
           const inner = new Mesh(geometry, coat.back);
@@ -200,7 +203,7 @@ export function startScene(canvas: HTMLCanvasElement, onMark: (at: { x: number; 
             group.add(new LineSegments(edges, line));
           }
           holder.add(group);
-          item = { prints, key: part.key, geometry, edges, group, coat, look, line, body, inner };
+          item = { prints, key: part.key, geometry, edges, group, coat, look, line, body, inner, veil };
           kept.set(part.id, item);
         } else if (item.look !== look && !part.print) {
           item.coat.front.dispose();
@@ -219,7 +222,7 @@ export function startScene(canvas: HTMLCanvasElement, onMark: (at: { x: number; 
         item.group.visible = part.see;
         item.group.updateMatrixWorld(true);
         const chosen = part.id === selected && parts.length > 1;
-        item.coat.front.emissive.set(!chosen ? 0x000000 : item.edges ? 0x010a09 : 0x06302b);
+        if (part.finish?.of !== "lamp") item.coat.front.emissive.set(!chosen ? 0x000000 : item.edges ? 0x010a09 : 0x06302b);
         item.line.color.set(chosen ? 0x49d5c2 : 0x071012);
         item.line.opacity = chosen ? (lines ? 0.85 : 0.4) : lines ? 0.55 : 0.1;
         const box = part.see && part.mesh.triangles.length ? item.geometry.boundingBox?.clone().applyMatrix4(part.room ? matrixOf(part.room) : new Matrix4().copy(item.group.matrix)) : null;

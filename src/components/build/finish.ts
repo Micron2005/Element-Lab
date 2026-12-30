@@ -127,6 +127,7 @@ export function studio(): { scene: Scene; end: () => void } {
   return { scene, end: () => scene.traverse((item) => { if (item instanceof Mesh) { item.geometry.dispose(); (item.material as MeshBasicMaterial).dispose(); } }) };
 }
 
+export const isClear = (finish: Finish) => Boolean((SKINS[finish.of] ?? SKINS.plastic).clear && !finish.dyed);
 export interface Coat { front: MeshPhysicalMaterial; back: MeshBasicMaterial; clear: boolean }
 
 /** Makes the surface of a part, and the flat face that shows where it is cut open. */
@@ -135,7 +136,7 @@ export function coatOf(finish: Finish, colour: string, plane: Plane, size: Vecto
   const pattern = patternOf(finish, skin);
   // Enamel on wire is so thin that the metal still shines through its colour.
   const painted = Boolean(finish.dyed && finish.of !== "copper");
-  const clear = Boolean(skin.clear && !finish.dyed);
+  const clear = isClear(finish);
   const shown = new Color(skin.colour && !finish.dyed ? skin.colour : colour);
   const front = new MeshPhysicalMaterial({
     color: shown, side: FrontSide, clippingPlanes: [plane], clipShadows: true,
