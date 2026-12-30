@@ -94,6 +94,8 @@ describe("a motor in the Build page", () => {
     const shaft = resolveDesign(design).byId.get(load.part)!.steps[0].v;
     const report = strengthOf(design);
     expect(report.verdict).toBe(verdict);
+    // Only one kind of load is tested at a time, and it says so where that leaves something out.
+    expect(report.notes.some((note) => note.key === "build.strong.note.twistOnly")).toBe(Boolean(way));
     if (!way) return;
     // The textbook twist of a round bar: 16 T / (pi d3), and steel gives way to it at 1 / sqrt(3) of its pull.
     const used = (Math.sqrt(3) * 16 * load.turn! * 1000 * load.margin) / (Math.PI * shaft.width ** 3) / MATERIALS.steel.makings.cut!.along;

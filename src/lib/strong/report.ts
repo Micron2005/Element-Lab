@@ -116,6 +116,8 @@ export function strongReport(design: Design, asked: Asked, strong: Strong): Stro
   if (way === "layers" && broke) notes.push(msg("build.pressure.note.layers"));
   if (way === "grain" && broke) notes.push(msg("build.load.note.grain"));
   if (broke && sagsAt < holdsAll * 0.995) notes.push(msg("build.strong.note.sagsFirst", { load: amount(sagsAt) }));
+  // One kind of load at a time: a wheel, drum or belt on a shaft also pulls it sideways.
+  if (twisted) notes.push(msg("build.strong.note.twistOnly"));
   if (job.hollow) notes.push(msg("build.strong.note.hollow", { percent: target.part.infill ?? INFILL.pct, wall: { mm: job.hollow.skin } }));
   if (!strong.bent && known && !twisted && droop > BIG_BEND * reach) notes.push(msg("build.strong.note.bigBend"));
   if (strong.change > UNSETTLED) notes.push(msg("build.strong.note.unsettled", { percent: strong.change * 100 }));
