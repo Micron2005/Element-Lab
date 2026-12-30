@@ -37,9 +37,10 @@ each of the others gets its own design first.
    Since then also built: Python on the Pico and the ESP32, every kind of motor, actuator and engine with a library of real ones (**Motors** page), and any circuit board, up to the files for the maker (`docs/superpowers/plans/2026-12-28-motors-actuators-boards.md`).
    Also built: 31 add-on modules in code (screens, light strips, sensors, cards, GPS, keypad and more), each with a finished example circuit, and level shifters.
    Wi-Fi and Bluetooth: a router, a phone with a browser and Bluetooth, web servers and requests, MQTT, ESP-NOW, and two boards that talk. 
-   Matching to the real thing: measured motors (Motors), broken test strips (Build), and circuits built over and over with parts that vary (Circuits), with ranges on the results. Next, asked for on 2026-12-29: robots that walk, track, balance, fly and grip.
+   Matching to the real thing: measured motors (Motors), broken test strips (Build), and circuits built over and over with parts that vary (Circuits), with ranges on the results.
+   New robots: legs, tracks, balancing on two wheels, drones, grippers and wheels that drive sideways, each with a working example and its own code, and a test that builds the robot 8 times with real differences.
    Not built: more boards that run code, radio and fast signals on circuit boards. Design: `docs/superpowers/specs/2026-12-27-electronics-and-motors-design.md`.
-6. **Built (Robots page):** **Robotics**: parts, motors and code together, on wheels or as an arm. Not built: legs, drones, balancing.
+6. **Built (Robots page):** **Robotics**: parts, motors and code together, on wheels, tracks or legs, balancing, flying, or as an arm with a gripper. Not built: walking on two legs, wind, legs that carry an arm.
 
 ### What the owner's projects teach us
 

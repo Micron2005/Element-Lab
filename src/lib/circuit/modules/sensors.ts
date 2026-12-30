@@ -58,8 +58,8 @@ export function bme280(get: Get<"celsius" | "damp" | "hpa">, address: () => numb
   };
 }
 
-/** Tilt and turning: MPU-6050. It wakes up asleep. */
-export function mpu6050(get: Get<"tiltX" | "tiltY" | "spin">, address: () => number): Device {
+/** Tilt and turning: MPU-6050. It wakes up asleep. On a robot, `moves` is what it feels there: in g along its three directions, and in degrees a second round them. */
+export function mpu6050(get: Get<"tiltX" | "tiltY" | "spin">, address: () => number, moves: () => readonly number[] | undefined = () => undefined): Device {
   const own = new Uint8Array(128);
   const reset = () => { own.fill(0); own[0x6b] = 0x40; own[0x75] = 0x68; };
   reset();
@@ -69,7 +69,8 @@ export function mpu6050(get: Get<"tiltX" | "tiltY" | "spin">, address: () => num
     const g = 16384 / 2 ** ((own[0x1c] >> 3) & 3);
     const d = 131 / 2 ** ((own[0x1b] >> 3) & 3);
     // Tilted about one side and then the other, this is how gravity falls on its three directions.
-    const now = [-Math.sin(y) * g, Math.sin(x) * Math.cos(y) * g, Math.cos(x) * Math.cos(y) * g, (ROOM_C + 3 - 36.53) * 340, 0, 0, get("spin") * d];
+    const [ax, ay, az, gx, gy, gz] = moves() ?? [-Math.sin(y), Math.sin(x) * Math.cos(y), Math.cos(x) * Math.cos(y), 0, 0, get("spin")];
+    const now = [ax * g, ay * g, az * g, (ROOM_C + 3 - 36.53) * 340, gx * d, gy * d, gz * d];
     now.forEach((value, k) => { const n = Math.round(Math.max(-32768, Math.min(32767, value))); own[0x3b + 2 * k] = (n >> 8) & 255; own[0x3c + 2 * k] = n & 255; });
   };
   return {

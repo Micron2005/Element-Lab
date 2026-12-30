@@ -5,7 +5,11 @@ export type Spot = [x: number, y: number];
 
 export interface Wheel {
   id: string;
-  kind: "wheel" | "ball";
+  kind: "wheel" | "ball" | "track";
+  /** Small rollers all round it: none, straight across so that it also slides sideways, or slanted so that it pushes ahead and to one side. */
+  rollers: Rollers;
+  /** A track: how much of it lies on the floor, in mm. */
+  long: number;
   /** The part of the circuit that turns it. Empty when it only rolls along. */
   motor: string;
   /** The servo that points it left and right. Empty when it is fixed. */
@@ -21,7 +25,10 @@ export interface Wheel {
   /** Its motor is joined the other way round. */
   flip: boolean;
 }
-export const SEES = ["ahead", "floor", "light", "bump", "wheel", "tilt", "nothing"] as const;
+export const ROLLERS = ["none", "across", "left", "right"] as const;
+export type Rollers = (typeof ROLLERS)[number];
+/** Ahead and below: how far something is, in cm. Lean: how it tilts, turns and is shaken. Height: the air gets thinner as it goes up. */
+export const SEES = ["ahead", "down", "floor", "light", "bump", "wheel", "tilt", "lean", "height", "nothing"] as const;
 export type Sees = (typeof SEES)[number];
 export interface Eye {
   /** The part of the circuit it is. */
@@ -50,18 +57,72 @@ export interface Joint {
   low: number;
   high: number;
 }
+/** Which way a joint of a leg moves: round to the front and back, up and down, or out to the side about its own length. */
+export const WAYS = ["turn", "lift", "roll"] as const;
+export type Way = (typeof WAYS)[number];
+export interface LegJoint extends Joint { way: Way }
+export interface Leg {
+  id: string;
+  /** Where it starts, from the middle of the body, in mm, and which way it points. */
+  x: number;
+  y: number;
+  turn: number;
+  /** How well its foot holds on a clean hard floor. */
+  grip: number;
+  joints: LegJoint[];
+}
+export interface Prop {
+  id: string;
+  motor: string;
+  flip: boolean;
+  /** Where it is, in mm, and how high above the floor when it stands. */
+  x: number;
+  y: number;
+  up: number;
+  /** Across, and how far it would screw itself ahead in one turn, in mm. */
+  size: number;
+  pitch: number;
+  blades: number;
+  /** Broad blades, as on most drones, or slim ones, as on most model planes. */
+  broad: boolean;
+  /** Seen from above it turns to the left or to the right. */
+  way: "left" | "right";
+  grams: number;
+}
+/** Two fingers at the end of an arm, closed by one motor. */
+export interface Hand {
+  motor: string;
+  flip: boolean;
+  gear: number;
+  /** How far apart they are when open, in mm, and how many degrees of the motor close them. */
+  open: number;
+  way: number;
+  /** How well the fingers hold: what slides on them first pushes back with this share of the squeeze. */
+  grip: number;
+  grams: number;
+}
+/** Something to pick up and put down again. */
+export interface Item {
+  grams: number;
+  /** Between the fingers, in mm. */
+  wide: number;
+  /** The squeeze that breaks it, in newtons. */
+  breaks: number;
+}
 export interface Thing {
   id: string;
-  kind: "wall" | "ramp" | "lamp";
+  /** A step is a flat block that legs can climb. Wheels run into it. */
+  kind: "wall" | "ramp" | "lamp" | "step";
   x: number;
   y: number;
   long: number;
   wide: number;
   turn: number;
-  /** A ramp: how steep, in degrees. It goes up the way it points. A lamp: how bright it is a metre away, in lux. */
+  /** A ramp: how steep, in degrees. It goes up the way it points. A lamp: how bright it is a metre away, in lux. A step: how high, in mm. */
   much: number;
 }
-export type Kind = "wheels" | "arm";
+export const KINDS = ["wheels", "balance", "legs", "drone", "arm"] as const;
+export type Kind = (typeof KINDS)[number];
 export interface World {
   long: number;
   wide: number;
@@ -76,12 +137,17 @@ export interface World {
   start: { x: number; y: number; turn: number };
 }
 export interface Job {
-  kind: "spots" | "line" | "roam";
+  /** Stay: keep standing, or in the air, about where it began. Carry: take something from the first place to the second. */
+  kind: "spots" | "line" | "roam" | "stay" | "carry";
   /** Where the robot, or the end of the arm, has to be, one after another. */
   spots: Spot[];
   /** How close is close enough, in mm. */
   near: number;
   seconds: number;
+  /** How high a drone has to be, in metres. */
+  high: number;
+  /** Seconds that somebody holds it up at the start, as anyone does with one that cannot stand until its code runs. */
+  held: number;
 }
 export interface Robot {
   v: 1;
@@ -89,10 +155,14 @@ export interface Robot {
   name: string;
   kind: Kind;
   circuit: Circuit | null;
-  body: { grams: number; long: number; wide: number; /** How high the middle of all the weight is, and where it is ahead of the middle, in mm. */ high: number; ahead: number };
+  body: { grams: number; long: number; wide: number; /** How high the middle of all the weight is, and where it is ahead of the middle, in mm. */ high: number; ahead: number; /** From its underside to its top, in mm. */ tall: number };
   wheels: Wheel[];
   eyes: Eye[];
   joints: Joint[];
+  legs: Leg[];
+  props: Prop[];
+  hand: Hand | null;
+  item: Item;
   /** Grams at the end of the arm. */
   load: number;
   /** The arm swings up and down, or lies flat so that nothing pulls on it. */
@@ -106,7 +176,11 @@ export interface Frame {
   t: number;
   /** x, y and turn of the robot. */
   at: [number, number, number];
-  /** Rounds a minute of each wheel, or the angle of each joint. */
+  /** How high it is in metres, how far its nose is down and how far it leans to the right, in degrees. Only for those that can do so. */
+  up?: [number, number, number];
+  /** How far apart the fingers are, in mm, and where what they carry is. */
+  grab?: [number, number, number];
+  /** Rounds a minute of each wheel or propeller, or the angle of each joint. */
   turns: number[];
   /** What each eye saw, as its own number: cm, lux, %, or 1 when pressed or on. */
   eyes: number[];

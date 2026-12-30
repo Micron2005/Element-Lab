@@ -7,9 +7,9 @@ export const turnBy = (x: number, y: number, a: number): Spot => [x * Math.cos(a
 
 export interface Box { x: number; y: number; half: Spot; turn: number }
 export const boxOf = (thing: Thing): Box => ({ x: thing.x, y: thing.y, half: [thing.long / 2, thing.wide / 2], turn: thing.turn * DEG });
-/** The room ends in walls. */
-export const wallsOf = ({ long, wide, things }: World): Box[] => [
-  ...things.filter((thing) => thing.kind === "wall").map(boxOf),
+/** The room ends in walls. For something on wheels a step is one too. */
+export const wallsOf = ({ long, wide, things }: World, steps = false): Box[] => [
+  ...things.filter((thing) => thing.kind === "wall" || (steps && thing.kind === "step")).map(boxOf),
   { x: -0.5, y: wide / 2, half: [0.5, wide / 2 + 1], turn: 0 }, { x: long + 0.5, y: wide / 2, half: [0.5, wide / 2 + 1], turn: 0 },
   { x: long / 2, y: -0.5, half: [long / 2 + 1, 0.5], turn: 0 }, { x: long / 2, y: wide + 0.5, half: [long / 2 + 1, 0.5], turn: 0 },
 ];
@@ -81,6 +81,33 @@ export function slopeAt(world: World, x: number, y: number): Spot {
   if (!ramp) return [0, 0];
   const pull = Math.sin(ramp.much * DEG);
   return [-Math.cos(ramp.turn * DEG) * pull, -Math.sin(ramp.turn * DEG) * pull];
+}
+
+/**
+ * The floor under a place: how high it is, and the direction straight out of it. For something that is `at` this height already, the side of a
+ * step or of the high end of a ramp counts too, when that is the nearer way out.
+ */
+export function groundAt(world: World, x: number, y: number, at = Infinity): { z: number; out: [number, number, number]; side?: { out: [number, number, number]; deep: number } } {
+  let best: ReturnType<typeof groundAt> = { z: 0, out: [0, 0, 1] };
+  for (const thing of world.things) {
+    if (thing.kind !== "ramp" && thing.kind !== "step") continue;
+    const box = boxOf(thing);
+    if (!inside(box, x, y)) continue;
+    const [a, b] = into(box, x, y);
+    const steep = thing.kind === "ramp" ? thing.much * DEG : 0;
+    const z = thing.kind === "ramp" ? (a + box.half[0]) * Math.tan(steep) : thing.much / 1000;
+    if (z <= best.z) continue;
+    const [ox, oy] = turnBy(-Math.sin(steep), 0, box.turn);
+    best = { z, out: [ox, oy, Math.cos(steep)] };
+    const up = (z - at) * Math.cos(steep);
+    const [da, db] = [thing.kind === "ramp" ? box.half[0] - a : box.half[0] - Math.abs(a), box.half[1] - Math.abs(b)];
+    const deep = Math.min(da, db);
+    if (up > 0.002 && deep < up) {
+      const [nx, ny] = da < db ? turnBy(thing.kind === "ramp" ? 1 : Math.sign(a) || 1, 0, box.turn) : turnBy(0, Math.sign(b) || 1, box.turn);
+      best.side = { out: [nx, ny, 0], deep };
+    }
+  }
+  return best;
 }
 
 export interface Hit { /** Where it touches. */ x: number; y: number; /** Away from the wall. */ nx: number; ny: number; deep: number }

@@ -738,7 +738,8 @@ const SENSE: PartDef[] = [
     run: (part) => { const ohms = () => off(part, "ohms") * 10000 * Math.exp(3950 * (1 / (part.values.celsius + 273.15) - 1 / 298.15)); return { stamp: (s) => s.g(0, 1, 1 / ohms()), read: () => ({ ohms: ohms() }) }; } },
   { kind: "distance", group: "sense", pins: fixed(pin("out", "out", "OUT"), pin("gnd", "minus", "GND"), pin("vcc", "plus", "VCC")), look: "module", inside: ["Ga", "As"], values: [value("cm", "cm", 30, 10, 80, { live: true })], options: [],
     run: (part) => ({
-      stamp: (s, view) => { const on = view.v(2) - view.v(1) > 4.4; s.g(2, 1, on ? 0.006 : 1e-6); source(s, view, 1, 0, on ? between(DISTANCE, part.values.cm) : 0, 500); },
+      // It wakes up little by little. With a sudden edge, a supply that rises slowly past it would have no answer.
+      stamp: (s, view) => { const on = between([[4.3, 0], [4.5, 1]], view.v(2) - view.v(1)); s.g(2, 1, 1e-6 + 0.006 * on); source(s, view, 1, 0, on * between(DISTANCE, part.values.cm), 500); },
       heat: () => 0, limits: (view) => supply(view, 2, 1, 7), read: (view) => ({ volts: view.v(0) - view.v(1), low: view.v(2) - view.v(1) < 4.4 ? 1 : 0 }),
     }), sheet: { label: "Sharp GP2Y0A21YK0F", url: "https://global.sharp/products/device/lineup/data/pdf/datasheet/gp2y0a21yk_e.pdf" } },
   { kind: "tilt", group: "sense", pins: two, look: "bead", inside: ["Au"], values: [], options: [{ key: "tilted", values: ["no", "yes"], live: true }],

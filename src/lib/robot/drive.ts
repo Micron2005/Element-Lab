@@ -1,5 +1,5 @@
 import type { Shaft } from "../circuit/engine";
-import type { Robot, Wheel } from "./types";
+import type { Robot, Spot, Wheel } from "./types";
 import { DEG, FLOORS, footOf, slopeAt, touches, turnBy, wallsOf, type Box, type Hit } from "./world";
 
 const G = 9.81;
@@ -7,6 +7,12 @@ const G = 9.81;
 export const RUBBER = 0.9;
 /** A ball in a socket slides a little inside it. */
 const BALL_RUB = 0.05;
+/** The small rollers of a wheel that goes sideways turn on plain pins, under a load. */
+const ROLLER_RUB = 0.08;
+/** A track bends round its wheels all the time, and that costs this share of the weight on top of what the floor takes. */
+const BELT = 0.05;
+/** Which way a wheel pushes on the floor, away from straight ahead. */
+const SLANT = { none: 0, across: 0, left: 45, right: -45 } as const;
 
 export interface Turning { wheel: Wheel; shaft?: Shaft; steer?: Shaft; /** Where the motor stood at the start, and the angle of the servo that is straight ahead. */ zero: number; middle: number }
 interface Live extends Turning {
@@ -22,7 +28,11 @@ interface Live extends Turning {
   rolled: number;
   /** What it last gave the floor. */
   pushed: number;
+  /** Where it stands on the floor, from the middle of the robot, in metres. A track does so all along its length. */
+  feet: Spot[];
 }
+/** Places along a track that carry its weight. */
+const LINKS = 5;
 
 /** How the weight spreads over what the robot stands on, as if each stood on a stiff spring. A point that would have to pull is off the floor. */
 export function pressOn(points: { x: number; y: number }[], mass: number, x: number, y: number): number[] | null {
@@ -63,11 +73,13 @@ export class Drive {
   hits: Hit[] = [];
   readonly live: Live[];
   readonly walls: Box[];
+  private press: number[] = [];
   private readonly mass: number;
   private readonly round: number;
   /** Speed gained in the last moment, smoothed, which moves the weight from one wheel to another. */
   private ax = 0;
   private ay = 0;
+  private slope: Spot = [0, 0];
 
   constructor(private readonly robot: Robot, wheels: Turning[]) {
     const { body, world } = robot;
@@ -75,15 +87,25 @@ export class Drive {
     this.mass = body.grams / 1000;
     // Its weight is spread evenly over the whole plate.
     this.round = (this.mass * ((body.long / 1000) ** 2 + (body.wide / 1000) ** 2)) / 12 + 1e-9;
-    this.walls = wallsOf(world);
+    this.walls = wallsOf(world, true);
     this.live = wheels.map((item) => {
       const radius = item.wheel.size / 2000;
       // A light wheel of plastic and rubber, about a third as wide as it is high.
-      const weighs = 500 * Math.PI * radius ** 3 * 0.66;
-      return { ...item, spin: 0, turned: 0, radius, own: item.wheel.kind === "ball" ? 0 : 0.6 * weighs * radius ** 2, press: 0, slid: 0, rolled: 0, pushed: 0 };
+      const { kind, x, y, long } = item.wheel;
+      // The belt of a track, about as heavy as a bar of rubber round both of its wheels, moves with them.
+      const weighs = 500 * Math.PI * radius ** 3 * 0.66 * (kind === "track" ? 2 + (2 * long) / 1000 / (Math.PI * radius) : 1);
+      const feet = kind === "track" ? Array.from({ length: LINKS }, (_, k): Spot => [(x + long * (k / (LINKS - 1) - 0.5)) / 1000, y / 1000]) : [[x / 1000, y / 1000] as Spot];
+      return { ...item, spin: 0, turned: 0, radius, own: kind === "ball" ? 0 : 0.6 * weighs * radius ** 2, press: 0, slid: 0, rolled: 0, pushed: 0, feet };
     });
   }
 
+  /** What a sensor on it feels: the push of everything but gravity, in g, and how fast it turns, in degrees a second. */
+  motion(x: number, y: number): { push: [number, number, number]; spin: [number, number, number] } {
+    const [rx, ry] = turnBy(x / 1000, y / 1000, this.turn);
+    const [px, py] = this.slope;
+    const [fx, fy] = turnBy((this.ax - this.spin ** 2 * rx) / G - px, (this.ay - this.spin ** 2 * ry) / G - py, -this.turn);
+    return { push: [fx, fy, Math.sqrt(Math.max(0, 1 - px * px - py * py))], spin: [0, 0, this.spin / DEG] };
+  }
   /** One short moment, after the motors have had theirs. */
   step(h: number) {
     const { robot, live, mass, round } = this;
@@ -96,49 +118,64 @@ export class Drive {
     this.vy += py * G * h;
     // On a slope, or while it speeds up, the weight leans to one side. The higher it is, the more.
     const [leanX, leanY] = turnBy(px - this.ax / G, py - this.ay / G, -this.turn);
-    const press = pressOn(live.map(({ wheel }) => ({ x: wheel.x / 1000, y: wheel.y / 1000 })), mass * flat, body.ahead / 1000 + (leanX / flat) * (body.high / 1000), (leanY / flat) * (body.high / 1000));
+    const press = pressOn(live.flatMap(({ feet }) => feet.map(([x, y]) => ({ x, y }))), mass * flat, body.ahead / 1000 + (leanX / flat) * (body.high / 1000), (leanY / flat) * (body.high / 1000));
     // For an instant a wheel may lift. Only when it stays like that does the robot fall over.
     this.loose = press ? 0 : this.loose + h;
     if (this.loose > 0.12) { this.tipped = true; return; }
 
-    const parts = live.map((item, k) => {
+    if (press) this.press = press;
+    let place = 0;
+    const parts = live.flatMap((item) => {
       const { wheel, shaft, steer, radius, own } = item;
-      if (press) item.press = press[k];
-      const [rx, ry] = turnBy(wheel.x / 1000, wheel.y / 1000, this.turn);
+      const at = place;
+      place += item.feet.length;
+      item.press = 0;
+      for (let k = at; k < place; k += 1) item.press += this.press[k] ?? 0;
       const sign = wheel.flip ? -1 : 1;
       const way = this.turn + (steer ? steer.at - item.middle : 0);
       // The motor sped up by itself in this moment, and the wheel comes along.
       const felt = shaft ? shaft.inertia * wheel.gear ** 2 : 0;
       if (shaft) item.spin = (felt * ((shaft.speed / wheel.gear) * sign) + own * item.spin) / (felt + own);
-      const most = wheel.kind === "ball" ? BALL_RUB * item.press * h : wheel.grip * floor.grip * item.press * h;
-      // Rolling costs a little of the weight, always against the way it goes.
-      const roll = wheel.kind === "ball" ? 0 : floor.roll * item.press * h * radius;
-      const [dx, dy] = [Math.cos(way), Math.sin(way)];
-      const arm = (ax: number, ay: number) => rx * ay - ry * ax;
+      const slant = SLANT[wheel.rollers] * DEG;
+      const [dx, dy] = [Math.cos(way + slant), Math.sin(way + slant)];
       // Under a load, the gears of a driven wheel lose some on top. When the floor turns the motor they lose it the other way.
       const lost = !shaft || !item.pushed ? 1 : item.pushed * item.spin > 0 ? 1 / shaft.keeps : shaft.keeps;
-      return { item, rx, ry, dx, dy, heavy: felt + own, lost, most, roll, rolls: 0, along: 0, across: 0, inAlong: 1 / mass + arm(dx, dy) ** 2 / round, inAcross: 1 / mass + arm(-dy, dx) ** 2 / round, ball: wheel.kind === "ball" };
+      // How much of what the rim does goes along the push, and how much goes across it, where the rollers let it slide.
+      const [rim, rimAcross] = [Math.cos(slant), -Math.sin(slant)];
+      return item.feet.map(([fx, fy], n) => {
+        const press = this.press[at + n] ?? 0;
+        const [rx, ry] = turnBy(fx, fy, this.turn);
+        const arm = (ax: number, ay: number) => rx * ay - ry * ax;
+        const most = wheel.kind === "ball" ? BALL_RUB * press * h : wheel.grip * floor.grip * press * h;
+        return {
+          item, rx, ry, dx, dy, rim, rimAcross, heavy: felt + own, lost, most, slides: wheel.rollers === "none" ? null : Math.min(most, ROLLER_RUB * press * h),
+          // Rolling costs a little of the weight, always against the way it goes.
+          roll: wheel.kind === "ball" ? 0 : (floor.roll + (wheel.kind === "track" ? BELT : 0)) * press * h * radius,
+          rolls: 0, along: 0, across: 0, inAlong: 1 / mass + arm(dx, dy) ** 2 / round, inAcross: 1 / mass + arm(-dy, dx) ** 2 / round, ball: wheel.kind === "ball",
+        };
+      });
     });
     const push = (rx: number, ry: number, fx: number, fy: number) => { this.vx += fx / mass; this.vy += fy / mass; this.spin += (rx * fy - ry * fx) / round; };
     this.hits = touches(footOf(robot, this.x, this.y, this.turn), this.walls);
     const walls = this.hits.map((hit) => ({ hit, rx: hit.x - this.x, ry: hit.y - this.y, out: 0, side: 0 }));
     for (let pass = 0; pass < 12; pass += 1) {
       for (const part of parts) {
-        const { item, rx, ry, dx, dy, most, ball } = part;
+        const { item, rx, ry, dx, dy, rim, rimAcross, most, slides, ball } = part;
         const vx = this.vx - this.spin * ry;
         const vy = this.vy + this.spin * rx;
         const inRim = ball ? 0 : (item.radius ** 2 * part.lost) / part.heavy;
-        const slip = vx * dx + vy * dy - (ball ? 0 : item.spin * item.radius);
-        const side = vy * dx - vx * dy;
-        let along = part.along - slip / (part.inAlong + inRim);
-        let across = part.across - side / part.inAcross;
+        const slip = vx * dx + vy * dy - (ball ? 0 : item.spin * item.radius * rim);
+        const side = vy * dx - vx * dy - (ball ? 0 : item.spin * item.radius * rimAcross);
+        let along = part.along - slip / (part.inAlong + inRim * rim ** 2);
+        let across = part.across - side / (part.inAcross + inRim * rimAcross ** 2);
         const both = Math.hypot(along, across);
-        if (both > most) { along *= most / both; across *= most / both; }
+        if (slides !== null) { along = Math.min(most, Math.max(-most, along)); across = Math.min(slides, Math.max(-slides, across)); }
+        else if (both > most) { along *= most / both; across *= most / both; }
         const [a, c] = [along - part.along, across - part.across];
         [part.along, part.across] = [along, across];
         push(rx, ry, a * dx - c * dy, a * dy + c * dx);
         if (ball) continue;
-        item.spin -= (a * item.radius * part.lost) / part.heavy;
+        item.spin -= ((a * rim + c * rimAcross) * item.radius * part.lost) / part.heavy;
         const rolls = Math.min(part.roll, Math.max(-part.roll, part.rolls - item.spin * part.heavy));
         item.spin += (rolls - part.rolls) / part.heavy;
         part.rolls = rolls;
@@ -157,23 +194,29 @@ export class Drive {
         wall.side = side;
       }
     }
-    for (const part of parts) {
-      const { item, rx, ry, dx, dy, ball } = part;
+    for (const item of live) {
+      const mine = parts.filter((part) => part.item === item);
       item.turned += item.spin * h;
       if (item.shaft) {
         const ratio = item.wheel.gear * (item.wheel.flip ? -1 : 1);
         item.shaft.speed = item.spin * ratio;
         item.shaft.at = item.zero + item.turned * ratio;
       }
-      item.pushed = part.along;
-      if (ball) continue;
-      const ground = (this.vx - this.spin * ry) * dx + (this.vy + this.spin * rx) * dy;
+      item.pushed = mine.reduce((sum, part) => sum + part.along * part.rim + part.across * part.rimAcross, 0);
+      if (item.wheel.kind === "ball") continue;
+      const [ox, oy] = turnBy(item.wheel.x / 1000, item.wheel.y / 1000, this.turn);
+      const way = this.turn + (item.steer ? item.steer.at - item.middle : 0);
+      const { dx, dy, rim } = mine[0];
+      const [gx, gy] = [this.vx - this.spin * oy, this.vy + this.spin * ox];
+      // Slanted rollers go along with whatever is across their push, so only what is missing along it is a slip.
+      const ground = item.wheel.rollers === "none" ? gx * Math.cos(way) + gy * Math.sin(way) : (gx * dx + gy * dy) / rim;
       item.rolled += Math.abs(item.spin * item.radius) * h;
       if (item.shaft) item.slid += Math.abs(item.spin * item.radius - ground) * h;
     }
     const soft = 1 - Math.exp(-h / 0.05);
     this.ax += ((this.vx - before[0]) / h - this.ax) * soft;
     this.ay += ((this.vy - before[1]) / h - this.ay) * soft;
+    this.slope = [px, py];
     this.x += this.vx * h;
     this.y += this.vy * h;
     this.turn += this.spin * h;

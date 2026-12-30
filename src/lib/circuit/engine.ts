@@ -393,10 +393,11 @@ export class Sim {
 
   shaft(id: string): Shaft | undefined { return this.held.find((item) => item.part.id === id)?.run.shaft?.(); }
   /** What a sensor sees now. Unlike `update` this is for many times a second, as things around it move. */
-  sense(id: string, values: Record<string, number>, options: Record<string, string> = {}) {
+  sense(id: string, values: Record<string, number>, options: Record<string, string> = {}, moves?: readonly number[]) {
     const item = this.held.find((entry) => entry.part.id === id);
     if (!item) return;
     Object.assign(item.part.values, values);
+    if (moves) item.part.moves = moves;
     if (!Object.entries(options).some(([key, value]) => item.part.options[key] !== value)) return;
     Object.assign(item.part.options, options);
     item.run.change?.();

@@ -19,7 +19,7 @@ It works for any project, and you don't need to know how to do it already.
 | [**Circuits**](https://element-lab-seven.vercel.app/circuits) | Wire up more than 80 kinds of virtual parts, from batteries and LEDs to motors, screens, sensors, driver chips and boards. Press the buttons, see the current flow, and find out what burns |
 | [**Motors**](https://element-lab-seven.vercel.app/motors) | Make your own motor, solenoid, servo, actuator or engine, or pick one of the real ones in the library. Run it, jam it, and see what breaks first and which changes would help. Then put it in a circuit, a machine or a housing |
 | [**Machines**](https://element-lab-seven.vercel.app/machines) | Put gears, belts, screws, levers and shafts behind a motor or a hand, or send a liquid through a hose. See if it does the job and what gives way first |
-| [**Robots**](https://element-lab-seven.vercel.app/robots) | Give your own circuit and code wheels or an arm, and send it through a room with walls, lines and ramps |
+| [**Robots**](https://element-lab-seven.vercel.app/robots) | Give your own circuit and code a body: wheels, tracks, legs, propellers, or an arm with a gripper. Send it through a room, and see if it would work each time |
 | [**Elements**](https://element-lab-seven.vercel.app/elements) | Explore binding energy, stability, decay, fission and fusion for known and hypothetical nuclei. Ask "could I make this element?" and see which beam and target it takes, how likely it is and how long it would last |
 | [**Lab**](https://element-lab-seven.vercel.app/lab) | Design a material formula and estimate its strength, stretch, tack, cost and safety |
 | [**Chemicals**](https://element-lab-seven.vercel.app/chemicals) | Look up compound properties and hazard classifications from PubChem |
@@ -68,12 +68,12 @@ Any circuit can become a board of your own. In **Circuits**, choose **Board**: s
 - **Fluids.** Nozzle tests account for viscosity, density and surface tension. ([`physics.ts`](src/lib/physics.ts))
 - **Circuits.** Every voltage and current is worked out as the circuit runs, with heat and breakage from data sheets, and checked against ngspice. ([`src/lib/circuit`](src/lib/circuit))
 - **Motors and engines.** Magnetic fields are worked out from the shape of the magnets and coils, and checked against three measured machines (within 13 %). Engines are checked against 30 real ones: most petrol four-strokes come out within 15 %, and kinds that miss by too much are marked as not proven. ([`src/lib/motion`](src/lib/motion))
-- **Machines and robots.** Gears, belts, screws and hoses follow textbook formulas. A robot runs the whole circuit and code while its body moves through the room, so a weak battery or a slow sensor shows. Neither has been compared with a real one. ([`src/lib/machine`](src/lib/machine), [`src/lib/robot`](src/lib/robot))
+- **Machines and robots.** Gears, belts, screws and hoses follow textbook formulas. A robot runs the whole circuit and code while its body moves through the room, so a weak battery or a slow sensor shows. Propellers follow 182 measured ones: nine in ten are within 22 %. No whole machine or robot has been compared with a real one. ([`src/lib/machine`](src/lib/machine), [`src/lib/robot`](src/lib/robot))
 - **Boards.** Track width follows the usual IPC formula, and the limits of several board makers are built in. ([`src/lib/board`](src/lib/board))
 - **Code.** The same compiler version as in the Arduino program, built for the browser, and the Uno's chip simulated one instruction at a time with [avr8js](https://github.com/wokwi/avr8js). Python is checked line for line against MicroPython itself. Your code never leaves your device unless you share it. ([`src/lib/code`](src/lib/code), [`src/lib/python`](src/lib/python), [`scripts/uno`](scripts/uno))
 - **Nuclei.** Weights, half-lives and ways of decaying are the measured ones for about 3,300 nuclei (NUBASE2020). Beyond those a simple liquid-drop model takes over. The chance of making a new element is fitted to published experiments: usually within 5 times, at worst 50 times. ([`nuclear.ts`](src/lib/nuclear.ts), [`nuclearFusion.ts`](src/lib/nuclearFusion.ts), [`makeElement.ts`](src/lib/makeElement.ts))
 
-The models are kept separate from the interface and covered by about 1,700 automated tests. The app is in English and Spanish, works on phones and with a keyboard, and has reduced-motion and display settings.
+The models are kept separate from the interface and covered by about 2,000 automated tests. The app is in English and Spanish, works on phones and with a keyboard, and has reduced-motion and display settings.
 
 ## Run it on your own computer
 
@@ -93,7 +93,7 @@ Built with TypeScript, Next.js, React, Tailwind CSS, three.js, Manifold and Vite
 
 ## What comes next
 
-More boards and sensors that run your code, legs and drones for robots, and comparing results with real parts. See the [roadmap](docs/ROADMAP.md).
+Testing a whole project at once (body, circuit, code and motors), more boards that run your code, and more ways to compare results with real parts. See the [roadmap](docs/ROADMAP.md).
 
 ## Good to know
 

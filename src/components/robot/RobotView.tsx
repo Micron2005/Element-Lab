@@ -2,9 +2,12 @@
 
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { nice } from "@/lib/build/format";
+import { JOBS } from "@/lib/robot/doc";
+import { shapeOf } from "@/lib/robot/shape";
 import type { Frame, Robot, Spot, Thing } from "@/lib/robot/types";
 import { DEG, rayTo, turnBy, wallsOf } from "@/lib/robot/world";
 import { useT } from "../LocaleProvider";
+import LeanPicture from "./LeanPicture";
 import type { Edit } from "./Panels";
 
 const SPEEDS = [0.25, 1, 2, 4];
@@ -55,6 +58,7 @@ export default function RobotView({ robot, frames, reached, busy, until, onFrame
   return (
     <section className="panel robot-view" aria-labelledby={`${id}-title`}>
       <h2 id={`${id}-title`}>{t("robot.view.title")}</h2>
+      {["balance", "legs", "drone"].includes(robot.kind) && <LeanPicture robot={robot} frame={frame} label={t("robot.view.side")} />}
       {robot.kind === "arm" ? <ArmPicture robot={robot} frame={frame} frames={frames.slice(0, place + 1)} label={label} /> : <RoomPicture robot={robot} frame={frame} frames={frames.slice(0, place + 1)} edit={edit} onOpen={onOpen} label={label} drawing={chooses} onDrawn={() => setChooses(false)} names={names} />}
       <div className="robot-film">
         <button type="button" className="button button-secondary" disabled={!frames.length} onClick={() => { if (!playing && time >= last) setTime(0); setPlaying(!playing); }}>{t(playing && frames.length ? "robot.film.pause" : "robot.film.play")}</button>
@@ -62,7 +66,7 @@ export default function RobotView({ robot, frames, reached, busy, until, onFrame
           onChange={(event) => { setPlaying(false); setTime(Math.min(last, Number(event.target.value))); }} />
         <output>{t("robot.film.at", { t: nice(Math.round(time * 10) / 10, locale) })}</output>
         <label className="robot-speed"><span>{t("robot.film.speed")}</span><select className="select" value={speed} onChange={(event) => setSpeed(Number(event.target.value))}>{SPEEDS.map((n) => <option key={n} value={n}>{`${nice(n, locale)}×`}</option>)}</select></label>
-        {robot.kind === "wheels" && <button type="button" className="button button-secondary" aria-pressed={chooses} onClick={() => setChooses(!chooses)}>{t(chooses ? "robot.draw.stop" : "robot.draw")}</button>}
+        {JOBS[robot.kind].includes("line") && <button type="button" className="button button-secondary" aria-pressed={chooses} onClick={() => setChooses(!chooses)}>{t(chooses ? "robot.draw.stop" : "robot.draw")}</button>}
       </div>
       {chooses && <p className="build-hint" role="status">{t("robot.draw.hint")}</p>}
       {frame && <Reads robot={robot} frame={frame} reached={reached} names={names} />}
@@ -77,7 +81,9 @@ function Reads({ robot, frame, reached, names }: { robot: Robot; frame: Frame; r
   const seen = (k: number): string => {
     const [eye, value] = [robot.eyes[k], frame.eyes[k]];
     const kind = robot.circuit?.parts.find((part) => part.id === eye.part)?.kind ?? "";
-    if (eye.sees === "ahead") return `${say(value)} cm`;
+    if (eye.sees === "ahead" || eye.sees === "down") return `${say(value)} cm`;
+    if (eye.sees === "lean") return `${say(value)}°`;
+    if (eye.sees === "height") return `${say(value)} m`;
     if (eye.sees === "light" || (eye.sees === "floor" && kind === "ldr")) return `${say(value)} lx`;
     if (eye.sees === "floor") return `${say(value * 100)} %`;
     return t(value ? "robot.read.on" : "robot.read.off");
@@ -86,8 +92,13 @@ function Reads({ robot, frame, reached, names }: { robot: Robot; frame: Frame; r
     <dl className="build-facts robot-reads">
       {robot.kind === "arm"
         ? robot.joints.map((joint, k) => <div key={joint.id}><dt>{names.get(joint.motor) ?? t("robot.joint.n", { n: k + 1 })}</dt><dd>{say(frame.turns[k])}°</dd></div>)
+        : robot.kind === "drone" ? robot.props.map((prop, k) => prop.motor && <div key={prop.id}><dt>{names.get(prop.motor)}</dt><dd>{say(Math.round(frame.turns[k] / 10) * 10)} rpm</dd></div>)
+        : robot.kind === "legs" ? robot.legs.flatMap((leg) => leg.joints).map((joint, k) => joint.motor && <div key={joint.id}><dt>{names.get(joint.motor)}</dt><dd>{say(frame.turns[k])}°</dd></div>)
         : robot.wheels.map((wheel, k) => wheel.motor && <div key={wheel.id}><dt>{names.get(wheel.motor)}</dt><dd>{say(frame.turns[k])} rpm</dd></div>)}
       {robot.eyes.map((eye, k) => eye.sees !== "nothing" && frame.eyes[k] !== undefined && <div key={eye.part}><dt>{names.get(eye.part)}</dt><dd>{seen(k)}</dd></div>)}
+      {frame.up && <div><dt>{t("robot.read.lean")}</dt><dd>{say(Math.hypot(frame.up[1], frame.up[2]))}°</dd></div>}
+      {frame.up && robot.kind === "drone" && <div><dt>{t("robot.read.high")}</dt><dd>{say(Math.max(0, frame.up[0]) * 100)} cm</dd></div>}
+      {frame.grab && <div><dt>{t("robot.read.gap")}</dt><dd>{say(frame.grab[0])} mm</dd></div>}
       <div><dt>{t("robot.number.watts")}</dt><dd>{say(frame.watts)} W</dd></div>
       {robot.job.kind === "spots" && <div><dt>{t("robot.read.spots")}</dt><dd>{t("robot.read.of", { n: reached.filter((at) => at <= frame.t).length, all: robot.job.spots.length })}</dd></div>}
     </dl>
@@ -163,6 +174,8 @@ function RoomPicture({ robot, frame, frames, edit, onOpen, label, drawing, onDra
   const walls = wallsOf(world);
   const touch = 22 * scale;
   const line = drawn ?? world.line;
+  // The legs from above, as seen from the body.
+  const legs = robot.kind === "legs" ? shapeOf(robot, frame).legs.map((leg) => leg.map(([lx, ly]): Spot => turnBy(lx - x, ly - y, -turn * DEG))) : [];
   const { things } = world;
   const drawThing = (item: Thing) => (
     <Grab key={item.id} world={world} fixed={drawing} from={[item.x, item.y]} onGrab={() => onOpen("room")} onMove={(nx, ny) => edit((now) => ({ ...now, world: { ...now.world, things: now.world.things.map((other) => (other.id === item.id ? { ...other, x: nx, y: ny } : other)) } }), `drag:${item.id}`)}>
@@ -173,7 +186,7 @@ function RoomPicture({ robot, frame, frames, edit, onOpen, label, drawing, onDra
         </>
       ) : (
         <g transform={`translate(${item.x} ${-item.y}) rotate(${-item.turn})`}>
-          <rect className={item.kind === "ramp" ? "r-ramp" : "r-wall"} x={-item.long / 2} y={-item.wide / 2} width={item.long} height={item.wide} strokeWidth={1.5 * scale} />
+          <rect className={item.kind === "wall" ? "r-wall" : "r-ramp"} x={-item.long / 2} y={-item.wide / 2} width={item.long} height={item.wide} strokeWidth={1.5 * scale} />
           {item.kind === "ramp" && <path className="r-up" d={`M${-item.long * 0.3} 0H${item.long * 0.3}M${item.long * 0.15} ${-item.wide * 0.15}L${item.long * 0.3} 0L${item.long * 0.15} ${item.wide * 0.15}`} strokeWidth={2 * scale} />}
         </g>
       )}
@@ -184,9 +197,10 @@ function RoomPicture({ robot, frame, frames, edit, onOpen, label, drawing, onDra
     <svg ref={svg} className={`robot-room${drawing ? " is-drawing" : ""}`} viewBox={`${-pad} ${-world.wide - pad} ${world.long + 2 * pad} ${world.wide + 2 * pad}`} role="img" aria-label={label} {...draw}>
       <rect className="r-floor" x={0} y={-world.wide} width={world.long} height={world.wide} strokeWidth={3 * scale} />
       {/* A line runs over a ramp, and a wall stands on a line. */}
-      {things.filter((item) => item.kind === "ramp").map(drawThing)}
+      {things.filter((item) => item.kind === "ramp" || item.kind === "step").map(drawThing)}
       {line.length > 1 && <polyline className="r-tape" points={points(line)} strokeWidth={Math.max(world.lineWide / 1000, 1.5 * scale)} />}
-      {things.filter((item) => item.kind !== "ramp").map(drawThing)}
+      {things.filter((item) => item.kind === "wall" || item.kind === "lamp").map(drawThing)}
+      {job.kind === "stay" && <circle className="r-spot" cx={world.start.x} cy={-world.start.y} r={job.near / 1000} strokeWidth={1.5 * scale} />}
       {job.kind === "spots" && job.spots.map(([sx, sy], k) => (
         <Grab key={k} world={world} fixed={drawing} from={[sx, sy]} onGrab={() => onOpen("job")} onMove={(nx, ny) => edit((now) => ({ ...now, job: { ...now.job, spots: now.job.spots.map((other, n): Spot => (n === k ? [nx, ny] : other)) } }), `drag:spot${k}`)}>
           <circle className="r-spot" cx={sx} cy={-sy} r={job.near / 1000} strokeWidth={1.5 * scale} />
@@ -204,8 +218,19 @@ function RoomPicture({ robot, frame, frames, edit, onOpen, label, drawing, onDra
         return <line key={eye.part} className="r-ray" x1={x + ex} y1={-(y + ey)} x2={x + ex + far * Math.cos(way)} y2={-(y + ey + far * Math.sin(way))} strokeWidth={1.5 * scale} />;
       })}
       <Grab world={world} fixed={drawing || Boolean(frame)} from={[world.start.x, world.start.y]} onGrab={() => onOpen("room")} onMove={(nx, ny) => edit((now) => ({ ...now, world: { ...now.world, start: { ...now.world.start, x: nx, y: ny } } }), "drag:start")} transform={`translate(${x} ${-y}) rotate(${-turn})`}>
-        {robot.wheels.map((wheel) => {
-          const [long, wide] = wheel.kind === "ball" ? [wheel.size, wheel.size] : [wheel.size, Math.max(8, wheel.size * 0.35)];
+        {robot.kind === "drone" && robot.props.map((prop) => <circle key={prop.id} className="r-prop" cx={prop.x / 1000} cy={-prop.y / 1000} r={prop.size / 2000} strokeWidth={scale} />)}
+        {legs.map((leg, k) => <polyline key={k} className="r-leg" points={points(leg)} strokeWidth={Math.max(4 * scale, 0.006)} />)}
+        {(robot.kind === "wheels" || robot.kind === "balance") && robot.wheels.map((wheel) => {
+          const [long, wide] = wheel.kind === "ball" ? [wheel.size, wheel.size] : [wheel.kind === "track" ? wheel.long + wheel.size * 0.6 : wheel.size, Math.max(8, wheel.size * (wheel.kind === "track" ? 0.8 : 0.35))];
+          const [x0, y0, x1, y1] = [(wheel.x - long / 2) / 1000, (-wheel.y - wide / 2) / 1000, (wheel.x + long / 2) / 1000, (-wheel.y + wide / 2) / 1000];
+          const lean = { none: null, across: [0, 0], left: [-1, 1], right: [1, -1] }[wheel.rollers];
+          if (lean) return (
+            <g key={wheel.id}>
+              <rect className={wheel.motor ? "r-wheel is-driven" : "r-wheel"} x={x0} y={y0} width={x1 - x0} height={y1 - y0} rx={0.004} strokeWidth={scale} />
+              {/* How the rollers on top lie. The ones on the floor lie the other way. */}
+              {[0.2, 0.5, 0.8].map((at) => { const [mid, by] = [x0 + (x1 - x0) * at, (y1 - y0) / 2]; return <line key={at} className="r-roller" x1={mid + lean[0] * by * 0.8} y1={y0} x2={mid + lean[1] * by * 0.8} y2={y1} strokeWidth={2 * scale} />; })}
+            </g>
+          );
           return wheel.kind === "ball" ? <circle key={wheel.id} className="r-ball" cx={wheel.x / 1000} cy={-wheel.y / 1000} r={wheel.size / 2000} /> : <rect key={wheel.id} className={wheel.motor ? "r-wheel is-driven" : "r-wheel"} x={(wheel.x - long / 2) / 1000} y={(-wheel.y - wide / 2) / 1000} width={long / 1000} height={wide / 1000} rx={0.004} strokeWidth={scale} />;
         })}
         <rect className="r-body" x={-body.long / 2000} y={-body.wide / 2000} width={body.long / 1000} height={body.wide / 1000} rx={Math.min(body.long, body.wide) / 8000} strokeWidth={1.5 * scale} />
@@ -217,6 +242,13 @@ function RoomPicture({ robot, frame, frames, edit, onOpen, label, drawing, onDra
   );
 }
 
+/** Two fingers at the end of the last piece, as far apart as they are. */
+function Fingers({ from, end, gap, scale }: { from: Spot; end: Spot; gap: number; scale: number }) {
+  const way = Math.atan2(end[1] - from[1], end[0] - from[0]);
+  const [half, long] = [gap / 2000, Math.max(0.015, gap / 1500)];
+  const finger = (side: 1 | -1): Spot[] => ([[-long, 0], [-long, side * half], [long * 0.5, side * half]] as Spot[]).map(([a, b]) => { const [dx, dy] = turnBy(a, b, way); return [end[0] + dx, end[1] + dy]; });
+  return <>{([1, -1] as const).map((side) => <polyline key={side} className="r-finger" points={points(finger(side))} strokeWidth={4 * scale} />)}</>;
+}
 function ArmPicture({ robot, frame, frames, label }: { robot: Robot; frame: Frame | null; frames: Frame[]; label: string }) {
   const reach = Math.max(0.02, robot.joints.reduce((sum, joint) => sum + joint.long, 0) / 1000, ...robot.job.spots.map(([x, y]) => Math.hypot(x, y))) * 1.12;
   const [svg, scale] = useScale(2 * reach);
@@ -226,6 +258,7 @@ function ArmPicture({ robot, frame, frames, label }: { robot: Robot; frame: Fram
     robot.joints.forEach((joint, k) => { a += (angles[k] ?? joint.rest) * DEG; const [x, y] = out[k]; out.push([x + (joint.long / 1000) * Math.cos(a), y + (joint.long / 1000) * Math.sin(a)]); });
     return out;
   };
+  const { hand, item } = robot;
   const places = at(frame?.turns ?? robot.joints.map((joint) => joint.rest));
   const low = robot.flat ? reach : Math.max(reach * 0.25, ...[...places, ...robot.job.spots].map(([, y]) => -y + reach * 0.08));
   const trail = frames.filter((_, k) => k % 2 === 0).map(({ turns }) => at(turns).at(-1)!);
@@ -242,7 +275,8 @@ function ArmPicture({ robot, frame, frames, label }: { robot: Robot; frame: Fram
       {trail.length > 1 && <polyline className="r-trail" points={points(trail)} strokeWidth={2 * scale} />}
       <polyline className="r-arm" points={points(places)} strokeWidth={9 * scale} />
       {places.slice(0, -1).map(([x, y], k) => <circle key={k} className={robot.joints[k].motor ? "r-joint is-driven" : "r-joint"} cx={x} cy={-y} r={8 * scale} strokeWidth={2 * scale} />)}
-      <circle className="r-load" cx={end[0]} cy={-end[1]} r={6 * scale} strokeWidth={2 * scale} />
+      {hand && <Fingers from={places[places.length - 2]} end={end} gap={frame?.grab?.[0] ?? hand.open} scale={scale} />}
+      {hand && robot.job.kind === "carry" ? <circle className="r-load" cx={frame?.grab?.[1] ?? robot.job.spots[0]?.[0] ?? 0} cy={-(frame?.grab?.[2] ?? robot.job.spots[0]?.[1] ?? 0)} r={item.wide / 2000} strokeWidth={1.5 * scale} /> : <circle className="r-load" cx={end[0]} cy={-end[1]} r={6 * scale} strokeWidth={2 * scale} />}
     </svg>
   );
 }

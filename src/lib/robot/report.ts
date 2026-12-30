@@ -9,7 +9,7 @@ import { acts } from "../circuit/tests";
 import type { Trial } from "../circuit/trial";
 import { wayToWork } from "../circuit/whatIf";
 import { amount, msg, type Amount, type Circuit, type CircuitPart, type Msg } from "../circuit/types";
-import { isServo } from "./parts";
+import { isServo, moversOf } from "./parts";
 import type { Did, Trip } from "./sim";
 import { DEG, footOf, nearLine, onLine, touches, wallsOf } from "./world";
 import type { Finding, Joint, Ran, Report, Robot, Where } from "./types";
@@ -32,11 +32,13 @@ export function strongest(part: CircuitPart, circuit: Circuit): number {
 export function missing(robot: Robot): string | null {
   const { circuit, job, world } = robot;
   if (!circuit) return "circuit";
-  if (robot.kind === "arm" ? !robot.joints.some((joint) => joint.motor) : !robot.wheels.some((wheel) => wheel.motor)) return "motor";
+  if (!moversOf(robot).some((item) => item.motor && item.id !== "hand")) return "motor";
+  if (job.kind === "carry" && !robot.hand?.motor) return "hand";
+  if (job.kind === "carry" && job.spots.length < 2) return "twoSpots";
   if (job.kind === "spots" && !job.spots.length) return "spots";
   if (job.kind === "line" && world.line.length < 2) return "line";
-  if (robot.kind === "wheels" && touches(footOf(robot, world.start.x, world.start.y, world.start.turn * DEG), wallsOf(world)).some((hit) => hit.deep > 1e-3)) return "place";
-  if (robot.kind === "wheels" && job.kind === "spots" && job.spots.some(([x, y]) => x < 0 || y < 0 || x > world.long || y > world.wide)) return "outside";
+  if (robot.kind !== "arm" && touches(footOf(robot, world.start.x, world.start.y, world.start.turn * DEG), wallsOf(world)).some((hit) => hit.deep > 1e-3)) return "place";
+  if (robot.kind !== "arm" && job.kind === "spots" && job.spots.some(([x, y]) => x < 0 || y < 0 || x > world.long || y > world.wide)) return "outside";
   if (job.kind === "line" && onLine(world.line, world.start.x, world.start.y).off > nearLine(robot)) return "offLine";
   if (circuit.parts.some((part) => runsCode(part) && !(part.code ?? "").trim())) return "code";
   return null;
@@ -92,7 +94,7 @@ export function nearestOf(joints: Joint[], [x, y]: [number, number]): number {
 }
 /** Places that an arm cannot get to whatever its motors do: too far, too near, or where its joints do not turn to. In metres. */
 export function outOfReach({ kind, joints: all, job, circuit }: Robot): { spot: number; way: number; least: number; most: number; off: number; why: "reach" | "reachNear" | "reachTurn" }[] {
-  if (kind !== "arm" || job.kind !== "spots" || !all.length) return [];
+  if (kind !== "arm" || (job.kind !== "spots" && job.kind !== "carry") || !all.length) return [];
   // A servo only turns so far to each side of its middle, whatever the piece on it could do.
   const joints = all.map((joint) => {
     const motor = circuit?.parts.find((part) => part.id === joint.motor);
@@ -110,17 +112,25 @@ export function outOfReach({ kind, joints: all, job, circuit }: Robot): { spot: 
 }
 /** How wide the room is that it drove through, corner to corner. One that turns on the spot goes a long way and gets nowhere. */
 const roomOf = ({ frames }: Trip): number => { const [xs, ys] = [0, 1].map((k) => frames.map(({ at }) => at[k])); return Math.hypot(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)); };
+/** How far above and below its height a drone may be, in metres. */
+export const roomFor = (high: number) => Math.max(0.1, 0.25 * high);
 export function reportOf(robot: Robot, trip: Trip): Report {
-  const { job, circuit } = robot;
-  const arm = robot.kind === "arm";
+  const { job, circuit, kind } = robot;
+  const arm = kind === "arm";
+  const [drone, legs, balance] = [kind === "drone", kind === "legs", kind === "balance"];
+  const rolls = kind === "wheels" || balance;
   const part = (id: string) => ({ part: id });
   const findings: Finding[] = [];
   const at = (t: number) => amount(t, "s");
   const { did } = trip;
-  const done = job.kind === "spots" ? trip.reached.length >= job.spots.length : job.kind === "line" ? trip.reached.length > 0 : false;
+  const done = job.kind === "spots" ? trip.reached.length >= job.spots.length : job.kind === "line" || job.kind === "carry" ? trip.reached.length > 0 : false;
   const bumps = robot.eyes.some((eye) => eye.sees === "bump");
   const roamed = job.kind === "roam" && !trip.cut && !trip.tipped && (bumps || !trip.hits.length) && trip.went > Math.max(0.5, (3 * robot.body.long) / 1000) && roomOf(trip) > Math.max(0.25, (1.5 * robot.body.long) / 1000) && trip.late > 0.1;
-  const good = (done || roamed) && trip.tipped === null && !trip.breaks.length;
+  const { stay, carried } = trip;
+  const [low, high] = [job.high - roomFor(job.high), job.high + roomFor(job.high)];
+  const level = !drone || (stay.low >= low && stay.high <= high);
+  const stood = job.kind === "stay" && !trip.cut && trip.t > job.seconds - 0.01 && stay.off <= job.near / 1000 && level;
+  const good = (done || roamed || stood) && trip.tipped === null && !trip.breaks.length;
 
   // ---- What went wrong, the worst first ----
   let cause: { key: string; vars?: Msg["vars"]; where: Where } | null = null;
@@ -137,24 +147,39 @@ export function reportOf(robot: Robot, trip: Trip): Report {
     else if (use.crashes) { findings.push(need("fail", `crash:${id}`, msg("robot.find.crash", { part: part(id) }), { about: id })); blame("code", "crash", { part: part(id) }); }
   }
   if (circuit) for (const board of circuit.parts) if (runsCode(board) && !programOf(board)) { findings.push(need("fail", `bad:${board.id}`, msg("robot.find.bad", { part: part(board.id) }), { about: board.id })); blame("code", "bad", { part: part(board.id) }); }
-  if (trip.tipped !== null) { findings.push(need("fail", "tips", msg("robot.find.tips", { t: at(trip.tipped) }))); blame("body", trip.tipped < 0.2 ? "falls" : "tips", { t: at(trip.tipped) }); }
-
   const driven = trip.t > 0.3 ? did : [];
+  // A motor of a propeller that turns against its blades pushes down.
+  const backwards = drone ? driven.filter((item) => item.back > 10 * (item.ahead + 1)) : [];
+  for (const item of backwards) { findings.push(need("fail", `propBack:${item.part}`, msg("robot.find.propBack", { part: part(item.part) }), { about: item.part })); blame("body", "propBack", { part: part(item.part) }); }
+  const ways = drone ? robot.props.filter((prop) => prop.motor).reduce((sum, prop) => sum + (prop.way === "left" ? 1 : -1), 0) : 0;
+  const whirls = !rolls && !arm && Math.abs(trip.round) > 270 && job.kind !== "roam";
+  if (whirls) findings.push(need(good ? "warn" : "fail", "whirls", msg("robot.find.whirls", { n: Math.round(Math.abs(trip.round) / 36) / 10 })));
+  if (whirls && ways && !good) blame("body", "ways");
+  if (trip.tipped !== null) {
+    const fell = trip.tipped - (balance ? job.held : 0);
+    if (balance) {
+      const away = trip.chase < -0.01;
+      findings.push(need("fail", away ? "away" : "tips", msg(away ? "robot.find.away" : "robot.find.fell", { t: at(trip.tipped) })));
+      if (away) blame("told", "away", { t: at(trip.tipped) });
+    } else findings.push(need("fail", "tips", msg(drone ? "robot.find.flips" : legs ? "robot.find.fellLegs" : "robot.find.tips", { t: at(trip.tipped) })));
+    if (drone && ways) blame("body", "ways");
+    if (!balance || driven.some((item) => item.fed >= 0.05)) blame(balance || drone ? "code" : "body", balance ? "fell" : drone ? "flips" : fell < 0.2 ? "falls" : "tips", { t: at(trip.tipped) });
+  }
   const idle = driven.filter((item) => item.fed < 0.05);
-  const jammed = driven.filter((item) => item.stuck > 0.3 * trip.t && item.fed >= 0.05);
+  const jammed = driven.filter((item) => item.id !== "hand" && item.stuck > 0.3 * trip.t && item.fed >= 0.05);
   const kept = new Map(idle.flatMap((item) => { const why = !cause && circuit ? codeKeeps(circuit, trip, item.part) : null; return why ? [[item.part, why] as const] : []; }));
   const inCode = (item: Did) => kept.get(item.part)?.where === "code";
   for (const item of idle) { const why = kept.get(item.part); findings.push(need("fail", `idle:${item.part}`, why ? why.text : msg("robot.find.idle", { part: part(item.part) }), { about: item.part })); }
   if (driven.length && idle.length === driven.length) { if (idle.every(inCode)) blame("code", "idleCode"); else blame("circuit", trip.boards.size ? "idle" : "idleNoCode"); }
   for (const item of jammed) findings.push(need("fail", `stuck:${item.part}`, msg(trip.hits.length && !arm ? "robot.find.stuckWall" : "robot.find.stuck", { part: part(item.part), t: at(item.stuck) }), { about: item.part }));
-  if (jammed.length && !trip.hits.length && !good) blame("body", arm ? "weak" : "heavy", { part: part(jammed[0].part) });
+  if (jammed.length && !trip.hits.length && !good) blame("body", arm ? "weak" : legs ? "weakLeg" : drone ? "weakProp" : "heavy", { part: part(jammed[0].part) });
   // Its wheels turn, but so slowly that nearly all of the current only pushes: that is a load, not the code.
-  const crawls = arm ? [] : driven.filter((item) => !jammed.includes(item) && item.crawl + item.stuck > 0.5 * item.fed && item.fed > 0.3 * trip.t);
+  const crawls = !rolls ? [] : driven.filter((item) => !jammed.includes(item) && item.crawl + item.stuck > 0.5 * item.fed && item.fed > 0.3 * trip.t);
   if (!good && !trip.hits.length) for (const item of crawls) findings.push(need("fail", `stuck:${item.part}`, msg("robot.find.crawl", { part: part(item.part), t: at(item.crawl) }), { about: item.part }));
   if (crawls.length && !trip.hits.length && !good) blame("body", "crawl", { part: part(crawls[0].part) });
   if (idle.length) { if (inCode(idle[0])) blame("code", "oneCode", { part: part(idle[0].part) }); else blame("circuit", "one", { part: part(idle[0].part) }); }
 
-  if (!arm && !good) {
+  if (rolls && !good && job.kind !== "stay" && trip.tipped === null && !robot.wheels.some((wheel) => wheel.motor && wheel.rollers !== "none")) {
     const net = (item: Did) => item.ahead - item.back;
     const side = (item: Did) => robot.wheels.find((wheel) => wheel.id === item.id)?.y ?? 0;
     const sum = (from: Did[]) => from.reduce((all, item) => all + net(item), 0) / Math.max(1, from.length);
@@ -178,21 +203,44 @@ export function reportOf(robot: Robot, trip: Trip): Report {
   const wall = !arm && !past && !good && trip.hits.length > 0 && trip.against > 0.2 * (trip.t - trip.hits[0].t) && !(trip.lost !== null && trip.lost < trip.hits[0].t);
   if (wall && !(bumps && job.kind === "roam")) blame("code", "hit", { t: at(trip.hits[0].t) });
   const [slid, rolled] = trip.free ? [trip.free.slid, trip.free.rolled] : [did.reduce((all, item) => all + item.slid, 0), did.reduce((all, item) => all + item.rolled, 0)];
-  if (!arm && rolled > 0.05) {
+  if (rolls && rolled > 0.05 && trip.tipped === null) {
     const share = slid / rolled;
     if (share > 0.15) findings.push(need(share > 0.4 && !good ? "fail" : "warn", "slips", msg("robot.find.slips", { share: amount(100 * Math.min(1, share), "%") })));
     if (share > 0.4) blame("body", "slips");
   }
   if (!arm) for (const [k, hit] of trip.hits.entries()) if (k < 3) findings.push(need(bumps || good ? "warn" : "fail", `hit:${k}`, msg("robot.find.hit", { t: at(hit.t), x: amount(Math.max(0, Math.round(hit.x * 1000) / 1000), "m"), y: amount(Math.max(0, Math.round(hit.y * 1000) / 1000), "m") })));
-  if (arm) for (const joint of trip.joints) {
-    const own = robot.joints.find((item) => item.id === joint.id)!;
+  if (drone && driven.length && idle.length < driven.length) {
+    const weight = msg("robot.find.push", { most: amount(trip.lifts * robot.body.grams, "g"), weight: amount(robot.body.grams, "g") });
+    if (trip.highest < 0.03) { findings.push(need("fail", "push", weight)); if (trip.lifts < 1) blame("body", "noLift"); else blame("code", "noLift"); }
+    else findings.push(need(trip.lifts < 1.15 && !good ? "warn" : "ok", "push", weight));
+  }
+  if (drone && job.kind === "stay" && !good && trip.highest >= 0.03 && trip.tipped === null) {
+    if (ways) blame("body", "ways");
+    if (!level) { findings.push(need("fail", "high", msg("robot.find.high", { low: amount(Math.max(0, stay.low), "m"), high: amount(Math.max(0, stay.high), "m"), goal: amount(job.high, "m") }))); blame("code", stay.low < low && stay.high < low ? "low" : "high"); }
+  }
+  if (drone && whirls && !good) blame(ways ? "body" : "code", ways ? "ways" : "whirls");
+  if (job.kind === "stay" && !good && trip.tipped === null && stay.off > job.near / 1000) { findings.push(need("fail", "drifts", msg(drone ? "robot.find.driftsAir" : "robot.find.drifts", { way: amount(stay.off, "m"), near: amount(job.near, "mm") }))); blame("code", "drifts", { way: amount(stay.off, "m") }); }
+  if (job.kind === "carry" && carried) {
+    const squeeze = { most: amount(carried.most, "N"), needs: amount(carried.needs, "N"), max: amount(robot.item.breaks, "N") };
+    if (carried.state === "broken") { findings.push(need("fail", "crushed", msg("robot.find.crushed", squeeze))); blame("code", "crushed"); }
+    else if (carried.lost !== null) { findings.push(need("fail", "dropped", msg("robot.find.dropped", { t: at(carried.lost), ...squeeze }))); blame("body", "dropped", { t: at(carried.lost) }); }
+    else if (carried.taken !== null) findings.push(need(carried.most < 1.5 * carried.needs ? "warn" : "ok", "squeeze", msg("robot.find.squeeze", squeeze)));
+    if (!good && carried.taken === null) {
+      if (robot.item.wide >= robot.hand!.open) { findings.push(need("fail", "wide", msg("robot.find.wide", { wide: amount(robot.item.wide, "mm"), open: amount(robot.hand!.open, "mm") }))); blame("body", "wide"); }
+      if (carried.weak) { findings.push(need("fail", "weakGrip", msg("robot.find.weakGrip", squeeze))); blame("body", "weakGrip"); }
+      else if (carried.missed !== null) { findings.push(need("fail", "missed", msg("robot.find.missed", { off: amount(carried.missed * 1000, "mm") }))); blame("code", "missed"); }
+    }
+  }
+  if (arm || legs) for (const joint of trip.joints) {
+    const own = (arm ? robot.joints : robot.legs.flatMap((leg) => leg.joints)).find((item) => item.id === joint.id)!;
     const motor = circuit?.parts.find((item) => item.id === own.motor);
     if (!motor || !circuit) continue;
     const most = strongest(motor, circuit) * own.gear;
     const used = most ? joint.needs / most : 0;
-    findings.push(need(used > 1 ? "fail" : used > 0.5 ? "warn" : "ok", `load:${joint.id}`, msg(used > 1 ? "robot.find.loadOver" : "robot.find.load", { part: part(motor.id), now: amount(joint.needs, "N·m"), max: amount(most, "N·m") }), { used, about: motor.id }));
-    if (used > 0.9 && !good) blame("body", "weak", { part: part(motor.id) });
-    if (joint.ended) findings.push(need("warn", `ended:${joint.id}`, msg("robot.find.ended", { part: part(motor.id) }), { about: motor.id }));
+    // Feet that come down give short knocks that a motor need not hold, so for legs only a high load is told.
+    if (arm || used > 0.5) findings.push(need(used > 1 && arm ? "fail" : used > 0.5 ? "warn" : "ok", `load:${joint.id}`, msg(used > 1 && arm ? "robot.find.loadOver" : "robot.find.load", { part: part(motor.id), now: amount(joint.needs, "N·m"), max: amount(most, "N·m") }), { used, about: motor.id }));
+    if (arm ? used > 0.9 && !good : !good && trip.tipped === null && joint.usual! > 0.7 * most) blame("body", arm ? "weak" : "weakLeg", { part: part(motor.id) });
+    if (joint.ended && (arm || trip.tipped === null)) findings.push(need("warn", `ended:${joint.id}`, msg("robot.find.ended", { part: part(motor.id) }), { about: motor.id }));
   }
   for (const item of did) if (item.hot > item.hotMax) findings.push(need("fail", `hot:${item.part}`, msg("robot.find.hot", { part: part(item.part), now: amount(item.hot, "°C"), max: amount(item.hotMax, "°C") }), { about: item.part, used: item.hot / item.hotMax }));
     else if (item.hot > 0.8 * item.hotMax) findings.push(need("warn", `hot:${item.part}`, msg("robot.find.warm", { part: part(item.part), now: amount(item.hot, "°C"), max: amount(item.hotMax, "°C") }), { about: item.part, used: item.hot / item.hotMax }));
@@ -200,11 +248,12 @@ export function reportOf(robot: Robot, trip: Trip): Report {
   if (!good) {
     if (job.kind === "line" && trip.lost !== null) { findings.push(need("fail", "lost", msg("robot.find.lost", { t: at(trip.lost), way: amount(Math.abs(trip.along), "m") }))); blame("code", "lost", { t: at(trip.lost) }); }
     if (job.kind === "roam" && trip.hits.length && !bumps) blame("code", "hit", { t: at(trip.hits[0].t) });
-    if (trip.went < 0.02 && !arm) blame("code", "still");
+    if (job.kind !== "stay" && trip.went < 0.02 && !arm) blame("code", legs ? "stillLegs" : "still");
     for (const { spot, way, least, most, off, why } of outOfReach(robot).slice(0, 3)) {
       findings.push(need("fail", `reach:${spot}`, why === "reachTurn" ? msg("robot.find.reachTurn", { n: spot + 1, off: amount(off * 1000, "mm") }) : msg("robot.find.reach", { n: spot + 1, way: amount(way * 1000, "mm"), least: amount(least * 1000, "mm"), most: amount(most * 1000, "mm") })));
       if (spot === trip.reached.length) blame("body", why, { n: spot + 1 });
     }
+    if (job.kind === "carry") blame("code", carried?.taken == null ? "notTaken" : "notPut");
     if (job.kind === "spots") blame("code", trip.reached.length ? "some" : "near", { n: trip.reached.length, all: job.spots.length, off: trip.nearest < 0.1 ? amount(trip.nearest * 1000, "mm") : amount(trip.nearest, "m") });
     if (job.kind === "line") blame("code", "slow", { way: amount(Math.abs(trip.along), "m"), all: amount(trip.whole, "m") });
     blame("code", "stops");
@@ -213,10 +262,18 @@ export function reportOf(robot: Robot, trip: Trip): Report {
   const numbers: Report["numbers"] = [];
   const add = (key: string, value: Amount) => numbers.push({ label: msg(`robot.number.${key}`), value: msg("circuit.amount", { n: value }) });
   if (trip.reached.length) add("time", at(trip.reached.at(-1)!));
-  if (!arm) { add("went", amount(trip.went, "m")); if (trip.t > 0.5) add("speed", amount(trip.went / trip.t, "m/s")); }
+  if (!arm && job.kind !== "stay") { add("went", amount(trip.went, "m")); if (trip.t > 0.5) add("speed", amount(trip.went / trip.t, "m/s")); }
+  if (job.kind === "stay" && trip.t > 0.5) add("off", amount(stay.off * 1000, "mm"));
+  if (drone && trip.t > job.seconds / 2) add("high", amount(Math.max(0, stay.low + stay.high) / 2, "m"));
   add("watts", amount(trip.watts, "W"));
+  // Of what is on the label, about four fifths can be used before the voltage gives way.
+  const packs = (circuit?.parts ?? []).filter((item) => item.kind === "lithium");
+  if (packs.length === 1 && trip.watts > 0.05 && trip.t > 1) add("lasts", amount((packs[0].values.ah * Number(packs[0].options.cells) * 3.7 * 0.8) / trip.watts, "h"));
 
-  const notes = [msg(arm ? "robot.note.arm" : "robot.note.wheels")];
+  const notes = [msg(`robot.note.${kind}`)];
+  if (arm && robot.hand) notes.push(msg("robot.note.hand"));
+  if (rolls && robot.wheels.some((wheel) => wheel.motor && (wheel.kind === "track" || wheel.rollers !== "none"))) notes.push(msg("robot.note.special"));
+  if (robot.eyes.some((eye) => eye.sees === "lean")) notes.push(msg("robot.note.lean"));
   if (!arm && robot.eyes.some((eye) => eye.sees === "ahead" && circuit?.parts.some((item) => item.id === eye.part && item.kind === "distance"))) notes.push(msg("robot.note.ahead"));
   if (circuit?.parts.some((item) => runsCode(item) && langOf(item.kind) === "python")) notes.push(msg("robot.note.python"));
   if (trip.fault) return { verdict: "unknown", where: "fault", headline: msg("robot.fault", { detail: trip.fault }), findings: [], notes: [], numbers: [] };
@@ -224,7 +281,7 @@ export function reportOf(robot: Robot, trip: Trip): Report {
   if (trip.cut) return { verdict: "unknown", where: "limit", headline: msg("robot.cut", { t: at(trip.t) }), findings, notes, numbers };
   const order = { fail: 0, unknown: 1, warn: 2, ok: 3 };
   findings.sort((a, b) => order[a.level] - order[b.level] || (b.used ?? 0) - (a.used ?? 0));
-  if (good) return { verdict: "pass", headline: msg(`robot.pass.${job.kind === "roam" ? "roam" : arm ? "arm" : job.kind}`, job.kind === "roam" ? { t: at(trip.t), way: amount(trip.went, "m") } : { t: at(trip.reached.at(-1)!) }), findings, notes, numbers };
+  if (good) return { verdict: "pass", headline: msg(`robot.pass.${stood ? (drone ? "hover" : "stay") : arm && job.kind === "spots" ? "arm" : job.kind}`, roamed || stood ? { t: at(trip.t), way: amount(roamed ? trip.went : stay.off, "m") } : { t: at(trip.reached.at(-1)!) }), findings, notes, numbers };
   const { key, vars, where } = cause!;
   return { verdict: where === "limit" ? "unknown" : "fail", where, headline: msg(key, vars), findings, notes, numbers };
 }
@@ -232,7 +289,7 @@ export function reportOf(robot: Robot, trip: Trip): Report {
 export function ranOf(robot: Robot, trip: Trip, again?: (robot: Robot) => Trip): Ran {
   let report = reportOf(robot, trip);
   // One that drives the wrong way gets no nearer with a full battery, but it does get much further.
-  const helps = (other: Robot) => { const out = again!(other); return reportOf(other, out).verdict === "pass" || progress(other, out) > progress(robot, trip) + 0.2 || (robot.kind !== "arm" && out.tipped === null && out.went > 3 * trip.went + 0.1); };
+  const helps = (other: Robot) => { const out = again!(other); return reportOf(other, out).verdict === "pass" || progress(other, out) > progress(robot, trip) + 0.2 || (robot.kind === "wheels" && out.tipped === null && out.went > 3 * trip.went + 0.1); };
   const low = flatOnes(robot);
   if (again && report.verdict === "fail" && low.length && helps(freshOnes(robot))) {
     // With more than one, a full one in place of each shows which it was. If none of them helps alone, the emptiest is named.
@@ -246,7 +303,15 @@ export function ranOf(robot: Robot, trip: Trip, again?: (robot: Robot) => Trip):
 /** How far it got with its job, to tell which of two tries was closer: 1 is all of it. */
 export function progress(robot: Robot, trip: Trip): number {
   const { job, world } = robot;
-  if (trip.tipped !== null || trip.breaks.length) return 0;
+  if (trip.breaks.length) return 0;
+  // Of two that fall, the one that stood longer was closer.
+  if (trip.tipped !== null) return robot.kind === "wheels" ? 0 : 0.5 * Math.min(1, Math.max(0, trip.tipped - job.held) / job.seconds);
+  if (job.kind === "stay") {
+    const off = Math.max(0, trip.stay.off - job.near / 1000);
+    const wrong = robot.kind === "drone" ? Math.max(0, job.high - roomFor(job.high) - Math.max(0, trip.stay.low), trip.stay.high - job.high - roomFor(job.high)) / job.high : 0;
+    return 0.5 + 0.5 / (1 + off + 2 * wrong);
+  }
+  if (job.kind === "carry") { const now = trip.carried; return trip.reached.length ? 1 : !now || now.taken === null ? 0.2 / (1 + 10 * (now?.missed ?? 1)) : now.lost === null ? 0.6 : 0.3 + 0.1 * Math.min(1, now.lost / job.seconds); }
   if (job.kind === "line") return Math.min(1, Math.abs(trip.along) / Math.max(0.01, trip.whole));
   if (job.kind === "roam") return Math.min(1, Math.min(trip.went, 3 * roomOf(trip)) / 3) * (trip.hits.length ? 0.5 / trip.hits.length : 1);
   const [px, py] = job.spots[trip.reached.length - 1] ?? (robot.kind === "arm" ? [0, 0] : [world.start.x, world.start.y]);
