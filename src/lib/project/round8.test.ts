@@ -309,10 +309,11 @@ describe("E5: a mover with a signal wire that opens the way out", () => {
     const link = find(report, "link.m")!;
     expect(link).toMatchObject({ level: "ok", text: { key: "project.valve.dose" } });
     expect(figureOf(link, "n.rest")).toBe(0);
-    // Away from where it rests, the way out is open during that wait too: 2 s and a swing, and then 0.5 s and a swing each time.
-    // "Each time" is the mean of the openings that ended, so it lies between the two.
+    // Away from where it rests, the way out is open during that wait too: 2 s and a swing. That is told by itself (E16),
+    // and "each time" is the 0.5 s and a swing of the openings that come again, not a mean with the wait in it.
     expect(figureOf(link, "n.open")!).toBeGreaterThan(0.5);
-    expect(figureOf(link, "n.open")!).toBeLessThan(2.3);
+    expect(figureOf(link, "n.open")!).toBeLessThan(1);
+    expect(find(report, "link.m.start")).toMatchObject({ level: "warn", blame: "code", text: { key: "project.valve.start", vars: { angle: 60, rest: 0 } } });
   }, SLOW);
 
   it("and once the maker says at which angle it is shut, that counts, at either end", async () => {

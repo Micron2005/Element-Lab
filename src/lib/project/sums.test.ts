@@ -77,7 +77,7 @@ describe("whether the electronics go into the body", () => {
     // Inside 56 x 46 x 28: an Uno is 68.6 mm long.
     expect(find(report, "room")).toMatchObject({ level: "fail", blame: "body", open: "build", text: { key: "project.room.no", vars: { thing: { part: "u" }, part: "Box" } } });
     expect(report.verdict).toBe("fail");
-    expect(plain(wordsOf(report, "mm", made).en)).toContain("Arduino Uno does not go into Box. It is 68.6 mm by 53.4 mm by 15 mm, and the room inside is 56 mm by 46 mm by 28 mm.");
+    expect(plain(wordsOf(report, "mm", made).en)).toContain("Arduino Uno does not go into Box, neither laid straight nor at a slant. It is 68.6 mm by 53.4 mm by 15 mm, and the room inside is 56 mm by 46 mm by 28 mm.");
   });
 
   it("warns when it all goes in but leaves no room for wires", async () => {

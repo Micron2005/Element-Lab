@@ -9,7 +9,7 @@ import type { Circuit, CircuitPart, TestId as CircuitTestId, TestReport as Circu
 import { FOLLOW_S } from "./follow";
 import { hollowsOf, type Hollow } from "./hollows";
 import { moversOf, type Mover } from "./movers";
-import { goesInTogether } from "./pack";
+import { goesIn, goesInTogether } from "./pack";
 import { msg, verdictOf, type Blame, type Figure, type Finding, type Followed, type Level, type Link, type Msg, type Opens, type Project, type ProjectReport, type Section, type SectionId, type Through, type Tools, type Track } from "./types";
 import { boxOf, typicalOf, type Outline } from "./weights";
 
@@ -59,11 +59,21 @@ const fault = (id: string, error: unknown): Finding => found(id, "unknown", msg(
 const grams = (n: number): Msg => (n >= 1000 ? amount(n / 1000, "kg") : amount(n, "g"));
 
 /** One test of one piece, as a finding: its headline, what it is unsure of, and its numbers. */
+/**
+ * A pass of Build's strength test that its own headline takes back: the formulas pass the weight, and the second way of checking calls only a lower one safe.
+ * That lower weight, in kg. The lower of the two is the one to count on.
+ */
+const lowerOf = (report: Says): number | undefined => {
+  const lower = report.verdict === "pass" ? (report as { lowerKg?: unknown }).lowerKg : undefined;
+  return typeof lower === "number" ? lower : undefined;
+};
+
 function pieceFinding(id: string, test: string, report: Says, piece: "body" | "circuit", more: Msg[] = []): Finding {
   const troubles = report.findings.filter((item) => item.level !== "ok");
-  const level: Level = report.verdict === "fail" ? "fail" : report.verdict === "unknown" ? "unknown" : troubles.some((item) => item.level === "warn") ? "warn" : "ok";
+  // A pass that says "count on less" is no plain pass.
+  const level: Level = report.verdict === "fail" ? "fail" : report.verdict === "unknown" ? "unknown" : troubles.some((item) => item.level === "warn") || lowerOf(report) !== undefined ? "warn" : "ok";
   const code = piece === "circuit" && troubles.length > 0 && (report as CircuitReport).findings.filter((item) => item.level === "fail" || item.level === "unknown").every((item) => item.where === "code") && (report as CircuitReport).findings.some((item) => item.where === "code" && item.level !== "ok");
-  const blame: Blame | undefined = report.blame === "fault" ? "fault" : level === "fail" ? (code ? "code" : piece) : level === "unknown" ? (report.blame === "design" ? piece : "limit") : undefined;
+  const blame: Blame | undefined = report.blame === "fault" ? "fault" : level === "fail" ? (code ? "code" : piece) : level === "unknown" ? (report.blame === "design" ? piece : "limit") : lowerOf(report) !== undefined ? piece : undefined;
   // What it is unsure of, and then how it was tried.
   const notes = [...troubles.map((item) => item.text).filter((text) => text.key !== report.headline.key || JSON.stringify(text.vars) !== JSON.stringify(report.headline.vars)), ...report.notes, ...more];
   return found(id, level, msg("project.says", { test: msg(`project.test.${test}`), says: report.headline }), blame, {
@@ -148,12 +158,30 @@ const steadyWay = (track: Track): number | null => {
   return speeds.length ? speeds[Math.floor(speeds.length / 2)] : null;
 };
 
+/** What a servo valve was seen to do. All angles are those of its shaft. */
+interface Swings {
+  /** Where the way out is taken to be shut. */
+  rest: number;
+  /** The angle set as shut where they are joined, as it was typed. */
+  said?: number;
+  /** How the typed angle was read, and where the shaft stands when it is read the other way. Only for a mover whose shaft does not turn 180° for the program's 180. */
+  read?: { as: "shaft" | "program"; other: number };
+  /** It stands at this one angle all the time, away from where it is shut. */
+  open?: number;
+  /** Held away from where it is shut before the program first sends it there: open once, at the start. */
+  start?: { angle: number; seconds: number };
+  pulls: [number, number | null][];
+  even?: { other: number; here: number; there: number };
+}
+
 /**
  * When a mover with a signal wire has the way out open. It is taken to be shut where it rests for most of the time, and open while it stands away from there.
  * Getting from wherever it stood at power-on to where it is first sent is not an opening, so it counts from when it first stands still after it was told.
+ * Where it is held before the program first sends it to its swing is not one of the openings either: that is told by itself, as `start`.
+ * `range`: how far its shaft turns for the 180° of a program.
  * Null: it was never told where to go.
  */
-function servoOpens(track: Track, shut?: number): { rest: number; said?: number; pulls: [number, number | null][]; even?: { other: number; here: number; there: number } } | null {
+function servoOpens(track: Track, shut?: number, range = 180): Swings | null {
   const angle = (k: number) => track.read[k].angle ?? 0;
   const told = (k: number) => (track.read[k].holds ?? 0) >= 1 || (track.read[k].did ?? 0) >= 1 || (track.read[k].jammed ?? 0) >= 1;
   const said = shut === undefined ? {} : { said: shut };
@@ -161,48 +189,66 @@ function servoOpens(track: Track, shut?: number): { rest: number; said?: number;
   for (let k = 2; k < track.read.length && from < 0; k += 1) if (told(k) && Math.abs(angle(k) - angle(k - 1)) < 0.5 && Math.abs(angle(k - 1) - angle(k - 2)) < 0.5) from = k;
   if (from < 0) return track.read.some((_, k) => told(k)) ? { rest: shut ?? angle(track.read.length - 1), ...said, pulls: [] } : null;
   // Each stay is a time it stands still at one angle. The angles are those of its shaft, which need not be the ones a program writes.
-  const stays: { at: number; seconds: number }[] = [];
+  const stays: { at: number; seconds: number; first: number; end: number }[] = [];
   for (let k = from, first = from; k <= track.read.length; k += 1) {
     if (k < track.read.length && Math.abs(angle(k) - angle(first)) <= 1) continue;
-    if (track.t[k - 1] - track.t[first] >= STAY_S) stays.push({ at: Math.round(angle(k - 1)) + 0, seconds: track.t[k - 1] - track.t[first] });
+    // Its angle is read in the middle of the stay: at either end it may be just arriving or just leaving.
+    if (track.t[k - 1] - track.t[first] >= STAY_S) stays.push({ at: Math.round(angle((first + k - 1) >> 1)) + 0, seconds: track.t[k - 1] - track.t[first], first, end: k });
     first = k;
   }
-  // Where it stood before the program first sent it anywhere, and never came back to, is where it started. It is not one end of its swing.
-  if (stays.length > 2 && !stays.slice(1).some((stay) => Math.abs(stay.at - stays[0].at) <= VALVE_AWAY_DEG)) stays.shift();
-  const time = new Map<number, number>();
-  for (let k = from; k < track.read.length; k += 1) time.set(Math.round(angle(k)), (time.get(Math.round(angle(k))) ?? 0) + (track.t[k] - track.t[k - 1]));
-  // Where it stays for most of the time is where it rests. Plus nought: a rest a hair below nought is nought, and not minus nought.
-  const most = [...time].reduce((a, b) => (b[1] > a[1] ? b : a))[0] + 0;
-  // An angle that was said counts. With more than one place it stays at, the one nearest to what was said is meant: the maker may have given the angle of the program.
-  const ends = stays.filter((stay, k) => !stays.slice(0, k).some((other) => Math.abs(other.at - stay.at) <= VALVE_AWAY_DEG));
-  const rest = shut === undefined ? most : ends.length > 1 ? ends.reduce((near, end) => (Math.abs(end.at - shut) < Math.abs(near.at - shut) ? end : near)).at : shut;
-  const pulls: [number, number | null][] = [];
-  for (let k = from; k < track.read.length; k += 1) {
-    const away = Math.abs(angle(k) - rest) > VALVE_AWAY_DEG;
-    const open = pulls[pulls.length - 1];
-    if (away && (!open || open[1] !== null)) pulls.push([track.t[k], null]);
-    else if (!away && open && open[1] === null) open[1] = track.t[k];
+  const near = (a: number, b: number) => Math.abs(a - b) <= VALVE_AWAY_DEG;
+  const apart = <T extends { at: number }>(all: T[]): T[] => all.filter((stay, k) => !all.slice(0, k).some((other) => near(other.at, stay.at)));
+  // An angle that was said counts. It may be the shaft's own angle, as the report gives it, or the angle the program writes: the reading that lies nearest to a place it stays at is the one that was meant.
+  let rest: number | undefined;
+  let read: Swings["read"];
+  let open: number | undefined;
+  const places = apart(stays);
+  if (shut !== undefined && places.length) {
+    const readings: { as: "shaft" | "program"; at: number }[] = [{ as: "shaft", at: shut }, ...(Math.abs(range - 180) > 0.5 ? [{ as: "program" as const, at: (shut / 180) * range }] : [])];
+    const nearest = (at: number) => places.reduce((best, place) => (Math.abs(place.at - at) < Math.abs(best.at - at) ? place : best));
+    const meant = readings.reduce((best, reading) => (Math.abs(nearest(reading.at).at - reading.at) < Math.abs(nearest(best.at).at - best.at) ? reading : best));
+    const place = nearest(meant.at);
+    if (readings.length > 1) read = { as: meant.as, other: Math.round(readings.find((reading) => reading !== meant)!.at) + 0 };
+    // With more than one place it stays at, the one nearest to what was said is meant. With one only, it either stands where it is shut or away from there.
+    if (places.length > 1 || near(place.at, meant.at)) rest = place.at;
+    else { rest = Math.round(meant.at) + 0; open = place.at; }
   }
-  if (shut !== undefined) return { rest, ...said, pulls };
+  // Where it was held before the program first sent it to its swing, and never came back to, is where it started. It is not one end of its swing.
+  // Not moved: still at the place it stood at when the power came on. Being attached alone sends it to its middle pulse, which is a few degrees from the middle of its travel.
+  const unmoved = track.read.slice(0, from + 1).every((_, k) => near(angle(k), angle(0)));
+  const began = stays[0]?.first === from && (stays.length > 2 || (unmoved && stays.length > 1)) && !stays.slice(1).some((stay) => near(stay.at, stays[0].at)) && (rest === undefined || !near(rest, stays[0].at)) ? stays.shift() : undefined;
+  if (rest === undefined) {
+    const time = new Map<number, number>();
+    for (let k = began ? began.end : from; k < track.read.length; k += 1) time.set(Math.round(angle(k)), (time.get(Math.round(angle(k))) ?? 0) + (track.t[k] - track.t[k - 1]));
+    // Where it stays for most of the time is where it rests. Plus nought: a rest a hair below nought is nought, and not minus nought.
+    rest = (time.size ? [...time].reduce((a, b) => (b[1] > a[1] ? b : a))[0] : Math.round(angle(track.read.length - 1))) + 0;
+  }
+  const shutAt = rest;
+  // The openings of its swing are counted from when it leaves the place it started from.
+  const begin = began ? began.end : from;
+  const pulls: [number, number | null][] = [];
+  for (let k = begin; k < track.read.length; k += 1) {
+    const away = Math.abs(angle(k) - shutAt) > VALVE_AWAY_DEG;
+    const last = pulls[pulls.length - 1];
+    if (away && (!last || last[1] !== null)) pulls.push([track.t[k], null]);
+    else if (!away && last && last[1] === null) last[1] = track.t[k];
+  }
+  let start: Pick<Swings, "start"> = {};
+  if (began && !near(began.at, shutAt)) {
+    // Held there since it was first told, when it has not moved before. Going from there straight to where it is shut is the end of the same opening, and not one of its swing.
+    const since = unmoved ? track.t[Math.max(0, track.read.findIndex((_, k) => told(k)))] : track.t[from];
+    const straight = stays.length > 0 && near(stays[0].at, shutAt) && pulls.length > 0 && pulls[0][0] === track.t[begin] && pulls[0][1] !== null ? pulls.shift() : undefined;
+    start = { start: { angle: began.at, seconds: (straight ? straight[1]! : track.t[begin]) - since } };
+  }
+  if (shut !== undefined) return { rest, ...said, ...(read ? { read } : {}), ...(open !== undefined ? { open } : {}), ...start, pulls };
   // Unless it stays as long somewhere else. The last stay is cut short by the end of the time followed, so the longest stay at each angle is what is compared, and not the sum.
-  const longest = (near: (at: number) => boolean) => stays.filter((stay) => near(stay.at)).reduce((top, stay) => (stay.seconds > top.seconds ? stay : top), { at: rest, seconds: 0 });
-  const here = longest((at) => Math.abs(at - rest) <= VALVE_AWAY_DEG);
-  const there = longest((at) => Math.abs(at - rest) > VALVE_AWAY_DEG);
+  const longest = (wanted: (at: number) => boolean) => stays.filter((stay) => wanted(stay.at)).reduce((top, stay) => (stay.seconds > top.seconds ? { at: stay.at, seconds: stay.seconds } : top), { at: shutAt, seconds: 0 });
+  const here = longest((at) => near(at, shutAt));
+  const there = longest((at) => !near(at, shutAt));
   const even = there.seconds > 0 && Math.min(here.seconds, there.seconds) >= VALVE_EVEN * Math.max(here.seconds, there.seconds);
-  return { rest, pulls, ...(even ? { even: { other: there.at, here: here.seconds, there: there.seconds } } : {}) };
+  return { rest, ...start, pulls, ...(even ? { even: { other: there.at, here: here.seconds, there: there.seconds } } : {}) };
 }
 
-function fitsIn(outline: Outline, hollow: Hollow): boolean {
-  const [a, b, c] = [...outline.size].sort((x, y) => y - x);
-  if (hollow.shape === "box") {
-    const [x, y, z] = [...hollow.inside].sort((p, q) => q - p);
-    return a <= x && b <= y && c <= z;
-  }
-  const [bore, , long] = hollow.inside;
-  if (outline.shape === "round") return (outline.size[0] <= long && outline.size[1] <= bore) || (outline.size[0] <= bore && Math.hypot(outline.size[0], outline.size[1]) <= bore && outline.size[1] <= long);
-  // Any of its three edges may lie along the tube: the other two then have to fit across the bore, corner to corner.
-  return [[a, b, c], [b, a, c], [c, a, b]].some(([along, p, q]) => along <= long && Math.hypot(p, q) <= bore);
-}
 const sizeOf = (outline: Outline): Msg => (outline.shape === "round" ? msg("project.sizeRound", { across: { mm: outline.size[1] }, long: { mm: outline.size[0] } }) : msg("project.size3", { a: { mm: outline.size[0] }, b: { mm: outline.size[1] }, c: { mm: outline.size[2] } }));
 const roomOf = (hollow: Hollow): Msg => (hollow.shape === "tube" ? msg("project.sizeRound", { across: { mm: hollow.inside[0] }, long: { mm: hollow.inside[2] } }) : msg("project.size3", { a: { mm: hollow.inside[0] }, b: { mm: hollow.inside[1] }, c: { mm: hollow.inside[2] } }));
 
@@ -375,7 +421,9 @@ export async function testProject(project: Project, body: Design | null, circuit
       if (link.does === "valve") {
         const servo = mover.behaviour === "servo";
         if (!mover.pulls && !servo) { together.push(found(id, "unknown", msg("project.valve.kind", { mover: who }), "limit", { open: "circuits" })); return; }
-        const swings = servo ? servoOpens(track, link.shut) : null;
+        // A program counts 180° for the whole swing of a servo. The shaft of this one may turn less or more for it.
+        const range = Number(mover.own?.numbers.far) > 0 ? Number(mover.own!.numbers.far) : 180;
+        const swings = servo ? servoOpens(track, link.shut, range) : null;
         if (servo && !swings) { together.push(never(mover)); return; }
         // It stays as long at one end as at the other. Which of the two shuts the way out is not in the circuit: it is in how the mover is built on, and only the maker knows.
         if (swings?.even) {
@@ -384,9 +432,21 @@ export async function testProject(project: Project, body: Design | null, circuit
         }
         const pulls: [number, number | null][] = swings ? swings.pulls : track.pulls;
         const restFigure: Figure[] = swings ? [figure(swings.said !== undefined ? "shut" : "rest", amount(swings.rest, "°"))] : [];
+        // Which of the two angles the one typed in was taken for: the shaft's own, as this report gives it, or the one a program writes.
+        const readNote: Msg[] = swings?.read && swings.said !== undefined
+          ? [swings.read.as === "program" ? msg("project.valve.note.read.program", { said: swings.said, at: Math.round((swings.said / 180) * range) + 0, range }) : msg("project.valve.note.read.shaft", { said: swings.said, other: swings.read.other })]
+          : [];
+        if (swings?.open !== undefined) {
+          // It never moves, and where it stands is not where it is shut by either reading of the angle that was typed in.
+          together.push(found(id, "fail", msg("project.valve.open", { mover: who, angle: swings.open, shut: swings.rest }), pace(), { numbers: [figure("stands", amount(swings.open, "°")), ...restFigure], notes: [followNote(), ...readNote] }));
+          return;
+        }
+        // Held away from where it is shut before the program first sends it there: that is an opening too, once, and it is told by itself.
+        const begun = swings?.start;
+        if (begun) together.push(found(`${id}.start`, "warn", msg("project.valve.start", { mover: who, angle: begun.angle, seconds: begun.seconds, rest: swings.rest }), pace(), { numbers: [figure("start", msg("project.stays", { angle: begun.angle, seconds: amount(begun.seconds, "s") })), ...restFigure], notes: [followNote()] }));
         if (!pulls.length) {
           // A mover that is held at one angle is strong enough. It is the program, or what drives its signal, that never sends it anywhere else.
-          together.push(swings ? found(id, "fail", msg("project.valve.still", { mover: who, angle: swings.rest }), pace(), { numbers: restFigure, notes: [followNote()] })
+          together.push(swings ? found(id, "fail", begun ? msg("project.valve.stillAfter", { mover: who, angle: swings.rest, start: begun.angle }) : msg("project.valve.still", { mover: who, angle: swings.rest }), pace(), { numbers: restFigure, notes: [followNote(), ...readNote] })
             : track.on || (track.most.did ?? 0) >= 1 ? found(id, "fail", msg("project.valve.weak", { mover: who }), "circuit", { notes: [followNote()] }) : never(mover));
           return;
         }
@@ -396,7 +456,7 @@ export async function testProject(project: Project, body: Design | null, circuit
         const stays = last[1] === null && (!done.length || follow.seconds - last[0] > 1.25 * Math.max(...done.map(([from, to]) => to - from)));
         const each = done.length ? done.reduce((sum, [from, to]) => sum + (to - from), 0) / done.length : follow.seconds - pulls[0][0];
         const numbers: Figure[] = [figure("open", amount(each, "s")), ...restFigure];
-        const notes: Msg[] = [followNote(), swings?.said !== undefined ? msg("project.valve.note.shut", { angle: swings.rest, said: swings.said, away: VALVE_AWAY_DEG }) : msg(swings ? "project.valve.note.rest" : "project.valve.note.ideal", swings ? { angle: swings.rest, away: VALVE_AWAY_DEG } : undefined)];
+        const notes: Msg[] = [followNote(), swings?.said !== undefined ? msg("project.valve.note.shut", { angle: swings.rest, said: swings.said, away: VALVE_AWAY_DEG }) : msg(swings ? "project.valve.note.rest" : "project.valve.note.ideal", swings ? { angle: swings.rest, away: VALVE_AWAY_DEG } : undefined), ...readNote, ...(begun ? [msg("project.valve.note.start", { angle: begun.angle, seconds: begun.seconds })] : [])];
         const { vessel, chosen } = job;
         if (!vessel || !chosen) {
           notes.push(msg("project.valve.note.noVessel", { part }));
@@ -578,11 +638,15 @@ export async function testProject(project: Project, body: Design | null, circuit
       const otherNote = elsewhere ? [msg("project.takes.note.other", { other: nameOf(body.tests.load.part) })] : [];
       // What it takes to move the part is a number from Build's strength test, and that test tried it on its own part, its own way.
       // On another part, or the same part pushed another way, the part has to hold it too.
-      if (!bodySaid.load || elsewhere || (way !== undefined && way !== (body.tests.load.way ?? "bottom"))) {
-        const moved = await tools.bodyTest(twists ? twisted(Number(body.tests.load.turn)) : pushed(body.tests.load.kg), "load");
+      // A pass there that says "count on less" is judged here by the lower weight: the part has to hold what moves it.
+      const said = bodySaid.load && !elsewhere && !(way !== undefined && way !== (body.tests.load.way ?? "bottom")) ? bodySaid.load : undefined;
+      if (!said || lowerOf(said) !== undefined) {
+        const moved = said ?? await tools.bodyTest(twists ? twisted(Number(body.tests.load.turn)) : pushed(body.tests.load.kg), "load");
         const takes = twists ? { n: Number(body.tests.load.turn), u: "N·m" as const } : { n: body.tests.load.kg * G, u: "N" as const };
         const more = { numbers: [...wayFigure, ...moved.numbers], ...(otherNote.length ? { notes: otherNote } : {}) };
-        together.push(moved.verdict === "pass" ? found(`${id}.takes`, "ok", msg(`project.${words}.holds`, { part, force: takes }), undefined, more)
+        const lower = lowerOf(moved);
+        together.push(lower !== undefined ? found(`${id}.takes`, "fail", twists ? msg("project.twist.breaks", { part, force: takes, says: moved.headline }) : msg("project.push.lower", { part, force: takes, lower: { n: lower * G, u: "N" } }), "body", { ...more, notes: [...otherNote, ...moved.notes], open: "build" })
+          : moved.verdict === "pass" ? found(`${id}.takes`, "ok", msg(`project.${words}.holds`, { part, force: takes }), undefined, more)
           : moved.verdict === "fail" ? found(`${id}.takes`, "fail", msg(`project.${words}.breaks`, { part, force: takes, says: moved.headline }), "body", { ...more, open: "build" })
           : found(`${id}.takes`, "unknown", msg(`project.${words}.unsure`, { part, force: takes, says: moved.headline }), moved.blame === "fault" ? "fault" : "limit", { numbers: wayFigure, ...(otherNote.length ? { notes: otherNote } : {}) }));
       }
@@ -593,7 +657,9 @@ export async function testProject(project: Project, body: Design | null, circuit
       const strength = await tools.bodyTest(twists ? twisted(onPart) : pushed(onPart / G), "load");
       const jamNotes = [...(!twists && !way ? [msg("project.jam.note.way")] : []), ...otherNote, msg(circuit.tests.burn.jam ? "project.jam.note.burn" : "project.jam.note.noBurn")];
       const jamNumbers = wayFigure.length + strength.numbers.length ? { numbers: [...wayFigure, ...strength.numbers] } : {};
-      together.push(strength.verdict === "pass" ? found(`${id}.jam`, "ok", msg("project.jam.holds", { mover: who, part, force }), undefined, { notes: jamNotes, ...jamNumbers })
+      const least = lowerOf(strength);
+      together.push(least !== undefined ? found(`${id}.jam`, "warn", twists ? msg("project.jam.breaks", { mover: who, part, force, says: strength.headline }) : msg("project.jam.lower", { mover: who, part, force, lower: { n: least * G, u: "N" } }), "body", { notes: [...jamNotes, ...strength.notes], ...jamNumbers })
+        : strength.verdict === "pass" ? found(`${id}.jam`, "ok", msg("project.jam.holds", { mover: who, part, force }), undefined, { notes: jamNotes, ...jamNumbers })
         : strength.verdict === "fail" ? found(`${id}.jam`, "warn", msg("project.jam.breaks", { mover: who, part, force, says: strength.headline }), "body", { notes: jamNotes, ...jamNumbers })
         : found(`${id}.jam`, "unknown", msg("project.jam.unsure", { mover: who, part, force, says: strength.headline }), strength.blame === "fault" ? "fault" : "limit", { notes: jamNotes }));
     } catch (error) { together.push(fault(id, error)); }
@@ -650,12 +716,21 @@ export async function testProject(project: Project, body: Design | null, circuit
         }
         for (const board of circuit.boards ?? []) things.push({ name: { thing: msg("project.thing.board") }, outline: { shape: "block", size: [board.size[0], board.shape === "round" ? board.size[0] : board.size[1], board.thick] } });
         things.sort((a, b) => boxOf(b.outline) - boxOf(a.outline));
-        const out = things.find((thing) => !fitsIn(thing.outline, hollow));
+        // Each by itself first: along the walls on any of its sides, and where that fails, at a slant.
+        const alone = things.map((thing) => ({ thing, goes: goesIn(thing.outline, hollow) }));
+        const out = alone.find((one) => one.goes === "no")?.thing;
+        const close = alone.find((one) => one.goes === "unknown")?.thing;
+        const slanted = alone.find((one) => one.goes === "slant")?.thing;
         const taken = things.reduce((sum, thing) => sum + boxOf(thing.outline), 0) / hollow.volume;
         const numbers = [figure("room", roomOf(hollow)), ...(things.length ? [figure("largest", sizeOf(things[0].outline))] : []), ...(things.length > 1 ? [figure("next", sizeOf(things[1].outline))] : []), figure("things", number(things.length)), figure("used", amount(taken * 100, "%"))];
         const notes = [msg("project.room.note")];
         if (!things.length) together.push(found("room", "unknown", msg("project.room.nothing", { part }), "limit", { notes }));
         else if (out) together.push(found("room", "fail", msg("project.room.no", { ...out.name, part, size: sizeOf(out.outline), room: roomOf(hollow) }), "body", { numbers, notes }));
+        // So close at a slant that it cannot be told: that is not "it does not go in".
+        else if (close) together.push(found("room", "unknown", msg("project.room.close", { ...close.name, part, size: sizeOf(close.outline), room: roomOf(hollow) }), "limit", { numbers, notes, open: "build" }));
+        // A way to lay it at a slant was found, so it goes in. With others beside it, slanted lay-outs are not tried.
+        else if (slanted) together.push(things.length === 1 ? found("room", "warn", msg("project.room.slant", { ...slanted.name, part, size: sizeOf(slanted.outline), room: roomOf(hollow) }), "body", { numbers, notes })
+          : found("room", "unknown", msg("project.room.slantMore", { ...slanted.name, part, count: things.length, room: roomOf(hollow) }), "limit", { numbers, notes, open: "build" }));
         else {
           // Each one going in by itself is not all of them going in. A lay-out that was found is a real one; where none was found, that is said.
           const all = goesInTogether(things.map((thing) => thing.outline), hollow);
