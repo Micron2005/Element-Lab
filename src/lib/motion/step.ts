@@ -67,6 +67,16 @@ export function stepTurner(sheet: StepSheet, notes: Turner["notes"], size: Turne
     return low;
   };
   const most = (omega: number, now = amps) => Math.max(0, (omega === 0 ? (sheet.holdNm / gear) * (now / amps) : each * gets(omega * gear, now) - drag(omega * gear)) * gear * (gear > 1 ? 0.9 : 1));
+  /**
+   * At speed the force left over is what the coils give less what the iron takes, and near the top that is a small difference of two
+   * large amounts. A job is judged on the first of them, so many per cent either way, and the range shown is the same doubt told as force:
+   * for a SOYO SY57STH76 at 30 V and 840 rpm that is 0.19 to 0.52 N·m about 0.32, where its maker's curve has about 0.2.
+   */
+  const spread = (omega: number): [number, number] => {
+    if (omega === 0) return [most(0) * (1 - sheet.off), most(0) * (1 + sheet.off)];
+    const [pull, lost, out] = [each * gets(omega * gear), drag(omega * gear), gear * (gear > 1 ? 0.9 : 1)];
+    return [Math.max(0, pull / (1 + sheet.off) - lost) * out, Math.max(0, pull / (1 - Math.min(0.9, sheet.off)) - lost) * out];
+  };
   const chain = 1 / (1 / coil.loses + 1 / body.loses);
   const copper = (hot: number) => 2 * amps ** 2 * ohms * hotter(hot);
   let [low, high] = [0, 1e5];
@@ -76,7 +86,7 @@ export function stepTurner(sheet: StepSheet, notes: Turner["notes"], size: Turne
   /** The current it stands for hours: all of it, or less when that is too hot. */
   const always = Math.min(amps, Math.sqrt(room / (2 * ohms * hotter(stands))));
   return {
-    problem, volts, limit: amps, stands, room, off: sheet.off, heatOff: sheet.heatOff, most: (omega) => most(omega), top: low / TURN, lasting: (omega) => most(omega, always),
+    problem, volts, limit: amps, stands, room, off: sheet.off, heatOff: sheet.heatOff, most: (omega) => most(omega), spread, top: low / TURN, lasting: (omega) => most(omega, always),
     run: (torque, omega) => {
       const inner = omega * gear;
       const need = torque / gear / (gear > 1 ? 0.9 : 1) + drag(inner);
@@ -87,7 +97,7 @@ export function stepTurner(sheet: StepSheet, notes: Turner["notes"], size: Turne
     },
     warm: (_, __, seconds) => warm(seconds),
     jam: () => ({ amps, torque: sheet.holdNm, takes: copper(20), hot: copper(stands), warm: warm(FOR_GOOD), safe: Number(Math.sqrt((room * 0.7) / (2 * ohms * hotter(stands))).toPrecision(2)) }),
-    flies: Infinity, inertia: sheet.inertia, magnets: null, extra: [], notes: [...notes, m("note.steps")], knows: { heat: knowsHeat },
+    flies: Infinity, inertia: sheet.inertia, magnets: null, extra: [], notes: [...notes, m("note.steps"), m("note.stepFast")], knows: { heat: knowsHeat },
     size: [row("stepSize", 360 / (sheet.steps * gear), "°"), row("ohms", ohms, "Ω"), ...size],
   };
 }

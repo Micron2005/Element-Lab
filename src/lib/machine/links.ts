@@ -296,7 +296,7 @@ export function checksOf(link: Link, into: Shaft, out: Shaft, set: Setting): Che
     }
     case "wheel": {
       const most = GRIP[link.grip] * link.kg * 9.81;
-      list.push({ id: "grip", used: set.once ? 0 : (forceOut * hit) / most, text: { key: "machine.check.grip", vars: { force: n(forceOut * hit, "N"), most: n(most, "N"), kg: n(link.kg * 1000, "g") } } });
+      list.push({ id: "grip", used: (forceOut * hit) / most, text: { key: "machine.check.grip", vars: { force: n(forceOut * hit, "N"), most: n(most, "N"), kg: n(link.kg * 1000, "g") } } });
       break;
     }
     case "crank": {

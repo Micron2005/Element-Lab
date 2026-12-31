@@ -1,5 +1,5 @@
 import type { Foot, Pad } from "./footprints";
-import { apart, Near, boundsOf, type Shape } from "./geometry";
+import { apart, boundsOf, type Shape } from "./geometry";
 import type { XY } from "./types";
 
 /** A ring of flat coils drawn on a board: the part of a motor without iron that stands still. Sizes in millimetres, copper in thousandths. */
@@ -9,6 +9,10 @@ export interface CoilDot { at: XY; hole: number; across: number }
 export interface Coils { lines: CoilLine[]; dots: CoilDot[]; pads: Pad[]; /** Laps on each layer that fit beside the holes in the middle. */ turns: number; /** Room it needs across. */ across: number }
 
 const R = 3;
+/** Laps on one layer that the app draws at most. */
+export const MOST = 400;
+/** Laps at each end of a coil that the check of their distance looks at. */
+const KEPT = 3;
 const at = (r: number, a: number): XY => [r * Math.cos(a), r * Math.sin(a)];
 const turned = ([x, y]: XY, a: number): XY => [x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + y * Math.cos(a)];
 /** Round the ring outside the coils: holes that join layers, links between coils, and pads for the three wires. */
@@ -28,12 +32,15 @@ function roomy(spec: CoilSpec): Coils | null {
   return laps ? draw(spec, more) : null;
 }
 /** As many laps as can really be drawn, and how much further apart they have to be than the makers ask for. */
-function stretch(spec: CoilSpec): { laps: number; more: number } {
+function stretch(spec: CoilSpec, whole = false): { laps: number; more: number } {
   for (let more = 1; more < 1.6; more += 0.015) {
-    const made = draw(spec, more);
-    if (!made) break;
-    const one = { ...made, lines: made.lines.slice(0, 2 * spec.layers), dots: made.dots.slice(0, spec.layers - 1), pads: made.pads.slice(0, 2) };
-    if (closest(one, spec.space * 1.1, spec.space - 0.004) >= spec.space - 0.004) return { laps: made.turns, more };
+    // Every coil has the same shape, so one of them is drawn and looked at. Of its laps, the outer and the inner few say it all: see `draw`.
+    const one = draw(spec, more, whole ? "one" : "ends");
+    if (!one) break;
+    const enough = spec.space - 0.004;
+    // The laps in the middle first: that is quick, and where laps are too close it is nearly always there too.
+    if ((one.between?.(spec.space * 1.1, enough) ?? Infinity) < enough) continue;
+    if (closest(one, spec.space * 1.1, enough) >= enough) return { laps: one.turns, more };
   }
   return { laps: 0, more: 1 };
 }
@@ -84,7 +91,7 @@ function wedge({ out, hole, count, layers, track, space }: Sizes, more = 1) {
     return null;
   };
   let most = 0;
-  while (most < 400 && lapAt(track / 2 + (most + 1) * pitch)) most += 1;
+  while (most < MOST && lapAt(track / 2 + (most + 1) * pitch)) most += 1;
   const fit = (wanted: number) => { for (let laps = Math.min(most, Math.round(wanted)); laps >= 1; laps -= 1) { const middle = pits(laps); if (middle) return { laps, middle }; } return null; };
   return { pitch, lapAt, beside, dot, apartDots, fit };
 }
@@ -94,14 +101,23 @@ function roomFor({ out, hole, count, layers, track, space }: Sizes) {
   const key = [out, hole, count, pairs, track, space].join();
   let room = counted.get(key);
   // Every coil has the same shape, so any number of poles that goes with this many coils will do.
-  if (!room) { if (counted.size > 500) counted.clear(); counted.set(key, (room = stretch({ out, hole, count, poles: (count * 2) / 3, layers: (pairs * 2) as CoilSpec["layers"], track, space, copper: 35, thick: 1, turns: 400 }))); }
+  if (!room) { if (counted.size > 500) counted.clear(); counted.set(key, (room = stretch({ out, hole, count, poles: (count * 2) / 3, layers: (pairs * 2) as CoilSpec["layers"], track, space, copper: 35, thick: 1, turns: MOST }))); }
   return room;
 }
+/** For the tests: the laps and the stretch found by looking at every lap, which takes seconds for a large coil, beside what is found from the ends alone. */
+export const sameAsWhole = (spec: CoilSpec): { whole: { laps: number; more: number }; ends: { laps: number; more: number } } => ({ whole: stretch(spec, true), ends: stretch(spec) });
 /** Laps on one layer that leave room for the holes which join the layers: just as many as are drawn on the board. */
 export const lapsThatFit = (sizes: Sizes): number => roomFor(sizes).laps;
 /** The room between two laps as they are drawn, in millimetres. A little more than asked for, as they step inwards. */
 export const spaceAsDrawn = (sizes: Sizes): number => (sizes.track + sizes.space) * roomFor(sizes).more - sizes.track;
-function draw(spec: CoilSpec, more: number): Coils | null {
+/**
+ * `only` draws less, for the check of how close laps come: "one" is a single coil. "ends" is a single coil with its middle laps left out.
+ * Every lap is the one outside it moved inwards by the same step, so the room between two middle laps is the room between any two;
+ * only the first laps (leads and outer holes) and the last (holes in the middle) meet anything else. A coil of 400 laps is then
+ * checked as fast as one of 8, with the same answer: `sameAsWhole` in the tests compares the two.
+ */
+function draw(spec: CoilSpec, more: number, only?: "one" | "ends"): (Coils & { between?: (far: number, enough: number) => number }) | null {
+  const onlyFirst = only !== undefined;
   const { out, count, poles, layers, track, space } = spec;
   const { pitch, lapAt, beside, dot, apartDots, fit } = wedge(spec, more);
   const fits = fit(spec.turns);
@@ -111,18 +127,43 @@ function draw(spec: CoilSpec, more: number): Coils | null {
   const rim = out / 2 + space + dot.across / 2 + 0.05;
   const spread = apartDots / rim;
   const begins = Math.min(((outside - 1) / 2) * spread, 0.6 * lapAt(track / 2)!.wide);
+  const [begin, end] = [lapAt(track / 2 + (laps - 1) * pitch)!.from, lapAt(track / 2 + laps * pitch)!.to];
+  /** One lap: its outer arc, its inner arc, and the step inwards to the next. The last one ends in the middle of its outer arc. */
+  const lapLine = (k: number, start: number): XY[] => {
+    const now = lapAt(track / 2 + k * pitch)!;
+    const from = k ? -now.wide : start;
+    if (k === laps) return arc(from, 0, () => now.far);
+    return [...arc(from, now.wide, () => now.far), ...arc(now.narrow, -now.narrow, () => now.near), ...(begin < end ? [beside(begin, now.side), beside(end, now.side + pitch)] : [])];
+  };
+  const joined = (points: XY[]) => points.filter((p, k) => !k || Math.hypot(p[0] - points[k - 1][0], p[1] - points[k - 1][1]) > 1e-6);
+  const left = only === "ends" && laps > 2 * KEPT;
   /** From the outer arc at an angle to the middle of the last lap. Laps lie at a fixed distance, and step inwards along one long side, all of them over the same stretch so that they stay apart. */
   const spiral = (start: number): XY[] => {
     const points: XY[] = [];
-    const [begin, end] = [lapAt(track / 2 + (laps - 1) * pitch)!.from, lapAt(track / 2 + laps * pitch)!.to];
-    for (let k = 0; k <= laps; k += 1) {
-      const now = lapAt(track / 2 + k * pitch)!;
-      const from = k ? -now.wide : start;
-      if (k === laps) { points.push(...arc(from, 0, () => now.far)); break; }
-      points.push(...arc(from, now.wide, () => now.far), ...arc(now.narrow, -now.narrow, () => now.near));
-      if (begin < end) points.push(beside(begin, now.side), beside(end, now.side + pitch));
+    for (let k = 0; k <= laps; k += 1) if (!(left && k >= KEPT && k < laps - KEPT)) points.push(...lapLine(k, start));
+    return joined(points);
+  };
+  /**
+   * Least room between each of the laps left out and its neighbours, two laps at a time: every pair of pieces that the check of the whole
+   * coil would compare, which are those more than three quarters of a lap apart along the line. It stops at the first that is less than `enough`.
+   */
+  const between = (far: number, enough: number): number => {
+    let least = Infinity;
+    if (!left) return least;
+    for (let k = KEPT - 1; k < laps - KEPT; k += 1) {
+      const points = joined([...lapLine(k, 0), ...lapLine(k + 1, 0), lapLine(k + 2, 0)[0]]);
+      const turns = turnsOf(points);
+      const boxes = points.slice(1).map((b, n) => { const a = points[n]; return [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])]; });
+      const reach = track + far;
+      for (let i = 0; i < boxes.length; i += 1) for (let j = i + 1; j < boxes.length; j += 1) {
+        if (Math.abs(turns[i] - turns[j]) < 1.5 * Math.PI) continue;
+        const [p, q] = [boxes[i], boxes[j]];
+        if (p[0] - q[2] > reach || q[0] - p[2] > reach || p[1] - q[3] > reach || q[1] - p[3] > reach) continue;
+        least = Math.min(least, apart({ a: points[i], b: points[i + 1], r: track / 2 }, { a: points[j], b: points[j + 1], r: track / 2 }));
+        if (least < enough) return least;
+      }
     }
-    return points.filter((p, k) => !k || Math.hypot(p[0] - points[k - 1][0], p[1] - points[k - 1][1]) > 1e-6);
+    return least;
   };
   const outer = Array.from({ length: outside }, (_, k) => at(rim, (k - (outside - 1) / 2) * spread));
   const lines: CoilLine[] = [];
@@ -137,7 +178,8 @@ function draw(spec: CoilSpec, more: number): Coils | null {
   }
   if (chain.some((list) => list.length !== perPhase)) return null;
   const names = ["a", "b", "c"];
-  for (let phase = 0; phase < R; phase += 1) chain[phase].forEach(({ coil, back }, n) => {
+  for (let phase = 0; phase < (onlyFirst ? 1 : R); phase += 1) chain[phase].forEach(({ coil, back }, n) => {
+    if (onlyFirst && n) return;
     const angle = (2 * Math.PI * coil) / count;
     const before = n === 0 ? names[phase] : `~${names[phase]}${n}`;
     const after = n === perPhase - 1 ? "~star" : `~${names[phase]}${n + 1}`;
@@ -167,8 +209,8 @@ function draw(spec: CoilSpec, more: number): Coils | null {
   });
   // Pads for three wires, between two coils where there are no holes.
   const far = out / 2 + 2.45;
-  names.forEach((pin, k) => { const a = (2 * Math.PI * (Math.round((k * count) / 3) + 0.5)) / count; pads.push({ pin, at: at(far, a), size: [1.6, 1.6], round: true, hole: 0.8 }); });
-  return { lines, dots, pads, turns: laps, across: out + 2 * roomAround(spec) };
+  if (!onlyFirst) names.forEach((pin, k) => { const a = (2 * Math.PI * (Math.round((k * count) / 3) + 0.5)) / count; pads.push({ pin, at: at(far, a), size: [1.6, 1.6], round: true, hole: 0.8 }); });
+  return { lines, dots, pads, turns: laps, across: out + 2 * roomAround(spec), ...(left ? { between } : {}) };
 }
 /** Whether two pieces of one line are less than three quarters of a lap from each other, seen from the middle of that lap. */
 const alongside = (turns: number[], a: number, b: number) => Math.abs(turns[a] - turns[b]) < 1.5 * Math.PI;
@@ -183,16 +225,48 @@ function turnsOf(points: XY[]): number[] {
 }
 /** Least room between two laps, or a lap and a hole, that are not joined. For the check. It looks no further than `far`, and no longer than until it finds less than `enough`. */
 export function closest(coils: Coils, far = 1, enough = -Infinity): number {
-  const near = new Near<{ shape: Shape; layer: number; line: number; lap: number }>(Math.min(1.5, 3 * far));
   const turns = coils.lines.map((line) => turnsOf(line.points));
   const list = coils.lines.flatMap((line, n) => line.points.slice(1).map((b, k) => ({ lap: k, shape: { a: line.points[k], b, r: line.width / 2 } as Shape, layer: line.layer, line: n })));
   const dots = [...coils.dots, ...coils.pads.filter((pad) => pad.hole !== 0.8).map((pad) => ({ at: pad.at, across: pad.size[0] }))].map((dot, n) => ({ shape: { a: dot.at, b: dot.at, r: dot.across / 2 } as Shape, layer: -1, line: -1 - n, lap: 0 }));
-  for (const item of [...list, ...dots]) near.add(boundsOf(item.shape), item);
+  const all = [...list, ...dots];
+  // Sorted into squares, so that only neighbours are compared. How big the squares are changes only how long that takes: very small ones cost more to fill than they save, and a wide track fills many of them.
+  const step = Math.max(Math.min(1.5, Math.max(0.6, 3 * far)), ...coils.lines.map((line) => line.width));
+  // One sheet of squares for each layer, and one for the holes, which go through all of them. Lines on different layers never meet.
+  const sheets = new Map<number, Map<number, number[]>>();
+  const sheet = (layer: number) => { let cells = sheets.get(layer); if (!cells) sheets.set(layer, (cells = new Map())); return cells; };
+  // A long slanted line would lie in every square of the box around it, tens of thousands of them. It is sorted in piece by piece instead: the same neighbours are found, far sooner.
+  const pieces = (shape: Shape): [number, number, number, number][] => {
+    if (!("a" in shape)) return [boundsOf(shape)];
+    const n = Math.max(1, Math.ceil(Math.hypot(shape.b[0] - shape.a[0], shape.b[1] - shape.a[1]) / (4 * step)));
+    if (n === 1) return [boundsOf(shape)];
+    return Array.from({ length: n }, (_, k) => { const [u, v] = [k / n, (k + 1) / n]; const at = (t: number): XY => [shape.a[0] + (shape.b[0] - shape.a[0]) * t, shape.a[1] + (shape.b[1] - shape.a[1]) * t]; return boundsOf({ a: at(u), b: at(v), r: shape.r }); });
+  };
+  const boxes = all.map((item) => pieces(item.shape));
+  boxes.forEach((parts, n) => {
+    const cells = sheet(all[n].layer);
+    for (const [l, t, r, b] of parts) for (let x = Math.floor(l / step); x <= Math.floor(r / step); x += 1) for (let y = Math.floor(t / step); y <= Math.floor(b / step); y += 1) {
+      const key = (x + 32768) * 65536 + y + 32768;
+      const held = cells.get(key);
+      if (!held) cells.set(key, [n]); else if (held[held.length - 1] !== n) held.push(n);
+    }
+  });
+  /** Everything in the squares within `far` of this one, each of them once. */
+  const seen = new Int32Array(all.length).fill(-1);
+  const around = (n: number): number[] => {
+    const found: number[] = [];
+    const where = all[n].layer < 0 ? [...sheets.values()] : [sheets.get(all[n].layer)!, ...(sheets.has(-1) ? [sheets.get(-1)!] : [])];
+    for (const [l, t, r, b] of boxes[n]) for (let x = Math.floor((l - far) / step); x <= Math.floor((r + far) / step); x += 1) for (let y = Math.floor((t - far) / step); y <= Math.floor((b + far) / step); y += 1) {
+      const key = (x + 32768) * 65536 + y + 32768;
+      for (const cells of where) { const held = cells.get(key); if (held) for (const other of held) if (seen[other] !== n) { seen[other] = n; found.push(other); } }
+    }
+    return found;
+  };
   const ends = new Map<number, string[]>();
   const spot = (p: XY) => p.map((n) => n.toFixed(5)).join();
   coils.lines.forEach((line, n) => ends.set(n, [spot(line.points[0]), spot(line.points[line.points.length - 1])]));
   let least = Infinity;
-  for (const p of [...list, ...dots]) for (const q of near.find(boundsOf(p.shape), far)) {
+  for (let n = 0; n < all.length; n += 1) for (const other of around(n)) {
+    const [p, q] = [all[n], all[other]];
     if (p === q || (p.layer >= 0 && q.layer >= 0 && p.layer !== q.layer)) continue;
     // The two sides of one lap may meet in the tip of a narrow coil. Only another lap must stay away.
     if (p.line === q.line && alongside(turns[p.line], p.lap, q.lap)) continue;

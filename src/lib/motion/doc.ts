@@ -22,7 +22,8 @@ export const HOLD: PullDesign = { ...PULL, works: "hold", out: 40, long: 25, cor
 export const SWING: SwingDesign = { hole: 16, tall: 8, coils: 1, away: -4, turns: 250, wire: 0.25, magnet: 10, thick: 10, grade: "N42", angle: 90, spring: 0, volts: 5, limit: 0, cooling: "open" };
 export const ENGINE: EngineDesign = {
   bore: 68, stroke: 45, cylinders: 1, squeeze: 9, strokes: 4, fuel: "petrol", valves: 2, breathing: "simple", bestAt: 2500, variable: false, boost: 0,
-  wall: 6, block: "aluminium", rod: 13, rodOf: "aluminium", cooling: "air", tank: 3,
+  // A steel rod: with an aluminium one of this width the engine the page starts with broke its own rod in every test.
+  wall: 6, block: "aluminium", rod: 13, rodOf: "steel", cooling: "air", tank: 3,
 };
 export const JOB: Job = {
   kind: "spin", torque: 0.1, rpm: 1500, liftKg: 5, drum: 40, liftSpeed: 0.2, driveKg: 90, wheel: 400, kmh: 20, slope: 3, front: 0.5, gear: 1, minutes: 30,

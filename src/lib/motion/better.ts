@@ -1,5 +1,6 @@
 import { tryBought } from "./bought";
 import { sizeOf } from "./engine";
+import { guard } from "./guard";
 import { ENGINE, ENGINE_LIMITS, MOTOR, MOTOR_LIMITS, PULL_LIMITS, ROUND_LIMITS, STEP_LIMITS, SWING_LIMITS } from "./doc";
 import { boughtIdeas, pullIdeas, roundIdeas, stepIdeas, swingIdeas, wind, type Idea } from "./ideas";
 import { needOf } from "./job";
@@ -14,7 +15,8 @@ import type { Change, Design, EngineDesign, Job, Kind, MotorDesign, Msg, Report,
 
 const TURN = Math.PI / 30;
 const TRY: Record<Kind, (design: Design, test: Test) => Report> = { motor: tryMotor, round: tryRound, step: tryStep, pull: tryPull, swing: trySwing, engine: tryEngine, bought: tryBought };
-export const run = (design: Design, test: Test): Report => TRY[design.kind](design, test);
+/** Every result goes through the same last check: never pass beside something that fails, never a number that is none. */
+export const run = (design: Design, test: Test): Report => guard(TRY[design.kind](design, test));
 const m = (key: string, vars?: Msg["vars"]): Msg => ({ key: `motion.better.${key}`, vars });
 const a = (n: number, u: string) => ({ n, u });
 

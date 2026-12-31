@@ -7,7 +7,7 @@ const wide = (n: number, off: number): [number, number] => [n * (1 - off), n * (
 /** Of what falls when force grows: speed for its volts, amps for its force. */
 const under = (n: number, off: number): [number, number] => [n / (1 + off), n / (1 - Math.min(0.9, off))];
 const warm = (n: number, off: number): [number, number] => [25 + (n - 25) * (1 - off), 25 + (n - 25) * (1 + off)];
-const FORCE = new Set(["holding", "stall", "lasting", "gives", "weakest", "stuck", "stallE", "power", "fuel", "gapTesla", "tesla"]);
+const FORCE = new Set(["holding", "stall", "lasting", "lastingAt", "mostUnder", "gives", "weakest", "stuck", "stallE", "power", "fuel", "gapTesla", "tesla"]);
 const HEAT = new Set(["second", "minute", "hour", "end"]);
 const LIGHT = new Set(["top", "supply", "tank"]);
 /** Between what a real one will be, next to each number that is worked out and not asked. */
@@ -19,7 +19,8 @@ export function ranged(rows: Row[], sure: { off: number; heat: number; ohms?: bo
     const id = row.label.key.replace("motion.num.", "");
     const amount = row.value.vars?.n;
     const value = typeof amount === "object" && "u" in amount ? amount.n : undefined;
-    if (value === undefined || !Number.isFinite(value) || value <= 0) return row;
+    // A row that brings its own range keeps it.
+    if (value === undefined || !Number.isFinite(value) || value <= 0 || row.range) return row;
     // Of the watts it takes, the useful ones are fixed by the job. The rest are lost in the wire, with the square of the amps.
     const useful = n("useful");
     const lost = (by: number) => { const good = (value * (useful ?? 0)) / 100; return good + (value - good) * by; };

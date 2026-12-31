@@ -99,13 +99,18 @@ export const gramsOf = (bought: Pick<BoughtDesign, "item" | "family" | "n">): nu
 // ---- From data sheet to behaviour --------------------------------------------------------------------------------------------
 const SHEET_OFF = 0.1;
 /** A brushed motor, with or without gears, from its four corners: idle speed and current, stall force and current. */
-export interface SpinSheet { volts: number; ohms: number; e: number; rub: number; keeps: number; stands: number; coil: Store; body: Store; /** From its sheet, guessed from its weight, or not at all. */ heat: "sheet" | "guess" | "none" }
-/** How heat leaves a motor of this weight: about 12 watts for each square metre and degree, from a lump of about 5 g/cm³. */
-function cools(grams: number, contAmps: number, ohms: number): Pick<SpinSheet, "coil" | "body" | "heat"> {
+export interface SpinSheet { volts: number; ohms: number; e: number; rub: number; keeps: number; stands: number; coil: Store; body: Store; /** From its sheet, guessed from its weight, or not at all. */ heat: "sheet" | "guess" | "none"; /** Amps all day, by its maker. */ always?: number; /** Amps in the sum for each amp its maker counts: 1, or √3/2 where the maker counts the peak in each of three wires. */ per?: number }
+/**
+ * How heat leaves a motor of this weight in still air: about 15.5 watts for each square metre and degree, from a lump of about 5 g/cm³.
+ * That figure fits what maxon's catalogue gives from housing to air for its RE 25, RE 35 and RE 40 (14, 6.2 and 4.7 K/W at 130, 340 and
+ * 480 g; from memory): 0.28, 0.33 and 0.35 W/K for each kg^⅔, against 0.32 here. It was 12, which made every motor a quarter hotter.
+ */
+const STILL_AIR = 15.5;
+function cools(grams: number, contAmps: number, ohms: number): Pick<SpinSheet, "coil" | "body" | "heat" | "always"> {
   const kg = Math.max(0.0005, (grams || 100) / 1000);
   // At the current it may take all day it settles about 90 degrees above the room.
-  const out = contAmps > 0 ? (contAmps ** 2 * ohms * hotter(110)) / 90 : 12 * 6 * (kg / 5000) ** (2 / 3);
-  return { heat: contAmps > 0 ? "sheet" : grams > 0 ? "guess" : "none", coil: { heat: kg * 0.12 * 385, loses: out * 4 }, body: { heat: kg * 0.75 * 460, loses: (out * 4) / 3 } };
+  const out = contAmps > 0 ? (contAmps ** 2 * ohms * hotter(110)) / 90 : STILL_AIR * 6 * (kg / 5000) ** (2 / 3);
+  return { always: contAmps > 0 ? contAmps : undefined, heat: contAmps > 0 ? "sheet" : grams > 0 ? "guess" : "none", coil: { heat: kg * 0.12 * 385, loses: out * 4 }, body: { heat: kg * 0.75 * 460, loses: (out * 4) / 3 } };
 }
 /** What more volts than it is made for do: from some point on it wears quickly, and past the most it burns or flies apart. */
 const overVolts = (supply: number, made: number, from: number, most: number): Finding[] => {
@@ -139,25 +144,33 @@ export function stepHenry(n: Record<string, number>): number {
 export const stepInner = (n: Record<string, number>) => inner((n.grams || 200) / (n.gear > 1 ? 3 : 1));
 function spinTurner(sheet: SpinSheet, supply: number, limit: number, teeth: number, notes: Turner["notes"], size: Turner["size"], inertia: number): Turner {
   const { ohms, e, rub, keeps, stands, coil, body } = sheet;
-  const most = (omega: number) => { const amps = (supply - e * omega) / ohms; return Math.max(0, (limit > 0 ? Math.min(limit, amps) : amps) * e - rub) * keeps; };
+  // Inside, amps are those of a brushed motor that does the same. `per` of them are one amp as the maker and the driver count them.
+  const per = sheet.per ?? 1;
+  const cap = limit * per;
+  const mostAt = (volts: number) => (omega: number) => { const amps = (volts - e * omega) / ohms; return Math.max(0, (cap > 0 ? Math.min(cap, amps) : amps) * e - rub) * keeps; };
+  const most = mostAt(supply);
+  const inside = (torque: number, omega: number) => (torque / keeps + (omega > 0 ? rub : 0)) / e;
   const run: Turner["run"] = (torque, omega, hot) => {
-    const amps = (torque / keeps + (omega > 0 ? rub : 0)) / e;
+    const amps = inside(torque, omega);
     const r = ohms * hotter(hot);
     const copper = amps ** 2 * r;
-    return { amps, volts: amps * r + e * omega, has: supply, copper, takes: amps * (amps * r + e * omega) };
+    return { amps: amps / per, volts: amps * r + e * omega, has: supply, copper, takes: amps * (amps * r + e * omega) };
   };
+  // What its own sheet says of a point: on or under its line at the volts it is made for, and within the current it may take all day.
+  const sheetMost = mostAt(Math.min(supply, sheet.volts));
+  const rated: Turner["rated"] = (torque, omega) => ({ point: supply >= sheet.volts * 0.9995 && torque <= sheetMost(omega) * 1.0005, always: sheet.always !== undefined && inside(torque, omega) <= sheet.always * per * 1.0005 });
   const chain = 1 / (1 / coil.loses + 1 / body.loses);
   const room = (stands - OUTSIDE) * chain;
   const always = Math.sqrt(room / (ohms * hotter(stands)));
-  const stall = (r: number) => (limit > 0 ? Math.min(limit, supply / r) : supply / r);
+  const stall = (r: number) => (cap > 0 ? Math.min(cap, supply / r) : supply / r);
   return {
-    problem: supply <= (rub / e) * ohms ? "motion.cannot.neverStarts" : null, volts: supply, limit, stands, room, off: SHEET_OFF, heatOff: sheet.heat === "guess" ? 0.5 : 0.35, most,
+    problem: supply <= (rub / e) * ohms ? "motion.cannot.neverStarts" : null, volts: supply, limit, stands, room, off: SHEET_OFF, heatOff: sheet.heat === "guess" ? 0.5 : 0.35, most, rated, guessed: sheet.heat === "guess",
     lasting: (omega) => Math.min(most(omega), Math.max(0, always * e - rub) * keeps), top: Math.max(1, (supply - (rub / e) * ohms) / e / TURN), run,
     warm: (torque, omega, seconds) => warmBoth(coil, body, (hot) => [run(torque, omega, Math.min(hot, 600)).copper, 0], seconds, stands),
     jam: () => {
       const first = stall(ohms);
       const hot = ohms * hotter(stands);
-      return { amps: first, torque: Math.max(0, first * e - rub) * keeps, takes: first ** 2 * ohms, hot: stall(hot) ** 2 * hot, warm: warmBoth(coil, body, (now) => { const r = ohms * hotter(now); return [stall(r) ** 2 * r, 0]; }, FOR_GOOD, stands), safe: Number((always * 0.84).toPrecision(2)) };
+      return { amps: first / per, torque: Math.max(0, first * e - rub) * keeps, takes: first ** 2 * ohms, hot: stall(hot) ** 2 * hot, warm: warmBoth(coil, body, (now) => { const r = ohms * hotter(now); return [stall(r) ** 2 * r, 0]; }, FOR_GOOD, stands), safe: Number(((always * 0.84) / per).toPrecision(2)) };
     },
     flies: Infinity, inertia, magnets: null, teeth: teeth > 0 ? teeth : undefined, extra: overVolts(supply, sheet.volts, 1.25, 2), notes: [...notes, ...(sheet.heat === "guess" ? [m("note.guessHeat")] : sheet.heat === "none" ? [m("note.noHeat")] : [])], size, knows: { heat: sheet.heat !== "none" },
   };
@@ -171,10 +184,19 @@ export function boughtTurner({ item, family, n: given, supply, limit }: BoughtDe
     return spinTurner(sheet, supply, limit, n.maxNm ?? 0, notes, [row("ohmsAll", sheet.ohms, "Ω"), ...weight], inner(n.grams) * (family === "geared" ? Math.max(1, 8000 / n.idleRpm) ** 2 : 1));
   }
   if (family === "brushless") {
-    // Sold by turns a minute for each volt. Through a driver it acts like a brushed motor on the same supply.
+    // Sold by turns a minute for each volt. Through a driver it acts like a brushed motor on the same supply, whose volts are those
+    // between two of its three wires (so 30/π/Kv = 9.549/Kv volts for each radian a second, which is what Kv means) and whose amps
+    // are √3/2 of the peak in each wire. Makers and drivers count that peak, so one of their amps gives 9.549 × √3/2 = 8.27/Kv N·m:
+    // the constant ODrive's own guide uses, and its sheet for the D6374 150 KV has 0.055 N·m/A (8.27/150 = 0.0551), with 2.756 N·m at
+    // the 50 A it takes all day and 4.96 N·m at its 90 A peak (docs.odriverobotics.com, hardware/odrive-motors, read 2026-12-31:
+    // "all current units are phase amplitude"). Ohms are between two wires, twice what such a sheet gives for one.
     const e = 30 / Math.PI / n.kv;
-    const sheet: SpinSheet = { volts: n.volts, ohms: n.ohms, e, rub: e * n.idleAmps, keeps: 1, stands: 125, ...cools(n.grams, n.contAmps, n.ohms) };
-    const turner = spinTurner(sheet, supply, limit > 0 ? limit : n.maxAmps, 0, [...notes, m("note.maxAmps", { n: a(n.maxAmps, "A") }), m("note.driver")], [{ label: m("num.kv"), value: m("amount", { n: a(n.kv, "rpm/V") }) }, row("ohmsAll", n.ohms, "Ω"), ...weight], inner(n.grams));
+    const per = Math.sqrt(3) / 2;
+    const sheet: SpinSheet = { volts: n.volts, ohms: n.ohms, e, rub: e * n.idleAmps, keeps: 1, stands: 125, per, ...cools(n.grams, n.contAmps * per, n.ohms), ...(n.contAmps > 0 ? { always: n.contAmps } : {}) };
+    const turner = spinTurner(sheet, supply, limit > 0 ? limit : n.maxAmps, 0, [...notes, m("note.maxAmps", { n: a(n.maxAmps, "A") }), m("note.driver"), m("note.kv", { n: a(Number((8.27 / n.kv).toPrecision(3)), "N·m") })], [{ label: m("num.kv"), value: m("amount", { n: a(n.kv, "rpm/V") }) }, row("ohmsAll", n.ohms, "Ω"), ...weight], inner(n.grams));
+    // A driver that steers the current keeps some of the volts back: ODrive's own figure for this kind of motor on its S1 driver
+    // is 5,616 rpm at 48 V and 150 rpm/V, 78 % of volts times Kv (same page). A plain controller at full throttle reaches all of it.
+    turner.topSpread = [(turner.top * 0.78) / (1 + SHEET_OFF), turner.top / (1 - SHEET_OFF)];
     return limit > n.maxAmps ? { ...turner, extra: [...turner.extra, { id: "over", level: "warn", text: m("find.overAmps", { n: a(n.maxAmps, "A") }) }] } : turner;
   }
   if (family === "step") {
@@ -206,9 +228,12 @@ function rated(volts: number, ohms: number, duty: number, grams: number, supply:
   return {
     amps: amps(ohms), usual: amps(ohms * hotter(60)) / (volts / (ohms * hotter(60))), safe: Number((Math.sqrt((room * 0.7) / hot)).toPrecision(2)),
     electric: { volts: supply, amps: amps(ohms), takes: amps(ohms) ** 2 * ohms, holds: amps(ohms * hotter(60)) ** 2 * ohms * hotter(60) },
-    heat: { stands, room, loss: (moving: number, kept: number) => (moving + kept) * amps(hot) ** 2 * hot, run: (moving: number, kept: number, seconds: number) => warmBoth(coil, body, (now) => { const r = ohms * hotter(now); return [(moving + kept) * amps(r) ** 2 * r, 0]; }, seconds, stands) },
+    // The maker's own figure at the volts it is made for. More current heats with its square, so the share falls as fast.
+    heat: { stands, room, share: Math.min(1, (duty / 100) * (volts / ohms / amps(ohms)) ** 2), loss: (moving: number, kept: number) => (moving + kept) * amps(hot) ** 2 * hot, run: (moving: number, kept: number, seconds: number) => warmBoth(coil, body, (now) => { const r = ohms * hotter(now); return [(moving + kept) * amps(r) ** 2 * r, 0]; }, seconds, stands) },
   };
 }
+/** The share of the time its maker allows is the maker's own line: up to it passes, a tenth over is too close, more is too much. */
+const dutyLevel = (used: number): Finding["level"] => (used <= 1.0005 ? "ok" : used <= 1.1 ? "warn" : "fail");
 /** Seconds to cover the way when it speeds up with what is left of its force, and never goes faster than `top` (mm or degrees a second). */
 function seconds(force: number, load: number, mass: number, way: number, top: number): number | null {
   if (force <= load) return null;
@@ -245,7 +270,7 @@ export function boughtMover({ family, n, supply, limit }: BoughtDesign): Mover |
         go: ({ load, way }) => { if (load > force * 1.0001) return { there: null, home: null }; const t = way / (idle + ((loaded - idle) * load) / force); return { there: t, home: way / idle }; },
         electric: n.ampsLoad > 0 ? { volts: supply, amps: n.ampsLoad, takes: supply * n.ampsLoad, holds: 0 } : null, heat: null, jam: "unknown",
         notes: [m("note.sheet"), m("note.screwDrive")],
-        extra: (stroke, job) => { const over = overVolts(supply, n.volts, 1.25, 2); if (!n.duty || job.kind !== "push") return over; const t = stroke.way / (idle + ((loaded - idle) * Math.min(stroke.load, force)) / force) + stroke.way / idle; const used = ((t * job.often) / 60) * (100 / n.duty); return [...over, { id: "duty", used, level: level(used, 0.1), text: m(used > 1 ? "find.dutyNo" : "find.duty", { n: a(n.duty, "%") }) }]; },
+        extra: (stroke, job) => { const over = overVolts(supply, n.volts, 1.25, 2); if (!n.duty || job.kind !== "push") return over; const t = stroke.way / (idle + ((loaded - idle) * Math.min(stroke.load, force)) / force) + stroke.way / idle; const used = ((t * job.often) / 60) * (100 / n.duty); return [...over, { id: "duty", used, level: dutyLevel(used), text: m(used > 1 ? "find.dutyNo" : "find.duty", { n: a(n.duty, "%") }) }]; },
       };
     }
     case "solenoid": case "rotary": {
@@ -262,7 +287,9 @@ export function boughtMover({ family, n, supply, limit }: BoughtDesign): Mover |
           const spots = Array.from({ length: 9 }, (_, k) => force((way * k) / 8));
           if (Math.min(...spots) <= load) return { there: null, home: null };
           const usual = spots.reduce((x, y) => x + y, 0) / 9;
-          const own = turns ? 0 : ((n.grams || 50) / 1000) * 0.2;
+          // What moves inside it: a fifth of its weight in a straight one. In one that turns, the plate and shaft, guessed from its
+          // weight as for a motor (no sheet here gives it): 0.9 g·cm² for 80 g, which makes 45° take 14 ms and not 5.
+          const own = turns ? inner(n.grams || 80) : ((n.grams || 50) / 1000) * 0.2;
           const metres = turns ? (way * Math.PI) / 180 : way / 1000;
           // The current itself needs some 5 to 20 thousandths of a second to grow.
           return { there: Math.sqrt((2 * metres * (mass + own)) / (usual - load)) + 0.004 * Math.cbrt((n.grams || 50) / 20), home: 0 };
@@ -273,7 +300,7 @@ export function boughtMover({ family, n, supply, limit }: BoughtDesign): Mover |
           if (!(n.duty < 100)) return [];
           const on = (Math.min(60, job.often * (spent + (locked ? 0 : job.keep))) / 60) * (side.electric.amps / (n.volts / n.ohms)) ** 2;
           const used = on / (n.duty / 100);
-          return used > 0.5 ? [{ id: "duty", used, level: level(used, 0.1), text: m(used > 1 ? "find.dutyNo" : "find.duty", { n: a(n.duty, "%") }) }] : [];
+          return used > 0.5 ? [{ id: "duty", used, level: dutyLevel(used), text: m(used > 1 ? "find.dutyNo" : "find.duty", { n: a(n.duty, "%") }) }] : [];
         },
       };
     }

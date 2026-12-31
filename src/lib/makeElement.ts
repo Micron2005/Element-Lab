@@ -47,6 +47,8 @@ export interface Route {
   lasts: number;
   lastsMeasured: boolean;
   machine: Machine;
+  /** Laboratories keep the beam under this many MeV here, though more would make more atoms: see KEPT_UNDER for why. */
+  keptUnder?: number;
 }
 /** How sure one collision number is, as a factor either way. */
 export const missOf = (route: Pick<Route, "measured" | "made">): number => (route.measured ? 2 : route.made.z >= 92 ? TYPICAL_MISS : 3);
@@ -66,13 +68,24 @@ export function perDayOf(barn: number, machine: Machine, beam: number, scarce?: 
   return barn * 5.184e11 * THICK[machine] * beam * (scarce ? 1e-3 : 1);
 }
 
+/**
+ * Pairs where laboratories keep the beam lower than what makes the most atoms, in MeV: beam (protons, mass), target (protons, mass).
+ * Helium on bismuth-209: above about 29 MeV a third neutron boils off and astatine-210 comes with the astatine-211. Astatine-210
+ * turns into polonium-210, which lasts 138 days and is a strong poison, so those who make astatine-211 for medicine stay at 28 to
+ * 29 MeV (Zalutsky and Pruszyński, Current Radiopharmaceuticals 4, 2011; Lindegren and others, J. Nucl. Med. 61, 2020: from memory).
+ */
+export const KEPT_UNDER: readonly (readonly [number, number, number, number, number])[] = [[2, 4, 83, 209, 29]];
+export const keptUnder = (projectile: { z: number; n: number }, target: { z: number; n: number }): number | undefined =>
+  KEPT_UNDER.find(([z1, a1, z2, a2]) => z1 === projectile.z && a1 === projectile.z + projectile.n && z2 === target.z && a2 === target.z + target.n)?.[4];
+
 function best(projectile: Projectile, target: Target, z: number): { beam: number; barn: number } | null {
   const real = realResult(projectile, target);
   if (real) return { beam: realBeam(projectile, target)!, barn: real.barn };
   let found: { beam: number; barn: number; k: number } | null = null;
+  const cap = keptUnder(projectile, target) ?? Infinity;
   const look = (from: number, to: number, step: number) => {
     for (let k = from; k <= to + 1e-9; k += step) {
-      const beam = beamForBarrier(projectile, target, k);
+      const beam = Math.min(cap, beamForBarrier(projectile, target, k));
       const report = fuse(projectile, target, beam);
       const barn = report.crossSectionBarn ?? 0;
       if (barn > (found?.barn ?? 0) && report.residue.some((item) => item.z === z)) found = { beam, barn, k };
@@ -103,6 +116,7 @@ export function routesTo(z: number, share = 1): Route[] {
         limit: NOT_SEEN.find(([z1, a1, z2, a2]) => z1 === projectile.z && a1 === projectile.z + projectile.n && z2 === target.z && a2 === target.z + target.n)?.[4],
         perDay: perDayOf(top.barn, machine, BEAMS[machine].usual * share, target.scarce),
         lasts: analysis.halfLifeSeconds, lastsMeasured: analysis.timed,
+        ...(keptUnder(projectile, target) !== undefined ? { keptUnder: keptUnder(projectile, target) } : {}),
       });
     }
   }

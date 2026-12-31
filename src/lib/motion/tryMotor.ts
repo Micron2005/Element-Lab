@@ -28,7 +28,8 @@ export function flatTurner(motor: MotorDesign): Turner {
   const facts = factsOf(motor);
   const pull: Finding[] = facts.pull > 0 ? [{ id: "pull", level: "ok", text: m("find.pull", { n: a(facts.pull, "N") }) }] : [];
   return {
-    problem: facts.problem, volts: motor.volts, limit: motor.limit, stands: coilStands(motor), room: (coilStands(motor) - outside) * facts.loses, off: forceSure(motor, forceOff(motor)), heatOff: heatSure(motor, HEAT_OFF), ohmsSure: motor.fit?.ohms !== undefined,
+    // Next to no field through the coils (under a thousandth of a tesla) is a motor that cannot turn anything, whatever the sums then say.
+    problem: facts.problem ?? (facts.tesla < 0.001 || !(facts.ke > 0) ? "motion.cannot.noField" : null), volts: motor.volts, limit: motor.limit, stands: coilStands(motor), room: (coilStands(motor) - outside) * facts.loses, off: forceSure(motor, forceOff(motor)), heatOff: heatSure(motor, HEAT_OFF), ohmsSure: motor.fit?.ohms !== undefined,
     most: (omega) => mostTorque(motor, facts, omega),
     lasting: (omega) => lasting(motor, facts, omega),
     top: facts.problem ? 1 : topSpeed(motor, facts),

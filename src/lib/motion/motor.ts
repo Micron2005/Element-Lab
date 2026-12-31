@@ -1,5 +1,5 @@
 import { lapsThatFit, spaceAsDrawn } from "../board/coil";
-import { lineOf } from "../board/makers";
+import { lineOf, MAKERS } from "../board/makers";
 import type { Block, Ring } from "./field";
 import { drawn, factorOf, lineAt, lengthOf, ohmsPerMetre, type Outline, solveFlat, type Turn, wound } from "./flat";
 import type { Grade, MotorDesign } from "./types";
@@ -61,6 +61,8 @@ export function blockOf(motor: MotorDesign): Block {
   return { shape: "block", long: b - a, wide: ((Math.PI * (a + b)) / motor.poles) * motor.cover, at: (a + b) / 2 };
 }
 /** Why it cannot be made like this, or null. */
+/** Across the largest round board that can be bought, mm: the short side of the largest that the makers in `board/makers` etch. */
+export const LARGEST_BOARD = Math.max(...Object.values(MAKERS).map((maker) => Math.min(...maker.largest)));
 export function problemOf(motor: MotorDesign): string | null {
   const [a, b] = [motor.magnetHole / 2, motor.magnetOut / 2];
   if (motor.hole >= motor.out * 0.9) return "motion.cannot.hole";
@@ -71,6 +73,8 @@ export function problemOf(motor: MotorDesign): string | null {
   // Straight sides of neighbouring blocks meet first at their inner ends.
   if (motor.magnet === "block" && 2 * a * Math.tan(Math.PI / motor.poles) < ((Math.PI * (a + b)) / motor.poles) * motor.cover) return "motion.cannot.blocks";
   if (motor.coils === "wire" && !lineAt(coilOutline(motor), bundleWide(motor))) return "motion.cannot.wire";
+  // The largest board any maker in the list etches in one piece is 600 mm on its short side (JLCPCB 1020 × 600, PCBWay 1200 × 600).
+  if (motor.coils === "board" && motor.out > LARGEST_BOARD) return "motion.cannot.boardSize";
   if (motor.coils === "board" && !turnsOnLayer(motor)) return "motion.cannot.track";
   return null;
 }
@@ -91,6 +95,7 @@ export function coilTurns(motor: MotorDesign): { turns: Turn[]; each: number } {
   const low = motor.gap / 1000;
   if (motor.coils === "wire") return wound(coilOutline(motor), { turns: motor.turns, width: bundleWide(motor), thick: motor.tall / 1000, middle: low + motor.tall / 2000 });
   const heights = Array.from({ length: motor.layers }, (_, k) => low + ((motor.layers === 1 ? 1 : k / (motor.layers - 1)) * motor.board) / 1000);
+  // Every lap is followed through the field. A few laps standing for their neighbours was tried and put the force up to 8 % off for a large board.
   return { turns: drawn(coilOutline(motor), { track: motor.track / 1000, gap: spaceAsDrawn(motor) / 1000, most: turnsOnLayer(motor), heights }), each: 1 };
 }
 export function ringsOf(motor: MotorDesign): Ring[] {

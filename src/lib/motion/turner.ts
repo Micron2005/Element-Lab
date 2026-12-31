@@ -27,6 +27,14 @@ export interface Turner {
   room: number;
   off: number;
   heatOff?: number;
+  /** A bought part: whether this point is one its maker's sheet gives (coils cold, at the volts it is made for), and whether its maker allows the current for it all day. */
+  rated?: (torque: number, omega: number) => { point: boolean; always: boolean };
+  /** Between what the most force at a speed really is, where that is not simply so many per cent either way. */
+  spread?: (omega: number) => [number, number];
+  /** Between what its top speed really is, where the driver has a say in it. */
+  topSpread?: [number, number];
+  /** How it cools is guessed from its weight, with still air around it. */
+  guessed?: boolean;
   /** Its wire was measured. */
   ohmsSure?: boolean;
   most: (omega: number) => number;
@@ -76,7 +84,9 @@ export function sumUp(findings: Finding[]): Pick<Report, "verdict" | "headline">
     headline: failed ? m("head.no", { why: m(`why.${worst.id}`) }) : doubt ? m("head.close", { why: m(`why.${worst.id}`) }) : used > 0.97 ? m("head.yesJust") : m("head.yes", { spare: a(Math.min(999, (1 / Math.max(used, 0.01) - 1) * 100), "%") }),
   };
 }
-export const cannot = (problem: string, off: number): Report => ({ verdict: "fail", headline: m("head.cannot"), findings: [{ id: "made", level: "fail", text: { key: problem }, used: 9 }], numbers: [], notes: [], curve: [], need: null, off });
+/** These can be made, and then do nothing: the headline says that, and the finding why. */
+const NO_WORK = new Set(["motion.cannot.noField"]);
+export const cannot = (problem: string, off: number): Report => ({ verdict: "fail", headline: m(NO_WORK.has(problem) ? "head.noWork" : "head.cannot"), findings: [{ id: "made", level: "fail", text: { key: problem }, used: 9 }], numbers: [], notes: [], curve: [], need: null, off });
 
 /** Numbers worth showing. Past 400 °C a coil is gone, and how hot the sum says it gets means nothing. */
 export const meant = ({ value }: Report["numbers"][number]) => { const { n, u } = value.vars!.n as { n: number; u: string }; return Number.isFinite(n) && !(u === "°C" && n > 400); };
@@ -92,7 +102,7 @@ function turnerReport(turner: Turner, { job }: Pick<Design, "job">, test: Test):
   const curve = curveOf(turner);
   const need = needOf(job, turner.inertia);
   const omega = need.rpm * TURN;
-  const notes = [...turner.notes, ...(knows && heatOff >= HEAT_OFF ? [m("note.heat")] : []), ...(["lift", "drive"].includes(job.kind) && test === "job" ? [m("note.speeding")] : []), ...(job.kind === "push" && test === "job" ? [m("note.screw")] : [])];
+  const notes = [...turner.notes, ...(knows && heatOff >= HEAT_OFF ? [m("note.heat", { n: Math.round(heatOff * 100) })] : []), ...(["lift", "drive"].includes(job.kind) && test === "job" ? [m("note.speeding")] : []), ...(job.kind === "push" && test === "job" ? [m("note.screw")] : [])];
   const base = { curve, notes, off };
 
   if (test === "jam") {
@@ -125,10 +135,21 @@ function turnerReport(turner: Turner, { job }: Pick<Design, "job">, test: Test):
     if (Number.isFinite(flies)) findings.push({ id: "flies", level: flying > 1 ? "fail" : flying > 0.6 ? "warn" : "ok", used: flying, text: m("find.flies", { n: a(flies, "rpm") }) });
     const teeth = turner.teeth ? curve[0].torque / turner.teeth : 0;
     if (teeth > 0) findings.push({ id: "teeth", used: teeth, level: teeth > 1 ? "warn" : "ok", text: m(teeth > 1 ? "find.teethBreak" : "find.teeth", { most: a(turner.teeth!, "N·m") }) });
+    // No power at any speed is no answer to how much it can give.
+    if (!(best.watts > 0)) findings.push({ id: "start", used: 9, level: "fail", text: m("find.nothing") });
+    // What cannot be run like this at all leads, never the power it would give if it could.
+    const failed = findings.filter((item) => item.level === "fail").sort((x, y) => (y.used ?? 0) - (x.used ?? 0))[0];
+    // With nothing to turn it would pass the speed its magnets stand: the curve ends there, and the test says so.
+    const head = !failed ? m("head.most", { watts: a(best.watts, "W"), rpm: a(best.rpm, "rpm") }) : failed.id === "flies" ? m("head.breaks", { rpm: a(flies, "rpm"), why: m("why.flies") }) : m("head.fails", { why: m(`why.${failed.id}`) });
+    // What it keeps up for hours, at the speed where it gives the most power. The job has no part in this test.
+    const steady = Math.min(best.rpm, last * 0.6);
     return {
-      ...base, need: null, findings, verdict: flying > 1 || teeth > 1 ? "warn" : "pass",
-      headline: m("head.most", { watts: a(best.watts, "W"), rpm: a(best.rpm, "rpm") }),
-      numbers: [row("top", top, "rpm"), row("stall", curve[0].torque, "N·m"), ...(knows ? [row("lasting", turner.lasting(Math.min(omega, last * TURN * 0.6)), "N·m")] : []), ...turner.size],
+      ...base, need: null, findings, verdict: failed ? "fail" : teeth > 1 || findings.some((item) => item.level === "warn" && item.id === "flies") ? "warn" : "pass", headline: head,
+      // Past what it is made for, its speed and force are those of a part that has burnt: only what its sheet says stays.
+      numbers: failed && failed.id !== "flies" ? [...turner.size] : [{ ...row("top", top, "rpm"), ...(turner.topSpread ? { range: turner.topSpread } : {}) }, row("stall", curve[0].torque, "N·m"), ...(knows ? [{ label: m("num.lastingAt", { rpm: a(Number(steady.toPrecision(2)), "rpm") }), value: m("amount", { n: a(turner.lasting(Number(steady.toPrecision(2)) * TURN), "N·m") }) }] : []),
+        // Held under the speed where it breaks, it still gives this much: the one power figure that can be reached.
+        ...(failed?.id === "flies" && best.watts > 0 ? [{ label: m("num.mostUnder", { rpm: a(best.rpm, "rpm") }), value: m("amount", { n: a(best.watts, "W") }) }] : []), ...turner.size],
+      ...(failed && failed.id !== "flies" ? { curve: [] } : {}),
     };
   }
 
@@ -142,12 +163,23 @@ function turnerReport(turner: Turner, { job }: Pick<Design, "job">, test: Test):
   const volts = now.volts / now.has;
   // Shown as volts of the supply, which is what one can buy.
   const [asks, has] = [volts * turner.volts, turner.volts];
-  if (turner.limit > 0) { const used = now.amps / turner.limit; findings.push({ id: "limit", used, level: level(used, off), text: m("find.limit", { n: a(now.amps, "A"), most: a(turner.limit, "A") }) }); }
-  findings.push({ id: "volts", used: volts, level: level(volts, off), text: m(volts > 1 ? "find.voltsLow" : "find.volts", { n: a(asks, "V"), has: a(has, "V") }) });
-  if (need.torque > 0) { const used = need.torque / Math.max(1e-12, curve[0].torque); if (used > 0.5) findings.push({ id: "start", used, level: level(used, off), text: m(used > 1 ? "find.startNo" : "find.start") }); }
+  // A point that its maker's own sheet gives is not in doubt: the sheet is where the doubt comes from. Sheets are measured with cold coils.
+  const [rated, ratedLong] = [turner.rated?.(need.torque, omega), turner.rated?.(need.long.torque, need.long.rpm * TURN)];
+  const sure = (used: number, rule: Finding["level"]): Finding["level"] => (rated?.point && used <= 1.0005 ? "ok" : rule);
+  if (turner.limit > 0) { const used = now.amps / turner.limit; findings.push({ id: "limit", used, level: sure(used, level(used, off)), text: m("find.limit", { n: a(now.amps, "A"), most: a(turner.limit, "A") }) }); }
+  // A sheet gives the ohms at 20 °C.
+  const cold = turner.run(need.torque, omega, 20);
+  const onSheet = !!rated?.point && cold.volts / cold.has <= 1.0005;
+  // How much slower than its sheet says it turns once the coils are warm.
+  const slower = onSheet && volts > 1 ? (now.volts - now.has) / Math.max(1e-9, now.volts - now.copper / Math.max(1e-12, now.amps)) : 0;
+  findings.push({ id: "volts", used: onSheet ? Math.min(volts, 1) : volts, level: onSheet ? "ok" : level(volts, off), text: onSheet && volts * (1 + off) > 1 ? m(volts > 1 ? "find.voltsSheetWarm" : "find.voltsSheet", { has: a(has, "V"), at: a(coil, "°C"), slow: a(Math.max(0.1, Number((100 * slower).toPrecision(2))), "%") }) : m(volts > 1 ? "find.voltsLow" : "find.volts", { n: a(asks, "V"), has: a(has, "V") }) });
+  if (need.torque > 0) { const used = need.torque / Math.max(1e-12, curve[0].torque); if (used > 0.5) findings.push({ id: "start", used, level: sure(used, level(used, off)), text: m(used > 1 ? "find.startNo" : "find.start") }); }
   if (knows) {
     const hot = heatUsed(heat.at, stands, long.copper, room);
-    findings.push({ id: "heat", used: hot, level: level(hot, heatOff), text: heat.until !== null ? m("find.burns", { time: time(heat.until), most: a(stands, "°C") }) : m("find.heat", { at: a(heat.at, "°C"), most: a(stands, "°C"), time: time(seconds) }) });
+    // The current its maker allows all day is not a guess of the app either.
+    const allowed = !!ratedLong?.always && hot <= 1 && heat.until === null;
+    const vars = { most: a(stands, "°C"), time: time(heat.until ?? seconds), at: a(heat.at, "°C") };
+    findings.push({ id: "heat", used: hot, level: allowed ? "ok" : level(hot, heatOff), text: heat.until !== null ? m(turner.guessed ? "find.burnsGuess" : "find.burns", { time: vars.time, most: vars.most }) : m(allowed ? "find.heatAllowed" : turner.guessed && hot * (1 + heatOff) > 1 ? "find.heatGuess" : "find.heat", vars) });
     if (turner.magnets) {
       const magnets = (turner.magnets.at({ ...heat, at: Math.min(heat.at, 400), body: Math.min(heat.body, 400) }) - outside) / (turner.magnets.hot - outside);
       if (magnets > 0.7) findings.push({ id: "magnets", used: magnets, level: level(magnets, heatOff), text: m("find.magnets", { hot: a(turner.magnets.hot, "°C") }) });
@@ -157,12 +189,15 @@ function turnerReport(turner: Turner, { job }: Pick<Design, "job">, test: Test):
   if (flying > 0.3) findings.push({ id: "flies", used: flying, level: flying > 1 ? "fail" : flying > 0.6 ? "warn" : "ok", text: m("find.flies", { n: a(turner.flies, "rpm") }) });
   if (turner.teeth && need.torque > 0) { const used = need.torque / turner.teeth; findings.push({ id: "teeth", used, level: used > 1.2 ? "fail" : used > 0.9 ? "warn" : "ok", text: m(used > 1 ? "find.teethBreak" : "find.teeth", { most: a(turner.teeth, "N·m") }) }); }
   findings.push(...turner.extra);
+  const summed = sumUp(findings);
+  // A heat that is a guess from the weight says so where it decides, with what would change it.
+  const guessDecides = turner.guessed && summed.verdict !== "pass" && (summed.headline.vars?.why as Msg | undefined)?.key === "motion.why.heat";
   return {
-    ...base, findings, need: { rpm: need.rpm, torque: need.torque }, ...sumUp(findings),
+    ...base, findings, need: { rpm: need.rpm, torque: need.torque }, ...(guessDecides ? { ...summed, headline: m(summed.verdict === "fail" ? "head.no" : "head.close", { why: m("why.heatGuess") }) } : summed),
     numbers: [
-      row("needs", need.torque, "N·m"), row("at", need.rpm, "rpm"), row("gives", turner.most(omega), "N·m"),
+      row("needs", need.torque, "N·m"), row("at", need.rpm, "rpm"), { ...row("gives", turner.most(omega), "N·m"), ...(turner.spread && turner.most(omega) > 0 ? { range: turner.spread(omega) } : {}) },
       // What it would take means nothing when the supply cannot give it.
-      ...(volts > 1 ? [] : [row("takes", now.takes, "W"), row("useful", (100 * need.watts) / Math.max(1e-12, now.takes), "%"), row("supply", now.takes / turner.volts, "A")]),
+      ...(volts > 1 && !onSheet ? [] : [row("takes", now.takes, "W"), row("useful", (100 * need.watts) / Math.max(1e-12, now.takes), "%"), row("supply", now.takes / turner.volts, "A")]),
       ...(knows ? [row("second", heat.second, "°C"), ...(seconds >= 60 ? [row("minute", heat.minute, "°C")] : []), row("end", heat.at, "°C")] : []),
     ].filter(meant),
   };

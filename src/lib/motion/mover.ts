@@ -1,6 +1,7 @@
 import { FOR_GOOD, type Warmth } from "./heat";
 import { armOf } from "./job";
 import { ranged } from "./ranges";
+import { failHead } from "./guard";
 import { a, cannot, HEAT_OFF, heatUsed, level, m, meant, outside, row, sumUp, time } from "./turner";
 import type { Design, Finding, Msg, Report, Test } from "./types";
 
@@ -25,7 +26,7 @@ export interface Mover {
   /** Nothing of it is electric, or its sheet does not say. */
   electric: { volts: number; amps: number; /** Watts while it moves, and while it only holds. */ takes: number; holds: number } | null;
   /** How warm it gets when it moves and holds for these shares of the time. */
-  heat: { stands: number; room: number; run: (moving: number, kept: number, seconds: number) => Warmth; loss: (moving: number, kept: number) => number } | null;
+  heat: { stands: number; room: number; /** Share of the time it may be on by its maker's own rating, at this supply. Left out where no maker says. */ share?: number; run: (moving: number, kept: number, seconds: number) => Warmth; loss: (moving: number, kept: number) => number } | null;
   /** Left on while something keeps it from moving. */
   jam: "holds" | "burns" | "unknown" | "heats";
   safe?: number;
@@ -38,6 +39,8 @@ export interface Mover {
   notes: Msg[];
 }
 const PLACE = { N: "mm", "N·m": "°" };
+/** Findings that say how the job works a part, not what the part can do. */
+const OF_JOB = new Set(["strain", "duty"]);
 
 export function strokeOf(job: Design["job"], unit: Mover["unit"]): Stroke {
   if (unit === "N·m") { const arm = armOf(job); return { load: arm.weight + arm.rub, mass: arm.inertia, way: job.angle }; }
@@ -53,7 +56,7 @@ function moverReport(mover: Mover, { job }: Pick<Design, "job">, test: Test): Re
   if (mover.problem) return cannot(mover.problem, off);
   const place = PLACE[unit];
   const curve = Array.from({ length: 41 }, (_, k) => { const left = (far * k) / 40; return { rpm: left, torque: Math.max(0, mover.force(left)), watts: 0 }; });
-  const base = { curve, off, notes: [...mover.notes, ...(mover.heat && heatOff >= HEAT_OFF ? [m("note.heat")] : [])], along: place as Report["along"], unit };
+  const base = { curve, off, notes: [...mover.notes, ...(mover.heat && heatOff >= HEAT_OFF ? [m("note.heat", { n: Math.round(heatOff * 100) })] : [])], along: place as Report["along"], unit };
   const stroke = strokeOf(job, unit);
   const { electric, heat } = mover;
 
@@ -72,12 +75,13 @@ function moverReport(mover: Mover, { job }: Pick<Design, "job">, test: Test): Re
   }
   if (test === "most") {
     const free = mover.go({ load: 0, mass: 0, way: far }).there;
-    const findings = mover.extra({ load: Math.max(0, mover.force(0)), mass: 0, way: far }, job, free ?? job.within).map((item): Finding => (item.level === "fail" ? { ...item, level: "warn" } : item));
-    const always = heat ? heat.run(1, 0, 3600 * 10) : null;
+    // Only what holds whatever it is asked to do: too many volts, too much pressure, a rod its own push bends. How hard and how often the job works it belongs to the job.
+    const findings = mover.extra({ load: Math.max(0, mover.force(0)), mass: 0, way: far }, job, free ?? job.within).filter((item) => !OF_JOB.has(item.id));
+    const failed = findings.filter((item) => item.level === "fail").sort((x, y) => (y.used ?? 0) - (x.used ?? 0))[0];
     return {
-      ...base, need: null, findings, verdict: findings.some((item) => item.level !== "ok") ? "warn" : "pass",
-      headline: far > 0 ? m("head.mostPush", { from: a(Math.max(0, mover.force(far)), unit), to: a(Math.max(0, mover.force(0)), unit) }) : m("head.mostHold", { n: a(mover.force(0), unit) }),
-      numbers: [row("far", far, place), ...(free ? [row("free", free, "s")] : []), ...(mover.locks ? [row("locks", mover.locks, unit)] : []), ...(electric ? [row("amps1", electric.amps, "A"), row("takes", electric.takes, "W")] : []), ...(always && heat ? [row("always", Math.min(100, (100 * heat.room) / Math.max(1e-12, heat.loss(1, 0))), "%")] : []), ...mover.size],
+      ...base, need: null, findings, verdict: failed ? "fail" : findings.some((item) => item.level !== "ok") ? "warn" : "pass",
+      headline: failed ? failHead(failed) : far > 0 ? m("head.mostPush", { from: a(Math.max(0, mover.force(far)), unit), to: a(Math.max(0, mover.force(0)), unit) }) : m("head.mostHold", { n: a(mover.force(0), unit) }),
+      numbers: [row("far", far, place), ...(free ? [row("free", free, "s")] : []), ...(mover.locks ? [row("locks", mover.locks, unit)] : []), ...(electric ? [row("amps1", electric.amps, "A"), row("takes", electric.takes, "W")] : []), ...(heat ? [row("always", Math.min(100, heat.share !== undefined ? 100 * heat.share : (100 * heat.room) / Math.max(1e-12, heat.loss(1, 0))), "%")] : []), ...mover.size],
     };
   }
 

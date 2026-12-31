@@ -211,10 +211,11 @@ export function runTrain(machine: Machine, test: MachineTest): Answer {
     const most = Math.max(...points.slice(0, Math.max(1, Math.ceil(points.length / 4))).map((point) => point[1])) * (source.kind === "crank" ? 2 : source.kind === "spring" ? Math.max(source.from, source.to) / Math.max(1e-9, Math.min(source.from, source.to)) : 1);
     const { flow, slips } = jammed(machine, most);
     const found = allChecks(machine, flow, true).filter((check) => !check.fixed);
-    const worst = worstOf(found);
+    // A wheel that spins on the spot breaks nothing: its share of its grip is shown, and is never what fails.
+    const worst = worstOf(found.filter((check) => check.id !== "grip"));
     const bad = worst !== null && worst.used > LIMIT;
     return {
-      verdict: bad ? "fail" : "pass", between: flow, findings: found.map((check) => ({ ...told(machine, check), level: check.used > LIMIT ? "fail" : check.used > NEAR ? "warn" : "ok" })), notes: [{ key: "machine.note.jam" }, ...(links.some((link) => link.kind === "crank") ? [{ key: "machine.note.jamCrank" }] : []), notes[1]], curve: [], need: null, off: 0.3,
+      verdict: bad ? "fail" : "pass", between: flow, findings: found.map((check) => ({ ...told(machine, check), level: check.id === "grip" ? "ok" : check.used > LIMIT ? "fail" : check.used > NEAR ? "warn" : "ok" })), notes: [{ key: "machine.note.jam" }, ...(links.some((link) => link.kind === "crank") ? [{ key: "machine.note.jamCrank" }] : []), notes[1]], curve: [], need: null, off: 0.3,
       headline: bad ? { key: "machine.jam.breaks", vars: { name: partOf(machine, worst) } } : { key: slips ? `machine.jam.slips.${slips}` : "machine.jam.holds" },
       numbers: [{ label: { key: "machine.num.jamIn" }, value: { key: "machine.value", vars: { n: n(most, flow[0].turns ? "N·m" : "N") } } }, { label: { key: "machine.num.jamOut" }, value: { key: "machine.value", vars: { n: n(amount(flow[flow.length - 1]), work.kind === "turn" ? "N·m" : "N") } } }],
     };
@@ -230,16 +231,21 @@ export function runTrain(machine: Machine, test: MachineTest): Answer {
     // The same signs that make the job fail set the limit, and so does the warmth.
     const worst = (by: number) => worstOf(jobChecks({ ...machine, work: scaled(base.work, by) }).filter((check) => !check.fixed && (!SOFT.has(check.id) || check.id === "hold" || check.id === "wear")).map((check) => (check.id === "wear" ? { ...check, used: check.used / WORN } : check)));
     const soft = (check: Found | null) => check !== null && check.used <= LIMIT;
-    if (!soft(worst(1e-6))) return { ...nothing("machine.most.none"), verdict: "fail", between, notes, ...chart, off: 0.25, numbers };
+    const speed = work.kind === "turn" ? n(work.rpm, "rpm") : n(work.speed * 1000, "mm/s");
+    // With next to nothing to move it already gives up: the part that does is named, and nothing is said of power that never goes in.
+    const idle = worst(1e-6);
+    if (!soft(idle)) return { ...nothing(idle ? "machine.most.noneFor" : "machine.most.none", idle ? { name: partOf(machine, idle), speed } : undefined), verdict: "fail", between, notes, ...chart, off: 0.25, numbers: numbers.slice(1, -1), findings: idle ? [{ ...told(machine, idle), level: "fail" }] : [] };
     let [low, high] = [1e-6, 1e6];
     for (let k = 0; k < 80; k += 1) { const middle = Math.sqrt(low * high); if (soft(worst(middle))) low = middle; else high = middle; }
     const most = amount(workEnd(base.work)) * low;
     const first = worst(low * 1.001);
     const says = work.kind === "turn" ? n(most, "N·m") : work.kind === "lift" ? n(base.work.kg * low * 1000, "g") : n(most, "N");
+    // What goes in and through it is told for the most it can do, not for the job on the other tab.
+    const full = through({ ...machine, work: scaled(base.work, low) });
     return {
-      verdict: "pass", between, findings: [], notes, ...chart, off: 0.25,
-      headline: first ? { key: first.id === "hold" ? "machine.most.warm" : "machine.most.is", vars: { most: says, name: partOf(machine, first), speed: work.kind === "turn" ? n(work.rpm, "rpm") : n(work.speed * 1000, "mm/s") } } : { key: "machine.most.none" },
-      numbers: [{ label: { key: "machine.num.most" }, value: { key: "machine.value", vars: { n: says } } }, ...(asked ? [{ label: { key: "machine.num.times" }, value: { key: "machine.times", vars: { n: Number(low.toPrecision(3)) } } }] : []), ...numbers.slice(1)],
+      verdict: "pass", between: full, findings: [], notes, ...chart, off: 0.25,
+      headline: first ? { key: first.id === "hold" ? "machine.most.warm" : "machine.most.is", vars: { most: says, name: partOf(machine, first), speed } } : { key: "machine.most.none" },
+      numbers: [{ label: { key: "machine.num.most" }, value: { key: "machine.value", vars: { n: says } } }, ...(asked ? [{ label: { key: "machine.num.times" }, value: { key: "machine.times", vars: { n: Number(low.toPrecision(3)) } } }] : []), { label: { key: "machine.num.inMost" }, value: show(full[0]) }, ...numbers.slice(1, -1), { label: { key: "machine.num.powerMost" }, value: { key: "machine.value", vars: { n: n(wattsOf(full[0]), "W") } } }],
     };
   }
 

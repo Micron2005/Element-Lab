@@ -67,7 +67,7 @@ export function flowAt(flow: Flow, fluid: Fluid, out: number): number {
 }
 
 export interface Moment { t: number; bar: number; ml: number; out: number; reach: number; push: number }
-export interface Run { moments: Moment[]; /** It stopped before all of it was out, or before the cylinder was all the way. */ stopped: boolean; goal: number }
+export interface Run { moments: Moment[]; /** It stopped before all of it was out, or before the cylinder was all the way. */ stopped: boolean; goal: number; /** It still ran after three days: no more was looked at. */ endless?: boolean }
 export function timeline(flow: Flow, fluid: Fluid): Run {
   const has = amountOf(flow);
   const wants = flow.end === "cylinder" ? area(flow.ram) * flow.way * 1000 : has;
@@ -81,7 +81,7 @@ export function timeline(flow: Flow, fluid: Fluid): Run {
     const jet = flow.end === "nozzle" ? jetAt(fluid, q / area(flow.nozzle), flow.nozzle, flow.straight, Math.max(flow.nozzle, flow.hole)) : null;
     moments.push({ t, bar: pushOf(flow, fluid, out, q) / 1e5, ml: q * 1e6, out, reach: jet ? reachInAir(fluid, jet, flow.nozzle) : 0, push: jet?.pushN ?? 0 });
     if (k === steps) break;
-    if (q < 1e-12 || t > 86400 * 3) return { moments, stopped: true, goal: wants };
+    if (q < 1e-12 || t > 86400 * 3) return { moments, stopped: true, goal: wants, endless: q >= 1e-12 };
     t += (goal / steps) * 1e-6 / q;
   }
   return { moments, stopped: goal < wants - 1e-9, goal: wants };
@@ -126,6 +126,8 @@ export function runFlow(machine: Machine, test: MachineTest): Answer {
     const safe = Math.min(hoseBar(flow), hasTank(flow) ? tankBar(flow) : Infinity);
     const at = withBar(flow, fluid, safe);
     const told = runFlow({ ...machine, flow: { ...at, reach: 0, seconds: 0 } }, "job");
+    // Where nothing comes out even then, that is the answer, in its own words.
+    if (told.verdict !== "pass" && !told.findings.some((item) => item.level === "fail")) return { ...told, need: null };
     const first = hasTank(flow) && tankBar(flow) < hoseBar(flow) ? "tank" : "hose";
     return { ...told, headline: { key: `machine.flow.most.${flow.end === "nozzle" ? "nozzle" : flow.end === "cylinder" ? "cylinder" : "open"}`, vars: { bar: n(safe, "bar"), part: { key: `machine.flow.part.${first}` }, reach: n(told.need?.torque ?? 0, "m"), force: n(((safe * 1e5) / 1.1) * area(flow.ram), "N") } }, need: null, findings: told.findings.filter((item) => item.id === "tank" || item.id === "hose") };
   }
@@ -172,6 +174,8 @@ export function runFlow(machine: Machine, test: MachineTest): Answer {
     if (flow.seconds > 0 && last.t > flow.seconds) return answer("fail", { key: "machine.flow.late", vars: { time: n(last.t, "s"), want: n(flow.seconds, "s") } });
     return answer("pass", { key: "machine.flow.pushes", vars: { force: n(flow.load, "N"), time: n(last.t, "s") } });
   }
+  // A trickle that is still running after three days does no job, whatever was asked of it.
+  if (run.endless) return answer("fail", { key: "machine.flow.drips", vars: { flow: n(first.ml, "mL/s") } });
   if (flow.end === "nozzle" && flow.reach > 0 && first.reach < flow.reach) return answer("fail", { key: "machine.flow.short", vars: { reach: n(first.reach, "m"), want: n(flow.reach, "m") } });
   if (flow.seconds > 0 && lasts < flow.seconds) return answer("fail", { key: flow.reach > 0 && flow.end === "nozzle" ? "machine.flow.fades" : run.stopped ? "machine.flow.ends" : "machine.flow.empty", vars: { time: n(lasts, "s"), want: n(flow.seconds, "s") } });
   if (flow.end === "nozzle") return answer("pass", { key: run.stopped ? "machine.flow.sprays.left" : "machine.flow.sprays", vars: { reach: n(first.reach, "m"), last: n(last.reach, "m"), time: n(last.t, "s") } });
