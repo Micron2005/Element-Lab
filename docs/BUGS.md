@@ -653,3 +653,22 @@ B9-10 [ ] LOW SizesPanel.tsx:193, BuildDesk.tsx:355: weight and cost of a hollow
 B9-11 [ ] LOW build/tried.ts:55: the test-strip warning fires below 12 thicknesses but says to use 16
 B9-12 [ ] LOW messages/strong.ts:63: headline "gives by" beside the row "Sags"
 M20 [ ] LOW motors/robots leftovers: the board-coil field sum still runs on the page thread (0.2-1.6 s once per new size); stepper centre figure near top speed still 0.321 vs the maker's 0.20 (only range and note cover it); the element page does not say why the astatine beam is held at 29 MeV (route.keptUnder is there for MakeElement.tsx); a flow that only drips gets no idea; circuit/fromMotion.ts:136 uses 30/pi/Kv for brushless motors
+
+## Round 9: Motors, Machines and element review
+
+M9-1 [ ] HIGH motion/bought.ts:120,55: an own data sheet that breaks energy conservation is accepted and can pass (stall force typed in kg·cm for N·m: "gives 10.4 W" from 4.5 W in; "useful work 343 %", range upside down)
+M9-2 [ ] MED motion/step.ts:55: stepper speed loss is one fixed line for every motor (all reach zero at 2,668 rpm); NEMA 8 maker's curve lies outside the app's range from 750 rpm up
+M9-3 [ ] MED motion/step.ts:25: a make-your-own NEMA 17 comes out 24-31 % weaker than makers publish (outside the stated 30 %); large frames lean the other way
+M9-4 [ ] MED motion/bought.ts:167, turner.ts:12: jammed small parts that surely burn (FA-130 in 1.5 min, FS90R in 53 s) get only a yellow verdict while the headline says "burns"
+M9-5 [ ] MED machine/better.ts:238, MachineTests.tsx:70: Machines labels a change "Then it does the job" when the re-run is a warning (12 of 138)
+M9-6 [ ] MED machine/train.ts:125: gear teeth that wear out long before the hours asked (7.7 h of 200 h) are still "It does the job"
+M9-7 [ ] MED heavyData.ts, makeElement.ts:54: element tool too hopeful beyond 120 (126 by Ni-64: "years of beam"; the measured trend is a factor 8-12 down per step up in the beam) and still says "usually within 5 times"
+M9-8 [ ] LOW makeElement.ts:104: elements 128 and 129 say "no beam and target add up" though Zn-70 + Cf-249 does; the real reason is that the nucleus splits
+M9-9 [ ] LOW makeElement.ts:81: promethium leads with a kind half gone in 21 minutes over Pm-143 (265 days); radium likewise
+M9-10 [ ] LOW Ca-48 beam energies 3-5 MeV (1-2 %) above what the laboratories used
+M9-11 [ ] LOW Rf-261 from O-18 on Cm-248 shows 2.1 s; the state made lasts about 70 s
+M9-12 [ ] LOW bought.ts:376: a piezo at its own free travel fails with "needs 0 N and gives only 0 N"
+M9-13 [ ] LOW bought.ts:386: O.S. 95AX peak power put at 16,000 rpm (sheet: 15,000)
+M9-14 [ ] LOW machine/links.ts:169: thin-gear note tests 4 x module but recommends 6 x
+M9-15 [ ] LOW Spanish: "Solo es un gas" (means "only"); "ha llegado a fallar por {worst}" lacks "veces"
+M9-16 [ ] LOW cosmetic: "40,374 MV"; supply current beside a different motor current; "only helps" ideas with before equal to after; no unit switching and no friction-belt slip, and neither is said
