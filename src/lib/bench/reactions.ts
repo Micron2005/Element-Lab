@@ -71,6 +71,7 @@ export interface EvaluatedReaction {
 }
 
 const clamp01 = (value: number) => Math.max(0, Math.min(1, value));
+const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value));
 
 export { SETS_FROM };
 
@@ -158,7 +159,31 @@ export function gassingMetals(ctx: Pick<ReactionContext, "present" | "effectiveP
 
 /** Ions and swollen chains only meet in a liquid. Two dry powders side by side do nothing. */
 const IN_WATER = new Set(["alginate-calcium", "alginate-fe-zn", "borax-pva", "transglutaminase", "phenol-oxidase", "hrp-crosslinking", "catechol-oxidation", "catechol-iron", "chitosan-solubility", "gelatin-thermogel", "protease-digestion", "acid-curd", "heat-gel"]);
-const IN_LIQUID = new Set(["genipin-amine", "glutaraldehyde-amine"]);
+// Silk chains can only fold where they can move: a dry powder stays as it is.
+const IN_LIQUID = new Set(["genipin-amine", "glutaraldehyde-amine", "silk-beta-sheet"]);
+/** The humidity the polyurethane data sheets give their cure times for, in percent. */
+export const PU_SHEET_HUMIDITY = 50;
+/** Below this the air is taken as bone-dry: there is no water for the glue to react with. */
+export const PU_LEAST_HUMIDITY = 1;
+/**
+ * How many times longer the moisture cure of polyurethane takes than at 50 % humidity. The water comes out of the air,
+ * so the cure is reckoned in step with how much the air holds: twice as long at 25 %, half as long at 100 %. Makers
+ * say only that "the higher the humidity, the faster the cure" (Bostik Pro-Cure data sheet) and give their figures at
+ * 23 °C and 50 %; a study of a moisture-cured polyurethane film found the reaction first order in water (Chemical
+ * Engineering Journal Advances, Dec. 2020, hot-melt polyurethane film at 85 % humidity). The straight proportion is
+ * this model's reading of that, not a measured curve.
+ */
+export const puHumiditySlowdown = (humidityPct: number): number => PU_SHEET_HUMIDITY / clamp(humidityPct, PU_LEAST_HUMIDITY, 100);
+/** The temperatures, in °C, over which genipin's speed was measured (see genipinWarmth). Outside them the result says so. */
+export const GENIPIN_MEASURED_C: readonly [number, number] = [25, 55];
+/**
+ * How many times longer genipin takes than at 25 °C. Its links form by the Arrhenius law with 63.2 to 67.8 kJ/mol
+ * (10 % gelatin with 10 to 15 mM genipin, measured from 25 to 55 °C; the middle, 65.5, is used): about 2.4 times
+ * faster for every 10 °C near room temperature, 8 times faster at 50 °C, 7 times slower at 5 °C. It is taken for
+ * chitosan and silk as well, for which no figure was found.
+ * Nickerson et al., "Kinetic and mechanistic considerations in the gelation of genipin-crosslinked gelatin", Int. J. Biol. Macromol. 2006 (the figures are from the abstract; authors and year from memory): https://www.infona.pl/resource/bwmeta1.element.elsevier-6e79d4dc-4272-33cd-9a03-57b12011fe62
+ */
+export const genipinWarmth = (tempC: number): number => Math.exp((65500 / 8.314) * (1 / (tempC + 273.15) - 1 / 298.15));
 /** How much of the mix is a liquid that things can move in: water, a solvent, or one of the two liquid acids. */
 export const liquidShare = (ctx: Pick<ReactionContext, "experiment" | "waterPct">): number =>
   Math.max(ctx.waterPct, ctx.experiment.parts.reduce((sum, { id: part, pct }) => sum + (benchById[part]?.category === "solvent" || part === "acetic-acid" || part === "formic-acid" ? pct : 0), 0));
@@ -210,16 +235,25 @@ export function windowActivity(
   return margin <= 0 ? 0 : clamp01(1 - (value - max) / margin);
 }
 
-function pHActivity(
+/**
+ * How fast an enzyme works at a pH, against its best rate (0 to 1). The textbook bell curve of an enzyme with two
+ * groups that must be in the right state, one that has given up its proton and one that still holds it:
+ * v = V / (1 + [H+]/K1 + K2/[H+]) (the Michaelis pH functions; Cornish-Bowden, "Fundamentals of Enzyme Kinetics", the
+ * chapter on pH; from memory). The two ends of the stated range are taken as the two pK values, so the enzyme runs at
+ * about half its best rate at either end of its range, at about a tenth one pH unit outside it and at a hundredth two
+ * units outside. Trypsin is the measured case: its rate follows a group of pKa about 7 (histidine 57; from memory),
+ * so at pH 7 it runs at about half speed, not at none.
+ * Under a hundredth of the best rate counts as none: nothing would show in the ten days the Bench can wait.
+ */
+export function pHActivity(
   pH: number,
   range: [number, number],
   optimum: number,
 ): number {
   const [low, high] = range;
-  if (pH < low || pH > high) return 0;
-  if (pH === optimum) return 1;
-  if (pH < optimum) return optimum === low ? 1 : clamp01((pH - low) / (optimum - low));
-  return high === optimum ? 1 : clamp01((high - pH) / (high - optimum));
+  const bell = (value: number) => 1 / (1 + 10 ** (low - value) + 10 ** (value - high));
+  const share = clamp01(bell(pH) / bell(clamp(optimum, low, high)));
+  return share < 0.01 ? 0 : share;
 }
 
 export function enzymeActivity(
@@ -261,7 +295,14 @@ export function enzymeActivity(
       min: reasonNumber(enzyme.pHRange[0]),
       max: reasonNumber(enzyme.pHRange[1]),
     }));
-  } else if (phFactor < 1) {
+  } else if (ctx.effectivePH < enzyme.pHRange[0] || ctx.effectivePH > enzyme.pHRange[1]) {
+    reasons.push(tr("en", "bench.reaction.reason.phOutside", {
+      ph: reasonPH(ctx.effectivePH),
+      min: reasonNumber(enzyme.pHRange[0]),
+      max: reasonNumber(enzyme.pHRange[1]),
+      percent: Math.max(1, Math.round(phFactor * 100)),
+    }));
+  } else if (phFactor < 0.995) {
     reasons.push(tr("en", "bench.reaction.reason.phOptimum", {
       ph: reasonPH(ctx.effectivePH),
       optimum: reasonNumber(enzyme.optPH),
@@ -341,7 +382,7 @@ export function latexAlcohol(ctx: Pick<ReactionContext, "amount" | "waterPct">):
 
 function enzymeFit(
   ctx: ReactionContext,
-  enzymeIds: string[],
+  enzymeIds: readonly string[],
 ): { activity: number; reasons: string[]; selected?: string } {
   const candidates = enzymeIds
     .filter((id) => ctx.present.has(id))
@@ -383,6 +424,31 @@ function proteinaseTargetFactor(ctx: ReactionContext): number {
     (id) => benchById[id]?.category === "enzyme" && !["trypsin", "papain", "proteinase-k"].includes(id),
   );
   return protein || otherEnzyme ? 1 : 0;
+}
+
+export const PROTEASES: readonly string[] = ["trypsin", "papain", "proteinase-k"];
+/**
+ * An hour: the time a protease at its best warmth and pH needs to cut through a gel when there is one part of it to
+ * ten of protein. An estimate, no measured figure for a gelatin gel was found: digests in a gel are run for 30 minutes
+ * to overnight at 37 °C, with one part of enzyme to ten to a hundred of protein (laboratory protocols; from memory),
+ * and a collagen gel in collagenase lost its mass over about 90 minutes at 37 °C (from a search summary).
+ */
+const PROTEASE_HOUR = 3600;
+/** How fast the protease in this mix works against its best rate, 0 to 1: its warmth and its pH. */
+export function proteaseRate(ctx: ReactionContext): number {
+  return enzymeFit(ctx, PROTEASES).activity * proteinaseTargetFactor(ctx);
+}
+/**
+ * The seconds a protease needs to cut about 95 % of what it will. Half the rate takes twice as long, and so does half
+ * the enzyme for the same protein: with one part to a hundred it is ten hours, an overnight digest.
+ */
+export function proteaseSeconds(ctx: ReactionContext): number {
+  const rate = proteaseRate(ctx);
+  if (rate <= 0) return 0;
+  const enzyme = PROTEASES.reduce((sum, id) => sum + ctx.amount(id), 0);
+  const protein = [...ctx.present].reduce((sum, id) => sum + (isProtein(id) && !PROTEASES.includes(id) ? ctx.amount(id) : 0), 0);
+  const dose = protein > 0 ? clamp(enzyme / protein / 0.1, 0.01, 10) : 1;
+  return PROTEASE_HOUR / rate / dose;
 }
 
 /** How far another reaction gets in the same mix. */
@@ -511,11 +577,13 @@ export const REACTIONS: Reaction[] = [
       return { activity, reasons };
     },
     network: 0.6,
-    // 100 min at the enzyme's best (50 °C, pH 6), which the rule turns into 3 to 3.5 h at 37 °C, where it was measured:
+    // 150 min at the enzyme's best (50 °C, pH 6), which the rule turns into 3.5 h at 37 °C, where it was measured:
     // 10 % gelatin with chitosan (buffered near pH 5) and 10–40 U/g of enzyme gels after 4–18 min, is left 3.5 h, and
     // is stiffest after 210 min.
     // da Silva et al., "Enzymatically Cross-Linked Gelatin/Chitosan Hydrogels", Macromol. Biosci. 2014: https://pmc.ncbi.nlm.nih.gov/articles/PMC5412957
-    setSeconds: 6000,
+    // C2: it was 100 min while an enzyme's rate fell in a straight line to nothing at the edge of its pH range. With
+    // the bell-shaped curve the enzyme is faster at pH 7, so the figure at its best is set anew to keep the measured 3.5 h.
+    setSeconds: 9000,
     effects: {},
     mechanism: "Transglutaminase forms covalent isopeptide links between protein chains.",
   }),
@@ -634,25 +702,18 @@ export const REACTIONS: Reaction[] = [
     id: "genipin-amine",
     name: "Genipin protein crosslinking",
     needs: (_exp, present) => present.has("genipin") && hasAny(present, amineTargets),
+    // Warmth does not switch genipin on or off: it makes it faster or slower (see genipinWarmth), and that is in its time.
     fit: (ctx) => {
-      const temp = ctx.experiment.conditions.tempC;
-      const factor = windowActivity(temp, 20, 45, 5);
       const amount = enough(ctx, ["genipin"], amineTargets, 0.005);
       const share = amineShare(ctx, amineTargets);
-      return {
-        activity: factor * amount.factor * share.factor,
-        reasons: factor === 0
-          ? [tr("en", "bench.reaction.reason.genipinRange")]
-          : factor < 1
-            ? [tr("en", "bench.reaction.reason.genipinTempEdge", { temperature: temp }), ...amount.reasons, ...share.reasons]
-            : [...amount.reasons, ...share.reasons],
-      };
+      return { activity: amount.factor * share.factor, reasons: [...amount.reasons, ...share.reasons] };
     },
     network: 0.45,
     // 24 h: gelatin beads in 1 % genipin at 23 °C have 50 % of their links after 4.8 h, 80 % after 12.9 h and about 90 % after a day.
     // Solorio et al., "Gelatin microspheres crosslinked with genipin for local delivery of growth factors", J. Tissue Eng. Regen. Med. 2010: https://pmc.ncbi.nlm.nih.gov/articles/PMC2974568
     setSeconds: 86400,
-    effects: { note: "Genipin-crosslinked material is modeled as blue-tinted and low-toxicity." },
+    // C1: it said "low-toxicity". The linked material is mild, but free genipin is toxic if swallowed (H301).
+    effects: { note: "Genipin turns the linked material blue. Linked genipin is far milder than glutaraldehyde, but what has not reacted is toxic if swallowed." },
     mechanism: "Genipin links compatible amine groups in proteins and chitosan.",
   }),
   rule({
@@ -728,6 +789,12 @@ export const REACTIONS: Reaction[] = [
     needs: (_exp, present) => hasAny(present, ["spider-silk", "silk-fibroin"]),
     fit: (ctx) => {
       const { conditions } = ctx.experiment;
+      // Formic acid is a solvent for silk: in a pot of it the chains stay dissolved. They fold once the acid has left
+      // (films cast from formic acid are folded as they dry: Um et al., "Structural characteristics and properties of
+      // the regenerated silk fibroin prepared from formic acid", Int. J. Biol. Macromol. 2001; from memory).
+      if (conditions.forming === "beaker" && ctx.amount("formic-acid") >= 30 && ctx.amount("formic-acid") > ctx.waterPct && !hasAny(ctx.present, ["ethanol", "methanol"])) {
+        return { activity: 0, reasons: [tr("en", "bench.reaction.reason.silkInFormic")] };
+      }
       const triggered =
         conditions.forming.startsWith("extrude-") ||
         hasAny(ctx.present, ["ethanol", "methanol"]) ||
@@ -783,25 +850,22 @@ export const REACTIONS: Reaction[] = [
     id: "pu-moisture-cure",
     name: "Polyurethane moisture cure",
     needs: (_exp, present) => present.has("pu"),
+    // Drier air does not stop the cure or leave it half done: it makes it slower (see puHumiditySlowdown), and that
+    // is in its time. Only a dry gas or bone-dry air, with no water at all to react with, leaves the glue liquid.
     fit: (ctx) => {
-      const humidity = ctx.experiment.conditions.atmosphere === "nitrogen"
-        ? Math.min(5, ctx.experiment.conditions.humidityPct)
-        : ctx.experiment.conditions.humidityPct;
+      const { atmosphere, humidityPct } = ctx.experiment.conditions;
       if (wet(ctx)) {
         return { activity: 1, reasons: [tr("en", "bench.reaction.reason.puWater")] };
       }
-      if (ctx.experiment.conditions.atmosphere === "vacuum") {
+      if (atmosphere === "vacuum") {
         return { activity: 0, reasons: [tr("en", "bench.reaction.reason.vacuumMoisture")] };
       }
-      if (ctx.experiment.conditions.atmosphere !== "air" || humidity < 30) {
+      if (atmosphere !== "air" || humidityPct < PU_LEAST_HUMIDITY) {
         return { activity: 0, reasons: [tr("en", "bench.reaction.reason.moistureAir")] };
       }
-      const activity = clamp01((humidity - 20) / 50);
       return {
-        activity,
-        reasons: activity < 1
-          ? [tr("en", "bench.reaction.reason.humidityPartial", { humidity })]
-          : [],
+        activity: 1,
+        reasons: humidityPct === PU_SHEET_HUMIDITY ? [] : [tr("en", "bench.reaction.reason.humidityPartial", { humidity: humidityPct, times: puHumiditySlowdown(humidityPct).toFixed(1) })],
       };
     },
     network: 0.5,
@@ -852,21 +916,24 @@ export const REACTIONS: Reaction[] = [
     id: "protease-digestion",
     name: "Protease digestion",
     needs: (_exp, present) =>
-      hasAny(present, ["trypsin", "papain", "proteinase-k"]) &&
+      hasAny(present, PROTEASES) &&
       (hasProtein({ present } as ReactionContext) ||
         [...present].some((id) => benchById[id]?.category === "enzyme")),
+    // An enzyme that works at all cuts everything in the end: how well it works is how fast, and that is in its time
+    // (see proteaseSeconds). The activity here is how much it will have cut when it is done.
     fit: (ctx) => {
-      const enzyme = enzymeFit(ctx, ["trypsin", "papain", "proteinase-k"]);
+      const enzyme = enzymeFit(ctx, PROTEASES);
       const target = proteinaseTargetFactor(ctx);
       const reasons = [...enzyme.reasons];
       if (target === 0) reasons.push(tr("en", "bench.reaction.reason.noProtein"));
       if (enzyme.activity > 0 && target > 0) {
         reasons.push(tr("en", "bench.reaction.reason.proteaseDigestion"));
       }
-      return { activity: enzyme.activity * target, reasons };
+      return { activity: enzyme.activity > 0 && target > 0 ? 1 : 0, reasons };
     },
     network: 0,
-    setSeconds: 0,
+    // The time is reckoned in proteaseSeconds.
+    setSeconds: PROTEASE_HOUR,
     effects: {},
     mechanism: "Protease enzymes cut protein chains and can digest other enzymes.",
   }),
@@ -1001,11 +1068,20 @@ function localizeReactionReason(reason: string, locale: Locale): string {
       optimum: number(match[2]),
     });
   }
-  match = reason.match(/^pH outside enzyme range ([\d.]+)–([\d.]+)$/);
+  match = reason.match(/^pH far outside the enzyme's range of ([\d.]+)–([\d.]+):/);
   if (match) {
     return tr(locale, "bench.reaction.reason.phRange", {
       min: number(match[1]),
       max: number(match[2]),
+    });
+  }
+  match = reason.match(/^effective pH ([\d.]+) is outside the enzyme's range of ([\d.]+)–([\d.]+): it runs at about ([\d.]+) %/);
+  if (match) {
+    return tr(locale, "bench.reaction.reason.phOutside", {
+      ph: number(match[1], true),
+      min: number(match[2]),
+      max: number(match[3]),
+      percent: number(match[4]),
     });
   }
   match = reason.match(/^effective pH ([\d.]+) is away from the enzyme optimum of ([\d.]+)$/);
@@ -1021,10 +1097,8 @@ function localizeReactionReason(reason: string, locale: Locale): string {
   if (match) return tr(locale, "bench.reaction.reason.boraxPhLow", { ph: number(match[1], true) });
   match = reason.match(/^effective pH ([\d.]+) is near the edge of the pH 7\.5–9 coordination window$/);
   if (match) return tr(locale, "bench.reaction.reason.catecholPhEdge", { ph: number(match[1], true) });
-  match = reason.match(/^temperature ([\d.]+) °C is near the edge of genipin's 20–45 °C crosslinking range$/);
-  if (match) return tr(locale, "bench.reaction.reason.genipinTempEdge", { temperature: number(match[1]) });
-  match = reason.match(/^humidity ([\d.]+)% gives partial moisture-cure activity/);
-  if (match) return tr(locale, "bench.reaction.reason.humidityPartial", { humidity: number(match[1]) });
+  match = reason.match(/^at ([\d.]+) % humidity the cure takes about ([\d.]+) times/);
+  if (match) return tr(locale, "bench.reaction.reason.humidityPartial", { humidity: number(match[1]), times: number(match[2], true) });
   for (const key of ["curdles", "curdNotSour", "curdTooSour"] as const) {
     const [before, after] = tr("en", `bench.reaction.reason.${key}`, { ph: "|" }).split("|");
     if (reason.startsWith(before) && reason.endsWith(after)) return tr(locale, `bench.reaction.reason.${key}`, { ph: number(reason.slice(before.length, reason.length - after.length), true) });

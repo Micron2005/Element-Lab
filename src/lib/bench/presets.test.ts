@@ -28,7 +28,8 @@ describe("expanded bench presets", () => {
       {
         presetId: "enzyme-breaks-gel",
         eventId: "protease-digestion",
-        product: "gel",
+        // C5: the enzyme breaks the gel, as the example's name says: a liquid. It stayed a "gel" before.
+        product: "solution",
       },
     ];
 

@@ -813,6 +813,11 @@ function dissolveTestCore(
   }
   const loose = result.product === "solution" || result.product === "nothing" ? looseState(experiment) : null;
   if (loose && loose !== "powder") {
+    // A liquid that the run says water does not take up does not blend in: uncured glue stays apart, and water starts its cure.
+    if (loose === "liquid" && result.water === "resists") {
+      const glue = (["pu", "cyanoacrylate"] as const).find((id) => parts.some(({ ingredient, pct }) => ingredient.id === id && pct > 0));
+      return noChange("no-change", tr(locale, "bench.model.material.liquidApart"), glue ? [tr(locale, glue === "pu" ? "bench.model.material.puInWater" : "bench.model.material.superglueInWater")] : []);
+    }
     return noChange(
       "already-liquid",
       tr(locale, loose === "liquid" ? "bench.model.material.alreadyLiquid" : `bench.model.material.alreadyLiquid.${loose}`),
@@ -873,7 +878,8 @@ function dissolveTestCore(
         verdict = "dissolves";
         notes.push(tr(locale, "bench.model.material.chitosanDissolves"));
       } else {
-        verdict = "no-change";
+        // A film cast from sour water still holds some of its acid: plain water swells it, as the run says. Lye takes the acid away, and then nothing happens.
+        verdict = result.water === "swells" && setup.liquid !== "alkaline" ? "swells" : "no-change";
         notes.push(tr(locale, "bench.model.material.chitosanOnlyAcid"));
       }
     } else if (setup.liquid === "alkaline" && alginicAcid(experiment) && parts.some(({ ingredient, pct }) => ingredient.id === "alginate" && pct > formers * 0.3)) {

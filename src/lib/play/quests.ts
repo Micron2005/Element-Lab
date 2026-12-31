@@ -290,7 +290,8 @@ const enzymeEventIds: Record<string, string[]> = {
 function activeEnzymeIds(experiment: Experiment, result: RunResult): string[] {
   const activeEvents = new Set(
     result.events
-      .filter((event) => event.status === "happened" || event.status === "partial")
+      // C2: an enzyme counts as active only when it really does something: a status alone is not enough.
+      .filter((event) => (event.status === "happened" || event.status === "partial") && event.activity > 0)
       .filter((event) => event.id in enzymeEventIds)
       .map((event) => event.id),
   );
@@ -486,11 +487,13 @@ const mixQuests: MixQuest[] = [
       "The pH is within the active enzyme's range.",
       "The pH is within 1 unit of that enzyme's optimum.",
     ],
+    // C2: a pinch of baking soda that really moves the pH to the enzyme's best (about 8.2). Before, 0.001 % of it
+    // put the pH at 7.01, just inside the range, where the model gave the enzyme no activity at all and three stars.
     reference: experiment([
       { id: "gelatin", pct: 30 },
-      { id: "water", pct: 67.999 },
+      { id: "water", pct: 67 },
       { id: "trypsin", pct: 2 },
-      { id: "sodium-bicarbonate", pct: 0.001 },
+      { id: "sodium-bicarbonate", pct: 1 },
     ], { tempC: 37 }),
     grade: (run, result, locale = DEFAULT_LOCALE) => {
       const enzymeIds = activeEnzymeIds(run, result);

@@ -7,7 +7,7 @@ import { dropSaved, saveAs, stillFits, type SavedFormula } from "./labSaved";
 import { benchById, setCustomIngredients } from "./library";
 import { DEFAULT_DISSOLVE, DEFAULT_HEAT, DEFAULT_STICK, dissolveTest, heatTest, stickTest } from "./materialTests";
 import { benchPresets } from "./presets";
-import { SETS_FROM, SULFUR_FULL, SULFUR_LEAST } from "./reactions";
+import { genipinWarmth, SETS_FROM, SULFUR_FULL, SULFUR_LEAST } from "./reactions";
 import { eventParticipantIds } from "./participants";
 import { buildMixScene } from "./scene";
 import { DEFAULT_SHOT, fluidFromMix, shootTest } from "./shootTest";
@@ -910,7 +910,9 @@ describe("Y9: the Lab shows the Bench's answer for a strand pushed out into room
     // whatever the mix needed). With nothing chosen it is the hour.
     const sentence = labConditionsLine(LAB_CONDITIONS.cureMinutes, locale);
     expect(sentence).toContain("25 °C");
-    expect(sentence).toContain(locale === "es" ? "se deja 1 hora," : "left for 1 hour,");
+    // C13: the sentence no longer adds "so it has dried right through": a glue that cures has nothing to dry, and after the hour it may still be liquid.
+    expect(sentence).toContain(locale === "es" ? "se deja 1 hora." : "left for 1 hour.");
+    expect(sentence).not.toMatch(/dried right through|seco del todo/);
     expect(sentence).toMatch(locale === "es" ? /Para otras condiciones, pruébalo en el Banco\.$/ : /For other conditions, test it on the Bench\.$/);
     expect(sentence).not.toMatch(/\{|undefined|NaN/);
     expect(sentence.length).toBeLessThanOrEqual(220);
@@ -995,7 +997,9 @@ describe("Y9: the Lab shows the Bench's answer for a strand pushed out into room
       // The tips of the page follow the run's numbers and nothing else.
       const has = (key: string) => lab.checks.some((check) => check.text === tip(key, locale));
       const piece = !isNotSolid(run.product);
-      same("tip low stickiness", has("formula.check.lowTack"), piece && run.tack < 4);
+      // C15: a mix that has dopamine or mussel protein in it is not told to add them: it gets one of three tips that say why they do not grip.
+      same("tip low stickiness", ["lowTack", "lowTackNeedsPH", "lowTackOnWay", "lowTackHas"].filter((key) => has(`formula.check.${key}`)).length === 1, piece && run.tack < 4);
+      if (has("formula.check.lowTack") && (parts.dopamine ?? 0) > 0) differ.push(`${at} told to add an adhesive it already has`);
       same("tip on skin", has("formula.check.skin"), run.skin >= 3);
       same("tip on water", has("formula.check.waterDissolves") || has("formula.check.waterDissolvesLinked"), piece && run.water === "dissolves");
       same("tip slow set", lab.checks.some((check) => check.text === tr(locale, "formula.check.slowCure" as never, { time: fmtTime(holdsAfter(run), locale) })), piece && holdsAfter(run) > 30);
@@ -1366,7 +1370,8 @@ describe("Y12: what was not given its time has not happened yet", () => {
     expect(strand(2880).tensileMPa).toBe(benchById.pu.tensileMPa);
     expect(strand(1440).warnings.map(({ text }) => text).join(" ")).not.toMatch(/Not finished/);
     // In damp air it is faster.
-    expect(strand(576, 90)).toMatchObject({ tensileMPa: 40.9, setSeconds: 51840 });
+    // C3: the time goes with the moisture in the air: 24 h × 50 / 90 = 13.3 h (14.4 h and 40.9 MPa by a single step at 70 % before).
+    expect(strand(576, 90)).toMatchObject({ tensileMPa: 41.9, setSeconds: 48000 });
     // Y16: superglue in the air holds after some twenty seconds and is at its strength after ten minutes (Henkel's data
     // sheet: 15 to 30 s to hold, 5 min before handling). The model had 2 s for all of it.
     const glue = (minutes: number) => at({ cyanoacrylate: 100 }, { forming: "extrude-air", cureMinutes: minutes });
@@ -1398,8 +1403,11 @@ describe("Y12: what was not given its time has not happened yet", () => {
     expect(cast({ tempC: 10 }).stillWet).toBeGreaterThan(2 * 86400);
     expect(cast({ cureMinutes: 1440, humidityPct: 90 })).toMatchObject({ product: "solution", stillWet: 432000 });
     expect(cast({ cureMinutes: 1440, humidityPct: 0 }).setSeconds).toBe(43200);
-    // In air that can take no more water it all but never dries, and no number runs away.
-    expect(Number.isFinite(cast({ humidityPct: 100 }).stillWet)).toBe(true);
+    // C14: in air that can take no more water it does not dry at all, and the result says so in place of a drying
+    // time (before: a finite time, as if air at 99.9 % humidity).
+    expect(cast({ humidityPct: 100, cureMinutes: 14400 })).toMatchObject({ product: "solution" });
+    expect(cast({ humidityPct: 100 }).stillWet).toBeUndefined();
+    expect(cast({ humidityPct: 100 }).warnings.map(({ text }) => text)).toContain(tr(locale, "bench.model.warning.saturatedAir" as never));
     expect(cast({ humidityPct: 100 }).warnings.map(({ text }) => text).join(" ")).not.toMatch(/Infinity|NaN|undefined|\{/);
     // A liquid that leaves faster than water needs four hours (20 minutes before Y16), and damp air does not hold it back.
     const gum = (conditions: Partial<Conditions>) => at({ zein: 20, ethanol: 80 }, { forming: "cast-film", ...conditions }, locale);
@@ -1459,15 +1467,19 @@ describe("Y12: what was not given its time has not happened yet", () => {
     // (four hours, two and one before: the rule of twice as fast for every 10 °C is the same).
     const chitosan = { chitosan: 3, "acetic-acid": 50, water: 46, genipin: 1 };
     expect(needs(chitosan, "genipin-amine", { tempC: 25 }).seconds).toBe(86400);
-    expect(needs(chitosan, "genipin-amine", { tempC: 35 }).seconds).toBe(43200);
-    expect(needs(chitosan, "genipin-amine", { tempC: 45 }).seconds).toBe(21600);
-    expect(needs(chitosan, "genipin-amine", { tempC: 20 }).seconds).toBeCloseTo(86400 * Math.SQRT2, 0);
+    // C4: genipin now follows its measured activation energy (63 to 68 kJ/mol, Nickerson et al.): 2.4 times as fast
+    // for every 10 °C near room temperature, where the general rule of twice as fast gave 12 h, 6 h and 34 h here.
+    expect(needs(chitosan, "genipin-amine", { tempC: 35 }).seconds).toBe(36652.7);
+    expect(needs(chitosan, "genipin-amine", { tempC: 45 }).seconds).toBeCloseTo(86400 * genipinWarmth(45), 0);
+    expect(needs(chitosan, "genipin-amine", { tempC: 45 }).seconds / 3600).toBeCloseTo(4.56, 1);
+    expect(needs(chitosan, "genipin-amine", { tempC: 20 }).seconds / 3600).toBeCloseTo(37.7, 0);
     // So the same time brings it further when warm, and the piece is stronger for it.
     // Y16: 385 minutes are the share of a day that an hour was of four hours.
     const hour = (tempC: number) => at(gel, { tempC, cureMinutes: 385 });
     // Y15: 2.3 times as fast at 37 °C. On the curve that is 85 % of the links against 56 % (more than twice as many on a straight line before).
+    // C4: 2.8 times as fast at 37 °C by genipin's own activation energy: 90 % of the links.
     expect(hour(25).events.find(({ id }) => id === "genipin-amine")!.progress).toBe(0.556);
-    expect(hour(37).events.find(({ id }) => id === "genipin-amine")!.progress).toBe(0.845);
+    expect(hour(37).events.find(({ id }) => id === "genipin-amine")!.progress).toBe(0.895);
     expect(hour(37).tensileMPa).toBeGreaterThan(hour(25).tensileMPa);
     expect(hour(45).events.find(({ id }) => id === "genipin-amine")).toMatchObject({ status: "happened", activity: 1 });
     // Y16: polyurethane in the air: a day at 25 °C, half a day at 35 °C, four days at 5 °C (ten, five and forty minutes
@@ -1490,7 +1502,9 @@ describe("Y12: what was not given its time has not happened yet", () => {
     // not linked enough to hold it. Y15: on the curve an eighth of the links are there after half an hour, and they hold it.
     const warm = (minutes: number) => at(gel, { tempC: 37, mixMinutes: 0, cureMinutes: minutes }, locale);
     expect(warm(30).product).toBe("gel");
-    const early = warm(20);
+    // C4: genipin needs 8.6 h at 37 °C by its own activation energy (10.4 h by the general rule before), so the links
+    // hold the gelatin after twenty minutes already: the early look is at fifteen.
+    const early = warm(15);
     expect(early.events.find(({ id }) => id === "genipin-amine")!.activity).toBeLessThan(SETS_FROM);
     expect(early.events.find(({ id }) => id === "gelatin-thermogel")).toMatchObject({ status: "blocked", activity: 0, reasons: [tr(locale, "bench.reaction.reason.hotGelatin")] });
     expect(early.product).toBe("solution");
@@ -2329,7 +2343,8 @@ describe("Y17: the person chooses how long the Lab's strand is left", () => {
       const said = words[minutes][locale === "es" ? 1 : 0];
       expect(labTimeLabel(minutes, locale)).toBe(said);
       const sentence = labConditionsLine(minutes, locale);
-      expect(sentence).toContain(locale === "es" ? `se deja ${said},` : `left for ${said},`);
+      // C13: the time ends the clause now (", so it has dried right through" followed it before).
+      expect(sentence).toContain(locale === "es" ? `se deja ${said}.` : `left for ${said}.`);
       expect(sentence).not.toMatch(/\{|undefined|NaN|minut/);
       expect(sentence.length).toBeLessThanOrEqual(220);
       const parts = preset("formula.preset.rubber").parts;

@@ -71,6 +71,8 @@ export const benchPresets: BenchPreset[] = [
       conditions: {
         ...DEFAULT_CONDITIONS,
         tempC: 30,
+        // C5: the enzyme needs about an hour and a half here to cut the gel to a liquid: the example is given two.
+        cureMinutes: 120,
         forming: "beaker",
       },
     },

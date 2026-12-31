@@ -55,6 +55,7 @@ const legacy = (
     toxicity: source.toxicity,
     skin: source.skin,
     edible: source.edible,
+    edibleUpToPct: source.edibleUpToPct,
     water: source.water,
     biodegradable: source.biodegradable,
     notes: source.notes,
@@ -195,7 +196,8 @@ export const benchLibrary: BenchIngredient[] = [
     density: 2.9,
     costPerKg: 2,
     toxicity: 2,
-    skin: 2,
+    // C16: causes severe skin burns (H314, 75 % of notifiers; H302): ECHA C&L, https://pubchem.ncbi.nlm.nih.gov/compound/24380.
+    skin: 3,
     water: "dissolves",
     biodegradable: true,
     notes: "Can crosslink alginate or coordinate with catechol groups.",
@@ -206,7 +208,8 @@ export const benchLibrary: BenchIngredient[] = [
     density: 2.9,
     costPerKg: 3,
     toxicity: 2,
-    skin: 2,
+    // C16: causes severe skin burns (H314, over 99.9 % of notifiers; H302): ECHA C&L, https://pubchem.ncbi.nlm.nih.gov/compound/5727.
+    skin: 3,
     water: "dissolves",
     biodegradable: true,
     notes: "A zinc source for the simplified alginate crosslinking rule.",
@@ -408,7 +411,8 @@ export const benchLibrary: BenchIngredient[] = [
   added("transglutaminase", "Microbial transglutaminase", "enzyme", "Enzyme", ["inert"], {
     density: 1.2,
     costPerKg: 100,
-    toxicity: 0,
+    // C16: a food enzyme (used at up to about 1 %), so the mix stays food; its powder sensitises the airways as enzyme powders do (H334, from memory).
+    toxicity: 1,
     skin: 0,
     edible: true,
     water: "dissolves",
@@ -420,7 +424,8 @@ export const benchLibrary: BenchIngredient[] = [
   added("tyrosinase", "Tyrosinase", "enzyme", "Enzyme", ["inert"], {
     density: 1.2,
     costPerKg: 200,
-    toxicity: 1,
+    // C16: sensitises the airways as a powder (H334, Resp. Sens. 1), as enzyme powders in general (from memory).
+    toxicity: 2,
     skin: 1,
     water: "dissolves",
     biodegradable: true,
@@ -431,7 +436,8 @@ export const benchLibrary: BenchIngredient[] = [
   added("laccase", "Laccase", "enzyme", "Enzyme", ["inert"], {
     density: 1.2,
     costPerKg: 200,
-    toxicity: 1,
+    // C16: sensitises the airways as a powder (H334, Resp. Sens. 1): Sigma-Aldrich 38429 and 53739 (laccase from Trametes versicolor).
+    toxicity: 2,
     skin: 1,
     water: "dissolves",
     biodegradable: true,
@@ -442,9 +448,10 @@ export const benchLibrary: BenchIngredient[] = [
   added("hrp", "Horseradish peroxidase (HRP)", "enzyme", "Enzyme", ["inert"], {
     density: 1.2,
     costPerKg: 100,
-    toxicity: 0,
-    skin: 0,
-    edible: true,
+    // C16: sensitises the airways as a powder (H334, Resp. Sens. 1) and skin (H317): Sigma-Aldrich 516531, Selleckchem, Glentham GZ9372. A laboratory enzyme, not a food.
+    toxicity: 2,
+    skin: 2,
+    edible: false,
     water: "dissolves",
     biodegradable: true,
     enzyme: { optT: 30, minT: 10, denatureT: 60, optPH: 7, pHRange: [5, 9] },
@@ -454,7 +461,8 @@ export const benchLibrary: BenchIngredient[] = [
   added("trypsin", "Trypsin", "enzyme", "Enzyme (protease)", ["protein"], {
     density: 1.2,
     costPerKg: 100,
-    toxicity: 1,
+    // C16: sensitises the airways as a powder (H334, Resp. Sens. 1), with H315, H319, H335: supplier sheets (Agilent 204310, SCIEX 4445250, EDQM).
+    toxicity: 2,
     skin: 1,
     water: "dissolves",
     biodegradable: true,
@@ -465,7 +473,8 @@ export const benchLibrary: BenchIngredient[] = [
   added("papain", "Papain", "enzyme", "Enzyme (protease)", ["protein"], {
     density: 1.2,
     costPerKg: 100,
-    toxicity: 1,
+    // C16: sensitises the airways as a powder (H334, Resp. Sens. 1), as the other proteases (from memory).
+    toxicity: 2,
     skin: 1,
     water: "dissolves",
     biodegradable: true,
@@ -476,7 +485,8 @@ export const benchLibrary: BenchIngredient[] = [
   added("proteinase-k", "Proteinase K", "enzyme", "Enzyme (protease)", ["protein"], {
     density: 1.2,
     costPerKg: 150,
-    toxicity: 1,
+    // C16: sensitises the airways as a powder (H334, Resp. Sens. 1), as the other proteases (from memory).
+    toxicity: 2,
     skin: 1,
     water: "dissolves",
     biodegradable: true,
@@ -565,7 +575,8 @@ export const benchLibrary: BenchIngredient[] = [
     density: 0.79,
     costPerKg: 2,
     toxicity: 3,
-    skin: 1,
+    // C16: toxic in contact with skin (H311, 99.9 % of notifiers; H301, H331, H370): ECHA C&L, https://pubchem.ncbi.nlm.nih.gov/compound/887.
+    skin: 3,
     water: "dissolves",
     biodegradable: true,
     boilC: 64.7,
@@ -608,7 +619,8 @@ export const benchLibrary: BenchIngredient[] = [
     density: 1.66,
     costPerKg: 2,
     toxicity: 0,
-    skin: 0,
+    // C16: causes serious eye irritation (H319, 85 % of notifiers): ECHA C&L, https://pubchem.ncbi.nlm.nih.gov/compound/311. Still a food acid.
+    skin: 1,
     edible: true,
     water: "dissolves",
     biodegradable: true,

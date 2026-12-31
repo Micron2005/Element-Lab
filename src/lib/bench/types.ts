@@ -87,6 +87,8 @@ export interface BenchIngredient {
   toxicity: Hazard;
   skin: Hazard;
   edible: boolean;
+  /** The largest share of a mix, in percent, at which an edible ingredient is still food. Without it, any amount. */
+  edibleUpToPct?: number;
   water: WaterBehavior;
   biodegradable: boolean;
   acidBase?: AcidBase;

@@ -94,8 +94,9 @@ describe("what a real bench would say", () => {
     // six times what they were: the mix has gelled after an hour, not after ten minutes.
     expect(run(parts, { tempC: 37, cureMinutes: 5 }).product).toBe("solution");
     const early = run(parts, { tempC: 37, cureMinutes: 60 });
-    // At 37 °C genipin links faster than at room temperature: 10.4 h in place of 24.
-    expect(early.warnings.some((item) => item.text.startsWith("Not finished after 1.1 h of mixing and waiting: in “Genipin protein crosslinking” about 27 % of the links have formed; about 95 % after 10.4 h."))).toBe(true);
+    // At 37 °C genipin links faster than at room temperature: 8.6 h in place of 24. C4: by its measured activation
+    // energy (63 to 68 kJ/mol); by the general rule of twice as fast for every 10 °C it was 10.4 h and 27 %.
+    expect(early.warnings.some((item) => item.text.startsWith("Not finished after 1.1 h of mixing and waiting: in “Genipin protein crosslinking” about 31 % of the links have formed; about 95 % after 8.6 h."))).toBe(true);
     expect(early.product).toBe("gel");
     expect(run(parts, { tempC: 37, cureMinutes: 0, mixMinutes: 1 }).product).toBe("solution");
     const done = run(parts, { tempC: 37, cureMinutes: 720 });

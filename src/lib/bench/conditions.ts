@@ -84,10 +84,27 @@ export function effectivePH(experiment: Experiment): number {
 }
 
 /**
- * Millimoles of acid groups (glutamate, aspartate) and of amines (lysine) in a gram of the proteins that dissolve.
- * They take up acid and lye, so milk needs far more lemon than water does. All are sold close to neutral.
+ * Millimoles of acid groups (glutamate, aspartate), of amines (lysine) and, where there are many, of phenols (tyrosine,
+ * DOPA) in a gram of the proteins that dissolve. They take up acid and lye, so milk needs far more lemon than water
+ * does, and a trace of lye does not turn a thick protein solution caustic. All are sold close to neutral.
+ * Collagen is what gelatin is made from and is given the same groups. Mussel foot protein 5 has 74 residues in about
+ * 9.5 kDa, with 17 to 20 % lysine and 28 to 30 % DOPA (Waite and Qin, "Polyphosphoprotein from the adhesive pads of
+ * Mytilus edulis", Biochemistry 2001, from a search summary): 1.5 mmol of amines and 2.2 mmol of phenols a gram; its
+ * few acid groups are an estimate. Silk is mostly glycine, alanine and serine: about 2.5 % acid residues, under 1 %
+ * lysine and 5 % tyrosine in silkworm fibroin (from memory); spider silk is taken as alike with less tyrosine.
  */
-const PROTEIN_GROUPS: Record<string, readonly [acids: number, amines: number]> = { casein: [1.25, 0.55], "soy-protein": [1.3, 0.4], "whey-protein": [1.4, 0.8], gelatin: [1.1, 0.3] };
+const PROTEIN_GROUPS: Record<string, readonly [acids: number, amines: number, phenols?: number]> = {
+  casein: [1.25, 0.55],
+  "soy-protein": [1.3, 0.4],
+  "whey-protein": [1.4, 0.8],
+  gelatin: [1.1, 0.3],
+  collagen: [1.1, 0.3],
+  mfp5: [0.4, 1.5, 2.2],
+  "silk-fibroin": [0.3, 0.05, 0.65],
+  "spider-silk": [0.3, 0.05, 0.3],
+};
+/** Where half of each kind of group holds its hydrogen: acid groups, amines, phenols. */
+const PROTEIN_PKAS = [4.4, 10.4, 9.8] as const;
 /**
  * Where half of the acid groups of alginate hold their hydrogen: 3.4 for one of its two sugars and 3.7 for the other.
  * In a mix sourer than this it is alginic acid, which water swells but does not dissolve.
@@ -96,11 +113,13 @@ export const ALGINIC_PKA = 3.5;
 /** Millimoles of acid groups in a gram of sodium alginate: one for each sugar unit of 198 g/mol. It is sold as the salt, and takes up acid like the proteins do. */
 const ALGINATE_GROUPS = 5.05;
 type Species = { acidBase: NonNullable<BenchIngredient["acidBase"]>; concentration: number; cations: number };
-const buffers = (id: string, pct: number): Species[] => (id === "alginate" ? [ALGINATE_GROUPS] : PROTEIN_GROUPS[id] ?? []).map((mmol, k) => {
-  const pKa = id === "alginate" ? ALGINIC_PKA : k ? 10.4 : 4.4;
+const buffers = (id: string, pct: number): Species[] => (id === "alginate" ? [ALGINATE_GROUPS] : [...(PROTEIN_GROUPS[id] ?? [])]).map((mmol = 0, k) => {
+  const pKa = id === "alginate" ? ALGINIC_PKA : PROTEIN_PKAS[k];
+  // Only an amine carries a charge while it holds its hydrogen.
+  const charge = k === 1 ? 1 : 0;
   const lost = 1 / (1 + 10 ** (pKa - 7));
   const concentration = (mmol / 100) * pct;
-  return { acidBase: { molPerPct: mmol / 100, pKas: [pKa], chargeProtonated: k }, concentration, cations: concentration * (lost - k) };
+  return { acidBase: { molPerPct: mmol / 100, pKas: [pKa], chargeProtonated: charge }, concentration, cations: concentration * (lost - charge) };
 });
 
 function balancePH(experiment: Experiment, extraCations = 0): number {

@@ -328,7 +328,8 @@ describe("what forms in a beaker", () => {
     expect(mix([["water", 96], ["alginate", 2], ["cacl2", 2]]).product).toBe("gel");
     expect(mix([["water", 96], ["alginate", 2], ["zncl2", 2]]).product).toBe("gel");
     expect(mix([["water", 89], ["silk-fibroin", 10], ["hrp", 0.5], ["hydrogen-peroxide", 0.5]], { tempC: 25 }).product).toBe("gel");
-    expect(mix([["pu", 100]], { humidityPct: 60 }).product).toBe("solid");
+    // C3: given two hours: at 60 % humidity it holds after about 70 minutes, where the hour just sufficed before.
+    expect(mix([["pu", 100]], { humidityPct: 60, cureMinutes: 120 }).product).toBe("solid");
     expect(mix([["latex", 97], ["sulfur", 3]], { tempC: 145, cureMinutes: 30 }).product).toBe("solid");
     expect(mix([["water", 50], ["silk-fibroin", 10], ["ethanol", 40]]).product).toBe("gel");
   });

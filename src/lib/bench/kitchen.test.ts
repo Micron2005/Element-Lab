@@ -32,7 +32,9 @@ describe("what these really do", () => {
   it("grains that do not dissolve are held by at least as much of something that sets, and it says so", () => {
     expect(simulate(mix({ cyanoacrylate: 50, nylon66: 50 })).product).toBe("adhesive");
     expect(said(mix({ cyanoacrylate: 50, nylon66: 50 }))).toMatch(/stays as grains/);
-    expect(simulate(mix({ pu: 80, gelatin: 20 }, { humidityPct: 60 })).product).toBe("solid");
+    // C3: given two hours. At 60 % humidity the bead holds after about 70 minutes (about 60 before, when the cure
+    // counted as "80 % active" at that humidity and took 24 h whatever the air), so the hour of before falls just short.
+    expect(simulate(mix({ pu: 80, gelatin: 20 }, { humidityPct: 60, cureMinutes: 120 })).product).toBe("solid");
     expect(simulate(mix({ cyanoacrylate: 10, nylon66: 90 })).product).toBe("clumps");
     expect(said(mix({ nylon66: 100 }))).toMatch(/Dry powder/);
   });

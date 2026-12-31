@@ -216,7 +216,16 @@ export function analyze(parts: Part[], locale: Locale = DEFAULT_LOCALE, minutes:
       text: tr(locale, worksOn ? "formula.check.crosslinkNoMatch" : "formula.check.crosslinkIdle", { name: localizeIngredient(ing, locale).name, worksOn }),
     });
   }
-  if (solid && run.tack < 4) checks.push({ level: "warn", text: tr(locale, "formula.check.lowTack") });
+  if (solid && run.tack < 4) {
+    // A mix that already has the adhesive in it is not told to add it: it is told why it is not working.
+    const hasDopamine = items.some((i) => i.ing.id === "dopamine");
+    const catechol = run.events.find((event) => event.id === "catechol-oxidation");
+    const key = !hasDopamine ? "formula.check.lowTack"
+      : catechol?.status === "blocked" && run.effectivePH < 7.5 ? "formula.check.lowTackNeedsPH"
+      : catechol?.progress !== undefined && catechol.progress < 1 ? "formula.check.lowTackOnWay"
+      : "formula.check.lowTackHas";
+    checks.push({ level: "warn", text: tr(locale, key) });
+  }
   // The tip is about a strand that is still a liquid when it lands: that goes by when it first holds its shape.
   if (solid && holdsAfter(run) > 30) checks.push({ level: "warn", text: tr(locale, "formula.check.slowCure", { time: fmtTime(holdsAfter(run), locale) }) });
   // A tip like the others. The red lines on this page are the Bench's and no more.
