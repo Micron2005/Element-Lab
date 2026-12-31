@@ -811,3 +811,14 @@ B11-13 [ ] LOW strong/report.ts: a pulled strip's "gives by 1.2 mm" is its own-w
 B11-14 [ ] LOW strong: Johnson's rule takes the first-yield load of the worst spot anywhere as "crushing"
 B11-15 [ ] LOW strong: sparse infill jumps at 100 % (99 % fill reads 20 % weaker than solid)
 B11-16 [ ] LOW strong: a TPU column at 71 % of its Euler load passes with no margin on collapse (said)
+
+## Round 11: Motors, Machines and element review (nothing HIGH)
+
+M11-1 [ ] MED motion/step.ts:144, bought.ts: a high-inductance stepper on a high supply reads too strong at speed and its maker's points fall below the shown range (23HS41-1804S at 48 V, 300 rpm: maker 0.44 N·m, app 1.35 [1.07..2.69]; 7 of 9 points below the range; 34HS46 at 36 V likewise)
+M11-2 [ ] MED motion/agrees.ts:114-128: a servo sheet with kg·cm left in N·m is accepted (Futaba S3003: "3.2 N·m", ten times the real one), also with a stall current typed
+M11-3 [ ] LOW motion/agrees.ts: other typed-sheet slips go through silently (brushless Kv in rad/s per volt; servo speed in degrees per second; lbf or kg as N; mA as A on a screw actuator)
+M11-4 [ ] LOW motion/ranges.ts:10: the range on a field goes above the magnet's own strength (1.09 T up to 1.36 T with N42)
+M11-5 [ ] LOW motionParts.ts:391,840: hobby brushless "max amps" are battery amps, taken as amps in each wire (12-16 % low, safe side); the note says otherwise
+M11-6 [ ] LOW motion/turner.ts:132, mover.ts:77: a 1-turn motor or solenoid: "most" passes beside "may be on 0 % of the time"
+M11-7 [ ] LOW motion/mover.ts: headline leads with "slips back without power" instead of "not strong enough"
+M11-8 [ ] LOW motion not said: microstepping and the mid-speed band where steppers shake; pull-in against hold current; servo pulse range; four-bar linkages, ratchets, springs as parts
