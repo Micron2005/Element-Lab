@@ -478,3 +478,19 @@ W8 [ ] LOW build/vessel.ts: a cup with only 2 mm of its length in the bore still
 Y6 [x] MED Lab and Bench disagree on three mixes: alginate with calcium chloride and formic acid (Bench dissolves, Lab swells: the Lab has no pH); alginate in acetic acid with no water (Lab resists, Bench dissolves); PVA with borax (Lab swells, Bench dissolves) — the Lab now asks the Bench's model for the water answer, so the two cannot differ: 0 differences in 6,000 random mixes (2,626 before). Alginate now takes up acid in the pH sum; PVA with borax dissolves in plenty of water on both pages; gels linked for good swell instead of resisting
 Y7 [x] LOW bench/amounts.ts: 10 g of calcium chloride per 100 g of alginate for a full set was not checked against a source and may be low (about 20 g by a rough count of binding sites) — counted: full exchange of every acid group takes about 28 g of calcium chloride per 100 g of sodium alginate (198 g per unit, one calcium for two units); only the G blocks, 30 to 70 % of the chain, hold calcium firmly, which gives 8 to 20 g. 10 g stays as a fair estimate; no change
 Y8 [ ] MED ingredients.ts (Lab): the line "won't dissolve in your solvent" is the Lab's own rule and contradicts the answer below it in about a tenth of random mixes, mostly with 2 % acetic acid, which the Bench counts as water
+
+# ROUND 7 — D (the pages in a browser). Nothing HIGH. Prefix I
+I1 [ ] MED build/expr.ts:56 readNumber (Build and Motors number boxes): in Spanish "2.000" is read as 2 without a word, "1.000.000" and "1 500" are refused, though the app itself prints numbers that way
+I2 [ ] MED circuit/fix.ts:291: on the burn tab a solenoid on a pin is offered a small NPN that leaves it with too little (then "Does it work?" fails with no fix); the work tab offers the MOSFET
+I3 [ ] MED build/tried.ts:71, strong/report.ts:147: for printed plastic a load that "passes" can lie above the low end of "a real one most likely gives way at" (safe 5.04 kg, gives way from 4.95 kg)
+I4 [ ] MED circuit/tests.ts:193: a load between 5 V and a pin that sinks it is told "current has no way round" while the same panel shows it carrying 165 mA
+I5 [ ] MED messages/circuit.ts (13 Spanish texts): "al menos" (at least) stands where "al negativo" (to minus) is meant
+I6 [ ] LOW build: choosing faces for the strength test: the picture is out of view on small screens and nothing scrolls to it; no keyboard way and no word that the named sides are the keyboard route
+I7 [ ] LOW bench/simulate.ts:386: an own ingredient that reacts through a ticked trait gets "High confidence 100 %"
+I8 [ ] LOW bench/compare.ts:225: the comparison gives a stickiness for runs that are not solid
+I9 [ ] LOW components/circuit/CircuitTests.tsx:89: a passing result shows "No single change was found that fixes this"
+I10 [ ] LOW strong/report.ts:139: the "gives way" range changes with the weight typed
+I11 [ ] LOW circuit texts: "has no program yet… Write some code" although code is in the editor and only not uploaded
+I12 [ ] LOW circuit/fix.ts: fixes missing on one tab that another has (coin cell + step-up + motor on the burn tab; ESP32 servo + on 3V3 gets none though VIN is a feed)
+I13 [ ] LOW build/load.ts:170: headline "holds 0.95 kg" beside "Safe weight 0.59 kg": the sag limit is the lower one but is not in the headline
+I14 [ ] LOW components/build/fields.tsx: 0.0000001 typed is shown back as "1e-7"
