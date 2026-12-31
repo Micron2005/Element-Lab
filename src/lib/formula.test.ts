@@ -55,7 +55,11 @@ describe("analyze", () => {
   it("alginate sets at once only with calcium, and water alone never sets", () => {
     // Y9: the times are the Bench's: a minute for a strand to dry, less than that where calcium gels it first. Before, the Lab had 120 s and 1 s of its own.
     expect(analyze([{ id: "alginate", pct: 3 }, { id: "water", pct: 97 }]).cureSeconds).toBe(60);
-    expect(analyze([{ id: "alginate", pct: 3 }, { id: "cacl2", pct: 0.1 }, { id: "water", pct: 96.9 }]).cureSeconds).toBeLessThan(60);
+    // Y15: the set time is when the strand is dry, the same minute. That calcium makes it hold its shape sooner goes by its own name
+    // (before, the set time itself was less than the minute).
+    expect(analyze([{ id: "alginate", pct: 3 }, { id: "cacl2", pct: 0.1 }, { id: "water", pct: 96.9 }]).cureSeconds).toBe(60);
+    expect(analyze([{ id: "alginate", pct: 3 }, { id: "cacl2", pct: 0.1 }, { id: "water", pct: 96.9 }]).holdsSeconds).toBeLessThan(60);
+    expect(analyze([{ id: "alginate", pct: 3 }, { id: "water", pct: 97 }]).holdsSeconds).toBeUndefined();
     expect(analyze([{ id: "alginate", pct: 3 }, { id: "cacl2", pct: 0.1 }, { id: "water", pct: 96.9 }]).cure).toContain("ionic-bath");
     expect(analyze([{ id: "water", pct: 100 }])).toMatchObject({ cureSeconds: 0, cure: [] });
   });
@@ -63,9 +67,10 @@ describe("analyze", () => {
   it("a trace of linker changes next to nothing", () => {
     const stretch = (pct: number) => analyze([{ id: "chitosan", pct: 5 }, { id: "acetic-acid", pct: 95 - pct }, ...(pct ? [{ id: "genipin", pct }] : [])]).elongationPct;
     expect(stretch(0.00001) / stretch(0)).toBeCloseTo(1, 3);
-    // Y12: genipin needs four hours, and this page stands for a strand left one: a quarter of its links have formed,
-    // so it takes about a twentieth off the stretch. Before, all of them were counted (0.82).
-    expect(stretch(0.1) / stretch(0)).toBeGreaterThan(0.9);
-    expect(stretch(0.1) / stretch(0)).toBeLessThan(0.99);
+    // Y12: genipin needs four hours, and this page stands for a strand left one. Before, all of its links were counted (0.82).
+    // Y15: links form fast at first, so 56 % of them are there after the hour, not the quarter of a straight line:
+    // they take about a tenth off the stretch (about a twentieth before, above 0.9).
+    expect(stretch(0.1) / stretch(0)).toBeGreaterThan(0.85);
+    expect(stretch(0.1) / stretch(0)).toBeLessThan(0.93);
   });
 });

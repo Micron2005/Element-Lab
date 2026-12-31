@@ -5,11 +5,14 @@ import { ALGINIC_PKA, DEFAULT_CONDITIONS, effectivePH, hasWater } from "./condit
 import { CUSTOM_PREFIX, draftFromIngredient, emptyDraft, traitWorks, typedNumber, validateCustomDraft, type CustomDraft } from "./custom";
 import { dropSaved, saveAs, stillFits, type SavedFormula } from "./labSaved";
 import { benchById, setCustomIngredients } from "./library";
-import { DEFAULT_DISSOLVE, DEFAULT_HEAT, dissolveTest, heatTest } from "./materialTests";
+import { DEFAULT_DISSOLVE, DEFAULT_HEAT, DEFAULT_STICK, dissolveTest, heatTest, stickTest } from "./materialTests";
 import { benchPresets } from "./presets";
 import { SETS_FROM, SULFUR_FULL, SULFUR_LEAST } from "./reactions";
 import { eventParticipantIds } from "./participants";
-import { isNotSolid, simulate } from "./simulate";
+import { buildMixScene } from "./scene";
+import { DEFAULT_SHOT, fluidFromMix } from "./shootTest";
+import { DEFAULT_RATIO, tipOutcome, twoPartShoot } from "./twoPart";
+import { holdsAfter, isNotSolid, MOSTLY_DONE, shareDone, simulate } from "./simulate";
 import { assistantNumbersLine, benchConfidenceLine } from "./displayLabels";
 import { benchReport, formulaReport } from "../labReport";
 import { analyze, fmtTime, LAB_CONDITIONS, labBenchLink, labRun, PRESETS, reactionLine, reactsWith } from "../formula";
@@ -455,7 +458,9 @@ describe("Y3: how much calcium the Lab asks for before alginate holds", () => {
     // Y9: it sets when the Bench says, and by its salt only where the salt links it there. Before, the Lab had 1 s of its own for this.
     const links = (bench.events.find(({ id }) => id === "alginate-calcium")?.activity ?? 0) >= SETS_FROM;
     expect(lab.cureSeconds).toBe(bench.setSeconds);
-    expect(lab.cureSeconds < 60).toBe(links);
+    // Y15: the set time is when the strand is dry (a minute). When the salt makes it hold its shape goes by its own name.
+    expect(lab.holdsSeconds).toBe(bench.holdsSeconds);
+    expect((lab.holdsSeconds ?? lab.cureSeconds) < 60).toBe(links);
     expect(lab.cure.includes("ionic-bath")).toBe(links);
   });
   it("uses the same amount for more or less alginate", () => {
@@ -981,7 +986,7 @@ describe("Y9: the Lab shows the Bench's answer for a strand pushed out into room
       same("tip low stickiness", has("formula.check.lowTack"), piece && run.tack < 4);
       same("tip on skin", has("formula.check.skin"), run.skin >= 3);
       same("tip on water", has("formula.check.waterDissolves") || has("formula.check.waterDissolvesLinked"), piece && run.water === "dissolves");
-      same("tip slow set", lab.checks.some((check) => check.text === tr(locale, "formula.check.slowCure" as never, { time: fmtTime(run.setSeconds, locale) })), piece && run.setSeconds > 30);
+      same("tip slow set", lab.checks.some((check) => check.text === tr(locale, "formula.check.slowCure" as never, { time: fmtTime(holdsAfter(run), locale) })), piece && holdsAfter(run) > 30);
       // How it sets is read from the run: nothing is said to set what the run says does not set.
       if (lab.cure.length && !(run.setSeconds > 0)) differ.push(`${at} sets by ${lab.cure.join(", ")} though the Bench gives no set time`);
       if (lab.cure.includes("evaporation") !== Boolean(run.dried && (run.solidsPct ?? 100) < 100 && run.product !== "dangerous")) differ.push(`${at} drying: Lab ${lab.cure.join(", ")}, Bench dried ${run.dried}`);
@@ -1008,7 +1013,8 @@ describe("Y9: the Lab shows the Bench's answer for a strand pushed out into room
   it("keeps the numbers of its presets near what is known of the real materials", () => {
     // Dried PVA film: 40 to 80 MPa, and it stretches far less than the wet slime does (from memory).
     const slime = preset("formula.preset.slime");
-    expect(slime).toMatchObject({ solid: true, water: "dissolves", cureSeconds: 10 });
+    // Y15: borax makes it hold its shape after 10 s, and it is the dried strand of these numbers after a minute. Before, the set time was the 10 s.
+    expect(slime).toMatchObject({ solid: true, water: "dissolves", cureSeconds: 60, holdsSeconds: 10 });
     expect(slime.tensileMPa).toBeGreaterThanOrEqual(40);
     expect(slime.tensileMPa).toBeLessThanOrEqual(80);
     expect(slime.elongationPct).toBeLessThan(250);
@@ -1043,8 +1049,9 @@ describe("Y9: the Lab shows the Bench's answer for a strand pushed out into room
     expect(strand({ pib: 20, ethanol: 80 }, { cureMinutes: 0.5 })).toMatchObject({ product: "solid", setSeconds: 20 });
     // Left in a beaker it stays the solution it is.
     expect(simulate(mix(thin)).product).toBe("solution");
-    // What gels first has set when it gelled, and is dry all the same after the hour.
-    expect(strand({ alginate: 2, cacl2: 1, water: 97 })).toMatchObject({ product: "solid", setSeconds: 5, water: "swells" });
+    // What gels first holds its shape when it gelled, and is dry all the same after the hour.
+    // Y15: its set time is when it is that dry strand. Before, it was the 5 s.
+    expect(strand({ alginate: 2, cacl2: 1, water: 97 })).toMatchObject({ product: "solid", setSeconds: 60, holdsSeconds: 5, water: "swells" });
     expect(strand({ alginate: 2, cacl2: 1, water: 97 }).uncured).toBeUndefined();
     // Glue that has not cured does not dry into a solid, and with nothing to hold it nothing does.
     expect(strand({ pu: 60, ethanol: 40 }, { atmosphere: "nitrogen", humidityPct: 0 }).product).not.toBe("solid");
@@ -1237,11 +1244,12 @@ describe("Y12: what was not given its time has not happened yet", () => {
 
   it.each(LOCALES)("counts the links of a slow crosslinker in step with the time, and says how far it has come, in %s", (locale) => {
     // Genipin needs four hours on gelatin. With five minutes of mixing and an hour left, 65 minutes of 240 have gone by.
+    // Y15: links form fast at first, so that is 56 % of them, not the 27 % of a straight line (0.271 before).
     const hour = at(gel, {}, locale);
     const linking = hour.events.find(({ id }) => id === "genipin-amine")!;
-    expect(linking).toMatchObject({ status: "partial", progress: 0.271, activity: 0.271 });
-    expect(linking.reasons[0]).toBe(tr(locale, "bench.model.reason.notFinished" as never, { given: mixedAndLeft(3900, locale), percent: 27, time: fmtTime(14400, locale) }));
-    expect(hour.warnings.map(({ text }) => text)).toContain(tr(locale, "bench.model.warning.notFinished" as never, { reaction: linking.name, given: mixedAndLeft(3900, locale), percent: 27, time: fmtTime(14400, locale) }));
+    expect(linking).toMatchObject({ status: "partial", progress: 0.556, activity: 0.585 });
+    expect(linking.reasons[0]).toBe(tr(locale, "bench.model.reason.notFinished" as never, { given: mixedAndLeft(3900, locale), percent: 56, time: fmtTime(14400, locale) }));
+    expect(hour.warnings.map(({ text }) => text)).toContain(tr(locale, "bench.model.warning.notFinished" as never, { reaction: linking.name, given: mixedAndLeft(3900, locale), percent: 56, time: fmtTime(14400, locale) }));
     expect(hour.warnings.map(({ text }) => text).join(" ")).not.toMatch(/\{|undefined|NaN/);
     // Given the time, it has finished, and nothing more is said.
     for (const minutes of [235, 300, 1440]) {
@@ -1255,15 +1263,20 @@ describe("Y12: what was not given its time has not happened yet", () => {
     const after = (minutes: number) => at(gel, { cureMinutes: minutes });
     const strengths = [10, 30, 60, 120, 235, 1440].map((minutes) => after(minutes).tensileMPa);
     for (let index = 1; index < strengths.length; index += 1) expect(strengths[index]).toBeGreaterThanOrEqual(strengths[index - 1]);
-    expect(strengths[2]).toBeLessThan(strengths[4] * 0.7);
+    // Y15: after an hour it has 56 % of its links, so it is nearer its full strength than on a straight line (below 0.7 of it before).
+    expect(strengths[2]).toBeLessThan(strengths[4] * 0.75);
+    expect(strengths[2]).toBeGreaterThan(strengths[4] * 0.7);
     expect(strengths[4]).toBe(strengths[5]);
     // The more links, the less it stretches.
     expect(after(60).elongationPct).toBeGreaterThan(after(240).elongationPct);
     // Hardly linked, water still dissolves it: with enough links it only swells.
-    expect(after(5).water).toBe("dissolves");
+    // Y15: that is the mix just stirred for a moment. After 5 + 5 minutes it has an eighth of its links already (it dissolved then before).
+    expect(at(gel, { cureMinutes: 0, mixMinutes: 1 }).water).toBe("dissolves");
     expect(after(60).water).toBe("swells");
     // The time it needs is told whether or not it was given.
-    expect(at({ chitosan: 3, "acetic-acid": 50, water: 46, genipin: 1 }, { cureMinutes: 5 })).toMatchObject({ product: "solution", setSeconds: 14400 });
+    // Y15: after two minutes it is still a liquid (after five it was, on a straight line; now it has just gelled by then).
+    expect(at({ chitosan: 3, "acetic-acid": 50, water: 46, genipin: 1 }, { cureMinutes: 2 })).toMatchObject({ product: "solution", setSeconds: 14400 });
+    expect(at({ chitosan: 3, "acetic-acid": 50, water: 46, genipin: 1 }, { cureMinutes: 5 })).toMatchObject({ product: "gel", setSeconds: 14400 });
     expect(at({ chitosan: 3, "acetic-acid": 50, water: 46, genipin: 1 }, { cureMinutes: 300 })).toMatchObject({ product: "gel", setSeconds: 14400 });
   });
   it.each(LOCALES)("does not count links that have hardly begun in a strand left an hour, on the Bench or in the Lab, in %s", (locale) => {
@@ -1272,18 +1285,22 @@ describe("Y12: what was not given its time has not happened yet", () => {
     const without = budget.filter(({ id }) => id !== "genipin");
     const strand = labRun(budget, locale);
     const linking = strand.events.find(({ id }) => id === "genipin-amine")!;
-    expect(linking.progress).toBeCloseTo(3900 / 72000, 3);
-    expect(linking.activity).toBeLessThan(0.02);
+    // Y15: 65 minutes of 20 hours is 15 % of the links on the curve (5 % on a straight line before), of the few that silk can make.
+    expect(linking.progress).toBeCloseTo(shareDone(3900, 72000), 3);
+    expect(linking.progress).toBe(0.15);
+    expect(linking.activity).toBeLessThan(0.04);
     const day = simulate({ parts: budget, conditions: { ...LAB_CONDITIONS, cureMinutes: 1440 } }, locale);
     expect(day.events.find(({ id }) => id === "genipin-amine")!.activity).toBe(0.2);
-    // Its stretch is next to that of the strand with no genipin at all, far from that of the linked one.
+    // Its stretch is nearer that of the strand with no genipin at all than that of the linked one.
+    // Y15: with 15 % of the links it is a quarter of the way there (a twentieth, and four times nearer, before).
     const [now, none, linked] = [strand.elongationPct, labRun(without, locale).elongationPct, day.elongationPct];
-    expect(Math.abs(now - none) * 4).toBeLessThan(Math.abs(now - linked));
+    expect(Math.abs(now - none) * 2).toBeLessThan(Math.abs(now - linked));
+    expect(Math.abs(now - none)).toBeGreaterThan(0);
     // The Lab shows the line, and the same numbers.
     const onLab = analyze(budget, locale);
     const line = strand.warnings.find(({ text }) => text.startsWith(locale === "es" ? "Sin terminar" : "Not finished"))!;
     expect(line.text).toContain(locale === "es" ? "20,0 h" : "20.0 h");
-    expect(line.text).toMatch(/5 %/);
+    expect(line.text).toMatch(/ 15 %/);
     expect(onLab.checks).toContainEqual(line);
     expect(onLab.elongationPct).toBe(strand.elongationPct);
     expect(onLab.cure).not.toContain("covalent");
@@ -1314,18 +1331,22 @@ describe("Y12: what was not given its time has not happened yet", () => {
   it("lets a glue that cures in the air be as strong as it has cured", () => {
     const strand = (minutes: number, humidityPct = 50) => at({ pu: 100 }, { forming: "extrude-air", cureMinutes: minutes, humidityPct });
     // In half-damp air polyurethane needs ten minutes. Stirring in the pot does not start it: the air does.
-    expect(strand(1).product).toBe("solution");
-    expect(strand(1).events.find(({ id }) => id === "pu-moisture-cure")!.progress).toBe(0.1);
-    expect(strand(4)).toMatchObject({ product: "solid", tensileMPa: 18, setSeconds: 600 });
+    // Y15: fast at first. After half a minute 14 % of the links are there and it still flows; after one minute 26 %
+    // (10 % before, and a liquid) and it holds; after four 70 % and 33 MPa (40 % and 18 MPa before).
+    expect(strand(0.5).product).toBe("solution");
+    expect(strand(0.5).events.find(({ id }) => id === "pu-moisture-cure")!.progress).toBe(0.139);
+    expect(strand(1)).toMatchObject({ product: "solid", partCured: true, tensileMPa: 12.3 });
+    expect(strand(1).events.find(({ id }) => id === "pu-moisture-cure")!.progress).toBe(0.259);
+    expect(strand(4)).toMatchObject({ product: "solid", tensileMPa: 33.1, setSeconds: 600 });
     expect(strand(10)).toMatchObject({ product: "solid", tensileMPa: benchById.pu.tensileMPa, setSeconds: 600 });
     expect(strand(60).tensileMPa).toBe(benchById.pu.tensileMPa);
     expect(strand(10).warnings.map(({ text }) => text).join(" ")).not.toMatch(/Not finished/);
     // In damp air it is faster.
-    expect(strand(4, 90)).toMatchObject({ tensileMPa: 30, setSeconds: 360 });
+    expect(strand(4, 90)).toMatchObject({ tensileMPa: 40.9, setSeconds: 360 });
     // Superglue needs two seconds: only looked at in the same moment has it not cured.
     const glue = (minutes: number) => at({ cyanoacrylate: 100 }, { forming: "extrude-air", cureMinutes: minutes });
     expect(glue(0).product).not.toBe("adhesive");
-    expect(glue(0).warnings.map(({ text }) => text).join(" ")).toMatch(/has not started yet and needs about 2 s/);
+    expect(glue(0).warnings.map(({ text }) => text).join(" ")).toMatch(/has not started yet; about 95 % of its links form in 2 s/);
     expect(glue(1)).toMatchObject({ product: "adhesive", tensileMPa: benchById.cyanoacrylate.tensileMPa });
   });
   it.each(LOCALES)("makes no film of a cast layer before it has dried, and says how long that takes, in %s", (locale) => {
@@ -1383,17 +1404,17 @@ describe("Y12: what was not given its time has not happened yet", () => {
   it("follows the time for enzymes, for gelatin and for latex in the same way", () => {
     const enzyme = { gelatin: 40, water: 58, transglutaminase: 2 };
     const linked = (minutes: number) => at(enzyme, { cureMinutes: minutes }).events.find(({ id }) => id === "transglutaminase")!;
-    expect(linked(20).progress).toBeGreaterThan(0.2);
-    expect(linked(20).progress).toBeLessThan(0.3);
+    // Y15: 25 minutes of the 101 it needs here is 52 % of the links on the curve (between 20 and 30 % on a straight line before).
+    expect(linked(20).progress).toBe(0.523);
     expect(linked(20).activity).toBeLessThan(linked(60).activity);
     expect(linked(120).progress).toBeUndefined();
     // Gelatin sets on standing, in half an hour: the stirring does not count for it.
     const jelly = (minutes: number) => at({ gelatin: 10, water: 90 }, { cureMinutes: minutes }).events.find(({ id }) => id === "gelatin-thermogel")!;
-    expect(jelly(10)).toMatchObject({ status: "partial", progress: 0.333 });
+    expect(jelly(10)).toMatchObject({ status: "partial", progress: 0.632 });
     expect(jelly(30)).toMatchObject({ status: "happened", activity: 1 });
     // Latex soured in the pot needs ten minutes to clot through.
     const clot = (minutes: number) => at({ latex: 90, "acetic-acid": 10 }, { cureMinutes: minutes, mixMinutes: 0 }).events.find(({ id }) => id === "latex-cure")!;
-    expect(clot(2)).toMatchObject({ status: "partial", progress: 0.2 });
+    expect(clot(2)).toMatchObject({ status: "partial", progress: 0.451 });
     expect(clot(10).progress).toBeUndefined();
   });
   it("lets links that form by a chemical reaction go faster when warm: twice as fast for every 10 °C", () => {
@@ -1409,15 +1430,18 @@ describe("Y12: what was not given its time has not happened yet", () => {
     expect(needs(chitosan, "genipin-amine", { tempC: 20 }).seconds).toBeCloseTo(14400 * Math.SQRT2, 0);
     // So the same hour brings it further when warm, and the piece is stronger for it.
     const hour = (tempC: number) => at(gel, { tempC });
-    expect(hour(37).events.find(({ id }) => id === "genipin-amine")!.progress).toBeGreaterThan(2 * hour(25).events.find(({ id }) => id === "genipin-amine")!.progress!);
+    // Y15: 2.3 times as fast at 37 °C. On the curve that is 85 % of the links against 56 % (more than twice as many on a straight line before).
+    expect(hour(25).events.find(({ id }) => id === "genipin-amine")!.progress).toBe(0.556);
+    expect(hour(37).events.find(({ id }) => id === "genipin-amine")!.progress).toBe(0.845);
     expect(hour(37).tensileMPa).toBeGreaterThan(hour(25).tensileMPa);
     expect(hour(45).events.find(({ id }) => id === "genipin-amine")).toMatchObject({ status: "happened", activity: 1 });
     // Polyurethane in the air: ten minutes at 25 °C, five at 35 °C, forty at 5 °C. Never more than four times slower.
     const glue = (tempC: number) => at({ pu: 100 }, { forming: "extrude-air", cureMinutes: 4, tempC });
     expect([5, 25, 35].map((tempC) => glue(tempC).setSeconds)).toEqual([2400, 600, 300]);
     expect(glue(0).setSeconds).toBe(2400);
-    expect([5, 25, 35].map((tempC) => glue(tempC).tensileMPa)).toEqual([0.5, 18, 36]);
-    expect(glue(5).product).toBe("solution");
+    // Y15: [0.5, 18, 36] before. In the cold it holds after four minutes with a quarter of its links; after two it still flows.
+    expect([5, 25, 35].map((tempC) => glue(tempC).tensileMPa)).toEqual([12.3, 33.1, 43.1]);
+    expect(at({ pu: 100 }, { forming: "extrude-air", cureMinutes: 2, tempC: 5 }).product).toBe("solution");
     // Glutaraldehyde too. Enzymes keep their own best temperature, and ions, gelatin and drying their own rules.
     const fixed = { gelatin: 10, glutaraldehyde: 0.5, water: 89.5 };
     expect(needs(fixed, "glutaraldehyde-amine", { tempC: 45 }).reaction.progress! / needs(fixed, "glutaraldehyde-amine", { tempC: 25 }).reaction.progress!).toBeCloseTo(4, 1);
@@ -1425,9 +1449,11 @@ describe("Y12: what was not given its time has not happened yet", () => {
     expect(needs({ pva: 8, borax: 0.5, water: 91.5 }, "borax-pva", { tempC: 45 }).seconds).toBe(needs({ pva: 8, borax: 0.5, water: 91.5 }, "borax-pva", { tempC: 25 }).seconds);
   });
   it.each(LOCALES)("keeps warm gelatin a liquid until the links that would hold it have formed, in %s", (locale) => {
-    // At 37 °C gelatin alone is a liquid. Genipin needs 1.7 h there: after eight minutes it has hardly begun.
+    // At 37 °C gelatin alone is a liquid. Genipin needs 1.7 h there: after three minutes it has hardly begun.
+    // Y15: eight minutes before. On the curve a fifth of the links are there by then, and they hold it.
     const warm = (minutes: number) => at(gel, { tempC: 37, mixMinutes: 0, cureMinutes: minutes }, locale);
-    const early = warm(8);
+    expect(warm(8).product).toBe("gel");
+    const early = warm(3);
     expect(early.events.find(({ id }) => id === "genipin-amine")!.activity).toBeLessThan(SETS_FROM);
     expect(early.events.find(({ id }) => id === "gelatin-thermogel")).toMatchObject({ status: "blocked", activity: 0, reasons: [tr(locale, "bench.reaction.reason.hotGelatin")] });
     expect(early.product).toBe("solution");
@@ -1631,8 +1657,9 @@ describe("Y13: an estimate is called one, and a preset is what its name says", (
     // Fibroin with genipin: the silk has folded, the genipin has hardly begun.
     const budget = labRun(preset("formula.preset.budgetSilk").parts);
     expect(budget.events.find(({ id }) => id === "silk-beta-sheet")).toMatchObject({ status: "happened" });
-    expect(budget.events.find(({ id }) => id === "genipin-amine")!.progress).toBeLessThan(0.1);
-    expect(tr(locale, "formula.presetAbout.budgetSilk")).toMatch(locale === "es" ? /apenas ha empezado/ : /hardly begun/);
+    // Y15: 15 % of its links on the curve (5 % on a straight line before), so the text says "only begun" and how much.
+    expect(budget.events.find(({ id }) => id === "genipin-amine")!.progress).toBe(0.15);
+    expect(tr(locale, "formula.presetAbout.budgetSilk")).toMatch(locale === "es" ? /solo ha empezado tras una hora \(cerca de una séptima parte/ : /only begun after the hour \(about a seventh/);
   });
   it("shows the description on the Lab page while the mix is still the preset", () => {
     const page = readFileSync("src/components/LabTool.tsx", "utf8");
@@ -1673,5 +1700,250 @@ describe("Y4: the assistant is told no strength, stretch or stickiness for what 
     // The Lab's mix is told with what it is, and with a set time only where it sets.
     expect(source).toContain('tr(locale, "lab.ui.conditions", { degrees: LAB_CONDITIONS.tempC, minutes: LAB_CONDITIONS.cureMinutes })');
     expect(source.match(/assistant\.state\.noSet/g)).toHaveLength(2);
+  });
+});
+
+describe("Y15: links form fast at first and ever more slowly", () => {
+  const at = (parts: Record<string, number>, conditions: Partial<Conditions> = {}, locale: Locale = "en") => simulate(mix(parts, conditions), locale);
+  const gel = { gelatin: 10, genipin: 0.5, water: 89.5 };
+  const links = (run: ReturnType<typeof simulate>, id: string) => run.events.find((event) => event.id === id)!;
+
+  it("follows a first-order curve that is about 95 % of the way after the time a reaction is given as needing", () => {
+    expect(MOSTLY_DONE).toBe(0.95);
+    expect(shareDone(0, 600)).toBe(0);
+    expect(shareDone(599.999, 600)).toBeCloseTo(0.95, 5);
+    // From then on it counts as done.
+    expect(shareDone(600, 600)).toBe(1);
+    expect(shareDone(6000, 600)).toBe(1);
+    // Half of the links are there after less than a quarter of the time: ln 2 / ln 20.
+    expect(shareDone((Math.log(2) / Math.log(20)) * 600, 600)).toBeCloseTo(0.5, 9);
+    // What is left falls by the same share in each equal stretch of time: that is what first order means.
+    for (const seconds of [10, 60, 150, 290]) expect(1 - shareDone(2 * seconds, 600)).toBeCloseTo((1 - shareDone(seconds, 600)) ** 2, 12);
+    // Always ahead of a straight line, and never going back.
+    for (let seconds = 1; seconds < 600; seconds += 7) {
+      expect(shareDone(seconds, 600)).toBeGreaterThan(seconds / 600 * MOSTLY_DONE);
+      expect(shareDone(seconds + 7, 600)).toBeGreaterThan(shareDone(seconds, 600));
+    }
+    // Nothing to wait for, or no sense in the numbers: no NaN.
+    for (const [had, needs] of [[5, 0], [0, 0], [-3, 600], [5, -1]]) expect(Number.isNaN(shareDone(had, needs))).toBe(false);
+  });
+  it("gives genipin on gelatin, polyurethane in the air and glutaraldehyde the links they have by then", () => {
+    // Genipin on gelatin, four hours: 53 % after one, 78 % after two (25 % and 50 % on a straight line), done from four on.
+    const genipin = (hours: number) => at(gel, { mixMinutes: 0, cureMinutes: 60 * hours });
+    expect([1, 2].map((hours) => links(genipin(hours), "genipin-amine").progress)).toEqual([0.527, 0.776]);
+    expect([4, 8].map((hours) => links(genipin(hours), "genipin-amine").progress)).toEqual([undefined, undefined]);
+    expect([1, 2, 4, 8].map((hours) => genipin(hours).tensileMPa)).toEqual([0.0844, 0.105, 0.12, 0.12]);
+    // Polyurethane as a strand in half-damp air, ten minutes: 45 % after two, 70 % after four (20 % and 40 % before).
+    const glue = (minutes: number) => at({ pu: 100 }, { forming: "extrude-air", cureMinutes: minutes });
+    expect([2, 4].map((minutes) => links(glue(minutes), "pu-moisture-cure").progress)).toEqual([0.451, 0.698]);
+    expect([2, 4, 10, 20].map((minutes) => glue(minutes).tensileMPa)).toEqual([21.3, 33.1, benchById.pu.tensileMPa, benchById.pu.tensileMPa]);
+    // Glutaraldehyde on gelatin, five minutes: 45 % after one, 70 % after two.
+    const fixed = (minutes: number) => at({ gelatin: 10, glutaraldehyde: 0.5, water: 89.5 }, { mixMinutes: 0, cureMinutes: minutes });
+    expect([1, 2, 5].map((minutes) => links(fixed(minutes), "glutaraldehyde-amine").progress)).toEqual([0.451, 0.698, undefined]);
+    expect([1, 2, 5, 10].map((minutes) => fixed(minutes).tensileMPa)).toEqual([0.078, 0.0988, 0.12, 0.12]);
+    // Enzymes, gelatin that sets on standing and latex that clots follow the same curve.
+    expect(links(at({ gelatin: 10, water: 90 }, { cureMinutes: 15 }), "gelatin-thermogel").progress).toBe(0.776);
+  });
+  it("makes no jump at the time the reaction is given as needing", () => {
+    // The finished piece is the one left for the stated time: what counts runs up to it without a step.
+    const glue = (minutes: number) => at({ pu: 100 }, { forming: "extrude-air", cureMinutes: minutes }).tensileMPa;
+    expect(glue(9.99)).toBeGreaterThan(glue(10) * 0.995);
+    expect(glue(9.99)).toBeLessThanOrEqual(glue(10));
+    const genipin = (minutes: number) => at(gel, { mixMinutes: 0, cureMinutes: minutes });
+    expect(genipin(239.9).tensileMPa).toBeGreaterThan(genipin(240).tensileMPa * 0.995);
+    expect(links(genipin(239.9), "genipin-amine").progress).toBe(0.95);
+    // More time never makes it weaker.
+    const strengths = [5, 20, 60, 120, 200, 239, 240, 600].map((minutes) => genipin(minutes).tensileMPa);
+    for (let index = 1; index < strengths.length; index += 1) expect(strengths[index]).toBeGreaterThanOrEqual(strengths[index - 1]);
+  });
+  it.each(LOCALES)("says how many of the links have formed and when about 95 % will have, in %s", (locale) => {
+    const run = at({ pu: 100 }, { forming: "extrude-air", cureMinutes: 2 }, locale);
+    const line = run.warnings.find(({ text }) => text.startsWith(locale === "es" ? "Sin terminar" : "Not finished"))!.text;
+    expect(line).toContain(locale === "es" ? "se ha formado un 45 % de los enlaces; un 95 % tras cerca de 10 min" : "about 45 % of the links have formed; about 95 % after 10 min");
+    expect(line).toMatch(locale === "es" ? /rápido al principio y luego más lento/ : /fast at first, then ever more slowly/);
+    expect(links(run, "pu-moisture-cure").reasons[0]).toContain(locale === "es" ? "un 45 % de los enlaces (rápido al principio" : "about 45 % of the links have formed (fast at first");
+    // The old words promised an end the curve never quite reaches.
+    for (const text of [line, ...links(run, "pu-moisture-cure").reasons]) expect(text).not.toMatch(/only about|full strength|needs about|toda su resistencia|va solo por|\{|undefined|NaN/);
+    // Not started: the same time, called what it is.
+    const none = at({ pu: 100 }, { forming: "extrude-air", cureMinutes: 0 }, locale);
+    expect(none.warnings.map(({ text }) => text).join(" ")).toContain(locale === "es" ? "un 95 % de sus enlaces se forma en cerca de 10 min" : "about 95 % of its links form in 10 min");
+    expect(links(none, "pu-moisture-cure").reasons[0]).toBe(tr(locale, "bench.model.reason.noTimeYet" as never, { time: fmtTime(600, locale) }));
+    for (const key of ["bench.model.warning.notFinished", "bench.model.warning.notStarted", "bench.model.reason.notFinished", "bench.model.reason.noTimeYet"]) expect(tr("es", key as never).length, key).toBeLessThanOrEqual(220);
+  });
+  it("leaves drying as it was: a wet layer is no part of a film", () => {
+    // A cast layer of PVA in water needs two hours here. After 30 and 60 minutes it is still the wet layer, with nothing counted of the film.
+    const film = (minutes: number) => at({ pva: 10, water: 90 }, { forming: "cast-film", cureMinutes: minutes });
+    expect([30, 60, 120].map((minutes) => film(minutes).product)).toEqual(["solution", "solution", "film"]);
+    expect([30, 60].map((minutes) => film(minutes).stillWet)).toEqual([7200, 7200]);
+    expect(film(120)).toMatchObject({ tensileMPa: benchById.pva.tensileMPa, setSeconds: 7200 });
+    expect(film(30).events.every(({ progress }) => progress === undefined)).toBe(true);
+  });
+  it("builds the bond of a pressed glue along the same curve", () => {
+    const glue = mix({ cyanoacrylate: 100 }, { forming: "extrude-air" });
+    const run = simulate(glue);
+    expect(run).toMatchObject({ product: "adhesive", setSeconds: 2 });
+    const holds = (share: number) => stickTest(glue, run, { ...DEFAULT_STICK, pressMinutes: (share * run.setSeconds) / 60 }).holdsKg;
+    // Pressed for a fifth of the time, it holds nearly half of what it will (a fifth on a straight line before).
+    expect(holds(0.2) / holds(1)).toBeCloseTo(shareDone(0.2, 1) / MOSTLY_DONE, 3);
+    expect(holds(0.2) / holds(1)).toBeGreaterThan(0.45);
+    expect(holds(0.5)).toBeGreaterThan(holds(0.2));
+    expect(holds(0.999)).toBeGreaterThan(holds(1) * 0.99);
+    expect(holds(3)).toBe(holds(1));
+  });
+  it("keeps every share between nothing and 95 %, never going back with more time, in mixes made at random", () => {
+    const formings = ["beaker", "extrude-air", "cast-film", "heat-cure"] as const;
+    let partial = 0;
+    randomLabMixes(240, 15).forEach((parts, index) => {
+      const forming = formings[index % formings.length];
+      let before: ReturnType<typeof simulate> | null = null;
+      for (const cureMinutes of [0, 0.5, 2, 10, 60, 600]) {
+        const run = at(parts, { forming, cureMinutes, mixMinutes: 0 });
+        for (const event of run.events) {
+          if (event.progress === undefined) continue;
+          partial += 1;
+          expect(event.progress, JSON.stringify(parts)).toBeGreaterThanOrEqual(0);
+          expect(event.progress, JSON.stringify(parts)).toBeLessThanOrEqual(MOSTLY_DONE);
+          expect(before?.events.find(({ id }) => id === event.id)?.progress ?? 0, JSON.stringify(parts)).toBeLessThanOrEqual(event.progress);
+        }
+        expect([...run.warnings.map(({ text }) => text), ...run.events.flatMap(({ reasons }) => reasons)].join(" ")).not.toMatch(/undefined|NaN|Infinity|\{[a-zA-Z]+\}/);
+        before = run;
+      }
+    });
+    expect(partial).toBeGreaterThan(100);
+  });
+});
+
+describe("Y15: one page gives one time for done", () => {
+  const at = (parts: Record<string, number>, conditions: Partial<Conditions> = {}, locale: Locale = "en") => simulate(mix(parts, conditions), locale);
+  const chitosanFilm = benchPresets.find(({ id }) => id === "chitosan-film")!.experiment;
+  const left = (minutes: number, locale: Locale = "en") => simulate({ ...chitosanFilm, conditions: { ...chitosanFilm.conditions, cureMinutes: minutes } }, locale);
+  const twoTimes = (run: ReturnType<typeof simulate>, locale: Locale) => tr(locale, "bench.model.warning.twoTimes" as never, { first: fmtTime(run.holdsSeconds!, locale), dry: fmtTime(run.setSeconds, locale) });
+
+  it.each(LOCALES)("gives a cast film the time it needs to dry as its set time, and the time it gels by its own name, in %s", (locale) => {
+    // Chitosan with alginate gels in a minute; the layer is a film when it is dry, after two hours. Before, the set time was the 60 s.
+    const film = left(120, locale);
+    expect(film).toMatchObject({ product: "film", setSeconds: 7200, holdsSeconds: 60 });
+    expect(film.warnings).toContainEqual({ level: "good", text: twoTimes(film, locale) });
+    expect(twoTimes(film, locale)).toMatch(locale === "es" ? /^Mantiene la forma tras cerca de 1 min y queda seca tras cerca de 2,0 h\./ : /^It holds its shape after about 1 min and is dry after about 2\.0 h\./);
+    // Not given the time, it is still the wet gel, and the line that says so gives the same two hours.
+    const wet = left(30, locale);
+    expect(wet).toMatchObject({ product: "gel", stillWet: 7200, setSeconds: 7200, holdsSeconds: 60 });
+    expect(wet.warnings.map(({ text }) => text)).toContain(tr(locale, "bench.model.warning.filmStillWet" as never, { given: fmtTime(1800, locale), time: fmtTime(wet.setSeconds, locale) }));
+    // The time it needs is the same however long it was left.
+    expect(new Set([0, 1, 30, 60, 119, 120, 600].map((minutes) => left(minutes, locale).setSeconds))).toEqual(new Set([7200]));
+    expect(tr("es", "bench.model.warning.twoTimes" as never).length).toBeLessThanOrEqual(220);
+  });
+  it("says nothing of two times where there is only one", () => {
+    // PVA alone only dries; a gel in a beaker only gels; polyurethane only cures.
+    for (const run of [at({ pva: 10, water: 90 }, { forming: "cast-film", cureMinutes: 120 }), at({ alginate: 2, cacl2: 1, water: 97 }), at({ pu: 100 }, { forming: "extrude-air" }), simulate(benchPresets.find(({ id }) => id === "alginate-fiber")!.experiment)]) {
+      expect(run.holdsSeconds).toBeUndefined();
+      expect(run.warnings.some(({ level }) => level === "good")).toBe(false);
+    }
+    expect(at({ pva: 10, water: 90 }, { forming: "cast-film", cureMinutes: 120 }).setSeconds).toBe(7200);
+    expect(at({ alginate: 2, cacl2: 1, water: 97 }).setSeconds).toBe(5);
+  });
+  it("does the same for a strand that gels and then dries, and a slower link does not set it later", () => {
+    const strand = at({ pva: 10, borax: 1, water: 89 }, { forming: "extrude-air" });
+    expect(strand).toMatchObject({ product: "solid", dried: true, setSeconds: 60, holdsSeconds: 10 });
+    expect(holdsAfter(strand)).toBe(10);
+    expect(holdsAfter(at({ pva: 10, water: 90 }, { forming: "extrude-air" }))).toBe(60);
+    // Still wet after half a minute: the same minute in the still-wet line and in the set time.
+    expect(at({ pva: 10, borax: 1, water: 89 }, { forming: "extrude-air", cureMinutes: 0.5 })).toMatchObject({ product: "slime", stillWet: 60, setSeconds: 60, holdsSeconds: 10 });
+    // Genipin on gelatin as a film: it gels in half an hour, is a film after two, and the links that take four are told in their own line.
+    const slow = at({ gelatin: 10, genipin: 0.5, water: 89.5 }, { forming: "cast-film", cureMinutes: 180 });
+    expect(slow).toMatchObject({ product: "film", setSeconds: 7200, holdsSeconds: 1800, waitingFor: "genipin-amine" });
+    // A glue that cures later than its liquid leaves is set when it has cured.
+    expect(at({ pu: 100 }, { forming: "extrude-air" }).setSeconds).toBe(600);
+  });
+  it.each(LOCALES)("says of a solid in a layer that was not given the time to dry when its numbers hold, in %s", (locale) => {
+    // Polyurethane in alcohol, cast: cured after ten minutes, dry after twenty. The numbers are those of the dried piece.
+    const layer = (minutes: number) => at({ pu: 60, ethanol: 40 }, { forming: "cast-film", cureMinutes: minutes }, locale);
+    const early = layer(10);
+    expect(early).toMatchObject({ dried: true, setSeconds: 1200, holdsSeconds: 600 });
+    expect(early.stillWet).toBeUndefined();
+    expect(early.warnings).toContainEqual({ level: "warn", text: tr(locale, "bench.model.warning.notDryYet" as never, { given: fmtTime(600, locale), time: fmtTime(1200, locale) }) });
+    expect(tr(locale, "bench.model.warning.notDryYet" as never, { given: "10 min", time: "20 min" })).toMatch(locale === "es" ? /^Sin secar tras 10 min: .* cerca de 20 min\.$/ : /^Not dry after 10 min: .* about 20 min here\.$/);
+    const late = layer(30);
+    expect(late).toMatchObject({ product: "film", setSeconds: 1200, holdsSeconds: 600 });
+    expect(late.warnings.map(({ text }) => text).join(" ")).not.toMatch(locale === "es" ? /Sin secar/ : /Not dry after/);
+  });
+  it.each(LOCALES)("shows the same on the Lab, in both reports and in the comparison, in %s", (locale) => {
+    // The Lab: the slime preset holds its shape after 10 s and is the dried strand of its numbers after a minute.
+    const slime = PRESETS.find(({ nameKey }) => nameKey === "formula.preset.slime")!.parts;
+    const lab = analyze(slime, locale);
+    const run = labRun(slime, locale);
+    expect(lab).toMatchObject({ cureSeconds: 60, holdsSeconds: 10 });
+    expect(lab.cureSeconds).toBe(run.setSeconds);
+    expect(lab.checks).toContainEqual({ level: "good", text: twoTimes(run, locale) });
+    const rows = (doc: ReturnType<typeof benchReport>) => doc.sections.flatMap((section) => section.rows ?? []);
+    expect(rows(formulaReport(slime, lab, undefined, locale))).toEqual(expect.arrayContaining([[tr(locale, "report.setTime"), fmtTime(60, locale)], [tr(locale, "report.holdsAfter" as never), fmtTime(10, locale)]]));
+    // The Bench's report of the film.
+    const film = left(120, locale);
+    expect(rows(benchReport(chitosanFilm, film, undefined, undefined, locale))).toEqual(expect.arrayContaining([[tr(locale, "report.setTime"), fmtTime(7200, locale)], [tr(locale, "report.holdsAfter" as never), fmtTime(60, locale)]]));
+    // Where there is one time, there is one row.
+    const plain = simulate(mix({ gelatin: 10, water: 90 }), locale);
+    expect(rows(benchReport(mix({ gelatin: 10, water: 90 }), plain, undefined, undefined, locale)).map(([label]) => label)).not.toContain(tr(locale, "report.holdsAfter" as never));
+    // The comparison gives the film and the still-wet layer the same set time.
+    const { measures } = compareRuns([{ name: "a", experiment: chitosanFilm, result: film }, { name: "b", experiment: { ...chitosanFilm, conditions: { ...chitosanFilm.conditions, cureMinutes: 30 } }, result: left(30, locale) }], locale);
+    expect(measures.find(({ label }) => label === tr(locale, "bench.model.compare.measure.setTime"))!.values).toEqual([fmtTime(7200, locale), fmtTime(7200, locale)]);
+  });
+  it("keeps the Lab's tip about a slow strand on the time it first holds its shape", () => {
+    // Silk folds in 30 s and is dry after a minute: no tip, as before. PVA alone only dries, in a minute: the tip, as before.
+    const tip = (parts: Record<string, number>) => analyze(Object.entries(parts).map(([id, pct]) => ({ id, pct }))).checks.map(({ text }) => text).filter((text) => text.startsWith("Takes ~"));
+    expect(tip({ "silk-fibroin": 20, water: 80 })).toEqual([]);
+    expect(tip({ pva: 10, water: 90 })).toEqual([tr("en", "formula.check.slowCure", { time: fmtTime(60, "en") })]);
+    expect(tip({ pva: 10, borax: 1, water: 89 })).toEqual([]);
+  });
+  it("lets the shooting tests and the picture of the mix go by when the stream stops flowing", () => {
+    const strand = mix({ alginate: 2, cacl2: 1, water: 97 }, { forming: "extrude-air" });
+    const run = simulate(strand);
+    expect(run).toMatchObject({ setSeconds: 60, holdsSeconds: 5 });
+    expect(fluidFromMix(strand, run).setSeconds).toBe(5);
+    // Two cartridges that meet at the tip: the report's set time is when the stream gels there, with no note about drying.
+    const report = twoPartShoot(mix({ alginate: 4, water: 96 }), [{ id: "cacl2", pct: 2 }, { id: "water", pct: 98 }], DEFAULT_RATIO, DEFAULT_SHOT);
+    expect(report.combined!.result).toMatchObject({ product: "solid", setSeconds: 5 });
+    expect(report.combined!.result.holdsSeconds).toBeUndefined();
+    expect(report.combined!.result.warnings.some(({ level }) => level === "good")).toBe(false);
+    expect(tipOutcome(report.combined!.result)).toBe(tr("en", "bench.model.twoPart.tipOutcome"));
+    expect(tipOutcome(simulate(report.combined!.experiment))).toBe(tr("en", "bench.model.twoPart.tipOutcome"));
+    // The picture shows the reaction for the minute it takes, not for the two hours of drying.
+    const scene = buildMixScene(chitosanFilm, left(120));
+    expect(scene.phases.find(({ id }) => id === "react")).toMatchObject({ realSeconds: 60 });
+  });
+  it("tells the assistant both times", () => {
+    const page = readFileSync("src/components/AssistantTool.tsx", "utf8");
+    expect(page.match(/result\.holdsSeconds !== undefined \? \[tr\(locale, "bench\.assistant\.holdsAfter", \{ value: fmtTime\(result\.holdsSeconds, locale\) \}\)\] : \[\]/g)).toHaveLength(2);
+    for (const locale of LOCALES) expect(tr(locale, "bench.assistant.holdsAfter" as never, { value: "10 s" })).toMatch(/10 s/);
+    expect(tr("es", "bench.assistant.holdsAfter" as never)).toContain("{value}");
+  });
+  it("has for every set time longer than the time given a line that says so, in mixes made at random", () => {
+    const formings = ["extrude-air", "cast-film", "beaker"] as const;
+    const off: string[] = [];
+    let twice = 0;
+    randomLabMixes(300, 151).forEach((parts, index) => {
+      const forming = formings[index % formings.length];
+      const liquid = Object.keys(parts).some((id) => byId[id]?.role === "solvent");
+      const sets = new Set<number>();
+      for (const cureMinutes of [0, 0.5, 5, 30, 120, 600]) {
+        const run = at(parts, { forming, cureMinutes, mixMinutes: 0 });
+        const tag = `${JSON.stringify(parts)} ${forming} ${cureMinutes} min`;
+        if (run.holdsSeconds !== undefined) {
+          twice += 1;
+          if (!(run.holdsSeconds > 0 && run.holdsSeconds < run.setSeconds)) off.push(`${tag}: holds ${run.holdsSeconds}, set ${run.setSeconds}`);
+          // Two times are told apart only where they read differently on the page.
+          if (fmtTime(run.holdsSeconds, "en") === fmtTime(run.setSeconds, "en")) off.push(`${tag}: twice ${fmtTime(run.setSeconds, "en")}`);
+          if (!run.warnings.some(({ level, text }) => level === "good" && text === tr("en", "bench.model.warning.twoTimes" as never, { first: fmtTime(run.holdsSeconds!, "en"), dry: fmtTime(run.setSeconds, "en") }))) off.push(`${tag}: no line for the two times`);
+        }
+        if (run.stillWet !== undefined && run.setSeconds < run.stillWet) off.push(`${tag}: still wet for ${run.stillWet} s, set time ${run.setSeconds} s`);
+        if (isNotSolid(run.product)) continue;
+        sets.add(run.setSeconds);
+        // Where nothing dries (a beaker, or no liquid) a gum that is a solid from the start has only the model's stand-in time of five minutes.
+        const told = run.stillWet !== undefined || run.waitingFor !== undefined || run.warnings.some(({ text }) => text.startsWith("Not dry after"));
+        if (liquid && forming !== "beaker" && run.setSeconds > cureMinutes * 60 && !told) off.push(`${tag}: set time ${run.setSeconds} s, and nothing says it is not there yet`);
+      }
+      if (sets.size > 1) off.push(`${JSON.stringify(parts)} ${forming}: the set time changes with the time given: ${[...sets].join(", ")}`);
+    });
+    expect(off.slice(0, 10)).toEqual([]);
+    expect(twice).toBeGreaterThan(20);
   });
 });

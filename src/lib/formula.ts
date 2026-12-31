@@ -5,7 +5,7 @@ import { DEFAULT_CONDITIONS } from "./bench/conditions";
 import { BENCH_REACTION_STATUS_LABEL_KEYS } from "./bench/displayLabels";
 import { eventParticipantIds } from "./bench/participants";
 import type { Conditions, Experiment, Product, RunResult } from "./bench/types";
-import { isNotSolid, simulate } from "./bench/simulate";
+import { holdsAfter, isNotSolid, simulate } from "./bench/simulate";
 import { fmtTime } from "./bench/time";
 import { shareUrl } from "./share";
 
@@ -37,7 +37,10 @@ export interface FormulaResult {
   tack: number;
   toughnessMJm3: number;
   cure: CureMechanism[];
+  /** The Bench's set time: when the piece is what this way of making it gives (dry, for a strand that dries). */
   cureSeconds: number;
+  /** Set where the strand holds its shape before it has dried: the seconds until it holds. */
+  holdsSeconds?: number;
   wetToxicity: Hazard;
   curedToxicity: Hazard;
   skin: Hazard;
@@ -194,7 +197,8 @@ export function analyze(parts: Part[], locale: Locale = DEFAULT_LOCALE): Formula
     });
   }
   if (solid && run.tack < 4) checks.push({ level: "warn", text: tr(locale, "formula.check.lowTack") });
-  if (solid && run.setSeconds > 30) checks.push({ level: "warn", text: tr(locale, "formula.check.slowCure", { time: fmtTime(run.setSeconds, locale) }) });
+  // The tip is about a strand that is still a liquid when it lands: that goes by when it first holds its shape.
+  if (solid && holdsAfter(run) > 30) checks.push({ level: "warn", text: tr(locale, "formula.check.slowCure", { time: fmtTime(holdsAfter(run), locale) }) });
   // A tip like the others. The red lines on this page are the Bench's and no more.
   if (run.skin >= 3) checks.push({ level: "warn", text: tr(locale, "formula.check.skin") });
   if (items.some((i) => i.ing.id === "borax")) checks.push({ level: "warn", text: tr(locale, "formula.check.borax") });
@@ -247,6 +251,7 @@ export function analyze(parts: Part[], locale: Locale = DEFAULT_LOCALE): Formula
     toughnessMJm3: run.toughnessMJm3,
     cure,
     cureSeconds: run.setSeconds,
+    ...(run.holdsSeconds !== undefined ? { holdsSeconds: run.holdsSeconds } : {}),
     wetToxicity: run.wetToxicity,
     curedToxicity: run.curedToxicity,
     skin: run.skin,

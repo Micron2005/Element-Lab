@@ -98,6 +98,7 @@ function buildFormulaLabState(locale: Locale): string | null {
         result.cureSeconds > 0
           ? tr(locale, "assistant.state.setTime", { value: fmtTime(result.cureSeconds, locale) })
           : tr(locale, "assistant.state.noSet"),
+        ...(result.holdsSeconds !== undefined ? [tr(locale, "bench.assistant.holdsAfter", { value: fmtTime(result.holdsSeconds, locale) })] : []),
         tr(locale, "assistant.state.toxicityMixing", { value: hazardWord(result.wetToxicity, locale) }),
         tr(locale, "assistant.state.toxicityCured", { value: hazardWord(result.curedToxicity, locale) }),
         tr(locale, "assistant.state.skinHazard", { value: hazardWord(result.skin, locale) }),
@@ -198,6 +199,7 @@ function buildBenchMixState(locale: Locale): string | null {
       result.setSeconds > 0
         ? tr(locale, "assistant.state.setTime", { value: fmtTime(result.setSeconds, locale) })
         : tr(locale, "assistant.state.noSet"),
+      ...(result.holdsSeconds !== undefined ? [tr(locale, "bench.assistant.holdsAfter", { value: fmtTime(result.holdsSeconds, locale) })] : []),
       // No strength, stretch or stickiness for what is not a solid, as on the page.
       assistantNumbersLine(result, false, locale),
       tr(locale, "assistant.state.safety", {

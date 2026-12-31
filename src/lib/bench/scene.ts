@@ -4,6 +4,7 @@ import { benchById, localizeBenchIngredient } from "./library";
 import { eventParticipantIds } from "./participants";
 import { solventBoilingPointC, waterBoilingPointC } from "./conditions";
 import { localizeReactionEvent } from "./reactions";
+import { holdsAfter } from "./simulate";
 
 export type EffectKind = "bonds" | "bubbles" | "heat" | "evaporate" | "clump" | "digest" | "spark" | "dissolve" | "color" | "align";
 export interface SceneSpecies { id: string; name: string; color: string; category: Category; count: number; density: number; pourIndex: number }
@@ -169,7 +170,7 @@ function phaseLabel(
       const eventName = event ? localizeReactionEvent(event, locale).name : tr(locale, "bench.model.scene.mixture");
       return tr(locale, "bench.model.scene.sets", {
         name: eventName,
-        seconds: Math.round(result.setSeconds),
+        seconds: Math.round(holdsAfter(result)),
       });
     }
     case "set":
@@ -184,7 +185,7 @@ function buildPhases(experiment: Experiment, result: RunResult, locale: Locale):
   const mixSeconds = experiment.conditions.mixRpm === 0
     ? 0
     : Math.max(0, experiment.conditions.mixMinutes) * 60;
-  const reactSeconds = Math.max(0, result.setSeconds);
+  const reactSeconds = Math.max(0, holdsAfter(result));
   const cureSeconds = experiment.conditions.forming === "heat-cure"
     ? Math.max(0, experiment.conditions.cureMinutes) * 60
     : 0;

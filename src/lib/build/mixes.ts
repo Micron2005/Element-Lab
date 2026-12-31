@@ -1,6 +1,6 @@
 import { benchById } from "../bench/library";
 import { DEFAULT_SHOT, fluidFromMix, shootTest } from "../bench/shootTest";
-import { simulate } from "../bench/simulate";
+import { holdsAfter, simulate } from "../bench/simulate";
 import type { RunResult } from "../bench/types";
 import { CASTING_ALLOWANCE, isMaterial, MATERIALS, type Family, type Grade, type MaterialId } from "./materials";
 import { withTried } from "./tried";
@@ -74,7 +74,7 @@ export function whyNotFluid(mix: Pick<SavedMix, "experiment" | "custom">, result
   const { verdict } = shootTest(mix.experiment, result, DEFAULT_SHOT);
   if (verdict === "unsafe") return msg("build.mix.unsafe");
   if (verdict === "nothing-to-shoot") return msg("build.mix.empty");
-  if (verdict === "sets-in-cartridge") return msg("build.mix.setsInside", { seconds: result.setSeconds });
+  if (verdict === "sets-in-cartridge") return msg("build.mix.setsInside", { seconds: holdsAfter(result) });
   return fluidFromMix(mix.experiment, result).viscosityPas === null ? msg("build.mix.noThickness") : null;
 }
 

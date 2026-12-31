@@ -1,5 +1,5 @@
 import { isGasElement } from "./elementIngredients";
-import { simulate } from "./simulate";
+import { holdsAfter, simulate } from "./simulate";
 import { looseState } from "./state";
 import { benchById, missingFrom } from "./library";
 import { jet } from "../physics";
@@ -210,7 +210,8 @@ export function fluidFromMix(
     viscosityPas,
     surfaceTensionNm: adjustedSurfaceTension,
     solidsFraction: Math.max(0, Math.min(1, 1 - volatileFraction)),
-    setSeconds: result.setSeconds,
+    // What matters in flight is when the stream stops being a liquid, not when the piece has dried.
+    setSeconds: holdsAfter(result),
     notes,
   };
 }

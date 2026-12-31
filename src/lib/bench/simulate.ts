@@ -89,6 +89,11 @@ const SHEET_FORMERS = ["cnf", "graphene-oxide"];
 const THINNEST_GEL_PCT = 0.5;
 /** What has no liquid left in it. */
 export const DRY_PRODUCTS: readonly Product[] = ["film", "fiber", "solid"];
+/**
+ * When the piece first holds its shape, in seconds. The set time is when it is the piece the numbers describe; where
+ * drying makes that piece, a reaction may have made it hold its shape long before, and the result says so apart.
+ */
+export const holdsAfter = (result: Pick<RunResult, "setSeconds" | "holdsSeconds">): number => result.holdsSeconds ?? result.setSeconds;
 const NON_SOLID_PRODUCTS: readonly Product[] = ["solution", "nothing", "clumps", "dangerous"];
 /** There is no piece to pull on: strength, stretch, stickiness and toughness are not given for it. */
 export function isNotSolid(product: Product): boolean {
@@ -606,6 +611,19 @@ const strandDried = (experiment: Experiment): boolean => {
 const filmDried = (experiment: Experiment): boolean => givenSeconds(experiment) >= drySecondsOf(experiment);
 /** These rules reckon with the time given themselves: counting it once more would count it twice. */
 const TIMED_IN_RULE = new Set(["heat-gel"]);
+/** The share of its links a reaction has made by the time it is given as needing. */
+export const MOSTLY_DONE = 0.95;
+/**
+ * How far a reaction has come after `had` seconds, when it is about 95 % done after `needs` seconds. Each link forms
+ * where a free site still meets a partner, so the rate falls with what is left: a first-order approach to the end,
+ * 1 − e^(−k·t) with k = ln 20 / needs. Fast at first, ever slower at the end, and never quite there.
+ */
+export function shareDone(had: number, needs: number): number {
+  if (!(needs > 0) || had >= needs) return 1;
+  return had > 0 ? 1 - (1 - MOSTLY_DONE) ** (had / needs) : 0;
+}
+/** The share that counts in the numbers: the piece left for the stated time is the finished piece the library describes, so there is no jump at that time. */
+const counted = (progress: number): number => Math.min(1, progress / MOSTLY_DONE);
 
 function resultProduct(
   experiment: Experiment,
@@ -805,9 +823,9 @@ function simulateAt(experiment: Experiment, locale: Locale, forcedCure?: number)
     const inPot = !startsWhenMade(event.reaction.id);
     const had = given + (inPot ? mixedFor : 0);
     if (event.activity <= 0 || event.setSeconds <= had || TIMED_IN_RULE.has(event.reaction.id)) continue;
-    // Counted in step with the time: a straight line up to the time it needs. Real links form faster at first and slower at the end.
-    event.progress = had / event.setSeconds;
-    event.activity *= event.progress;
+    // Links form fast at first and ever more slowly: see shareDone. The time the reaction is given as needing is when about 95 % of them are there.
+    event.progress = shareDone(had, event.setSeconds);
+    event.activity *= counted(event.progress);
     event.status = event.progress > 0 ? "partial" : "blocked";
     const hadText = inPot && mixedFor > 0 ? tr(locale, "bench.model.time.mixedAndLeft", { time: fmtTime(had, locale) }) : givenText;
     clockText.set(event.reaction.id, hadText);
@@ -823,7 +841,7 @@ function simulateAt(experiment: Experiment, locale: Locale, forcedCure?: number)
   if (warmGelatin && warmGelatin.activity > 0 && partsExperiment.conditions.tempC > 35 && !evaluated.some((event) => HOLD_GELATIN.includes(event.reaction.id) && event.activity >= SETS_FROM)) {
     Object.assign(warmGelatin, { activity: 0, full: 0, progress: 1, status: "blocked", reasons: [tr("en", "bench.reaction.reason.hotGelatin")] });
   }
-  const cureProgress = (id: string) => evaluated.find((event) => event.reaction.id === id)?.progress ?? 1;
+  const cureProgress = (id: string) => counted(evaluated.find((event) => event.reaction.id === id)?.progress ?? 1);
 
   const conditions = partsExperiment.conditions;
   const solventParts = inputParts
@@ -973,8 +991,9 @@ function simulateAt(experiment: Experiment, locale: Locale, forcedCure?: number)
   const contributingIds = new Set(contributingParts.map((part) => part.id));
   const activeEventIds = new Set(evaluated.filter((event) => event.activity > 0).map((event) => event.reaction.id));
   const networkFormerMass = contributingParts.reduce((total, part) => total + part.pct, 0);
-  // Whichever way it sets first is when it sets.
-  // It is the time the piece needs, whether or not it was given it.
+  // Whichever way it sets first is when it first holds its shape.
+  // It is the time the piece needs, whether or not it was given it. What the result calls the set time is worked out
+  // from it further down, once the product is known.
   let setSeconds = evaluated.reduce((least, event) => (event.setSeconds > 0 && event.full >= SETS_FROM ? Math.min(least, event.setSeconds) : least), Infinity);
   if (setSeconds === Infinity) setSeconds = 0;
   const drySeconds = drySecondsOf(partsExperiment);
@@ -1218,6 +1237,18 @@ function simulateAt(experiment: Experiment, locale: Locale, forcedCure?: number)
   if (tensile <= 0 && inputParts.length > 0) {
     warnings.push({ level: "warn", text: tr(locale, "bench.model.warning.noNetwork") });
   }
+  // The set time is when the piece is what this way of making it gives: one made by drying is done when it is dry,
+  // also where a reaction made it hold its shape long before. One page must not give two times for "done", so the
+  // earlier one goes by its own name.
+  // Drying makes the piece where its numbers are those of the dried piece, or where it is still wet on the way there.
+  const madeByDrying = drySeconds > 0 && (dry || stillWet);
+  const holdsSeconds = setSeconds;
+  if (madeByDrying) setSeconds = Math.max(setSeconds, drySeconds);
+  // Told apart only where the page would show two different times: 1.9 h and 2.0 h, not twice "2.0 h".
+  const holdsFirst = holdsSeconds > 0 && holdsSeconds < setSeconds && fmtTime(holdsSeconds, "en") !== fmtTime(setSeconds, "en");
+  // A solid in a layer or strand that was not given the time to dry: its numbers are those of the dried piece, so say when that is.
+  if (dry && !stillWet && drySeconds > given) warnings.push({ level: "warn", text: tr(locale, "bench.model.warning.notDryYet", { given: givenText, time: fmtTime(drySeconds, locale) }) });
+  if (holdsFirst) warnings.push({ level: "good", text: tr(locale, "bench.model.warning.twoTimes", { first: fmtTime(holdsSeconds, locale), dry: fmtTime(setSeconds, locale) }) });
 
   const { notModelled, count } = notModelledInteractions(partsExperiment, evaluated, locale);
   const confidence = missing ? 0.2 : clamp(1 - 0.15 * count, 0.2, 1);
@@ -1346,6 +1377,7 @@ function simulateAt(experiment: Experiment, locale: Locale, forcedCure?: number)
     tack: roundTo(clamp(tack, 0, 10), 2),
     toughnessMJm3: precise((tensile * elongation * workShare(hasElastomer || elongation >= 200)) / 100),
     setSeconds: roundTo(setSeconds, 1),
+    ...(holdsFirst ? { holdsSeconds: roundTo(holdsSeconds, 1) } : {}),
     wetToxicity: wetToxicity as RunResult["wetToxicity"],
     curedToxicity: curedToxicity as RunResult["curedToxicity"],
     skin,

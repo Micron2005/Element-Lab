@@ -84,10 +84,13 @@ describe("what a real bench would say", () => {
     const parts: Mix = [["chitosan", 3], ["acetic-acid", 50], ["water", 46], ["genipin", 1]];
     // Y12: the line now says how far it has come, and the numbers are for the piece as it is then. Before, it read
     // "It needs about 4.0 h to set. You gave it 5 min, so it is still soft then. The numbers are for when it has set."
+    // Y15: links form fast at first, so after 5 + 5 minutes a quarter of them are there (a tenth on a straight line
+    // before) and the mix has just gelled. It is still a liquid when only stirred for a minute.
     const early = run(parts, { tempC: 37, cureMinutes: 5 });
     // At 37 °C genipin links faster than at room temperature: 1.7 h in place of 4.
-    expect(early.warnings.some((item) => item.text.startsWith("Not finished after 10 min of mixing and waiting: “Genipin protein crosslinking” has gone only about 10 % of the way and needs about 1.7 h."))).toBe(true);
-    expect(early.product).toBe("solution");
+    expect(early.warnings.some((item) => item.text.startsWith("Not finished after 10 min of mixing and waiting: in “Genipin protein crosslinking” about 25 % of the links have formed; about 95 % after 1.7 h."))).toBe(true);
+    expect(early.product).toBe("gel");
+    expect(run(parts, { tempC: 37, cureMinutes: 0, mixMinutes: 1 }).product).toBe("solution");
     const done = run(parts, { tempC: 37, cureMinutes: 300 });
     expect(done.warnings.some((item) => item.text.includes("Not finished"))).toBe(false);
     expect(done.product).toBe("gel");
@@ -112,7 +115,8 @@ describe("shooting", () => {
     // Y9: a thin strand of gel left an hour in room air has dried, so it is a solid by then. Before, this expected "gel".
     expect(one.product).toBe("solid");
     expect(other.product).toBe("solid");
-    expect(one.setSeconds).toBeLessThanOrEqual(10);
+    // Y15: the set time is when the strand is dry (a minute); it holds its shape within seconds, as before.
+    expect(one).toMatchObject({ setSeconds: 60, holdsSeconds: 5 });
     expect(other.tensileMPa).toBe(one.tensileMPa);
   });
 });

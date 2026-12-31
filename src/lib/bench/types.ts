@@ -152,7 +152,10 @@ export interface RunResult {
   elongationPct: number;
   tack: number;
   toughnessMJm3: number;
+  /** When the piece is what this way of making it gives, in seconds: gelled, cured, or dry where drying makes it. 0 where nothing sets. */
   setSeconds: number;
+  /** Set where the piece holds its shape before it is that piece (it gels, then dries): the seconds until it holds. */
+  holdsSeconds?: number;
   wetToxicity: Hazard;
   curedToxicity: Hazard;
   skin: Hazard;

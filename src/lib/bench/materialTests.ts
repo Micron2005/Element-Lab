@@ -6,7 +6,7 @@ import { ELEMENT_BENCH_ALIASES, elementSymbolOf, WATER_REACTIVE_METAL_IDS } from
 import { benchById, localizeBenchIngredient } from "./library";
 import { fluidFromMix } from "./shootTest";
 import { HEAT_SETS, SETS_FROM, vulcanized } from "./reactions";
-import { DRY_PRODUCTS, evaporates, workShare } from "./simulate";
+import { DRY_PRODUCTS, evaporates, MOSTLY_DONE, shareDone, workShare } from "./simulate";
 import { looseState } from "./state";
 import type { BenchIngredient, Experiment, RunResult } from "./types";
 import { DEFAULT_LOCALE, tr, type Locale, type MessageKey } from "../i18n";
@@ -1044,9 +1044,10 @@ function stickTestCore(
     : ["gel", "film", "solid", "fiber"].includes(result.product) && result.tack >= 3
       ? (result.tack / 10) ** 2 * 2
       : 0;
+  // The bond builds as the glue sets: fast at first, ever slower at the end, like the links in the mix (see shareDone).
   const cureFrac =
     result.setSeconds > 0
-      ? Math.min(1, (setup.pressMinutes * 60) / result.setSeconds)
+      ? Math.min(1, shareDone(setup.pressMinutes * 60, result.setSeconds) / MOSTLY_DONE)
       : 0;
   const adhesion = Math.max(grip, cured * cureFrac) * factors[setup.surface];
   const cohesion = result.tensileMPa > 0 ? result.tensileMPa : grip;
