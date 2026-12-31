@@ -726,3 +726,18 @@ B10-7 [ ] LOW strong/judge.ts:37: tapped holes are not holes to hold by; thread 
 B10-8 [ ] LOW not said: the strength test is for room temperature and a load put on once (PLA softens at 55 C; aluminium at the safe weight is above its fatigue strength for very many flexes)
 B10-9 [ ] LOW Spanish in messages/strong.ts: "{percent}%" vs "{percent} %", "uno de verdad" vs "una de verdad"
 B10-10 [ ] LOW build/clean.ts:139: changing the unit to inches and back turns named sums into plain numbers
+
+## Round 9: whole-project review
+
+E9-1 [ ] HIGH project/run.ts:520-533,631-633: a program bug on a pushing mover is blamed on the circuit with a made-up "too weak" reason (both direction pins high: "gives 0 N at most"; on for only 20 ms: "carries less than 368 mN" though it pushed 66 N while on)
+E9-2 [ ] HIGH circuit/catalog.ts:313 (burn test), passed on by the project: a 2N7000 (0.2 A steady) carrying 0.685 A for a solenoid passes with only "hot to the touch: 60.6 C"
+E9-3 [ ] MED project/run.ts:477-495: pump and valve on one container contradict each other (pump "0.011 mL a second, 0.5 bar never reached"; valve "1.63 mL come out, one filling gives about 6")
+E9-4 [ ] MED project/run.ts:477-495: "one filling gives about N" assumes the pressure stays up for the whole filling though nothing keeps it up (soap bottle: 50 said; about 2 with half air by Machines' own flow test)
+E9-5 [ ] MED project/run.ts:546-575: a pump that presses has no end of travel (empties in 0.6-3 s inside the time followed: pass, no word; a 20 mm actuator "empties" a barrel it can only push 36 % of)
+E9-6 [ ] MED project/run.ts:450: a battery that cuts out is reported as a weak solenoid
+E9-7 [ ] MED project: nothing between container and nozzle is counted and the page does not say so (0.5 m of 3 mm hose: dose 1.6 times too big; 1 m of 2 mm: 4 times); the valve link never checks the mover can hold the way out shut
+E9-8 [ ] MED project/run.ts:477-495: a valve that never shuts gets per-shot figures cut off by the time followed ("68.3 mL each time, 3 from one filling"; real: empty after 19 s)
+E9-9 [ ] LOW project: a servo valve sent back before it reached its angle counts as fully open (17 of 59 degrees)
+E9-10 [ ] LOW project blame nits: "presses slowly" blames the circuit for a stepper whose pace the program sets; warmth always blames the body (a solenoid never let go at 194 C: "needs air holes"); slow and spray warnings blame different parts
+E9-11 [ ] LOW project/run.ts:573: "Empty after 0.01 min": seconds below a minute
+E9-12 [ ] LOW Spanish in messages/project.ts: "depósito" and "recipiente" mixed; "motor" for a solenoid; "pila(s)" and "batería" mixed; code.waits.together has no subject
