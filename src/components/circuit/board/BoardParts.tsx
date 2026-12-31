@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { Checked } from "@/lib/board/check";
+import { withMaker } from "@/lib/board/doc";
 import type { Foot } from "@/lib/board/footprints";
 import { safeName } from "@/lib/board/gerber";
 import { groundOf, withLayers, type Finished } from "@/lib/board/make";
@@ -50,7 +51,8 @@ export function Unloaded({ circuit, code }: { circuit: Circuit; code: Code }) {
 }
 
 export function Settings({ circuit, board, laid, change, again, layerName, busy }: { circuit: Circuit; board: Board; laid: Laid; change: Change; again: (board: Board) => void; layerName: (layer: number) => string; busy: boolean }) {
-  const { t } = useT();
+  const { locale, t } = useT();
+  const words = locale === "es" ? "es" : "en-US";
   const maker = MAKERS[board.maker];
   const ground = groundOf(circuit);
   const [W, H] = board.shape === "round" ? [board.size[0], board.size[0]] : board.size;
@@ -63,11 +65,11 @@ export function Settings({ circuit, board, laid, change, again, layerName, busy 
     <>
       <h2>{t("board.set.title")}</h2>
       {!board.only && <Choice label={t("board.set.style")} value={board.style} options={(["easy", "small"] as const).map((value) => ({ value, label: t(`board.set.style.${value}`) }))} hint={t("board.set.style.hint")} onChange={(style) => again({ ...board, style, places: {}, grows: true })} />}
-      <Choice label={t("board.set.maker")} value={board.maker} options={(Object.keys(MAKERS) as Maker[]).map((value) => ({ value, label: MAKERS[value].name }))} onChange={(value) => change((now) => ({ ...now, maker: value }))} />
+      <Choice label={t("board.set.maker")} value={board.maker} options={(Object.keys(MAKERS) as Maker[]).map((value) => ({ value, label: MAKERS[value].name }))} onChange={(value) => change((now) => withMaker(now, { maker: value }))} />
       <div className="board-two">
         <Choice label={t("board.set.layers")} value={String(board.layers)} options={LAYERS.map((n) => ({ value: String(n), label: String(n) }))} onChange={(value) => change((now) => withLayers(now, Number(value) as Board["layers"], laid.items))} />
         <Choice label={t("board.set.thick")} value={String(board.thick)} options={thick.map((mm) => ({ value: String(mm), label: `${mm} mm` }))} onChange={(value) => change((now) => ({ ...now, thick: Number(value) }))} />
-        <Choice label={t("board.set.copper")} value={String(board.copper)} options={copper.map((um) => ({ value: String(um), label: t("board.set.copper.value", { um, oz: Math.round((um / 35) * 10) / 10 }) }))} onChange={(value) => change((now) => ({ ...now, copper: Number(value) }))} />
+        <Choice label={t("board.set.copper")} value={String(board.copper)} options={copper.map((um) => ({ value: String(um), label: t("board.set.copper.value", { um, oz: Math.round((um / 35) * 10) / 10 }) }))} onChange={(value) => change((now) => withMaker(now, { copper: Number(value) }))} />
         <Choice label={t("board.set.shape")} value={board.shape} options={(["rect", "round"] as const).map((value) => ({ value, label: t(`board.set.shape.${value}`) }))} onChange={(shape) => change((now) => ({ ...now, shape, middle: shape === "round" ? now.middle : 0, size: shape === "round" ? [Math.ceil(Math.hypot(...now.size)), Math.ceil(Math.hypot(...now.size))] : now.size }))} />
         <NumberField label={t(board.shape === "round" ? "board.set.across" : "board.set.wide")} value={W} min={3} max={600} onChange={(mm) => change((now) => ({ ...now, grows: false, size: now.shape === "round" ? [mm, mm] : [mm, now.size[1]] }), "wide")} />
         {board.shape === "rect" && <NumberField label={t("board.set.high")} value={H} min={3} max={600} onChange={(mm) => change((now) => ({ ...now, grows: false, size: [now.size[0], mm] }), "high")} />}
@@ -86,6 +88,7 @@ export function Settings({ circuit, board, laid, change, again, layerName, busy 
         </div>
       </details>
       <p className="build-hint"><a href={maker.url} target="_blank" rel="noopener noreferrer">{t("board.set.limits", { maker: maker.name, date: maker.read })}</a></p>
+      {maker.finer && <p className="build-hint">{t("board.set.finer", { maker: maker.name, track: nice(maker.finer.track, words), gap: nice(maker.finer.gap, words), hole: nice(maker.finer.hole, words) })}</p>}
     </>
   );
 }

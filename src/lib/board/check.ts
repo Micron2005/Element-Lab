@@ -1,13 +1,14 @@
 import { apart, boundsOf, inside, insideAll, Near, padShape, type Shape } from "./geometry";
 import { bridges } from "./bridges";
+import { footOf, withRing } from "./footprints";
 import { neckWarmer, ohmsOf, viaAmps, widthFor } from "./heat";
-import { leastGap, leastTrack, MAKERS, ringOf, thicknesses } from "./makers";
+import { largestOf, leastGap, leastTrack, MAKERS, ringLeastOf, ringOf, thicknesses } from "./makers";
 import { shareAmps } from "./share";
-import { padOnLayer, solidsOf, type Laid, type PadOn } from "./netlist";
+import { padOnLayer, padRoom, ringFor, solidsOf, type Laid, type PadOn } from "./netlist";
 import { middleLayer, type Track, type Via, type XY } from "./types";
 
 export type Level = "ok" | "warn" | "fail";
-export type Repair = { do: "width"; track: string; width: number } | { do: "route" } | { do: "place"; parts: string[] } | { do: "thick"; mm: number } | { do: "grow"; mm: number } | { do: "layers"; layers: 2 | 4 | 6 } | { do: "tidy" } | { do: "gap"; mm: number } | { do: "screw"; hole: string };
+export type Repair = { do: "width"; track: string; width: number } | { do: "route" } | { do: "place"; parts: string[] } | { do: "thick"; mm: number } | { do: "grow"; mm: number } | { do: "layers"; layers: 2 | 4 | 6 } | { do: "tidy" } | { do: "gap"; mm: number } | { do: "ring"; via: string; across: number } | { do: "legs"; part: string; ring: number } | { do: "screw"; hole: string };
 export interface Problem {
   id: string;
   level: Level;
@@ -140,7 +141,7 @@ export function checkBoard(laid: Laid, amps: (ref: string) => number): Checked {
     if (said.has(key)) continue;
     said.add(key);
     const at: XY = p.kind !== "pad" ? ("box" in q.shape ? q.pad!.at : q.shape.a) : "box" in p.shape ? p.pad!.at : p.shape.a;
-    problems.push({ id: `close:${key}`, level: room < space - 1e-3 ? "fail" : "warn", key: room < space - 1e-3 ? "closeMaker" : "close", numbers: { now: Math.max(0, room), need: room < space - 1e-3 ? space : board.gap }, at, ...(p.track || q.track ? { track: (p.track ?? q.track)!.id } : {}), ...(board.gap < space - 1e-6 ? { fix: { do: "gap" as const, mm: space } } : {}) });
+    problems.push({ id: `close:${key}`, level: room < space - 1e-3 ? "fail" : "warn", key: room < space - 1e-3 ? "closeMaker" : "close", numbers: { now: Math.max(0, room), need: room < space - 1e-3 ? space : board.gap }, at, ...(p.track || q.track ? { track: (p.track ?? q.track)!.id } : {}), ...(board.gap < space - 1e-6 || (room < space - 1e-3 && (p.track || q.track || p.via || q.via)) ? { fix: { do: "gap" as const, mm: space } } : {}) });
   }
 
   if (board.fills.length && board.gap < space - 1e-6) problems.push({ id: "fillGap", level: "fail", key: "fillGap", numbers: { now: board.gap, need: space }, words: { maker: limits.name }, fix: { do: "gap", mm: space } });
@@ -242,7 +243,7 @@ export function checkBoard(laid: Laid, amps: (ref: string) => number): Checked {
   }
   for (const via of board.vias) {
     if (via.hole < limits.hole - 1e-6) problems.push({ id: `drill:${via.id}`, level: "fail", key: "drill", numbers: { now: via.hole, need: limits.hole }, words: { maker: limits.name }, via: via.id, at: via.at });
-    else if ((via.across - via.hole) / 2 < ring - 1e-6) problems.push({ id: `ring:${via.id}`, level: "fail", key: "ring", numbers: { now: (via.across - via.hole) / 2, need: ring }, words: { maker: limits.name }, via: via.id, at: via.at });
+    else if ((via.across - via.hole) / 2 < ring - 1e-6) problems.push({ id: `ring:${via.id}`, level: "fail", key: "ring", numbers: { now: (via.across - via.hole) / 2, need: ring }, words: { maker: limits.name }, via: via.id, at: via.at, fix: { do: "ring", via: via.id, across: Math.ceil((via.hole + 2 * ring) * 100 - 1e-6) / 100 } });
   }
   for (const coil of laid.coils) {
     const least = Math.min(...coil.dots.map((dot) => dot.hole));
@@ -250,6 +251,30 @@ export function checkBoard(laid: Laid, amps: (ref: string) => number): Checked {
     const about = { parts: [coil.item], words: { maker: limits.name }, at: coil.dots[0]?.at };
     if (least < limits.hole - 1e-6) problems.push({ id: `drill:coil:${coil.item}`, level: "fail", key: "drill", numbers: { now: least, need: limits.hole }, ...about });
     else if (left < ring - 1e-6) problems.push({ id: `ring:coil:${coil.item}`, level: "fail", key: "ring", numbers: { now: left, need: ring }, ...about });
+  }
+  // Legs go through holes with copper around them too, and thick copper needs more of it. One finding for each part: its worst pad.
+  const legRing = ringOf(board.maker, board.copper, "leg");
+  const legLeast = ringLeastOf(board.maker, board.copper);
+  const wound = new Set(laid.coils.map((coil) => coil.item));
+  const left = ({ size, hole = 0 }: { size: XY; hole?: number }) => ({ now: (Math.min(...size) - hole) / 2, wide: (Math.max(...size) - hole) / 2 });
+  /**
+   * 2: too little copper. 1: a pad that is longer one way, with enough on its long sides and on its narrow ones no less than any
+   * hole may have. Close legs are drawn like that everywhere, but no maker's page says how it judges them: that is a warning.
+   */
+  const lacks = (pad: { size: XY; hole?: number }): 0 | 1 | 2 => { const { now, wide } = left(pad); return now >= legRing - 1e-6 ? 0 : wide > now + 1e-6 && wide >= legRing - 1e-6 && now >= legLeast - 1e-6 ? 1 : 2; };
+  const worst = new Map<string, { pad: PadOn; bad: 1 | 2; now: number; wide: number }>();
+  for (const pad of pads) {
+    // The small holes at the ends of a coil are holes between layers, and are checked with the coil above.
+    if (!pad.hole || waiting.has(pad.item) || (pad.hole < 0.4 && wound.has(pad.item))) continue;
+    const [bad, was] = [lacks(pad), worst.get(pad.item)];
+    if (bad && (!was || bad > was.bad || (bad === was.bad && left(pad).now < was.now))) worst.set(pad.item, { pad, bad, ...left(pad) });
+  }
+  for (const [id, { pad, bad, now, wide }] of worst) {
+    // A press helps where larger pads have room beside the other pads of the part. It is tried with the whole check, as every press is.
+    const item = items.find((one) => one.id === id)!;
+    const larger = ringFor(board, id) < legRing - 1e-6 ? withRing(footOf(item.feet, item.place.foot)!, legRing, padRoom(board)).pads.reduce<number>((most, one) => (one.hole ? Math.max(most, lacks(one)) : most), 0) : bad;
+    const helps = larger < bad;
+    problems.push({ id: `ringLeg:${id}`, level: bad === 2 ? "fail" : "warn", key: bad === 1 ? "ringOval" : helps ? "ringLeg" : "ringLegTight", parts: [id], numbers: { now, wide, need: legRing, um: board.copper }, words: { maker: limits.name }, at: pad.at, ...(helps ? { fix: { do: "legs", part: id, ring: legRing } } : {}) });
   }
   for (const hole of board.holes) {
     if (inside(board, hole.at) - hole.across / 2 < 0.5) problems.push({ id: `screwEdge:${hole.id}`, level: "fail", key: "screwEdge", at: hole.at, fix: { do: "screw", hole: hole.id } });
@@ -293,7 +318,9 @@ export function checkBoard(laid: Laid, amps: (ref: string) => number): Checked {
   else if (!thicknesses(board).some((mm) => Math.abs(mm - board.thick) < 0.001)) { const list = thicknesses(board); const mm = list.reduce((best, item) => (Math.abs(item - board.thick) < Math.abs(best - board.thick) ? item : best), list[0]); problems.push({ id: "thick", level: "fail", key: "makerThick", numbers: { now: board.thick, need: list[0], count: board.layers }, words, fix: { do: "thick", mm } }); }
   if (!limits.copper.includes(board.copper)) problems.push({ id: "copper", level: "fail", key: "makerCopper", numbers: { now: board.copper }, words });
   if (Math.min(w, h) < limits.smallest) problems.push({ id: "small", level: "fail", key: "makerSmall", numbers: { need: limits.smallest }, words });
-  if (Math.max(w, h) > limits.largest[0] || Math.min(w, h) > limits.largest[1]) problems.push({ id: "large", level: "fail", key: "makerLarge", numbers: { need: limits.largest[0], other: limits.largest[1] }, words });
+  // At some makers the largest depends on the number of layers, and on how thick the board is. Then the words say so.
+  const [long, short] = largestOf(board);
+  if (Math.max(w, h) > long || Math.min(w, h) > short) problems.push({ id: "large", level: "fail", key: long === limits.largest[0] && short === limits.largest[1] ? "makerLarge" : "makerLargeFor", numbers: { need: long, other: short, count: board.layers }, words });
   const order = { fail: 0, warn: 1, ok: 2 };
   problems.sort((a, b) => order[a.level] - order[b.level]);
   return { problems, owner, open, tracks };

@@ -1,7 +1,7 @@
 import { newId, widthFor } from "./heat";
 import { boundsOf, inside, padShape, toLine, type Shape } from "./geometry";
 import { padOnLayer, type Laid, type PadOn } from "./netlist";
-import { ringOf } from "./makers";
+import { leastGap, leastTrack, ringOf } from "./makers";
 import { middleLayer, type Track, type Via, type XY } from "./types";
 
 export interface Routed {
@@ -60,7 +60,9 @@ export function wantedWidth(laid: Laid, amps: (net: number) => number): (net: nu
  * until each has its own way (the "PathFinder" method). What still cannot be joined is left open and named.
  */
 export function route(laid: Laid, amps: (net: number) => number = () => 0, { kept = { tracks: [], vias: [] }, end = Infinity }: { kept?: Kept; end?: number } = {}): Routed {
-  const { board, pads, nets } = laid;
+  const { pads, nets } = laid;
+  // What is drawn here is never thinner or closer than the maker etches in this copper, whatever the board asks for.
+  const board = { ...laid.board, width: Math.max(laid.board.width, leastTrack(laid.board.maker, laid.board.copper)), gap: Math.max(laid.board.gap, leastGap(laid.board.maker, laid.board.copper)) };
   const [W, H] = board.shape === "round" ? [board.size[0], board.size[0]] : board.size;
   const fine = pads.some((pad) => !pad.hole && Math.min(...pad.size) < 0.3) ? 0.1 : pads.some((pad) => !pad.hole && Math.min(...pad.size) < 0.55) ? 0.125 : laid.coils.length ? Math.min(0.2, Math.max(0.1, board.gap / 1.5)) : 0.25;
   const step = Math.max(fine, Math.sqrt((W * H * board.layers) / 1.2e6));
@@ -72,7 +74,7 @@ export function route(laid: Laid, amps: (net: number) => number = () => 0, { kep
   const layers = Array.from({ length: board.layers }, (_, k) => k).filter((k) => !filled.has(k));
   const L = layers.length;
   const { gap } = board;
-  const want = wantedWidth(laid, amps);
+  const want = wantedWidth({ ...laid, board }, amps);
   // A few widths, from the thinnest to the widest any net wants.
   const wide = Math.max(board.width, ...nets.map((net, n) => (net.used ? want(n) : 0)));
   const widths = [...new Set([board.width, ...[0.4, 0.7, 1.2, 2, 3.2, 5].filter((w) => w > board.width * 1.3 && w < wide * 0.8), wide].map((w) => Math.round(w * 100) / 100))];

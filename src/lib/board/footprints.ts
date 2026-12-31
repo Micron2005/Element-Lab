@@ -1,6 +1,7 @@
 import { partDef, type PartDef } from "../circuit/catalog";
 import type { CircuitPart, OwnPart } from "../circuit/types";
 import { coilFoot, type Coils } from "./coil";
+import { apart, padShape } from "./geometry";
 import type { XY } from "./types";
 
 /** One piece of copper that a leg is soldered to. With a hole it goes through every layer. */
@@ -226,3 +227,33 @@ function shapes(part: Pick<CircuitPart, "kind" | "values" | "options">, def: Par
   }
 }
 export const footOf = (list: Foot[], id: string | undefined): Foot | undefined => list.find((item) => item.id === id) ?? list[0];
+
+/**
+ * The same drawing with at least `ring` of copper around the holes for its legs: thick copper needs more than most drawings have.
+ * A pad only grows where it stays `gap` away from the other pads of its part. Between close legs it cannot, so there it only gets
+ * longer the other way, as such pads are drawn everywhere.
+ */
+export function withRing(foot: Foot, ring: number, gap: number): Foot {
+  if (!(ring > 0) || foot.coils) return foot;
+  const sizes = foot.pads.map(({ size, hole }): XY => { const least = hole ? Math.ceil((hole + 2 * ring) * 100 - 1e-6) / 100 : 0; return [Math.max(size[0], least), Math.max(size[1], least)]; });
+  const grown = (k: number, axis: 0 | 1) => sizes[k][axis] > foot.pads[k].size[axis];
+  if (!foot.pads.some((_, k) => grown(k, 0) || grown(k, 1))) return foot;
+  const shape = (k: number) => padShape({ at: foot.pads[k].at, size: sizes[k], round: Boolean(foot.pads[k].round) });
+  const back = (k: number, axis: 0 | 1) => { if (!grown(k, axis)) return false; sizes[k] = axis ? [sizes[k][0], foot.pads[k].size[1]] : [foot.pads[k].size[0], sizes[k][1]]; return true; };
+  for (let changed = true; changed; ) {
+    changed = false;
+    for (let i = 0; i < foot.pads.length; i += 1) for (let j = i + 1; j < foot.pads.length; j += 1) {
+      if (!(grown(i, 0) || grown(i, 1) || grown(j, 0) || grown(j, 1)) || apart(shape(i), shape(j)) >= gap - 1e-9) continue;
+      // Towards each other they stay as they were. If that is not enough, the other way too.
+      const first: 0 | 1 = Math.abs(foot.pads[i].at[0] - foot.pads[j].at[0]) >= Math.abs(foot.pads[i].at[1] - foot.pads[j].at[1]) ? 0 : 1;
+      const done = [back(i, first), back(j, first)].some(Boolean) || [back(i, first ? 0 : 1), back(j, first ? 0 : 1)].some(Boolean);
+      changed ||= done;
+    }
+  }
+  if (!foot.pads.some((_, k) => grown(k, 0) || grown(k, 1))) return foot;
+  const pads = foot.pads.map((pad, k) => (grown(k, 0) || grown(k, 1) ? { ...pad, size: sizes[k] } : pad));
+  // Nothing else may use the room of the larger pads either.
+  const solid = foot.solid.map(([l, t, r, b]): Rect => pads.reduce<Rect>((all, { at, size }, k) => (pads[k] !== foot.pads[k] && at[0] >= l && at[0] <= r && at[1] >= t && at[1] <= b
+    ? [Math.min(all[0], at[0] - size[0] / 2 - 0.25), Math.min(all[1], at[1] - size[1] / 2 - 0.25), Math.max(all[2], at[0] + size[0] / 2 + 0.25), Math.max(all[3], at[1] + size[1] / 2 + 0.25)] : all), [l, t, r, b]));
+  return { ...foot, pads, solid };
+}
