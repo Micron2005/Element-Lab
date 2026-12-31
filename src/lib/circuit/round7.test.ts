@@ -1,5 +1,6 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { FixItem } from "../../components/circuit/FixItem";
 import { build } from "../code/testing";
@@ -10,9 +11,10 @@ import { circuitEn, circuitEs } from "../i18n/messages/circuit";
 import { checkWiring } from "./check";
 import { clock } from "./clock";
 import { byWork, SUITE_STEPS_PER_MS } from "./clockTesting";
+import { CATALOG, partDef } from "./catalog";
 import { wire } from "./doc";
 import { Sim } from "./engine";
-import { findFixes, fixesFor } from "./fix";
+import { findFixes, fixesFor, keepCases } from "./casesTesting";
 import { makeSay } from "./format";
 import { graphOf } from "./graph";
 import { runTest } from "./tests";
@@ -125,7 +127,7 @@ describe("loads straight on a pin that get a transistor", { timeout: 120_000 }, 
       for (let t = 0.1; t <= 1.7; t += 0.1) { sim.run(t, 3e6); for (const relay of ["k", "k2"]) seen[relay].push(sim.state(relay)!.read.pulled); }
       for (const relay of ["k", "k2"]) { expect(seen[relay]).toContain(1); expect(seen[relay]).toContain(0); }
     }
-    for (const lang of ["en", "es"] as const) expect(tr(lang, "circuit.fix.npnLowAll", { pin: "P", parts: "A + B", to: "T", diode: "" })).toContain("A + B");
+    for (const lang of ["en", "es"] as const) expect(tr(lang, "circuit.fix.npnAll", { pin: "P", parts: "A + B" })).toContain("A + B");
   });
   it("leaves on the pin what was only there to show it or to hold it low", async () => {
     const circuit = await coded(python(15, 1500), W({ u: pico, m: ["motor"], r: R(330), l: ["led"], rp: R(10000), c: ["cap", { farads: 1e-7 }] }, ["u.gp15 m.1 r.1 rp.1 c.1", "r.2 l.a", "m.2 u.gnd l.k rp.2 c.2"]));
@@ -241,18 +243,19 @@ describe("a load that takes more than a small transistor carries", { timeout: 18
     expect(told(fet.circuit, "burn").verdict).toBe("pass");
     expect(onItsOwn(circuit, fet.circuit, "m.1", ["u.5v"])).toBe(true);
     expect(together(fet.circuit, "d.k", "m.1")).toBe(true);
-    // It is said as a short list: the supply, then the switch with the + of that supply where the pin of the board would be, and why.
-    expect(fet.steps?.map((step) => step.key)).toEqual(["circuit.fix.ownAddUsb", "circuit.fix.fetLow"]);
+    // It is said as a short list: the supply, then the switch, then where the solenoid goes, with the + of that supply where the pin of the board would be, and why.
+    expect(fet.steps?.map((step) => step.key)).toEqual(["circuit.fix.ownAddUsb", "circuit.fix.fet", "circuit.fix.low"]);
     expect(fet.text).toBe(fet.steps![0]);
     expect(inWords("en", circuit, fet.steps![0])).toBe("Add a USB charger apart from the board, one that can give 1.5 A. Its − goes to GND of Arduino Uno.");
-    expect(inWords("en", circuit, fet.steps![1])).toMatch(/Solenoid goes between the charger's \+ and D, S to minus/);
-    expect(inWords("es", circuit, fet.steps![1])).toMatch(/Solenoide va entre \+ del cargador y D, S al negativo/);
+    expect(inWords("en", circuit, fet.steps![1])).toBe("Let D8 of Arduino Uno switch Solenoid through an N-MOSFET of the type IRLZ44N: 220 Ω from the pin to G, 10 kΩ from G to minus, and S to minus.");
+    expect(inWords("en", circuit, fet.steps![2])).toBe("Solenoid goes between the charger's + and D. High still turns it on.");
+    expect(inWords("es", circuit, fet.steps![2])).toBe("Solenoide va entre + del cargador y D. En alto se sigue encendiendo.");
     expect(inWords("en", circuit, fet.why!)).toBe("5V of Arduino Uno cannot give enough for Solenoid. That is what the supply apart from the board is for.");
-    // No line is longer for being one of two: the switch is as long as it would be said alone, with the pin of the board in it.
-    const alone = { ...fet.steps![1], vars: { ...fet.steps![1].vars, to: { part: "u", pin: "5v" } } };
+    // No line is longer for being one of several: where the solenoid goes is as long as it would be said alone, with the pin of the board in it.
+    const alone = { ...fet.steps![2], vars: { ...fet.steps![2].vars, to: { part: "u", pin: "5v" } } };
     for (const lang of ["en", "es"] as const) {
-      expect(inWords(lang, circuit, fet.steps![1]).length).toBeLessThanOrEqual(inWords(lang, circuit, alone).length);
-      for (const line of [fet.steps![0], fet.why!]) expect(inWords(lang, circuit, line).length).toBeLessThanOrEqual(120);
+      expect(inWords(lang, circuit, fet.steps![2]).length).toBeLessThanOrEqual(inWords(lang, circuit, alone).length);
+      for (const line of [fet.steps![0], fet.steps![2], fet.why!]) expect(inWords(lang, circuit, line).length).toBeLessThanOrEqual(120);
     }
   });
 });
@@ -392,6 +395,17 @@ describe("a motor driver on a 5 V pin that it overloads", { timeout: 60_000 }, (
       expect(JSON.stringify(fix.text.vars)).toContain('"part":"d"');
     }
   });
+  it("says, on the tab about working, that the driver still gets too much when the motor is held still: it did before, and the supply does not change that", async () => {
+    const circuit = await coded(once, W({ u: picoUsb, d: ["driver1"], k: can, m: ["gearmotor", { model: "6 V", load: 30 }] }, ["u.vbus d.vcc k.1", "u.gp14 d.ia", "d.ib d.gnd u.gnd k.2", "d.oa m.1", "d.ob m.2"]));
+    expect(failed(told(circuit, "burn"))).toContain("limit:d:amps");
+    const own = fixesFor(circuit, "work", runTest(circuit, "work")).filter((fix) => /\/own/.test(fix.id));
+    expect(own.length).toBeGreaterThan(0);
+    for (const fix of own) {
+      const still = runTest(fix.circuit, "burn").findings.find((item) => item.id === "limit:d:amps")!;
+      expect(still.level).toBe("fail");
+      expect(fix.leaves?.map((text) => [text.key, text.vars?.part])).toEqual([[still.text.key, still.text.vars?.part]]);
+    }
+  });
   it("with a pin for its logic keeps that one on the board and moves only the one for the motor", async () => {
     const circuit = await coded(once, W({ u: picoUsb, d: ["driver2"], k: can, j: ["cap", { farads: 1e-7 }], m: ["gearmotor", { model: "6 V", load: 30 }] }, ["u.vbus d.vm k.1", "u.3v3 d.vcc d.stby d.pwma j.1", "u.gp14 d.ain1", "d.ain2 d.gnd u.gnd k.2 j.2", "d.ao1 m.1", "d.ao2 m.2"]));
     expect(told(circuit).ids).toEqual(["limit:u:five"]);
@@ -516,10 +530,12 @@ describe("a fix that one tab offers is no dead end on another", { timeout: 120_0
       expect([fix.work.verdict, fix.burn.verdict]).toEqual(["pass", "pass"]);
       expect(onItsOwn(circuit, fix.circuit, "m.1", ["u.5v"])).toBe(true);
       // The solenoid hung on 5 V of the board already. So the two are said one after the other as they are: the switch, then the supply that goes where 5 V was. And why.
+      // The switch itself is two lines: the transistor at the pin, and where its other leg goes.
       const [first, second] = fix.key.split("+");
-      expect(fix.fix.steps?.map((step) => step.key)).toEqual([`circuit.fix.${first}`, `circuit.fix.${second}`]);
+      expect(first).toBe("fetBetweenDiode");
+      expect(fix.fix.steps?.map((step) => step.key)).toEqual(["circuit.fix.fet", "circuit.fix.betweenDiode", `circuit.fix.${second}`]);
       expect(fix.fix.text).toBe(fix.fix.steps![0]);
-      expect(fix.fix.steps![1].vars).toMatchObject({ from: { part: "u", pin: "5v" } });
+      expect(fix.fix.steps![2].vars).toMatchObject({ from: { part: "u", pin: "5v" } });
       expect(fix.fix.why).toMatchObject({ key: "circuit.fix.ownWhy", vars: { from: { part: "u", pin: "5v" } } });
       // Each line is one text of at most 220 characters as it is written, in both languages, however many changes there are.
       for (const line of [...fix.fix.steps!, fix.fix.why!]) sameSlots(line.key as keyof typeof circuitEn);
@@ -571,14 +587,15 @@ describe("the Spanish for the minus side", () => {
   const [en, es] = [circuitEn as Record<string, string>, circuitEs as Record<string, string>];
   it("is never \"al menos\", which means at least", () => {
     const keys = Object.keys(en).filter((key) => /\bto minus\b/.test(en[key]));
-    expect(keys.length).toBeGreaterThan(12);
+    // Twelve of them, since a transistor at a pin is said in two lines and only the first has the minus side in it.
+    expect(keys.length).toBeGreaterThan(9);
     for (const key of keys) { expect(es[key], key).not.toMatch(/\bal menos\b/); expect(es[key], key).toMatch(/negativo|−|GND/); }
     // Nor anywhere else: no text of the circuits speaks of "at least" in English.
     for (const key of Object.keys(es)) if (!/\bat least\b/i.test(en[key] ?? "")) expect(es[key], key).not.toMatch(/\bal menos\b/i);
   });
   it("and the plus and minus of a part are not \"el más y el menos\"", () => {
     for (const key of Object.keys(es)) expect(es[key], key).not.toMatch(/\bel menos\b/i);
-    expect(es["circuit.fix.fetLow"]).toMatch(/S al negativo.*10 kΩ de G al negativo/);
+    expect(es["circuit.fix.fet"]).toMatch(/10 kΩ de G al negativo y S al negativo/);
     for (const key of Object.keys(es).filter((item) => item.startsWith("circuit.fix."))) expect(es[key].length, key).toBeLessThanOrEqual(220);
   });
 });
@@ -978,47 +995,89 @@ describe("a fix of more than one change, as the page shows it", { timeout: 120_0
     const value = line.vars?.[name];
     return typeof value === "object" && value !== null && "key" in value ? written(value) : slot;
   });
-  it("is a change to a line and the reason after them, each no longer than one change alone: the longest that was found", async () => {
-    // A gear motor between the 5 V of a Pico and one of its pins. The switch for it is the longest text there is for a change, and the board and the motor have the longest names.
+  it("is a line for each thing to do and the reason after them, none longer than 220 characters with the names in: the longest that was found", async () => {
+    // A gear motor between the 5 V of a Pico and one of its pins. The switch for it has the most to say of all changes, and the board and the motor have long names.
     const circuit = await coded(python(15), W({ u: pico, m: ["gearmotor"] }, ["u.vbus m.1", "m.2 u.gp15"]));
     const fix = fixesFor(circuit, "work", runTest(circuit, "work")).find((item) => item.steps)!;
     expect(fix.id).toBe("limit:u:pin/fetBetweenDiode+ownUsb");
-    expect(fix.steps!.map((step) => step.key)).toEqual(["circuit.fix.fetBetweenDiode", "circuit.fix.ownUsb"]);
+    expect(fix.steps!.map((step) => step.key)).toEqual(["circuit.fix.fet", "circuit.fix.betweenDiode", "circuit.fix.ownUsb"]);
     expect(fix.why!.key).toBe("circuit.fix.ownWhy");
     expect(fix.text).toBe(fix.steps![0]);
-    expect(Math.max(...fixKeys.map((key) => circuitEs[key].length))).toBe(circuitEs["circuit.fix.fetBetweenDiode"].length);
     const lines = [...fix.steps!, fix.why!];
-    const said = lines.map((line) => inWords("es", circuit, line));
-    // As one text, which is how a pair was given before, this is 552 characters in Spanish. Now no line has more than the 220 that any text may have, before the names that are put in.
-    expect(said.join(" ").length).toBeGreaterThan(500);
-    for (const line of lines) expect(written(line).length, line.key).toBeLessThanOrEqual(220);
-    // With the names in: 275, 164 and 113. The first is the switch as it is said when it is the only change.
-    expect(said.map((line) => line.length)).toEqual([275, 164, 113]);
-    expect(said[2]).toBe("VBUS de Raspberry Pi Pico no da lo suficiente para Motorreductor. Para eso es la alimentación aparte de la placa.");
-    for (const lang of ["en", "es"] as const) for (const line of lines) expect(inWords(lang, fix.circuit, line)).toBe(inWords(lang, circuit, line));
+    // As one text, which is how a pair was given at first, this is over 500 characters in Spanish. And the switch alone, as one line, was 275 with these names.
+    for (const lang of ["en", "es"] as const) {
+      const said = lines.map((line) => inWords(lang, circuit, line));
+      expect(said.join(" ").length).toBeGreaterThan(500);
+      for (const line of said) expect(line.length, line).toBeLessThanOrEqual(220);
+      for (const line of lines) expect(inWords(lang, fix.circuit, line)).toBe(inWords(lang, circuit, line));
+    }
+    expect(lines.map((line) => inWords("es", circuit, line))).toEqual([
+      "Haz que GP15 de Raspberry Pi Pico controle Motorreductor con un MOSFET N del tipo AO3400A: 220 Ω del pin a G, 10 kΩ de G al negativo y S al negativo.",
+      "D va donde estaba el pin. Pon un diodo en paralelo con Motorreductor, con la raya hacia VBUS de Raspberry Pi Pico. Así, en alto se enciende y en bajo se apaga.",
+      "Alimenta Motorreductor con un cargador USB aparte de la placa que pueda dar 1,5 A: su + va donde estaba VBUS de Raspberry Pi Pico y su − a GND de Raspberry Pi Pico.",
+      "VBUS de Raspberry Pi Pico no da lo suficiente para Motorreductor. Para eso es la alimentación aparte de la placa.",
+    ]);
     expect([runTest(fix.circuit, "work").verdict, runTest(fix.circuit, "burn").verdict]).toEqual(["pass", "pass"]);
+  });
+  it("a transistor at a pin is two lines, and none of them passes 220 characters with the longest names there are, in either language", () => {
+    // The longest names that can stand in such a line: a pin of a board, something with a coil, and a pin of a board or the + of a supply that feeds it.
+    const kinds = (pick: (def: (typeof CATALOG)[number]) => boolean) => CATALOG.filter(pick).map((def) => def.kind);
+    const [boards, loads, feeds] = [kinds((def) => def.group === "board"), kinds((def) => (def.coil ?? []).length > 0), kinds((def) => def.group === "power")];
+    expect([boards.length, loads.length, feeds.length].every((count) => count >= 3)).toBe(true);
+    const all = W(Object.fromEntries([...boards, ...loads, ...feeds].map((kind) => [kind, [kind]])), []);
+    const name = (lang: "en" | "es", ref: { part: string; pin?: string }) => inWords(lang, all, { key: "circuit.fix.two", vars: { a: ref, b: "" } }).replace(/ (and|y) $/, "");
+    const longest = (lang: "en" | "es", refs: { part: string; pin?: string }[]) => refs.map((ref) => [ref, name(lang, ref)] as const).sort((a, b) => b[1].length - a[1].length)[0][0];
+    const pinsOf = (list: string[]) => list.flatMap((kind) => partDef(kind)!.pins(all.parts.find((part) => part.id === kind)!).map((pin) => ({ part: kind, pin: pin.id })));
+    const keys = ["npn", "fet", "npnAll", "npnEach", "fetAll", "low", "lowDiode", "lowAll", "lowEach", "between", "betweenDiode", "betweenUp"].map((key) => `circuit.fix.${key}` as keyof typeof circuitEn);
+    for (const lang of ["en", "es"] as const) {
+      const [pin, part, to] = [longest(lang, pinsOf(boards)), longest(lang, loads.map((kind) => ({ part: kind }))), longest(lang, pinsOf([...boards, ...feeds]))];
+      const next = longest(lang, loads.filter((kind) => kind !== part.part).map((kind) => ({ part: kind })));
+      const vars = { pin, part, to, leg: "D", model: "IRLZ44N", parts: { key: "circuit.fix.two", vars: { a: part, b: next } }, diode: { key: "circuit.fix.diodeEach", vars: { to } } };
+      // The names are long ones: the pin with its board has 25 characters or more.
+      expect(name(lang, pin).length).toBeGreaterThanOrEqual(25);
+      for (const key of keys) {
+        sameSlots(key);
+        expect(inWords(lang, all, { key, vars }).length, `${lang} ${key}: ${inWords(lang, all, { key, vars })}`).toBeLessThanOrEqual(220);
+      }
+    }
   });
   it("is laid out by the page as a short numbered list with the reason under it, and a fix of one change stays one line", () => {
     const [one, two, why, rest] = ["One.", "Two.", "Why.", "Rest."].map((key) => ({ key }));
     const page = (fix: Parameters<typeof FixItem>[0]["fix"]) => renderToStaticMarkup(createElement(FixItem, { fix, say: (text) => text.key, t: (key, vars) => `${key}${vars?.count ?? ""}`, onFix: () => {} }));
     const button = (said: string) => `<button type="button" class="button button-primary" aria-label="circuit.fix.do: ${said}">circuit.fix.do</button>`;
     expect(page({ text: one, steps: [one, two], why })).toBe(`<li><div><ol class="circuit-fix-steps"><li><strong>One.</strong></li><li><strong>Two.</strong></li></ol><p class="build-hint">Why.</p></div>${button("One. Two.")}</li>`);
+    // One change that is two things to do is the same list, with no reason under it.
+    expect(page({ text: one, steps: [one, two] })).toBe(`<li><div><ol class="circuit-fix-steps"><li><strong>One.</strong></li><li><strong>Two.</strong></li></ol></div>${button("One. Two.")}</li>`);
     expect(page({ text: one })).toBe(`<li><div><strong>One.</strong></div>${button("One.")}</li>`);
     expect(page({ text: one, leaves: [rest, rest] })).toBe(`<li><div><strong>One.</strong><p class="build-hint">circuit.fix.leavesMore2 Rest.</p></div>${button("One.")}</li>`);
+  });
+  it("has the width of its result for its words on a narrow screen: no box of its own, no indent for the steps, and the button under the words", () => {
+    // Measured in a browser at 320 px: the words of a fix had 177 px of the 258 px of the result, and the longest step ran to 14 lines. With this rule they have 224 px.
+    const css = readFileSync(`${process.cwd()}/src/components/circuit/circuit.css`, "utf8");
+    const narrow = /@media \(max-width: (\d+)px\) \{([^@]*\.build-fixes[^@]*)\n\}/.exec(css)!;
+    expect(Number(narrow[1])).toBeGreaterThanOrEqual(430);
+    const rule = (selector: string) => narrow[2].split("\n").find((line) => line.trim().startsWith(`${selector} {`)) ?? "";
+    expect(rule(".circuit .build-fixes > ul > li")).toMatch(/padding: 12px 0;.*border-width: 1px 0 0;/);
+    expect(rule(".circuit .build-fixes > ul > li > div")).toMatch(/flex-basis: 100%;/);
+    expect(rule(".circuit .build-fixes .circuit-fix-steps")).toMatch(/padding-left: 0;.*list-style-position: inside;/);
   });
   it("names the + of the new supply in the change it goes with, without that line passing 220 characters", async () => {
     // The same motor from the pin to minus, with no diode: the switch names twice where the motor goes, and each time it is the + of the charger.
     const circuit = await coded(python(15), W({ u: pico, m: ["gearmotor"] }, ["u.gp15 m.1", "m.2 u.gnd"]));
     const fix = fixesFor(circuit, "work", runTest(circuit, "work")).find((item) => item.steps)!;
     expect(fix.id).toBe("limit:u:pin/fetLowDiode+ownUsb");
-    expect(fix.steps!.map((step) => step.key)).toEqual(["circuit.fix.ownAddUsb", "circuit.fix.fetLowDiode"]);
-    expect(fix.steps![1].vars!.to).toEqual({ key: "circuit.fix.chargerPlus" });
-    expect(inWords("es", circuit, fix.steps![1])).toBe("Haz que GP15 de Raspberry Pi Pico controle Motorreductor con un MOSFET N del tipo AO3400A: Motorreductor va entre + del cargador y D, con un diodo en paralelo y la raya hacia + del cargador. S al negativo, 220 Ω del pin a G y 10 kΩ de G al negativo.");
+    expect(fix.steps!.map((step) => step.key)).toEqual(["circuit.fix.ownAddUsb", "circuit.fix.fet", "circuit.fix.lowDiode"]);
+    expect(fix.steps![2].vars!.to).toEqual({ key: "circuit.fix.chargerPlus" });
+    expect(inWords("es", circuit, fix.steps![1])).toBe("Haz que GP15 de Raspberry Pi Pico controle Motorreductor con un MOSFET N del tipo AO3400A: 220 Ω del pin a G, 10 kΩ de G al negativo y S al negativo.");
+    expect(inWords("es", circuit, fix.steps![2])).toBe("Motorreductor va entre + del cargador y D, con un diodo en paralelo y la raya hacia + del cargador. En alto se sigue encendiendo.");
+    expect(inWords("en", circuit, fix.steps![2])).toBe("Gear motor goes between the charger's + and D, with a diode across it whose stripe points to the charger's +. High still turns it on.");
+    // As one line the switch was 247 characters here in Spanish, and 232 in English. Now no line passes 220 with the names in, in either language.
+    for (const lang of ["en", "es"] as const) for (const line of [...fix.steps!, fix.why!]) expect(inWords(lang, circuit, line).length, line.key).toBeLessThanOrEqual(220);
     for (const line of [...fix.steps!, fix.why!]) expect(written(line).length, line.key).toBeLessThanOrEqual(220);
     // And so for every change that can have the + of a new supply put where it names a pin of the board. Not the ones for what hangs on that pin already: those are said as they are, with the supply after them.
     const longest = Math.max(circuitEs["circuit.fix.chargerPlus"].length, circuitEs["circuit.fix.cellsPlus"].length);
-    const taking = fixKeys.filter((key) => circuitEs[key].includes("{to}") && !/Between/.test(key));
-    expect(taking).toEqual(expect.arrayContaining(["circuit.fix.moveWire", "circuit.fix.joinPin", "circuit.fix.fetLow", "circuit.fix.fetLowDiode", "circuit.fix.fetLowAll"]));
+    const taking = fixKeys.filter((key) => circuitEs[key].includes("{to}") && !/between/i.test(key));
+    expect(taking).toEqual(expect.arrayContaining(["circuit.fix.moveWire", "circuit.fix.joinPin", "circuit.fix.low", "circuit.fix.lowDiode", "circuit.fix.lowAll"]));
     for (const key of taking) expect(circuitEs[key].replace(/\{to\}/g, "x".repeat(longest)).length, key).toBeLessThanOrEqual(220);
     // Nothing is put in that is then taken out: the motor never hangs on the 5 V of the board.
     const [own] = added(circuit, fix.circuit, "usb");
@@ -1027,3 +1086,30 @@ describe("a fix of more than one change, as the page shows it", { timeout: 120_0
     expect([runTest(fix.circuit, "work").verdict, runTest(fix.circuit, "burn").verdict]).toEqual(["pass", "pass"]);
   });
 });
+
+describe("a fix on one tab, held against the tests of the other tabs", { timeout: 120_000 }, () => {
+  it.each([["from the pin to minus", ["u.gp15 m.1", "m.2 u.gnd"]], ["between the 5 V of the board and the pin", ["u.vbus m.1", "m.2 u.gp15"]]])("a gear motor on a pin of a Pico gets the same switch on the tab about burning as on the tab about working: %s", async (_, nets) => {
+    // An NPN from the 5 V of the board stops the pin burning, and with the 3.3 V of the pin on its base it lets too little through for the motor to move its load.
+    // That is why the tab about working never offered it. The tab about burning did, as it only asked whether anything gets too much.
+    const circuit = await coded(python(15), W({ u: pico, m: ["gearmotor"] }, nets));
+    expect(failed(told(circuit, "work"))).toEqual(expect.arrayContaining(["limit:u:pin", "tooHeavy:m"]));
+    const [work, burn] = (["work", "burn"] as const).map((test) => fixesFor(circuit, test, runTest(circuit, test)).find((fix) => fix.finding === "limit:u:pin")!);
+    expect(burn.id).toBe(work.id);
+    expect(burn.id).toMatch(/^limit:u:pin\/fet\w+\+ownUsb$/);
+    expect(burn.steps).toEqual(work.steps);
+    expect(burn.leaves).toBeUndefined();
+    expect([runTest(burn.circuit, "work").verdict, runTest(burn.circuit, "burn").verdict]).toEqual(["pass", "pass"]);
+  });
+  it.each(["motor", "gearmotor"])("a diode for a %s that its battery cannot turn says on the tab about burning, as on the tab about working, that it still does not turn", (kind) => {
+    const circuit = W({ b: ["coin"], s: ["switch"], m: [kind] }, ["b.plus s.1", "s.2 m.1", "m.2 b.minus"]);
+    const stuck = runTest(circuit, "work").findings.find((item) => item.id === "tooHeavy:m")!;
+    expect(stuck.level).toBe("fail");
+    for (const test of ["work", "burn"] as const) {
+      const diode = fixesFor(circuit, test, runTest(circuit, test)).find((fix) => fix.id === "noFlyback:m/addDiode")!;
+      expect(failed(told(diode.circuit, "work"))).toContain("tooHeavy:m");
+      expect(diode.leaves!.map((text) => text.key), test).toContain(stuck.text.key);
+    }
+  });
+});
+
+keepCases("round7");

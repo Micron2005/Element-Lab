@@ -5,7 +5,7 @@ import { check } from "../python/check";
 import { tr } from "../i18n";
 import { byWork } from "./clockTesting";
 import { wire } from "./doc";
-import { findFixes, fixesFor } from "./fix";
+import { findFixes, fixesFor, keepCases } from "./casesTesting";
 import { graphOf } from "./graph";
 import { runTest } from "./tests";
 import type { Circuit } from "./types";
@@ -48,7 +48,7 @@ describe("a transistor on the plus side that a pin cannot shut", { timeout: 60_0
     expect(ids(circuit).ids).toContain("neverOff:q");
   });
   it("comes with a fix that says which way round it then works", () => {
-    for (const lang of ["en", "es"] as const) for (const key of ["circuit.fix.npnBetween", "circuit.fix.npnBetweenUp"] as const) expect(tr(lang, key, { pin: "D7", part: "Q" })).toMatch(lang === "en" ? /high turns it on and low turns it off/ : /en alto se enciende y en bajo se apaga/);
+    for (const lang of ["en", "es"] as const) for (const key of ["circuit.fix.between", "circuit.fix.betweenUp"] as const) expect(tr(lang, key, { leg: "C", part: "Q" })).toMatch(lang === "en" ? /high turns it on and low turns it off/ : /en alto se enciende y en bajo se apaga/);
   });
 });
 
@@ -148,3 +148,5 @@ describe("looking for fixes", { timeout: 60_000 }, () => {
     expect(spent).toBeLessThan(300);
   });
 });
+
+keepCases("round6");
