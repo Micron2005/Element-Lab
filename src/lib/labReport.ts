@@ -177,7 +177,7 @@ export function benchReport(
         // Where the piece gels and then dries, the set time is when it is dry: the earlier time goes by its own name.
         ...(result.holdsSeconds !== undefined ? [[tr(locale, "report.holdsAfter"), fmtTime(result.holdsSeconds, locale)] as [string, string]] : []),
         [tr(locale, "report.howDissolves"), `${waterLabel(result.water, locale)}; ${result.dissolveTime}`],
-        [tr(locale, "report.costKg"), `$${fixed(result.costPerKg, 2, locale)}`],
+        [tr(locale, "report.costKg"), tr(locale, result.costBasis === "piece" ? "bench.model.cost.piece" : "bench.model.cost.mix", { cost: fixed(result.costPerKg, 2, locale) })],
       ],
     },
     {
@@ -368,7 +368,7 @@ export function formulaReport(
         [tr(locale, "report.setTime"), result.cureSeconds > 0 ? fmtTime(result.cureSeconds, locale) : tr(locale, result.nothingToSet ? "bench.model.nothingToSet" : "bench.notSet")],
         ...(result.holdsSeconds !== undefined ? [[tr(locale, "report.holdsAfter"), fmtTime(result.holdsSeconds, locale)] as [string, string]] : []),
         [tr(locale, "report.densityCured"), `${fixed(result.densityCured, 2, locale)} g/cm³`],
-        [tr(locale, "report.costKg"), `$${fixed(result.costPerKg, 2, locale)}`],
+        [tr(locale, "report.costKg"), tr(locale, result.costBasis === "piece" ? "bench.model.cost.piece" : "bench.model.cost.mix", { cost: fixed(result.costPerKg, 2, locale) })],
         [tr(locale, "report.howDissolves"), `${waterLabel(result.water, locale)}; ${result.dissolveTime}`],
       ],
     },

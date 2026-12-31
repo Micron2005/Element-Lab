@@ -1,4 +1,5 @@
-import { DEFAULT_CONDITIONS, hasWater } from "./conditions";
+import { DEFAULT_CONDITIONS, hasWater, MAX_CURE_MINUTES } from "./conditions";
+import { canBeBath } from "./bath";
 import { DEFAULT_LOCALE, fixed, tr, type Locale, type MessageKey } from "../i18n";
 import { benchById, localizeBenchIngredient } from "./library";
 import { benchLibrary } from "./library";
@@ -27,7 +28,9 @@ import type {
 const TEMPERATURES = [4, 20, 25, 37, 50, 80, 140];
 const HUMIDITIES = [10, 40, 70];
 const MIX_SPEEDS = [0, 300, 1000];
-const CURE_MINUTES = [5, 60, 240, 1440];
+// C10-9: up to the ten days the Bench can wait. Before, the search stopped at one day, so it could not find anything
+// that needs longer (air oxidising a catechol at pH 8, genipin in the cold), the app's own sticky quest answer among them.
+const CURE_MINUTES = [5, 60, 240, 1440, 5760, MAX_CURE_MINUTES];
 const FORMING_METHODS: Conditions["forming"][] = [
   "beaker",
   "extrude-air",
@@ -182,9 +185,8 @@ function mutateExperiment(
     ] as (keyof Conditions)[]).filter((key) => locked?.[key] === undefined);
     if (conditionKeys.length) {
       const key = pick(conditionKeys, random);
-      const baths = pool.filter(
-        (id) => ["salt", "solvent"].includes(benchById[id]?.category ?? ""),
-      );
+      // C10-2: an acid or a lye is a bath too (chitosan into lye, casein into acid).
+      const baths = pool.filter((id) => canBeBath(id));
       switch (key) {
         case "tempC":
           conditions.tempC = pick(TEMPERATURES, random);
@@ -283,6 +285,9 @@ function scoreCandidate(
       score += 0.2;
     }
   }
+  // C10-10: grains that lie undissolved in the piece are dead weight, and worse: they are flaws. A mix with them
+  // ranks below the same piece without them.
+  score += 0.3 * (candidate.undissolved?.length ?? 0);
   score += Math.max(0, experiment.parts.length - 3) * 0.05;
   // Nobody adds what eats the protein that has to hold it together.
   if (candidate.events.some((event) => event.id === "protease-digestion")) score += 0.5;
@@ -499,7 +504,11 @@ function createSearch(goal: Goal, options: FindOptions, locale: Locale): SearchS
         result.skin <= 1 &&
         result.curedToxicity <= 1
       );
-    if (plausibleDefault && (!previous || score < previous.score)) {
+    // A mix that reaches every target is kept ahead of one of the same ingredients that misses any, whatever the
+    // scores: the bonus for going over one target must not buy a miss on another (296 MPa where 300 was asked).
+    const better = !previous || Number(reaches(goal, result)) - Number(reaches(goal, previous.result)) > 0 ||
+      (reaches(goal, result) === reaches(goal, previous.result) && score < previous.score);
+    if (plausibleDefault && better) {
       archive.set(signature, candidate);
     }
     return score;
@@ -570,7 +579,9 @@ function createSearch(goal: Goal, options: FindOptions, locale: Locale): SearchS
     candidates: () =>
       [...archive.values()]
         // C9-4: what nobody would keep (a danger warning, still wet, not finished, no piece) comes after every clean answer, whatever its score.
+        // Then every mix that reaches all the targets comes before one that misses any.
         .sort((left, right) => Math.sign(notUsable(goal, left.result).length) - Math.sign(notUsable(goal, right.result).length) ||
+          Number(reaches(goal, right.result)) - Number(reaches(goal, left.result)) ||
           left.score - right.score || ingredientSet(left.experiment).localeCompare(ingredientSet(right.experiment)))
         .slice(0, 5),
   };

@@ -1,6 +1,7 @@
 import { linkerShare, SALT_PER_ALGINATE, SETS_FROM } from "./amounts";
-import { benchById } from "./library";
-import { chalkDissolved } from "./conditions";
+import { bathPH, bathVerdict, bathVerdicts, type BathVerdict } from "./bath";
+import { benchById, localizeBenchIngredient } from "./library";
+import { chalkDissolved, oxygenShare } from "./conditions";
 import { CUSTOM_PREFIX } from "./custom";
 import { WATER_REACTIVE_METAL_IDS } from "./elementIngredients";
 import { clashes } from "./violent";
@@ -9,6 +10,7 @@ import { tr, trText } from "../i18n";
 import { REACTION_TEXT_ES } from "../i18n/data/es/benchReactions";
 import type {
   BenchIngredient,
+  Conditions,
   EventStatus,
   Experiment,
   Hazard,
@@ -134,6 +136,8 @@ export const gasFromCarbonates = (ctx: Pick<ReactionContext, "amount">): number 
 export const SULFUR_LEAST = 0.25;
 /** Parts of sulfur to a hundred of rubber from which the rubber is fully linked. Ordinary recipes take 2 to 3.5, and those that save sulfur 1 to 1.7. */
 export const SULFUR_FULL = 2;
+/** Latex is rubber in water: the concentrate that is sold is about 60 % rubber by weight (from memory; fresh from the tree it is 30 to 40 %). */
+export const LATEX_RUBBER_SHARE = 0.6;
 const shareOf = (experiment: Experiment, id: string) => experiment.parts.reduce((sum, part) => sum + (part.id === id ? part.pct : 0), 0);
 type Rubber = Pick<ReactionContext, "experiment" | "present" | "cure">;
 /**
@@ -172,7 +176,7 @@ export function hotEnough(ctx: Rubber): boolean {
 /** How much of a full recipe's sulfur is there: 0 at the least that links, 1 from the amount of an ordinary recipe. */
 export function sulfurShare(ctx: Rubber): number {
   if (!ctx.present.has("sulfur")) return 0;
-  const rubber = shareOf(ctx.experiment, "latex");
+  const rubber = shareOf(ctx.experiment, "latex") * LATEX_RUBBER_SHARE;
   return rubber <= 0 ? 1 : clamp01(((100 * shareOf(ctx.experiment, "sulfur")) / rubber - SULFUR_LEAST) / (SULFUR_FULL - SULFUR_LEAST));
 }
 /**
@@ -296,10 +300,24 @@ export function wetFactor(id: string, ctx: ReactionContext): number {
   return 1;
 }
 
-/** Parts of sulfur to 100 parts of rubber. Soft rubber has 1 to 5; from about 30 it is ebonite, hard as a comb. */
+/**
+ * Parts of sulfur to 100 parts of rubber. Soft rubber has 1 to 5; from about 30 it is ebonite, hard as a comb.
+ * C10-8: the rubber is what is in the latex (LATEX_RUBBER_SHARE), not the latex as weighed with its water: before, a
+ * correct recipe of 2 parts to 100 of rubber counted as 1.2 and was called too little.
+ */
 export const sulfurPerRubber = (ctx: Pick<ReactionContext, "amount">): number =>
-  ctx.amount("latex") > 0 ? (100 * ctx.amount("sulfur")) / ctx.amount("latex") : 0;
+  ctx.amount("latex") > 0 ? (100 * ctx.amount("sulfur")) / (ctx.amount("latex") * LATEX_RUBBER_SHARE) : 0;
 
+/** The bath a mix is pushed into, if it is pushed into one. */
+const bathOf = (ctx: Pick<ReactionContext, "experiment">): string | undefined => {
+  const { forming, bathId } = ctx.experiment.conditions;
+  return forming === "extrude-bath" && bathId && benchById[bathId] ? bathId : undefined;
+};
+/** A dope with casein or soy protein that is not sour itself, pushed into a bath sour enough to curdle it. */
+export function curdsInBath(ctx: Pick<ReactionContext, "experiment" | "effectivePH" | "amount">): boolean {
+  const bath = bathOf(ctx);
+  return Boolean(bath) && CURDLES.some((id) => ctx.amount(id) > 0 && bathVerdict(id, bath as string, ctx.effectivePH, false).sets);
+}
 /** Milk casein and soy protein fall out of the water where acid takes their charge away. Whey does not. */
 const CURDLES = ["casein", "soy-protein"];
 /** Round proteins that unfold and set when they are heated, like egg white. Casein does not. */
@@ -316,6 +334,31 @@ export const ownProtein = (id: string): boolean =>
 const isProtein = (id: string): boolean => (id.startsWith(CUSTOM_PREFIX) ? ownProtein(id) : Boolean(benchById[id]?.tags.includes("protein")));
 const proteinIds = (ctx: ReactionContext) => [...ctx.present].filter((id) => benchById[id]?.category === "protein" || ownProtein(id));
 const diolIds = (ctx: ReactionContext) => [...ctx.present].filter((id) => benchById[id]?.category === "polymer" && benchById[id]?.tags.includes("diol"));
+/**
+ * C10-15: alginate set from inside. With chalk and an acid and no calcium salt, the calcium comes free all through the
+ * mix as the chalk dissolves, so the gel sets evenly, with no lumps: the way even alginate gels are made (Draget,
+ * Østgaard and Smidsrød, "Homogeneous alginate gels: a technical approach", Carbohydr. Polym. 14, 159, 1991; from memory).
+ */
+export function setsFromInside(ctx: Pick<ReactionContext, "present" | "experiment">): boolean {
+  const { forming, bathId } = ctx.experiment.conditions;
+  const inMix = (id: string) => ctx.experiment.parts.some((part) => part.id === id && part.pct > 0);
+  return inMix("alginate") && inMix("caco3") && !inMix("cacl2") && !(forming === "extrude-bath" && bathId === "cacl2") && chalkDissolved(ctx.experiment) > 0.02;
+}
+/** How long that takes, in seconds: ten minutes, our estimate for chalk powder in a dissolved acid. The published route uses a slow acid (glucono-delta-lactone) and takes hours. */
+export const INSIDE_SET_SECONDS = 600;
+/** Borax to this much of the chains' weight gives a slime its full net of links: the rule's own figure. */
+export const BORAX_FULL_PER_CHAIN = 0.03;
+/**
+ * C10-13: how many times more borate links a slime has than the full net needs, 1 to 10. More borax makes a slime
+ * stiffer, shorter and less sticky: its stiffness goes up about in step with the borax until the chains have no free
+ * pairs of OH groups left (from memory of the rheology of polyvinyl alcohol with borax, e.g. Koike, Nemoto, Inoue
+ * and Osaki, Macromolecules 28, 1995; the classic school recipe has about a tenth as much borax as polymer). The
+ * model stops at ten times: beyond it the slime is taken as stiff as it gets (our estimate).
+ */
+export function slimeLinkExcess(ctx: ReactionContext): number {
+  const chains = diolIds(ctx).reduce((sum, id) => sum + ctx.amount(id), 0);
+  return chains <= 0 ? 1 : clamp(ctx.amount("borax") / chains / BORAX_FULL_PER_CHAIN, 1, 10);
+}
 const hasAny = (present: Set<string>, ids: readonly string[]) =>
   ids.some((id) => present.has(id));
 const hasProtein = (ctx: ReactionContext) => [...ctx.present].some(isProtein);
@@ -497,9 +540,13 @@ export function enzymeActivity(
     }));
   }
   let oxygenFactor = 1;
+  // C10-5: an oxidase works with the oxygen dissolved in the mix, which follows its partial pressure above it.
+  const oxygen = enzyme.needsO2 ? enzymeOxygenRate(oxygenShare(ctx.experiment.conditions)) : 1;
   if (enzyme.needsO2 && ctx.experiment.conditions.atmosphere !== "air") {
     oxygenFactor = 0;
     reasons.push(tr("en", "bench.reaction.reason.needsOxygen"));
+  } else if (enzyme.needsO2 && oxygen < 0.9) {
+    reasons.push(tr("en", "bench.reaction.reason.thinAir", { times: Number((1 / oxygen).toPrecision(2)) }));
   }
   let waterFactor = 1;
   if (ctx.waterPct < 30) {
@@ -522,9 +569,21 @@ export function enzymeActivity(
   return {
     activity: works ? clamp01(oxygenFactor * waterFactor) : 0,
     reasons,
-    slow: works ? 1 / (temperatureFactor * phFactor) : 1,
+    slow: works ? 1 / (temperatureFactor * phFactor * (oxygenFactor > 0 ? oxygen : 1)) : 1,
   };
 }
+/**
+ * How fast an oxidase works with this share of room air's oxygen, beside room air (C10-5). Laccase and tyrosinase are
+ * half as fast at about 20 to 50 µmol of oxygen a litre, and water under room air holds about 260 µmol a litre: the
+ * Michaelis curve with the half-rate point at 0.15 of room air (both figures from memory).
+ */
+export const OXIDASE_HALF_RATE_AT = 0.15;
+export const enzymeOxygenRate = (share: number): number => (Math.max(0, share) * (1 + OXIDASE_HALF_RATE_AT)) / (Math.max(0, share) + OXIDASE_HALF_RATE_AT);
+/**
+ * How much slower air oxidises a catechol with this share of room air's oxygen (C10-5): the rate goes with the oxygen
+ * dissolved (first order in oxygen; Herlinger, Jameson and Linert, J. Chem. Soc. Perkin Trans. 2, 1995; from memory).
+ */
+export const catecholOxygenSlowdown = (conditions: Pick<Conditions, "pressureKPa" | "atmosphere">): number => 1 / Math.max(oxygenShare(conditions), 1e-6);
 
 const rule = (
   value: Reaction,
@@ -564,8 +623,60 @@ function amineShare(ctx: ReactionContext, chains: readonly string[]): { factor: 
   if (all <= 0 || few <= 0) return { factor: 1, reasons: [] };
   return { factor: (all - few + few * FEW_AMINES_SHARE) / all, reasons: [tr("en", "bench.reaction.reason.fewAmines")] };
 }
+/**
+ * How much of a link's extent one chain former has, beside the average the reaction line shows (C10-1). Genipin and
+ * glutaraldehyde tie amines: in a blend the chain rich in amines is linked in full and the one with few only lightly,
+ * each as it would be alone. Before, both got the average, so silk in a blend with casein came out stronger than either
+ * recipe gives it. 1 for every other link.
+ */
+export function linkShareOf(reactionId: string, chainId: string, ctx: ReactionContext): number {
+  const chains = reactionId === "genipin-amine" ? amineTargets : reactionId === "glutaraldehyde-amine" ? glutaraldehydeTargets : undefined;
+  if (!chains) return 1;
+  const average = amineShare(ctx, chains).factor;
+  return average > 0 ? (FEW_AMINES.includes(chainId) ? FEW_AMINES_SHARE : 1) / average : 1;
+}
 const catecholTargets = ["silk-fibroin", "mfp5", "gelatin", "dopamine"];
-const fillerIds = ["graphene", "cnt", "silica", "cnf", "graphene-oxide", "gold-np", "silver-np"];
+/**
+ * What a filler adds to the strength of a film (C10-6): `gain` is the share added at the loading `best`, both as shares
+ * of what is left when the liquid has gone; from `limit` on it clumps and weakens the piece. The figures are from
+ * films of polyvinyl alcohol cast from water, and the model takes them for other polymers too (an estimate):
+ * - nanotubes: 0.8 % of single-walled tubes gave 48 % more strength and 78 % more stiffness (Liu, Barber, Nuriel and
+ *   Wagner, Adv. Funct. Mater. 15, 975, 2005, as cited by Hou et al., ACS Nano 2009; from a search summary).
+ * - graphene oxide: 0.7 % gave 76 % more strength (Liang et al., Adv. Funct. Mater. 19, 2297, 2009; the figure from memory).
+ * - graphene that is not oxidised does not spread in water by itself: taken at about half of the oxide's gain (our estimate).
+ * - silica: the best loading lies at 6 to 7 %, and beyond it the particles clump; gains reported run from 50 % to
+ *   more than 100 % (several small studies, from a search summary). The model takes the lower figure.
+ * - cellulose nanofibrils: about 40 % at 5 % (from memory).
+ * - gold and silver particles colour a film or kill germs: no gain in strength is known for them.
+ */
+export const FILLERS: Record<string, { gain: number; best: number; limit: number }> = {
+  cnt: { gain: 0.48, best: 0.008, limit: 0.03 },
+  "graphene-oxide": { gain: 0.75, best: 0.007, limit: 0.03 },
+  graphene: { gain: 0.4, best: 0.01, limit: 0.03 },
+  silica: { gain: 0.5, best: 0.06, limit: 0.07 },
+  cnf: { gain: 0.4, best: 0.05, limit: 0.1 },
+  "gold-np": { gain: 0, best: 0.02, limit: 0.02 },
+  "silver-np": { gain: 0, best: 0.02, limit: 0.02 },
+};
+const fillerIds = Object.keys(FILLERS);
+/** What leaves a piece as it dries: the solvents, and whatever else is marked as volatile. */
+export const evaporates = (id: string) => benchById[id]?.category === "solvent" || benchById[id]?.volatile === true;
+/** What is left of the mix when the liquid has gone, in parts of 100. Of latex that is its rubber. */
+export const solidsOf = (experiment: Experiment): number =>
+  experiment.parts.reduce((total, part) => total + (part.pct <= 0 || evaporates(part.id) ? 0 : part.id === "latex" ? part.pct * LATEX_RUBBER_SHARE : part.pct), 0);
+/** How many times stronger this much of a filler makes a film, up to its limit: 1 is no gain. `share` is of the solids. */
+export const fillerGainOf = (id: string, share: number): number => {
+  const filler = FILLERS[id];
+  return filler && share > 0 ? 1 + filler.gain * Math.min(1, share / filler.best) : 1;
+};
+/** Each filler of a mix with its share of the solids and what it adds. */
+export function fillersOf(experiment: Experiment): { id: string; share: number; gain: number; over: boolean }[] {
+  const solids = Math.max(solidsOf(experiment), 1);
+  return experiment.parts.filter((part) => part.pct > 0 && part.id in FILLERS).map((part) => {
+    const share = part.pct / solids;
+    return { id: part.id, share, gain: fillerGainOf(part.id, share), over: share > FILLERS[part.id].limit };
+  });
+}
 const acidIds = ["acetic-acid", "formic-acid", "citric-acid"];
 /** Alcohols that mix with water. They take the water from the skin of protein that keeps each droplet of rubber apart. */
 export const LATEX_ALCOHOLS: readonly string[] = ["ethanol", "methanol", "hfip"];
@@ -651,10 +762,55 @@ export function proteaseSeconds(ctx: ReactionContext): number {
   if (rate <= 0) return 0;
   const enzyme = PROTEASES.reduce((sum, id) => sum + ctx.amount(id), 0);
   const protein = [...ctx.present].reduce((sum, id) => sum + (isProtein(id) && !PROTEASES.includes(id) ? ctx.amount(id) : 0), 0);
-  const dose = protein > 0 ? clamp(enzyme / protein / 0.1, 0.01, 10) : 1;
+  // C10-17: no floor under the dose. Before, anything under one part to a thousand of protein counted as one to a
+  // thousand, so a trace of 0.0001 % still "digested" the gel in four days (and earned the enzyme quest its stars).
+  const dose = protein > 0 ? clamp(enzyme / protein / 0.1, 1e-9, 10) : 1;
   return PROTEASE_HOUR / rate / dose;
 }
 
+/** The chain formers of a dope whose fate in the bath is told on the bath's own line (see BathVerdict.by). */
+function verdictsHere(ctx: Pick<ReactionContext, "experiment" | "effectivePH">, silkFolded: boolean): { id: string; pct: number; verdict: BathVerdict }[] {
+  return bathVerdicts(ctx.experiment, ctx.effectivePH, silkFolded).filter(({ verdict }) => verdict.by === "bath");
+}
+/**
+ * The chain formers whose chains a link ties. Undefined: any chain in the mix (C10-1). A link makes stronger only the
+ * chains that can take it: β-sheets are silk's, calcium ties alginate, borate ties diols. Before, one such link in a
+ * blend raised the whole piece, so a strong fibre kept its strength when most of it was swapped for something weak.
+ */
+export function linkChains(id: string, ctx: Pick<ReactionContext, "present" | "experiment">): readonly string[] | undefined {
+  switch (id) {
+    case "alginate-calcium":
+    case "alginate-fe-zn":
+      return ["alginate"];
+    case "borax-pva":
+      return [...ctx.present].filter((item) => benchById[item]?.tags.includes("diol"));
+    case "transglutaminase":
+      return [...proteinTargets, ...[...ctx.present].filter(ownProtein)];
+    case "phenol-oxidase":
+    case "hrp-crosslinking":
+      return catecholTargets;
+    case "catechol-iron":
+      return ctx.present.has("mfp5") ? ["mfp5"] : undefined;
+    case "genipin-amine":
+      return amineTargets;
+    case "glutaraldehyde-amine":
+      return glutaraldehydeTargets;
+    case "chitosan-solubility":
+      return ctx.present.has("alginate") && !bathOf(ctx) ? ["chitosan", "alginate"] : ["chitosan"];
+    case "silk-beta-sheet":
+      return ["spider-silk", "silk-fibroin"];
+    case "latex-cure":
+      return ["latex"];
+    case "pu-moisture-cure":
+      return ["pu"];
+    case "heat-gel":
+      return HEAT_SETS;
+    case "gelatin-thermogel":
+      return ["gelatin"];
+    default:
+      return undefined;
+  }
+}
 /** How far another reaction gets in the same mix. */
 function activityOf(id: string, ctx: ReactionContext): number {
   const reaction = REACTIONS.find((item) => item.id === id);
@@ -739,7 +895,7 @@ export const REACTIONS: Reaction[] = [
         : ctx.effectivePH <= 7
           ? 0
           : ctx.effectivePH - 7;
-      const amount = enough(ctx, ["borax"], diolIds(ctx), 0.03);
+      const amount = enough(ctx, ["borax"], diolIds(ctx), BORAX_FULL_PER_CHAIN);
       // In water, too few chains make no net: see SLIME_LEAST_PVA.
       if (ctx.waterPct >= 50 && diolIds(ctx).reduce((sum, id) => sum + ctx.amount(id), 0) < SLIME_LEAST_PVA) return { activity: 0, reasons: [tr("en", "bench.reaction.reason.slimeTooThin")] };
       return {
@@ -865,6 +1021,7 @@ export const REACTIONS: Reaction[] = [
         return { activity: 0, reasons: [tr("en", "bench.reaction.reason.catecholOxygen")] };
       }
       const slower = catecholPHSlowdown(ctx.effectivePH);
+      const thinner = catecholOxygenSlowdown(ctx.experiment.conditions);
       // Over a thousand times slower (below about pH 5.6) is 95 % after two years: under a twentieth even in the ten
       // days the Bench can wait. That counts as none, as under a hundredth of an enzyme's rate does.
       if (slower >= CATECHOL_TOO_SLOW) {
@@ -873,6 +1030,7 @@ export const REACTIONS: Reaction[] = [
       const reasons = slower >= 1.5
         ? [tr("en", "bench.reaction.reason.catecholSlowPH", { ph: reasonPH(ctx.effectivePH), times: Number(slower.toPrecision(2)) })]
         : [];
+      if (thinner >= 1.1 || thinner <= 0.9) reasons.push(tr("en", thinner > 1 ? "bench.reaction.reason.thinAir" : "bench.reaction.reason.denseAir", { times: Number((thinner > 1 ? thinner : 1 / thinner).toPrecision(2)) }));
       return { activity: 1, reasons };
     },
     network: 0,
@@ -963,6 +1121,12 @@ export const REACTIONS: Reaction[] = [
       ) {
         return { activity: 1, reasons: [tr("en", "bench.reaction.reason.citrateBath")] };
       }
+      // C10-2: the bath's pH decides, not the pot's. A bath with base in it takes the acid out of the jet, and
+      // chitosan, which does not dissolve above pH 6.5, comes out as a thread: the standard way it is spun (see bath.ts).
+      const bath = bathOf(ctx);
+      const verdict = bath ? bathVerdict("chitosan", bath, ctx.effectivePH, false) : undefined;
+      if (verdict?.sets && verdict.how === "base") return { activity: 1, reasons: [tr("en", "bench.reaction.reason.chitosanBaseBath", { ph: reasonPH(bathPH(bath as string)) })] };
+      if (verdict && !verdict.sets && verdict.why === "noBase") return { activity: 0, reasons: [tr("en", "bench.reaction.reason.chitosanNoBase", { ph: reasonPH(bathPH(bath as string)) })] };
       return { activity: 0, reasons: [tr("en", "bench.reaction.reason.chitosanPartner")] };
     },
     network: 0.4,
@@ -1039,6 +1203,7 @@ export const REACTIONS: Reaction[] = [
           reasons: [tr("en", "bench.reaction.reason.cyanoWater")],
         };
       }
+      // In a vacuum there is no moisture to speak of (C10-5): gasState makes a low pressure a vacuum.
       if (
         ctx.experiment.conditions.atmosphere === "air" &&
         ctx.experiment.conditions.humidityPct >= 20
@@ -1184,6 +1349,8 @@ export const REACTIONS: Reaction[] = [
     needs: (_exp, present) => hasAny(present, CURDLES) && hasAny(present, acidIds),
     fit: (ctx) => {
       const activity = windowActivity(ctx.effectivePH, 3, 5.2, 0.4);
+      // C10-2: a dope that is not sour curdles where it meets a sour bath. The bath is judged by its own pH.
+      if (activity <= 0 && curdsInBath(ctx)) return { activity: 1, reasons: [tr("en", "bench.reaction.reason.curdInBath", { ph: reasonPH(bathPH(bathOf(ctx) as string)) })] };
       return { activity, reasons: [tr("en", activity > 0 ? "bench.reaction.reason.curdles" : ctx.effectivePH < 3 ? "bench.reaction.reason.curdTooSour" : "bench.reaction.reason.curdNotSour", { ph: reasonPH(ctx.effectivePH) })] };
     },
     network: 0,
@@ -1225,6 +1392,30 @@ export const REACTIONS: Reaction[] = [
     mechanism: "Acid and bicarbonate release carbon dioxide bubbles.",
   }),
   rule({
+    // C10-2: the general rule of spinning into a bath. See bath.ts for the rule and its sources.
+    id: "bath-coagulation",
+    name: "The bath takes the jet out of its liquid",
+    needs: (exp) => verdictsHere({ experiment: exp, effectivePH: 7 }, false).length > 0,
+    fit: (ctx) => {
+      const bath = bathOf(ctx) as string;
+      const here = verdictsHere(ctx, activityOf("silk-beta-sheet", ctx) >= SETS_FROM);
+      const mass = here.reduce((sum, { pct }) => sum + pct, 0);
+      const set = here.filter(({ verdict }) => verdict.sets).reduce((sum, { pct }) => sum + pct, 0);
+      const vars = { bath: ctx.ingredient(bath)?.name ?? bath, ph: reasonPH(bathPH(bath)) };
+      const groups = new Map<string, string[]>();
+      for (const { id, verdict } of here) {
+        const key = verdict.sets ? verdict.how : verdict.why;
+        groups.set(key, [...(groups.get(key) ?? []), ctx.ingredient(id)?.name ?? id]);
+      }
+      return { activity: mass > 0 ? set / mass : 0, reasons: [...groups].map(([key, names]) => tr("en", `bench.reaction.reason.bath.${key as "nonsolvent"}`, { ...vars, names: names.join(", ") })) };
+    },
+    network: 0,
+    // About a minute for a thread a millimetre thick: the liquids swap by diffusion (an estimate; the same time the chitosan rule has).
+    setSeconds: 60,
+    effects: {},
+    mechanism: "The liquid of the jet and the liquid of the bath swap places. A polymer that the bath does not dissolve is left with nothing to stay dissolved in, and comes out as a thread.",
+  }),
+  rule({
     id: "filler-reinforcement",
     name: "Filler reinforcement",
     needs: (_exp, present) =>
@@ -1237,7 +1428,20 @@ export const REACTIONS: Reaction[] = [
     fit: (ctx) => {
       if (gassingMetals(ctx).length) return { activity: 1, reasons: [tr("en", "bench.reaction.reason.metalHydrogen")] };
       const filled = hasAny(ctx.present, fillerIds) && [...ctx.present].some((id) => ["protein", "polymer"].includes(benchById[id]?.category ?? ""));
-      if (filled) return { activity: 1, reasons: [] };
+      if (filled) {
+        // C10-6: the line says what the filler adds at this amount, and "blocked" where it adds nothing.
+        const fillers = fillersOf(ctx.experiment);
+        const name = (list: typeof fillers) => list.map(({ id }) => ctx.ingredient(id)?.name ?? id).join(", ");
+        const best = fillers.reduce((most, next) => (next.gain > most.gain ? next : most), fillers[0]);
+        const none = fillers.filter(({ id }) => FILLERS[id].gain <= 0);
+        const over = fillers.filter((filler) => filler.over);
+        const reasons = [
+          ...(best && best.gain > 1 ? [tr("en", "bench.reaction.reason.fillerGain", { names: name([best]), percent: Math.round((best.gain - 1) * 100) })] : []),
+          ...(none.length ? [tr("en", "bench.reaction.reason.fillerNoGain", { names: name(none) })] : []),
+          ...(over.length ? [tr("en", "bench.reaction.reason.fillerClumps", { names: name(over) })] : []),
+        ];
+        return { activity: best && best.gain > 1 ? (best.gain - 1) / FILLERS[best.id].gain : 0, reasons };
+      }
       return { activity: 0, reasons: [tr("en", ctx.waterPct < 1 ? "bench.reaction.reason.noWater" : "bench.reaction.reason.metalCalm")] };
     },
     network: 0,
@@ -1247,6 +1451,24 @@ export const REACTIONS: Reaction[] = [
       "Dispersed fillers reinforce a matrix until agglomeration dominates; iron powder can release hydrogen gas in acid.",
   }),
 ];
+
+const TEMPLATED_REASONS = [
+  "bench.reaction.reason.bath.nonsolvent",
+  "bench.reaction.reason.bath.alginicAcid",
+  "bench.reaction.reason.bath.saltOut",
+  "bench.reaction.reason.bath.fibrils",
+  "bench.reaction.reason.bath.folded",
+  "bench.reaction.reason.bath.dissolves",
+  "bench.reaction.reason.bath.unknown",
+  "bench.reaction.reason.chitosanBaseBath",
+  "bench.reaction.reason.chitosanNoBase",
+  "bench.reaction.reason.curdInBath",
+  "bench.reaction.reason.fillerGain",
+  "bench.reaction.reason.fillerNoGain",
+  "bench.reaction.reason.fillerClumps",
+  "bench.reaction.reason.thinAir",
+  "bench.reaction.reason.denseAir",
+] as const;
 
 export function localizeReaction(reaction: Reaction, locale: Locale): Reaction {
   if (locale !== "es") return reaction;
@@ -1325,6 +1547,18 @@ function localizeReactionReason(reason: string, locale: Locale): string {
   if (match) return tr(locale, "bench.reaction.reason.ironThreeArms", { ph: number(match[1], true) });
   match = reason.match(/^at ([\d.]+) % humidity the cure takes about ([\d.]+) times/);
   if (match) return tr(locale, "bench.reaction.reason.humidityPartial", { humidity: number(match[1]), times: number(match[2], true) });
+  // Reasons that name ingredients or a pH of the bath: found again by their English wording, said in the reader's language.
+  for (const key of TEMPLATED_REASONS) {
+    const marked = tr("en", key, { names: "\u0000names\u0000", bath: "\u0000bath\u0000", ph: "\u0000ph\u0000", percent: "\u0000percent\u0000", times: "\u0000times\u0000" }).split("\u0000");
+    const pattern = marked.map((piece, index) => (index % 2 ? "(.+?)" : piece.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))).join("");
+    const found = reason.match(new RegExp(`^${pattern}$`));
+    if (!found) continue;
+    const names = (text: string) => text.split(", ").map((name) => {
+      const ingredient = Object.values(benchById).find((item) => item.name === name);
+      return ingredient ? localizeBenchIngredient(ingredient, locale).name : name;
+    }).join(", ");
+    return tr(locale, key, Object.fromEntries(marked.filter((_, index) => index % 2).map((param, index) => [param, param === "ph" ? number(found[index + 1], true) : param === "percent" || param === "times" ? number(found[index + 1]) : names(found[index + 1])])));
+  }
   for (const key of ["curdles", "curdNotSour", "curdTooSour"] as const) {
     const [before, after] = tr("en", `bench.reaction.reason.${key}`, { ph: "|" }).split("|");
     if (reason.startsWith(before) && reason.endsWith(after)) return tr(locale, `bench.reaction.reason.${key}`, { ph: number(reason.slice(before.length, reason.length - after.length), true) });

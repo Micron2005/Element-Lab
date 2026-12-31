@@ -255,7 +255,8 @@ export function gradeMolecule(
 
 export const MIX_THRESHOLDS = {
   slimeElongationPct: 40,
-  filmCostPerKg: 1,
+  // C10-3: per kg of the dry film. PVA is $3.00 a kg; gelatin, at $10, is over.
+  filmCostPerKg: 4,
   adhesiveTack: 4.8,
   fiberTensileMPa: 300,
   fiberElongationPct: 15,
@@ -287,11 +288,15 @@ const enzymeEventIds: Record<string, string[]> = {
   "protease-digestion": ["trypsin", "papain", "proteinase-k"],
 };
 
+/** The share of its work an enzyme must have done in the time given to count in the enzyme quest: a tenth, where the Bench takes a reaction as going. */
+export const ENZYME_COUNTS_FROM = 0.1;
 function activeEnzymeIds(experiment: Experiment, result: RunResult): string[] {
   const activeEvents = new Set(
     result.events
       // C2: an enzyme counts as active only when it really does something: a status alone is not enough.
-      .filter((event) => (event.status === "happened" || event.status === "partial") && event.activity > 0)
+      // C10-17: and only when it has done a tenth of its work in the time given. A trace of enzyme, 0.001 % of the
+      // mix, counted as "active" with a thousandth of its work done.
+      .filter((event) => (event.status === "happened" || event.status === "partial") && event.activity >= ENZYME_COUNTS_FROM)
       .filter((event) => event.id in enzymeEventIds)
       .map((event) => event.id),
   );
@@ -379,7 +384,7 @@ const mixQuests: MixQuest[] = [
     starGoals: [
       "The product is a film and dissolves in water.",
       "Every ingredient is biodegradable.",
-      `Modeled cost is at most $${MIX_THRESHOLDS.filmCostPerKg.toFixed(2)} per kg.`,
+      `Modeled cost is at most $${MIX_THRESHOLDS.filmCostPerKg.toFixed(2)} per kg of dry film.`,
     ],
     reference: experiment(
       [{ id: "pva", pct: 12 }, { id: "water", pct: 88 }],
@@ -407,7 +412,7 @@ const mixQuests: MixQuest[] = [
     title: "Sticky situation",
     story: "A sample must hold two surfaces together without making the lab crew nervous.",
     goal: "Form an adhesive with useful tack and a low skin-hazard score.",
-    hint: "Mussel foot protein contains catechol groups that can form adhesive links. Air makes them slowly, and faster the more basic the mix: with baking soda (about pH 8) leave it a little over four days (set the cure time to 6000 minutes).",
+    hint: "Mussel foot protein contains catechol groups that can form adhesive links. Air makes them slowly, and faster the more basic the mix: with baking soda (about pH 8.3 once its carbon dioxide has left) leave it about two days (set the cure time to 3000 minutes).",
     learn: "Catechol groups can oxidize into links that help some natural proteins adhere to surfaces.",
     starGoals: [
       "The product is an adhesive.",
@@ -418,9 +423,10 @@ const mixQuests: MixQuest[] = [
       { id: "mfp5", pct: 20 },
       { id: "water", pct: 78 },
       { id: "sodium-bicarbonate", pct: 2 },
-      // At the pH of baking soda (about 7.9) air needs 99 hours: see catecholPHSlowdown. C9-16: the time given is
-      // enough for the reference's own result to be finished.
-    ], { cureMinutes: 6000 }),
+      // At the pH of baking soda air needs about 41 hours: see catecholPHSlowdown. (C10-7: the pH is 8.3 once the
+      // carbon dioxide has left; it was 7.9 and 99 hours with all of it kept in the liquid.) C9-16: the time given
+      // is enough for the reference's own result to be finished.
+    ], { cureMinutes: 3000 }),
     grade: (_experiment, result, locale = DEFAULT_LOCALE) => {
       if (result.product !== "adhesive") {
         return { stars: 0, feedback: [tr(locale, "play.grade.notAdhesive")] };
@@ -453,9 +459,11 @@ const mixQuests: MixQuest[] = [
     reference: {
       parts: [
         { id: "spider-silk", pct: 55 },
-        { id: "water", pct: 30 },
+        { id: "water", pct: 33 },
         { id: "ethanol", pct: 5 },
-        { id: "glycerol", pct: 10 },
+        // C10-1: 7 parts of glycerol where there were 10. The softener carries no load, and that share of the
+        // strength is no longer hidden by a bound: with 10 the thread reads 294 MPa, under the 300 asked for.
+        { id: "glycerol", pct: 7 },
       ],
       conditions: { ...silkFiberConditions },
     },
@@ -504,7 +512,8 @@ const mixQuests: MixQuest[] = [
       }
       const enzymeIds = activeEnzymeIds(run, result);
       if (enzymeIds.length === 0) {
-        return { stars: 0, feedback: [tr(locale, "play.grade.noEnzyme")] };
+        const slow = result.events.some((event) => event.id in enzymeEventIds && event.activity > 0 && event.activity < ENZYME_COUNTS_FROM);
+        return { stars: 0, feedback: [tr(locale, slow ? "play.grade.enzymeTooLittle" : "play.grade.noEnzyme")] };
       }
       const enzymes = enzymeIds.flatMap((id) => {
         const enzyme = benchById[id]?.enzyme;

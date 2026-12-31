@@ -7,7 +7,7 @@ import { dropSaved, saveAs, stillFits, type SavedFormula } from "./labSaved";
 import { benchById, setCustomIngredients } from "./library";
 import { DEFAULT_DISSOLVE, DEFAULT_HEAT, DEFAULT_STICK, dissolveTest, heatTest, stickTest } from "./materialTests";
 import { benchPresets } from "./presets";
-import { catecholPHSlowdown, genipinWarmth, SETS_FROM, SULFUR_FULL, SULFUR_LEAST } from "./reactions";
+import { catecholPHSlowdown, genipinWarmth, SETS_FROM, SULFUR_FULL, SULFUR_LEAST, LATEX_RUBBER_SHARE } from "./reactions";
 import { eventParticipantIds } from "./participants";
 import { buildMixScene } from "./scene";
 import { DEFAULT_SHOT, fluidFromMix, shootTest } from "./shootTest";
@@ -70,8 +70,12 @@ describe("U1: sodium alginate in water", () => {
 
 describe("U2: how much sulfur vulcanizes rubber", () => {
   const hot = { tempC: 150, cureMinutes: 30, forming: "heat-cure" as const, mixRpm: 300 };
-  /** Sulfur in parts to a hundred of rubber, with the rubber kept at 93 % as in the example. */
-  const rubber = (phr: number, conditions: Partial<Conditions> = hot) => mix({ latex: 93, sulfur: 0.93 * phr, zno: 5 }, conditions);
+  /**
+   * Sulfur in parts to a hundred of rubber, with the latex kept at 93 % as in the example. C10-8: the rubber is the
+   * 60 % of the latex that is rubber. This helper counted against the latex as weighed, water and all, as the model
+   * did: that was the defect.
+   */
+  const rubber = (phr: number, conditions: Partial<Conditions> = hot) => mix({ latex: 93, sulfur: 0.93 * LATEX_RUBBER_SHARE * phr, zno: 5 }, conditions);
   const preset = benchPresets.find(({ id }) => id === "vulcanized-latex")!.experiment;
   it("has no jump anywhere from none to five parts", () => {
     const runs = Array.from({ length: 251 }, (_, k) => simulate(rubber(k * 0.02)));
@@ -123,7 +127,9 @@ describe("U2: how much sulfur vulcanizes rubber", () => {
 });
 
 describe("U3: hot rubber with too little sulfur", () => {
-  const short = mix({ latex: 93, sulfur: 0.2, zno: 5 }, { tempC: 150, cureMinutes: 30, forming: "heat-cure" });
+  // C10-8: 0.1 of sulfur, which is 0.18 parts to 100 of the rubber in this latex and under the quarter part that
+  // links. It was 0.2, under a quarter only when counted against the latex with its water.
+  const short = mix({ latex: 93, sulfur: 0.1, zno: 5 }, { tempC: 150, cureMinutes: 30, forming: "heat-cure" });
   it.each(LOCALES)("is told that sulfur is what is missing, not heat, in %s", (locale) => {
     const line = event(short, "latex-cure", locale)!;
     expect(line.status).toBe("blocked");
@@ -221,11 +227,11 @@ describe("U6: what the comparison says made the difference", () => {
   const hot = { tempC: 150, cureMinutes: 30, forming: "heat-cure" as const };
   const run = (name: string, experiment: Experiment, locale: Locale = "en") => ({ name, experiment, result: simulate(experiment, locale) });
   it.each(LOCALES)("names the sulfur that differs when vulcanizing starts, in %s", (locale) => {
-    const { why } = compareRuns([run("a", mix({ latex: 93, sulfur: 0.2, zno: 5, water: 1.8 }, hot), locale), run("b", mix({ latex: 93, sulfur: 0.9, zno: 5, water: 1.1 }, hot), locale)], locale);
+    const { why } = compareRuns([run("a", mix({ latex: 93, sulfur: 0.1, zno: 5, water: 1.9 }, hot), locale), run("b", mix({ latex: 93, sulfur: 0.9, zno: 5, water: 1.1 }, hot), locale)], locale);
     const sulfur = locale === "es" ? "Azufre" : "Sulfur";
     const line = why.find((item) => item.includes(locale === "es" ? "vulcanización" : "vulcanization"))!;
     expect(line).toContain(sulfur);
-    expect(line).toMatch(locale === "es" ? /Azufre 0,2\s?% → 0,9\s?%/ : /Sulfur 0\.2% → 0\.9%/);
+    expect(line).toMatch(locale === "es" ? /Azufre 0,1\s?% → 0,9\s?%/ : /Sulfur 0\.1% → 0\.9%/); // C10-8: 0.1, see U3
     // The reason the reaction gives for itself was the same whatever differed, and is not passed off as the cause.
     expect(line).not.toMatch(/heat and cure time|el calor y el tiempo/);
     // Water changed too, but takes no part in this reaction.
@@ -368,7 +374,8 @@ describe("Y1: rubber with a little sulfur says one thing everywhere", () => {
   // C9-3: 90 minutes, the time the cure takes at 150 °C with zinc oxide (and the example's time). It was 30, which
   // was a full cure only under the old ten-minute rule.
   const hot = { tempC: 150, cureMinutes: 90, forming: "heat-cure" as const, mixRpm: 300 };
-  const rubber = (phr: number, conditions: Partial<Conditions> = hot) => mix({ latex: 93, sulfur: 0.93 * phr, zno: 5 }, conditions);
+  // C10-8: per 100 of the rubber in the latex (60 % of it), not of the latex as weighed.
+  const rubber = (phr: number, conditions: Partial<Conditions> = hot) => mix({ latex: 93, sulfur: 0.93 * LATEX_RUBBER_SHARE * phr, zno: 5 }, conditions);
   /** Every hundredth of a part up to three, without the threshold itself, where rounding decides. */
   const amounts = Array.from({ length: 301 }, (_, k) => k / 100).filter((phr) => Math.abs(phr - SULFUR_LEAST) > 1e-6);
   const line = (run: ReturnType<typeof simulate>) => run.events.find(({ id }) => id === "latex-cure")!;
@@ -415,7 +422,7 @@ describe("Y1: rubber with a little sulfur says one thing everywhere", () => {
     for (let phr = SULFUR_LEAST + 0.01; phr + 0.05 < SULFUR_FULL; phr += 0.05) expect(line(simulate(rubber(phr + 0.05))).activity).toBeGreaterThan(line(simulate(rubber(phr))).activity);
   });
   it.each(LOCALES)("agrees with acid in the mix too, and in a comparison, in %s", (locale) => {
-    const sour = simulate(mix({ latex: 92, sulfur: 0.92 * 0.3, zno: 5, "acetic-acid": 2.7 }, hot), locale);
+    const sour = simulate(mix({ latex: 92, sulfur: 0.92 * LATEX_RUBBER_SHARE * 0.5, zno: 5, "acetic-acid": 2.7 }, hot), locale);
     expect(sour.productLabel).toBe(tr(locale, label[line(sour).status as keyof typeof label] as never));
     expect(line(sour).status).toBe("partial");
     const [a, b] = [0.2, 0.5].map((phr, index) => ({ name: "ab"[index], experiment: rubber(phr, { ...hot, forming: "beaker" }), result: simulate(rubber(phr, { ...hot, forming: "beaker" }), locale) }));
@@ -1051,7 +1058,9 @@ describe("Y9: the Lab shows the Bench's answer for a strand pushed out into room
     expect(preset("formula.preset.rubber")).toMatchObject({ solid: false, cureSeconds: 86400 });
     const rubber = simulate({ parts: PRESETS.find(({ nameKey }) => nameKey === "formula.preset.rubber")!.parts, conditions: { ...LAB_CONDITIONS, cureMinutes: 1440 } });
     expect(rubber.tensileMPa).toBeGreaterThanOrEqual(20);
-    expect(rubber.tensileMPa).toBeLessThanOrEqual(50);
+    // C10-6: 55, where 50 stood. The example holds two parts of nanofibre, and a filler now adds what published
+    // films show (16 % here; it was 8 % by a rule with no source): 51.2 MPa, which fibre-filled polyurethane reaches.
+    expect(rubber.tensileMPa).toBeLessThanOrEqual(55);
     expect(rubber.elongationPct).toBeGreaterThan(400);
     expect(rubber.elongationPct).toBeLessThan(600);
     expect(rubber).toMatchObject({ wetToxicity: 2, water: "resists", setSeconds: 86400 });
@@ -1106,7 +1115,10 @@ describe("Y9: the Lab shows the Bench's answer for a strand pushed out into room
   });
   it("keeps the stretch and stickiness of slime for the wet slime", () => {
     const slime = { pva: 8, borax: 0.5, water: 91.5 };
-    expect(simulate(mix(slime))).toMatchObject({ product: "slime", elongationPct: 400 });
+    // C10-13: 277 %, where 400 stood whatever the borax. This slime holds twice the borax that ties all the chains
+    // (0.03 to 1 of PVA), so it is stiffer and tears earlier; with just that much it stretches the 400 %.
+    expect(simulate(mix(slime))).toMatchObject({ product: "slime", elongationPct: 277.13 });
+    expect(simulate(mix({ pva: 8, borax: 0.24, water: 91.76 }))).toMatchObject({ product: "slime", elongationPct: 400 });
     for (const forming of ["extrude-air", "cast-film"] as const) {
       const dry = simulate(mix(slime, { forming, cureMinutes: 1440 }));
       expect(dry.dried).toBe(true);
@@ -1622,7 +1634,10 @@ describe("Y11: the Lab shows how far the Bench trusts the run, and what it has n
     expect(listed).toBeGreaterThan(5);
   });
   it.each(LOCALES)("prints them in the Lab's report as the Bench's report does, in %s", (locale) => {
-    const parts = [{ id: "pu", pct: 100 }];
+    // C10-16: polyurethane with a gum the model has no rule for. It was polyurethane alone, which lost 15 points
+    // for having nothing to react with: that was the quirk (a plain film of one polymer read 85 %, with a pinch of
+    // filler 100 %).
+    const parts = [{ id: "pu", pct: 80 }, { id: "pib", pct: 20 }];
     const lab = analyze(parts, locale);
     expect(lab.confidence).toBeLessThan(1);
     expect(lab.notModelled.length).toBeGreaterThan(0);
@@ -1973,7 +1988,9 @@ describe("Y15: one page gives one time for done", () => {
     expect(slow).toMatchObject({ product: "film", setSeconds: 43200, holdsSeconds: 1800, waitingFor: "genipin-amine" });
     // A glue that cures later than its liquid leaves is set when it has cured: after a day (ten minutes before Y16).
     expect(at({ pu: 100 }, { forming: "extrude-air" }).setSeconds).toBe(86400);
-    expect(at({ pu: 60, ethanol: 40 }, { forming: "cast-film", cureMinutes: 240 })).toMatchObject({ product: "film", setSeconds: 14400, waitingFor: "pu-moisture-cure" });
+    // C10-11: a layer of it is done when it has cured too, after the day. It read "set 4.0 h", the time the alcohol
+    // takes to leave, beside "not finished: 95 % after 24.0 h".
+    expect(at({ pu: 60, ethanol: 40 }, { forming: "cast-film", cureMinutes: 240 })).toMatchObject({ product: "film", setSeconds: 86400, waitingFor: "pu-moisture-cure" });
   });
   it.each(LOCALES)("says of a solid in a layer that was not given the time to dry when its numbers hold, in %s", (locale) => {
     // Y16: polyurethane with water in it, cast: cured after twelve hours, dry after a day. The numbers are those of the
@@ -2341,7 +2358,9 @@ describe("Y16: the examples and the quests are given the time they now need", ()
       const quest = quests.find((item) => item.id === id)!;
       // C17: with baking soda (pH 7.9) air needs four days for the mussel glue, not one night.
       // C9-16: 6000 minutes, a little over the four days: after exactly 5760 the reference's own run was "not finished".
-      const minutes = id === "mix-sticky-situation" ? 6000 : 1440;
+      // C10-7: 3000 minutes now, a little over the two days. Baking soda in water is at pH 8.3 once its carbon
+      // dioxide has left, and the links then take 41 hours.
+      const minutes = id === "mix-sticky-situation" ? 3000 : 1440;
       expect(quest.reference.conditions.cureMinutes, id).toBe(minutes);
       expect(localizeQuest(quest, locale).hint, id).toContain(String(minutes));
       // Left for the hour the Bench starts with, it does not earn them: so the hint has to say it.
@@ -2371,7 +2390,7 @@ describe("Y17: the person chooses how long the Lab's strand is left", () => {
     expect(analyze(rubber, "en", 60)).toMatchObject({ solid: false, product: "solution", waitMinutes: 60 });
     // C9-1: the example lost its polyisobutylene, which does not mix with polyurethane (it was 70 / 25 / 5 with
     // 44 MPa, 530.53 %, tack 6.45). It is polyurethane with two parts of fibre now.
-    expect(analyze(rubber, "en", 1440)).toMatchObject({ solid: true, product: "solid", tensileMPa: 48.6, elongationPct: 528, tack: 5.88, cureSeconds: 86400, waitMinutes: 1440 });
+    expect(analyze(rubber, "en", 1440)).toMatchObject({ solid: true, product: "solid", tensileMPa: 51.2, elongationPct: 528, tack: 5.88, cureSeconds: 86400, waitMinutes: 1440 }); // C10-6: 51.2, was 48.6 (see Y9)
     for (const { parts } of PRESETS) for (const minutes of LAB_TIMES) {
       const run = simulate({ parts, conditions: { ...LAB_CONDITIONS, cureMinutes: minutes } });
       expect(labRun(parts, "en", minutes)).toEqual(run);

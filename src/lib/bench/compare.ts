@@ -236,7 +236,7 @@ function makeMeasures(runs: CompareInput[], locale: Locale): Comparison["measure
     ),
     metric(
       tr(locale, "bench.model.compare.measure.cost"),
-      results.map(({ costPerKg }) => `$${formatCost(costPerKg, locale)}/kg`),
+      results.map(({ costPerKg, costBasis }) => tr(locale, costBasis === "piece" ? "bench.model.cost.piece" : "bench.model.cost.mix", { cost: formatCost(costPerKg, locale) })),
       bestAmongSolids(results.map(({ costPerKg }) => costPerKg), "lower"),
       results.map(({ costPerKg }) => costPerKg),
       (value) => `${value > 0 ? "+" : value < 0 ? "−" : ""}$${formatCost(Math.abs(value), locale)}/kg`,

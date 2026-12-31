@@ -40,7 +40,10 @@ describe("how dangerous a trace is", () => {
     expect(simulate(mix({ "element-pu": 0.0001, water: 99.9999 }), "en").warnings.some((item) => /radioactive/.test(item.text))).toBe(true);
   });
   it("the worst poisons count from a tenth of a percent, and less below that", () => {
-    for (const { id } of benchLibrary.filter((item) => item.toxicity === 3 && ["glutaraldehyde", "methanol", "element-hg"].includes(item.id))) expect([0.4, 0.1, 0.05, 0.005, 0.0001].map((pct) => hazard(id, pct)), id).toEqual([3, 3, 2, 1, 0]);
+    for (const { id } of benchLibrary.filter((item) => item.toxicity === 3 && ["glutaraldehyde", "element-hg"].includes(item.id))) expect([0.4, 0.1, 0.05, 0.005, 0.0001].map((pct) => hazard(id, pct)), id).toEqual([3, 3, 2, 1, 0]);
+    // C9-17: methanol left this list. Its label has limits of its own: damage to organs from 10 %, "may cause" from 3 %
+    // (CLP Annex VI). Under 3 % in water it is not classed, where the model had it toxic from a tenth of a percent.
+    expect([15, 5, 1, 0.4].map((pct) => hazard("methanol", pct))).toEqual([3, 2, 1, 0]);
     expect([5, 0.1].map((pct) => hazard("cacl2", pct))).toEqual([1, 0]);
   });
 });

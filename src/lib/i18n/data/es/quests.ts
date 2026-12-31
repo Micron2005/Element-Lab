@@ -249,8 +249,8 @@ export const QUEST_TEXT_ES: Record<BuiltinQuestId, QuestTextOverlay> = {
     hint: "El PVA puede formar una película al moldearlo; el modelo lo considera biodegradable y soluble en agua. Una película moldeada tarda cerca de un día en secarse: pon el tiempo de curado en 1440 minutos.",
     // EN learn: "Some polymer films dissolve in water; their behavior depends on the polymer and the way the film is formed."
     learn: "Algunas películas de polímero se disuelven en agua; su comportamiento depende del polímero y de cómo se forme la película.",
-    // EN starGoals: ["The product is a film and dissolves in water.","Every ingredient is biodegradable.","Modeled cost is at most $1.00 per kg."]
-    starGoals: ["El producto es una película y se disuelve en agua.", "Todos los ingredientes son biodegradables.", "El costo modelado es de hasta $1,00 por kg."],
+    // EN starGoals: ["The product is a film and dissolves in water.","Every ingredient is biodegradable.","Modeled cost is at most $4.00 per kg of dry film."]
+    starGoals: ["El producto es una película y se disuelve en agua.", "Todos los ingredientes son biodegradables.", "El costo modelado es de hasta $4,00 por kg de película seca."],
   },
   "mix-sticky-situation": {
     // EN title: "Sticky situation"
@@ -259,8 +259,8 @@ export const QUEST_TEXT_ES: Record<BuiltinQuestId, QuestTextOverlay> = {
     story: "Una muestra debe mantener unidas dos superficies sin poner nervioso al equipo del laboratorio.",
     // EN goal: "Form an adhesive with useful tack and a low skin-hazard score."
     goal: "Forma un adhesivo con buena adherencia y un nivel bajo de riesgo para la piel.",
-    // EN hint: "Mussel foot protein contains catechol groups that can form adhesive links. Air makes them slowly, and faster the more basic the mix: with baking soda (about pH 8) leave it a little over four days (set the cure time to 6000 minutes)."
-    hint: "La proteína del biso de los mejillones contiene grupos catecol que pueden formar enlaces adhesivos. El aire los forma despacio, y más rápido cuanto más básica es la mezcla: con bicarbonato (cerca de pH 8) déjala algo más de cuatro días (pon el tiempo de curado en 6000 minutos).",
+    // EN hint: "Mussel foot protein contains catechol groups that can form adhesive links. Air makes them slowly, and faster the more basic the mix: with baking soda (about pH 8.3 once its carbon dioxide has left) leave it about two days (set the cure time to 3000 minutes)."
+    hint: "La proteína del biso de los mejillones contiene grupos catecol que pueden formar enlaces adhesivos. El aire los forma despacio, y más rápido cuanto más básica es la mezcla: con bicarbonato (cerca de pH 8,3 cuando su dióxido de carbono se ha ido) déjala unos dos días (pon el tiempo de curado en 3000 minutos).",
     // EN learn: "Catechol groups can oxidize into links that help some natural proteins adhere to surfaces."
     learn: "Los grupos catecol pueden oxidarse y formar enlaces que ayudan a algunas proteínas naturales a adherirse a superficies.",
     // EN starGoals: ["The product is an adhesive.","Tack is at least 4.8/10.","Skin hazard is level 1 or lower."]

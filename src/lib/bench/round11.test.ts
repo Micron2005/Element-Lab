@@ -438,8 +438,9 @@ describe("C9-12: the picture's labels use the run's own times", () => {
     expect(labels(day, locale)).toContain(locale === "es" ? "mantiene la forma tras aprox. 1 min, lista tras aprox. 24,0 h" : "holds its shape after about 1 min, done after about 24.0 h");
     const short = { ...chitosanFilm, conditions: { ...chitosanFilm.conditions, cureMinutes: 120 } };
     expect(labels(short, locale)).toContain(locale === "es" ? "sin terminar en el tiempo dado, 2,0 h (tarda aprox. 24,0 h)" : "not done in the 2.0 h it was given (it takes about 24.0 h)");
+    // C10-7: 41.3 h, where 99.0 h stood: baking soda in water is at pH 8.3 once its carbon dioxide has left (7.9 before).
     const glue = quest("mix-sticky-situation").reference;
-    expect(labels(glue, locale)).toMatch(locale === "es" ? /fragua en aprox\. 99,0 h/ : /sets in about 99\.0 h/);
+    expect(labels(glue, locale)).toMatch(locale === "es" ? /fragua en aprox\. 41,3 h/ : /sets in about 41\.3 h/);
     for (const experiment of [day, short, glue, ...benchPresets.map((preset) => preset.experiment)]) {
       expect(labels(experiment, locale)).not.toMatch(/~|\d{4,} s\b|undefined|NaN|\{|\}/);
     }

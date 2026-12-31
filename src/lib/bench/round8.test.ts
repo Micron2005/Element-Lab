@@ -28,7 +28,11 @@ describe("C1 and C16: hazards follow the GHS classes, and food only up to an amo
     expect(benchById.genipin).toMatchObject({ toxicity: 3, edible: false });
     expect(byId.genipin).toMatchObject({ toxicity: 3, edible: false });
     const gel = at({ gelatin: 10, genipin: 0.5, water: 89.5 }, { cureMinutes: 1440 });
-    expect(gel).toMatchObject({ product: "gel", edible: false, wetToxicity: 3 });
+    // C9-17: half a percent of it in a gel is not "toxic" by the rules for mixtures (that starts at a third; "harmful"
+    // at 5 %), so the gel reads level 1, not food. It read 3, like the neat powder.
+    expect(gel).toMatchObject({ product: "gel", edible: false, wetToxicity: 1 });
+    expect(at({ gelatin: 10, genipin: 6, water: 84 }, { cureMinutes: 1440 }).wetToxicity).toBe(2);
+    expect(at({ genipin: 40, water: 60 }).wetToxicity).toBe(3);
     expect(analyze([{ id: "gelatin", pct: 10 }, { id: "genipin", pct: 0.5 }, { id: "water", pct: 89.5 }], "en", 1440).edible).toBe(false);
     for (const locale of LOCALES) expect(localizeIngredient(byId.genipin, locale).notes).toMatch(/H301/);
     // Gelatin alone is food, as before.

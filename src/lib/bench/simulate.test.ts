@@ -18,7 +18,8 @@ function experiment(
 
 describe("bench simulation", () => {
   it("keeps the reaction table to the specified rules", () => {
-    expect(REACTIONS).toHaveLength(23);
+    // C10-2: 24 with the rule for a jet that sets in a bath its polymer does not dissolve in (23 before).
+    expect(REACTIONS).toHaveLength(24);
   });
 
   it("forms alginate fiber in a calcium bath and warns about calcium-first beaker mixing", () => {

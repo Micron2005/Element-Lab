@@ -422,7 +422,7 @@ export default function LabTool() {
               <div className="info-item"><span className="metric-label">{t("lab.ui.edible")}</span><strong>{result.edibleUnknown ? t("bench.edible.unknown") : result.edible ? t("report.yes") : t("report.no")}</strong></div>
               <div className="info-item"><span className="metric-label">{t("lab.ui.water")}</span><strong>{waterLabel(result.water, locale)} · {result.dissolveTime}</strong></div>
               <div className="info-item"><span className="metric-label">{t("lab.ui.breakdown")}</span><strong>{result.biodegradable ? t("report.biodegradable") : t("lab.ui.notBiodegradable")}</strong></div>
-              <div className="info-item"><span className="metric-label">{t("lab.ui.costEstimate")}</span><strong>${fixed(result.costPerKg, 2, locale)} / kg</strong></div>
+              <div className="info-item"><span className="metric-label">{t("lab.ui.costEstimate")}</span><strong>{t(result.costBasis === "piece" ? "bench.model.cost.piece" : "bench.model.cost.mix", { cost: fixed(result.costPerKg, 2, locale) })}</strong></div>
               <div className="info-item"><span className="metric-label">{t("lab.ui.solids")}</span><strong>{fixed(result.solidsPct, 1, locale)}%</strong></div>
             </div>
           </Panel>

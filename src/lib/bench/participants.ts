@@ -68,6 +68,11 @@ export function eventParticipantIds(
     case "silk-beta-sheet":
       add("spider-silk", "silk-fibroin", "ethanol", "methanol", "kcl");
       break;
+    case "bath-coagulation":
+      // Every chain former of the dope, and the bath.
+      for (const id of present) if (["protein", "polymer"].includes(benchById[id]?.category ?? "")) participants.add(id);
+      if (experiment.conditions.bathId) add(experiment.conditions.bathId);
+      break;
     case "cyanoacrylate":
       add("cyanoacrylate", "water", "acetic-acid", "formic-acid");
       break;

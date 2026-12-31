@@ -199,7 +199,8 @@ describe("play quests", () => {
 
   it("exposes thresholds calibrated from the model and reference recipes", () => {
     expect(MIX_THRESHOLDS.slimeElongationPct).toBe(40);
-    expect(MIX_THRESHOLDS.filmCostPerKg).toBe(1);
+    // C10-3: $4 per kg of the dry film. It was $1 per kg of the wet mix, which more water always met.
+    expect(MIX_THRESHOLDS.filmCostPerKg).toBe(4);
     expect(NUCLEAR_THRESHOLDS.splitEnergyMeV).toBe(150);
     expect(NUCLEAR_THRESHOLDS.bindingThreeStarFraction).toBe(0.99);
   });

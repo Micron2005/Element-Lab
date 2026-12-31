@@ -29,5 +29,6 @@ export const REACTION_TEXT_ES: Record<Reaction["id"], ReactionText> = {
   "acid-curd": { name: "La proteína se corta con ácido", mechanism: "Cerca de pH 4,6 estas cadenas de proteína pierden su carga, dejan de repelerse y se agrupan." },
   "heat-gel": { name: "La proteína cuaja con calor", mechanism: "El calor despliega las proteínas y las cadenas abiertas se unen entre sí. Al enfriarse no se deshace, como en un huevo cocido." },
   "bicarbonate-bubbles": { name: "Burbujas de ácido y bicarbonato", mechanism: "El ácido y el bicarbonato liberan burbujas de dióxido de carbono." },
+  "bath-coagulation": { name: "El baño saca el chorro de su líquido", mechanism: "El líquido del chorro y el del baño se cambian de sitio. Un polímero que el baño no disuelve se queda sin nada en lo que seguir disuelto y sale como hilo." },
   "filler-reinforcement": { name: "Refuerzo con cargas", mechanism: "Las cargas dispersas refuerzan una matriz hasta que predomina la aglomeración; el hierro en polvo puede liberar hidrógeno en medio ácido." },
 };

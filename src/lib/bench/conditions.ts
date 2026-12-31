@@ -22,6 +22,28 @@ export type LabMinutes = (typeof LAB_TIMES)[number];
 export const labMinutes = (value: unknown): LabMinutes =>
   LAB_TIMES.find((minutes) => minutes === value) ?? LAB_TIMES[0];
 
+/**
+ * C10-5: pressure and atmosphere are one state. A vacuum is a low pressure, and a low pressure is a vacuum: what a pump
+ * leaves is thin air, with a tenth or less of the oxygen and next to no moisture. Before, the two were set apart, so a
+ * run could be "in vacuum" at 101.3 kPa, or "in air" at 1 kPa with a moisture cure going at full rate.
+ * Below `VACUUM_BELOW_KPA` any gas counts as a vacuum; a vacuum chosen at a higher pressure is taken at `VACUUM_KPA`,
+ * the page's own "Vacuum" chip. The page sets both together, so this only moves older saved runs.
+ */
+export const VACUUM_BELOW_KPA = 10;
+export const VACUUM_KPA = 1;
+export function gasState<C extends Pick<Conditions, "pressureKPa" | "atmosphere">>(conditions: C): C {
+  if (conditions.atmosphere === "vacuum") return conditions.pressureKPa > VACUUM_BELOW_KPA ? { ...conditions, pressureKPa: VACUUM_KPA } : conditions;
+  return conditions.pressureKPa <= VACUUM_BELOW_KPA ? { ...conditions, atmosphere: "vacuum" } : conditions;
+}
+/**
+ * The oxygen there is to react with, beside room air (1 at 101.3 kPa of air): its partial pressure, which is what
+ * dissolves in the mix (Henry's law). None in nitrogen; in a vacuum, the thin air that is left.
+ */
+export function oxygenShare(conditions: Pick<Conditions, "pressureKPa" | "atmosphere">): number {
+  const state = gasState(conditions);
+  return state.atmosphere === "nitrogen" ? 0 : Math.max(0, state.pressureKPa) / 101.3;
+}
+
 export function waterBoilingPointC(pressureKPa: number): number {
   const safePressure = Math.max(pressureKPa, 0.0001);
   const pressureMmHg = safePressure * 7.50062;
@@ -70,10 +92,67 @@ export function alginicAcid(experiment: Experiment): boolean {
   return amountOf(experiment, ["alginate"]) > 0 && effectivePH(experiment) < ALGINIC_PKA;
 }
 
+/**
+ * C10-7: carbonic acid does not stay in an open pot. Water holds about 1.45 g of carbon dioxide a litre at 25 °C under
+ * one atmosphere of it (0.033 mol; CRC Handbook), less in step with the pressure (Henry's law): what an acid sets free
+ * beyond that bubbles off at once. The rest leaves more slowly, as a glass of soda goes flat, until the mix stands
+ * where plain baking soda in water does, at pH 8.3 (half way between the two pKas of carbonic acid, 6.35 and 10.33).
+ * In open air it would creep higher still over days; the model stops there.
+ * Half of it has left after an hour: our own estimate (an open glass of soda is flat in a few hours; cell culture
+ * medium with bicarbonate turns alkaline within the hour out of its incubator; from memory).
+ * Before, all the carbonic acid was kept in the liquid, so vinegar with twice its baking soda read pH 6.37 for good.
+ */
+export const CO2_SATURATION_MOL = 0.033;
+export const BICARBONATE_PH = 8.34;
+export const CO2_HALF_TIME_MIN = 60;
+const CARBONATES = ["sodium-bicarbonate"] as const;
+/** The share of the slow change that has happened in the time the run was given: mixing and waiting. */
+export function degassedShare(experiment: Experiment): number {
+  const minutes = Math.max(0, experiment.conditions?.mixMinutes ?? 0) + Math.max(0, experiment.conditions?.cureMinutes ?? 0);
+  return 1 - 0.5 ** (minutes / CO2_HALF_TIME_MIN);
+}
+/** Moles of carbon dioxide a litre that have left the mix, at once and by the end of the run, and the pH with each. */
+export function carbonDioxideLost(experiment: Experiment, extraCations = 0): { atOnce: number; lost: number; ph: number; phAtOnce: number; phClosed: number } {
+  const total = experiment.parts.reduce((sum, part) => sum + ((CARBONATES as readonly string[]).includes(part.id) && part.pct > 0 ? (benchById[part.id].acidBase?.molPerPct ?? 0) * part.pct : 0), 0);
+  const phClosed = balancePH(experiment, extraCations);
+  if (total <= 0) return { atOnce: 0, lost: 0, ph: phClosed, phAtOnce: phClosed, phClosed };
+  const phAt = (lost: number) => balancePH(experiment, extraCations, lost);
+  const [k1, k2] = [10 ** -6.35, 10 ** -10.33];
+  const free = (lost: number) => {
+    const h = 10 ** -phAt(lost);
+    return ((total - lost) * h * h) / (h * h + h * k1 + k1 * k2);
+  };
+  // The least loss after which the test holds: both tests only get truer as more gas leaves.
+  const least = (from: number, holds: (lost: number) => boolean) => {
+    if (holds(from)) return from;
+    if (!holds(total)) return total;
+    let [low, high] = [from, total];
+    for (let k = 0; k < 40; k += 1) {
+      const middle = (low + high) / 2;
+      if (holds(middle)) high = middle;
+      else low = middle;
+    }
+    return high;
+  };
+  const saturation = CO2_SATURATION_MOL * Math.max(0.001, (experiment.conditions?.pressureKPa ?? 101.3) / 101.3);
+  const atOnce = least(0, (lost) => free(lost) <= saturation);
+  const inTheEnd = least(atOnce, (lost) => phAt(lost) >= BICARBONATE_PH);
+  const lost = atOnce + (inTheEnd - atOnce) * degassedShare(experiment);
+  return { atOnce, lost, ph: phAt(lost), phAtOnce: phAt(atOnce), phClosed };
+}
+/**
+ * Chalk that is left over in water: as the carbon dioxide leaves, a trace more of it dissolves and the water ends at
+ * about pH 8.3, where chalk, water and air are in balance (Stumm and Morgan, "Aquatic Chemistry"; from memory). The
+ * same half-time as above. The trace of calcium this frees is not counted.
+ */
+export const CHALK_AIR_PH = 8.3;
+
 export function effectivePH(experiment: Experiment): number {
   if (!actsAsAcid(experiment)) return 7;
   const chalk = chalkDissolved(experiment);
-  const ph = balancePH(experiment, 2 * CHALK_MOL_PER_PCT * amountOf(experiment, ["caco3"]) * chalk);
+  const chalkCations = 2 * CHALK_MOL_PER_PCT * amountOf(experiment, ["caco3"]) * chalk;
+  let ph = carbonDioxideLost(experiment, chalkCations).ph;
+  if (hasWater(experiment) && amountOf(experiment, ["caco3"]) > 0 && chalk < 1 && ph < CHALK_AIR_PH) ph += (CHALK_AIR_PH - ph) * degassedShare(experiment);
   // Chitosan that stays a powder does not count: only what dissolves takes up acid.
   if (ph > CHITOSAN_PH && amountOf(experiment, ["chitosan"]) > 0) {
     return Math.max(CHITOSAN_PH + 0.1, effectivePH({ ...experiment, parts: experiment.parts.filter(({ id }) => id !== "chitosan") }));
@@ -122,15 +201,19 @@ const buffers = (id: string, pct: number): Species[] => (id === "alginate" ? [AL
   return { acidBase: { molPerPct: mmol / 100, pKas: [pKa], chargeProtonated: charge }, concentration, cations: concentration * (lost - charge) };
 });
 
-function balancePH(experiment: Experiment, extraCations = 0): number {
+function balancePH(experiment: Experiment, extraCations = 0, co2Lost = 0): number {
+  let leaving = co2Lost;
   const species = experiment.parts.flatMap((part): Species[] => {
     const acidBase = benchById[part.id]?.acidBase;
     if (!Number.isFinite(part.pct) || part.pct <= 0) return [];
     if (!acidBase) return buffers(part.id, part.pct);
     const formulaUnits = acidBase.molPerPct * part.pct;
+    // Carbon dioxide that has left takes its carbonate with it and leaves the sodium behind.
+    const gone = (CARBONATES as readonly string[]).includes(part.id) ? Math.min(leaving, formulaUnits) : 0;
+    leaving -= gone;
     return [{
       acidBase,
-      concentration: formulaUnits * (acidBase.sites ?? 1),
+      concentration: (formulaUnits - gone) * (acidBase.sites ?? 1),
       cations: formulaUnits * (acidBase.cations ?? 0),
     }];
   });

@@ -2,6 +2,7 @@ import { INGREDIENTS } from "./ingredients";
 import { benchLibrary } from "./bench/library";
 import { elementIngredients } from "./bench/elementIngredients";
 import { DEFAULT_CONDITIONS, LAB_TIMES, labMinutes, MAX_CURE_MINUTES } from "./bench/conditions";
+import { isBathCategory } from "./bench/bath";
 import { parseStoredCustom } from "./bench/custom";
 import { PROJECTILES } from "./nuclearFusion";
 import type { Part as FormulaPart } from "./formula";
@@ -160,10 +161,9 @@ function sanitizeConditions(raw: unknown, ingredients: Map<string, BenchIngredie
   const conditions = isRecord(raw) ? raw : {};
   const rawBathId = conditions.bathId;
   const bath = typeof rawBathId === "string" ? ingredients.get(rawBathId) : undefined;
-  const bathId =
-    bath && (bath.category === "salt" || bath.category === "solvent")
-      ? bath.id
-      : DEFAULT_CONDITIONS.bathId;
+  // C10-2: the same rule as the page's bath list (salts, liquids, and acids or bases), so a run with a lye or an
+  // acid bath keeps its bath when it is opened from a link, from storage or from a design file.
+  const bathId = bath && isBathCategory(bath.category) ? bath.id : DEFAULT_CONDITIONS.bathId;
 
   return {
     tempC: numericCondition(conditions, "tempC", -20, 200),

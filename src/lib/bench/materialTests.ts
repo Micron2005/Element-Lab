@@ -1,5 +1,5 @@
 import { fmtTime } from "../formula";
-import { alginicAcid } from "./conditions";
+import { alginicAcidHere } from "./bath";
 import { CUSTOM_PREFIX } from "./custom";
 import { atomicNumber, elementFacts } from "../inside/elements";
 import { ELEMENT_BENCH_ALIASES, elementSymbolOf, WATER_REACTIVE_METAL_IDS } from "./elementIngredients";
@@ -45,13 +45,6 @@ function presentIngredients(experiment: Experiment): PresentIngredient[] {
 
 function ingredientName(ingredient: BenchIngredient, locale: Locale): string {
   return localizeBenchIngredient(ingredient, locale).name;
-}
-
-function percentWithTag(parts: PresentIngredient[], tag: string): number {
-  return parts.reduce(
-    (sum, part) => sum + (part.ingredient.tags.includes(tag as never) ? part.pct : 0),
-    0,
-  );
 }
 
 /** The reactions that got far enough to hold something together. A trace of what links it does not count. */
@@ -170,7 +163,6 @@ function stretchTestCore(
     );
   }
 
-  const parts = presentIngredients(experiment);
   const strainRate = (setup.pullMmPerMin / 60) / setup.lengthMm;
   const flows = result.product === "slime" && strainRate < 0.1;
   const snaps = result.product === "slime" && !flows;
@@ -184,11 +176,13 @@ function stretchTestCore(
   const breakN = strengthMPa * 1e6 * areaM2;
   const holdsKg = breakN / 9.81;
   const breakLengthMm = setup.lengthMm * (1 + elongationPct / 100);
-  const rubbery =
-    result.elongationPct >= 200 || percentWithTag(parts, "elastomer") >= 10;
+  // C10-4: how rubber-like the pull curve is comes from what carries the load (RunResult.rubberShare), smoothly.
+  // Before, any piece that stretched to 200 % counted as rubber: a dry PVA film "snapped back" like a rubber band.
+  const rubber = flows ? 0 : result.rubberShare ?? 0;
+  const rubbery = rubber >= 0.5;
   // The area under the curve that is drawn below.
   const energyJ =
-    workShare(rubbery && !flows) *
+    workShare(rubber) *
     strengthMPa *
     1e6 *
     (elongationPct / 100) *
@@ -198,9 +192,7 @@ function stretchTestCore(
     const x = index / 20;
     const stressShape = flows
       ? 4 * x * (1 - x)
-      : rubbery
-        ? x ** 2
-        : 1 - (1 - x) ** 2;
+      : rubber * x ** 2 + (1 - rubber) * (1 - (1 - x) ** 2);
     return {
       strainPct: elongationPct * x,
       stressMPa: strengthMPa * stressShape,
@@ -894,7 +886,7 @@ function dissolveTestCore(
         verdict = result.water === "swells" && setup.liquid !== "alkaline" ? "swells" : "no-change";
         notes.push(tr(locale, "bench.model.material.chitosanOnlyAcid"));
       }
-    } else if (setup.liquid === "alkaline" && alginicAcid(experiment) && parts.some(({ ingredient, pct }) => ingredient.id === "alginate" && pct > formers * 0.3)) {
+    } else if (setup.liquid === "alkaline" && alginicAcidHere(experiment) && parts.some(({ ingredient, pct }) => ingredient.id === "alginate" && pct > formers * 0.3)) {
       verdict = "dissolves";
       notes.push(tr(locale, "bench.model.material.alginicAcidLye"));
     } else if (active.has("borax-pva")) {
@@ -938,6 +930,9 @@ function dissolveTestCore(
         .map(({ ingredient }) => ingredientName(ingredient, locale))
     : [];
   if (leftBehind.length) notes.push(tr(locale, "bench.model.material.leftBehind", { ingredients: leftBehind.join(", ") }));
+  // C10-18: the two sour and caustic liquids of this test are weak ones. Where they do not dissolve the piece, the page
+  // says that a strong one may: nylon dissolves in the app's own formic acid, and wool in strong lye.
+  if (verdict !== "dissolves" && (setup.liquid === "acidic" || setup.liquid === "alkaline")) notes.push(tr(locale, setup.liquid === "acidic" ? "bench.model.material.weakAcid" : "bench.model.material.weakLye"));
   const customUnknown = parts.filter(({ ingredient }) => {
     if (!ingredient.id.startsWith(CUSTOM_PREFIX)) return false;
     if (ingredient.dissolvesOnlyBelowPH !== undefined) return false;
@@ -1204,10 +1199,10 @@ function dropTestCore(
   const energyJ = massKg * g * setup.heightM;
   const hit = densityKgM3 * g * setup.heightM * (setup.floor === "soft" ? 0.4 : 1);
   const tough = result.toughnessMJm3 * 1e6;
-  const parts = presentIngredients(experiment);
-  const rubbery =
-    percentWithTag(parts, "elastomer") >= 10 || result.elongationPct >= 200;
-  const elasticity = rubbery ? 0.7 : result.product === "gel" ? 0.3 : 0.2;
+  // C10-4: a piece bounces like rubber as far as rubber carries it (RunResult.rubberShare), with no step at 200 % stretch.
+  const rubber = result.rubberShare ?? 0;
+  const stiff = result.product === "gel" ? 0.3 : 0.2;
+  const elasticity = stiff + (0.7 - stiff) * rubber;
   const effectiveElasticity = setup.floor === "soft" ? elasticity * 0.5 : elasticity;
   const bounceM = setup.heightM * effectiveElasticity ** 2;
   let verdict: DropVerdict;

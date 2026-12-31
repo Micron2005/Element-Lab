@@ -32,7 +32,9 @@ describe("what a real bench would say", () => {
     expect(run([["latex", 97], ["sulfur", 3]], { ...oven, tempC: 5 }).product).toBe("solution");
     expect(run([["latex", 97], ["sulfur", 3]], { ...oven, tempC: 150, cureMinutes: 0 }).product).toBe("solution");
     // C9-3: sulfur alone needs about 2.5 hours at 150 °C, so the piece is given 5. Before, ten minutes cured it.
-    expect(run([["latex", 97], ["sulfur", 3]], { ...oven, tempC: 150, cureMinutes: 300 })).toMatchObject({ product: "solid", tensileMPa: 30 });
+    // C10-8: 29.7 MPa, where 30 stood. Three of sulfur in 97 of latex is 5 parts to 100 of its rubber, a little
+    // over what links best; counted against the latex with its water it passed for 3.
+    expect(run([["latex", 97], ["sulfur", 3]], { ...oven, tempC: 150, cureMinutes: 300 })).toMatchObject({ product: "solid", tensileMPa: 29.7 });
     expect(run([["pu", 90], ["water", 10]], { atmosphere: "nitrogen" }).product).toBe("solid");
     expect(run([["cyanoacrylate", 95], ["formic-acid", 5]], { atmosphere: "nitrogen" }).product).toBe("solution");
   });
@@ -201,7 +203,9 @@ describe("acid, base and powder", () => {
   });
   it("eats chalk and metals, and sets the calcium free", () => {
     const chalk = run([["water", 88], ["citric-acid", 2], ["caco3", 10]]);
-    expect(chalk.effectivePH).toBeCloseTo(6, 1);
+    // C10-7: 7.2 after the hour, on its way to the 8.3 of chalk in water open to the air: the carbon dioxide leaves.
+    // It read 6.0, with all the carbonic acid kept in the liquid while the same run said that the gas bubbles out.
+    expect(chalk.effectivePH).toBeCloseTo(7.2, 1);
     expect(chalk.events[0].status).toBe("happened");
     expect(run([["water", 96], ["alginate", 2], ["caco3", 1], ["citric-acid", 1]]).product).toBe("gel");
     expect(run([["water", 96], ["caco3", 2], ["alginate", 2]]).product).toBe("solution");

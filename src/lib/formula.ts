@@ -55,6 +55,8 @@ export interface FormulaResult {
   dissolveTime: string;
   biodegradable: boolean;
   costPerKg: number;
+  /** What the cost is for: a kilogram of the dried or cured piece, or of the mix as weighed. */
+  costBasis: "piece" | "mix";
   /** A rough figure reckoned from the ingredients' own densities: the Bench's model gives none. */
   densityCured: number;
   /** How long the strand was left, in minutes: the numbers are for the strand at that time. */
@@ -297,6 +299,7 @@ export function analyze(parts: Part[], locale: Locale = DEFAULT_LOCALE, minutes:
     dissolveTime: run.dissolveTime,
     biodegradable: run.biodegradable,
     costPerKg: run.costPerKg,
+    costBasis: run.costBasis ?? "mix",
     densityCured,
     waitMinutes: experiment.conditions.cureMinutes as LabMinutes,
     environment,

@@ -2,8 +2,9 @@
 
 import { Suspense, useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { fmtTime, hazardWord, waterLabel } from "@/lib/formula";
-import { DEFAULT_CONDITIONS, effectivePH, hasWater, MAX_CURE_MINUTES, waterBoilingPointC } from "@/lib/bench/conditions";
+import { DEFAULT_CONDITIONS, effectivePH, hasWater, MAX_CURE_MINUTES, VACUUM_BELOW_KPA, VACUUM_KPA, waterBoilingPointC } from "@/lib/bench/conditions";
 import { longTime } from "@/lib/bench/time";
+import { canBeBath } from "@/lib/bench/bath";
 import { compareRuns, formatPct, isNotSolid, sameValues } from "@/lib/bench/compare";
 import { CUSTOM_PREFIX, CUSTOM_STORAGE, newCustomId, parseStoredCustom } from "@/lib/bench/custom";
 import { keep, readKept, type Kept } from "@/lib/keep";
@@ -576,9 +577,20 @@ export default function BenchTool() {
   }
 
   function setCondition<K extends keyof Conditions>(key: K, value: Conditions[K]) {
+    const next = { ...experiment.conditions, [key]: value };
+    // C10-5: pressure and atmosphere are one state. A low pressure is a vacuum; a vacuum is a low pressure; and
+    // leaving the vacuum for a gas lets the room's pressure back in.
+    if (key === "atmosphere") {
+      if (value === "vacuum" && next.pressureKPa > VACUUM_BELOW_KPA) next.pressureKPa = VACUUM_KPA;
+      if (value !== "vacuum" && next.pressureKPa <= VACUUM_BELOW_KPA) next.pressureKPa = DEFAULT_CONDITIONS.pressureKPa;
+    }
+    if (key === "pressureKPa") {
+      if (next.pressureKPa <= VACUUM_BELOW_KPA) next.atmosphere = "vacuum";
+      else if (next.atmosphere === "vacuum") next.atmosphere = "air";
+    }
     updateExperiment({
       ...experiment,
-      conditions: { ...experiment.conditions, [key]: value },
+      conditions: next,
     });
   }
 
@@ -1268,7 +1280,7 @@ export default function BenchTool() {
               >
                 <option value="">{t("bench.chooseBath")}</option>
                 {allBenchIngredients()
-                  .filter((ingredient) => ["salt", "solvent"].includes(ingredient.category))
+                  .filter((ingredient) => canBeBath(ingredient.id))
                   .map((ingredient) => (
                     <option value={ingredient.id} key={ingredient.id}>
                       {localizeBenchIngredient(ingredient, locale).name}
@@ -1298,7 +1310,9 @@ export default function BenchTool() {
           {t("bench.waterBoilsAt", {
             temperature: waterBoilingPointC(experiment.conditions.pressureKPa).toLocaleString(locale === "es" ? "es" : "en-US", { maximumFractionDigits: 1 }),
             ph: livePH.toLocaleString(locale === "es" ? "es" : "en-US", { maximumFractionDigits: 1 }),
-          })}
+          })}{" "}
+          {t("bench.gasNote", { below: VACUUM_BELOW_KPA, vacuum: VACUUM_KPA })}{" "}
+          {t("bench.oneTemperature")}
         </p>
       </section>
 
@@ -1392,7 +1406,7 @@ export default function BenchTool() {
               <Metric label={t("bench.stickiness")} value={formattedMechanicalValue(result, `${formatTack(result.tack, locale)}/10`, locale)} />
               <Metric label={t("bench.toughness")} value={formattedMechanicalValue(result, `${formatToughness(result.toughnessMJm3, locale)} MJ/m³`, locale)} />
               <Metric label={t("bench.setTime")} value={showSet(result, locale)} />
-              <Metric label={t("bench.costEstimate")} value={`$${formatCost(result.costPerKg, locale)}/kg`} />
+              <Metric label={t("bench.costEstimate")} value={t(result.costBasis === "piece" ? "bench.model.cost.piece" : "bench.model.cost.mix", { cost: formatCost(result.costPerKg, locale) })} />
             </div>
             <div className="bench-safety-grid">
               <SafetyMetric label={t("bench.toxicityMixing")} value={hazardLabel(result.wetToxicity, locale)} />
@@ -1489,7 +1503,7 @@ export default function BenchTool() {
           </div>
           <span className="bench-live-value">{t("bench.ruleSearch")}</span>
         </div>
-        <p className="bench-panel-copy">{t("bench.searchIntro")}</p>
+        <p className="bench-panel-copy">{t("bench.searchIntro")} {t("bench.searchTimes")}</p>
         <div className="bench-goal-grid">
           <GoalNumberField
             label={t("bench.minimumTensile")}

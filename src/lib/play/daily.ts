@@ -22,7 +22,8 @@ export const DAILY_POOL: QuestTemplate[] = [
   { type: "molecule", moleculeId: "hydrogen-sulfide" },
   {
     type: "mix",
-    targets: { product: ["fiber"], minStrengthMPa: 0.5, maxCostPerKg: 2, maxHazard: 1 },
+    // C10-3: the cost is per kg of the dry fibre now (alginate is $15 a kg). It was $2 per kg of the wet mix.
+    targets: { product: ["fiber"], minStrengthMPa: 0.5, maxCostPerKg: 20, maxHazard: 1 },
   },
   {
     type: "mix",

@@ -517,7 +517,9 @@ export const benchLibrary: BenchIngredient[] = [
     dissolvesOnlyBelowPH: 6.5,
     acidBase: { molPerPct: 0.0528, pKas: [6.5], chargeProtonated: 1 },
   }),
-  legacy("pu", "polymer", ["moisture-cure"], {
+  // C10-4: cured polyurethane glue is a rubber (it stretches to several times its length and comes back), so it
+  // carries the elastomer tag: rubbery behaviour now goes by this tag, not by a stretch above 200 %.
+  legacy("pu", "polymer", ["moisture-cure", "elastomer"], {
     viscosityPas: 5,
     surfaceTensionNm: 0.04,
     volatile: false,

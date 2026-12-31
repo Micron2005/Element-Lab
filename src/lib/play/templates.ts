@@ -167,7 +167,8 @@ function mixChecks(targets: MixTargets, experiment: Experiment, result: RunResul
   }
   if (targets.maxCostPerKg !== undefined) {
     add(result.costPerKg <= targets.maxCostPerKg,
-      tr(locale, "play.template.costResult", { value: formatNumber(result.costPerKg, locale, 2), needed: targets.maxCostPerKg }));
+      // C10-3: the line says which kilogram: that of the dry piece, or of the mix where it stays wet.
+      tr(locale, result.costBasis === "piece" ? "play.template.costResult.piece" : "play.template.costResult", { value: formatNumber(result.costPerKg, locale, 2), needed: targets.maxCostPerKg }));
   }
   if (targets.maxHazard !== undefined) {
     const safe = result.wetToxicity <= targets.maxHazard &&

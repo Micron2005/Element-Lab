@@ -156,6 +156,10 @@ export interface RunResult {
   elongationPct: number;
   tack: number;
   toughnessMJm3: number;
+  /** How rubber-like the piece is, 0 to 1: the share of the work to break it that an elastomer does. Left out by older results. */
+  rubberShare?: number;
+  /** What the cost is for: a kilogram of the dried or cured piece, or of the mix as weighed (a wet mix). Left out by older results. */
+  costBasis?: "piece" | "mix";
   /** When the piece is what this way of making it gives, in seconds: gelled, cured, or dry where drying makes it. 0 where nothing sets. */
   setSeconds: number;
   /** Set where the piece holds its shape before it is that piece (it gels, then dries): the seconds until it holds. */

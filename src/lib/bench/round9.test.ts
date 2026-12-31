@@ -129,10 +129,12 @@ describe("C17b: air oxidises a catechol faster the more basic the mix, with no s
     expect(neutral(1440).setSeconds).toBeGreaterThan(25 * DAY);
     expect(neutral(1440).setSeconds).toBeLessThan(35 * DAY);
     const soda = at({ mfp5: 15, water: 83, "sodium-bicarbonate": 2 }, { cureMinutes: 1440 });
-    expect(soda.effectivePH).toBeGreaterThan(7.8);
-    expect(soda.effectivePH).toBeLessThan(8.1);
-    expect(soda.setSeconds).toBeGreaterThan(2.5 * DAY);
-    expect(soda.setSeconds).toBeLessThan(4.5 * DAY);
+    // C10-7: baking soda in water is at pH 8.3 after a day, when its carbon dioxide has left, and the links take
+    // under two days. It read pH 7.9 and four days, with all the carbonic acid kept in the liquid.
+    expect(soda.effectivePH).toBeGreaterThan(8.2);
+    expect(soda.effectivePH).toBeLessThan(8.5);
+    expect(soda.setSeconds).toBeGreaterThan(1.2 * DAY);
+    expect(soda.setSeconds).toBeLessThan(2.5 * DAY);
     const lye = at({ mfp5: 15, water: 84.8, "sodium-hydroxide": 0.2 }, { cureMinutes: 1440 });
     expect(lye.effectivePH).toBeGreaterThan(8.9);
     expect(lye.setSeconds).toBeLessThan(17 * 3600);
@@ -172,7 +174,9 @@ describe("C17b: air oxidises a catechol faster the more basic the mix, with no s
   });
   it.each(LOCALES)("lets iron tie catechol groups a little more with each step of pH, with no switch at 7.5 either, in %s", (locale) => {
     // Before: 40 % of the links below pH 7.5 and all of them from 7.5 on.
-    const runs = [at({ mfp5: 15, fecl3: 1, water: 84 }, { atmosphere: "nitrogen" }, locale), ...Array.from({ length: 21 }, (_, index) => at({ mfp5: 15, fecl3: 1, "sodium-bicarbonate": 2, water: 82 - index / 40, "sodium-hydroxide": index / 40 }, { atmosphere: "nitrogen" }, locale))];
+    const runs = [at({ mfp5: 15, fecl3: 1, water: 84 }, { atmosphere: "nitrogen" }, locale), ...Array.from({ length: 21 }, (_, index) => at({ mfp5: 15, fecl3: 1, "sodium-citrate": 3, water: 81 - index / 40, "sodium-hydroxide": index / 40 }, { atmosphere: "nitrogen" }, locale))];
+    // C10-7: the buffer is citrate now. With baking soda the carbon dioxide leaves, and these mixes start at pH 7.6,
+    // so they no longer walk through pH 6.5 to 7.5.
     const iron = runs.map((run) => ({ pH: run.effectivePH, ...happened(run, "catechol-iron") })).filter(({ pH }) => pH <= 9);
     expect(iron.some(({ pH }) => pH < 6.5)).toBe(true);
     expect(iron.filter(({ pH }) => pH > 6.5 && pH < 7.5).length).toBeGreaterThanOrEqual(3);
@@ -192,10 +196,11 @@ describe("C17b: air oxidises a catechol faster the more basic the mix, with no s
     expect(run.tack).toBeGreaterThan(4.5);
     const quest = QUESTS.find((item) => item.id === "mix-sticky-situation") as MixQuest;
     const stars = (experiment: Experiment) => quest.grade(experiment, simulate(experiment), "en").stars;
-    // C9-16: 6000, a little over four days, so that the reference's own run is finished (it was 5760).
-    expect(quest.reference.conditions.cureMinutes).toBe(6000);
+    // C10-7: 3000 minutes, a little over two days, so that the reference's own run is finished: at the pH 8.3 of
+    // baking soda that has lost its carbon dioxide the links take 41 hours. (C9-16 had 6000 for the 99 hours at pH 7.9.)
+    expect(quest.reference.conditions.cureMinutes).toBe(3000);
     expect(stars(quest.reference)).toBe(3);
-    // The same mix left one night has not finished at pH 7.9: it does not earn them.
+    // The same mix left one night has not finished: it does not earn them.
     expect(stars({ ...quest.reference, conditions: { ...quest.reference.conditions, cureMinutes: 1440 } })).toBeLessThan(3);
   });
 });
