@@ -1,7 +1,7 @@
 import { apart, boundsOf, inside, insideAll, Near, padShape, type Shape } from "./geometry";
 import { bridges } from "./bridges";
 import { neckWarmer, ohmsOf, viaAmps, widthFor } from "./heat";
-import { lineOf, MAKERS, thicknesses } from "./makers";
+import { leastGap, leastTrack, MAKERS, ringOf, thicknesses } from "./makers";
 import { shareAmps } from "./share";
 import { padOnLayer, solidsOf, type Laid, type PadOn } from "./netlist";
 import { middleLayer, type Track, type Via, type XY } from "./types";
@@ -44,7 +44,10 @@ export function checkBoard(laid: Laid, amps: (ref: string) => number): Checked {
   const { board, pads, nets, items } = laid;
   const problems: Problem[] = [];
   const limits = MAKERS[board.maker];
-  const line = lineOf(board.maker, board.copper);
+  // The thinnest track the maker etches in this copper, and the least gap it leaves. In thick copper the gap is the larger.
+  const thin = leastTrack(board.maker, board.copper);
+  const space = leastGap(board.maker, board.copper);
+  const ring = ringOf(board.maker, board.copper);
   const pieces: Piece[] = [];
   const put = (piece: Omit<Piece, "k" | "group">) => pieces.push({ ...piece, k: pieces.length, group: pieces.length });
   for (const pad of pads) put({ kind: "pad", shape: padShape(pad), on: (layer) => padOnLayer(pad, layer, board.layers), id: pad.ref, pad });
@@ -64,11 +67,13 @@ export function checkBoard(laid: Laid, amps: (ref: string) => number): Checked {
   const share = (p: Piece, q: Piece) => layers.some((layer) => p.on(layer) && q.on(layer));
   const pairs: [Piece, Piece, number][] = [];
   const beside: number[][] = pieces.map(() => []);
-  for (const p of pieces) for (const q of near.find(boundsOf(p.shape), Math.max(board.gap, line))) if (q.k > p.k && share(p, q)) {
+  // A track of no width is no copper: the maker's machine draws nothing there, so it joins nothing and is in nobody's way.
+  const nothing = (piece: Piece) => piece.track !== undefined && !(piece.track.width > 0);
+  for (const p of pieces) for (const q of near.find(boundsOf(p.shape), Math.max(board.gap, space))) if (q.k > p.k && share(p, q) && !nothing(p) && !nothing(q)) {
     const room = apart(p.shape, q.shape);
     // A coil is a part, not a wire: it does not join its two ends. Its own laps are checked where it is drawn.
-    if (p.kind === "coil" || q.kind === "coil") { if (p.kind !== q.kind && room < Math.max(board.gap, line) - 1e-3) pairs.push([p, q, room]); continue; }
-    if (room < TOUCH || (p.kind === "track" && q.kind === "track" && p.id === q.id && room < 0)) { pieces[root(q.k)].group = root(p.k); beside[p.k].push(q.k); beside[q.k].push(p.k); } else if (room < Math.max(board.gap, line) - 1e-3) pairs.push([p, q, room]);
+    if (p.kind === "coil" || q.kind === "coil") { if (p.kind !== q.kind && room < Math.max(board.gap, space) - 1e-3) pairs.push([p, q, room]); continue; }
+    if (room < TOUCH || (p.kind === "track" && q.kind === "track" && p.id === q.id && room < 0)) { pieces[root(q.k)].group = root(p.k); beside[p.k].push(q.k); beside[q.k].push(p.k); } else if (room < Math.max(board.gap, space) - 1e-3) pairs.push([p, q, room]);
   }
   // Some pins have several legs that are one inside the part itself, as with a push button.
   const legs = new Map<string, number>();
@@ -130,15 +135,15 @@ export function checkBoard(laid: Laid, amps: (ref: string) => number): Checked {
     }
     if (root(p.k) === root(q.k) || (p.pad && q.pad && p.pad.net === q.pad.net)) continue;
     // The legs of one part are as close as its maker put them.
-    if (p.pad && q.pad && p.pad.item === q.pad.item && room >= line - 1e-3) continue;
+    if (p.pad && q.pad && p.pad.item === q.pad.item && room >= space - 1e-3) continue;
     const key = [p.id, q.id].sort().join("|");
     if (said.has(key)) continue;
     said.add(key);
     const at: XY = p.kind !== "pad" ? ("box" in q.shape ? q.pad!.at : q.shape.a) : "box" in p.shape ? p.pad!.at : p.shape.a;
-    problems.push({ id: `close:${key}`, level: room < line - 1e-3 ? "fail" : "warn", key: room < line - 1e-3 ? "closeMaker" : "close", numbers: { now: Math.max(0, room), need: room < line - 1e-3 ? line : board.gap }, at, ...(p.track || q.track ? { track: (p.track ?? q.track)!.id } : {}) });
+    problems.push({ id: `close:${key}`, level: room < space - 1e-3 ? "fail" : "warn", key: room < space - 1e-3 ? "closeMaker" : "close", numbers: { now: Math.max(0, room), need: room < space - 1e-3 ? space : board.gap }, at, ...(p.track || q.track ? { track: (p.track ?? q.track)!.id } : {}), ...(board.gap < space - 1e-6 ? { fix: { do: "gap" as const, mm: space } } : {}) });
   }
 
-  if (board.fills.length && board.gap < line - 1e-6) problems.push({ id: "fillGap", level: "fail", key: "fillGap", numbers: { now: board.gap, need: line }, words: { maker: limits.name }, fix: { do: "gap", mm: line } });
+  if (board.fills.length && board.gap < space - 1e-6) problems.push({ id: "fillGap", level: "fail", key: "fillGap", numbers: { now: board.gap, need: space }, words: { maker: limits.name }, fix: { do: "gap", mm: space } });
 
   // ---- Current and heat ----
   const tracks: Checked["tracks"] = new Map();
@@ -210,7 +215,7 @@ export function checkBoard(laid: Laid, amps: (ref: string) => number): Checked {
       const width = Math.ceil(widthFor(now, um, board.warmer, inner) * 20) / 20;
       problems.push({ id: `hot:${track.id}`, level: hot > 60 ? "fail" : "warn", key: hot > 300 ? "burns" : "hot", numbers: { amps: now, warmer: hot, width: track.width, need: width }, track: track.id, at: track.points[Math.floor(track.points.length / 2)], fix: { do: "width", track: track.id, width } });
     }
-    if (track.width < line - 1e-6) problems.push({ id: `thin:${track.id}`, level: "fail", key: "thin", numbers: { now: track.width, need: line }, words: { maker: limits.name }, track: track.id, at: track.points[0], fix: { do: "width", track: track.id, width: line } });
+    if (track.width < thin - 1e-6) problems.push({ id: `thin:${track.id}`, level: "fail", key: "thin", numbers: { now: track.width, need: thin }, words: { maker: limits.name }, track: track.id, at: track.points[0], fix: { do: "width", track: track.id, width: thin } });
   }
   for (const via of board.vias) {
     const now = flowOf(via.id);
@@ -237,14 +242,14 @@ export function checkBoard(laid: Laid, amps: (ref: string) => number): Checked {
   }
   for (const via of board.vias) {
     if (via.hole < limits.hole - 1e-6) problems.push({ id: `drill:${via.id}`, level: "fail", key: "drill", numbers: { now: via.hole, need: limits.hole }, words: { maker: limits.name }, via: via.id, at: via.at });
-    else if ((via.across - via.hole) / 2 < limits.ring - 1e-6) problems.push({ id: `ring:${via.id}`, level: "fail", key: "ring", numbers: { now: (via.across - via.hole) / 2, need: limits.ring }, words: { maker: limits.name }, via: via.id, at: via.at });
+    else if ((via.across - via.hole) / 2 < ring - 1e-6) problems.push({ id: `ring:${via.id}`, level: "fail", key: "ring", numbers: { now: (via.across - via.hole) / 2, need: ring }, words: { maker: limits.name }, via: via.id, at: via.at });
   }
   for (const coil of laid.coils) {
     const least = Math.min(...coil.dots.map((dot) => dot.hole));
-    const ring = Math.min(...coil.dots.map((dot) => (dot.across - dot.hole) / 2));
+    const left = Math.min(...coil.dots.map((dot) => (dot.across - dot.hole) / 2));
     const about = { parts: [coil.item], words: { maker: limits.name }, at: coil.dots[0]?.at };
     if (least < limits.hole - 1e-6) problems.push({ id: `drill:coil:${coil.item}`, level: "fail", key: "drill", numbers: { now: least, need: limits.hole }, ...about });
-    else if (ring < limits.ring - 1e-6) problems.push({ id: `ring:coil:${coil.item}`, level: "fail", key: "ring", numbers: { now: ring, need: limits.ring }, ...about });
+    else if (left < ring - 1e-6) problems.push({ id: `ring:coil:${coil.item}`, level: "fail", key: "ring", numbers: { now: left, need: ring }, ...about });
   }
   for (const hole of board.holes) {
     if (inside(board, hole.at) - hole.across / 2 < 0.5) problems.push({ id: `screwEdge:${hole.id}`, level: "fail", key: "screwEdge", at: hole.at, fix: { do: "screw", hole: hole.id } });
@@ -275,8 +280,10 @@ export function checkBoard(laid: Laid, amps: (ref: string) => number): Checked {
     if (board.layers < spec.layers) problems.push({ id: `coilLayers:${item.id}`, level: "fail", key: "coilLayers", parts: [item.id], numbers: { now: board.layers, need: spec.layers }, at: item.place.at, fix: { do: "layers", layers: spec.layers } });
     if (Math.abs(board.copper - spec.copper) > 0.5) problems.push({ id: `coilCopper:${item.id}`, level: "warn", key: "coilCopper", parts: [item.id], numbers: { now: board.copper, need: spec.copper }, at: item.place.at });
     if (board.layers > 2 && Math.abs(board.inner - spec.copper) > 1) problems.push({ id: `coilInner:${item.id}`, level: "warn", key: "coilInner", parts: [item.id], numbers: { now: board.inner, need: spec.copper }, at: item.place.at });
-    const least = Math.max(line, limits.coil ?? 0);
-    if (Math.min(spec.track, spec.space) < least - 1e-6) problems.push({ id: `coilFine:${item.id}`, level: Math.min(spec.track, spec.space) < line - 1e-6 ? "fail" : "warn", key: "coilFine", parts: [item.id], numbers: { now: Math.min(spec.track, spec.space), need: least }, words: { maker: limits.name }, at: item.place.at });
+    // Its tracks against the thinnest track, its gaps against the least gap. The one that is short is the one that is told.
+    const [wide, room] = [Math.max(thin, limits.coil ?? 0), Math.max(space, limits.coil ?? 0)];
+    const [now, need] = spec.track < wide - 1e-6 ? [spec.track, wide] : [spec.space, room];
+    if (now < need - 1e-6) problems.push({ id: `coilFine:${item.id}`, level: spec.track < thin - 1e-6 || spec.space < space - 1e-6 ? "fail" : "warn", key: "coilFine", parts: [item.id], numbers: { now, need }, words: { maker: limits.name }, at: item.place.at });
   }
 
   // ---- What the maker takes ----

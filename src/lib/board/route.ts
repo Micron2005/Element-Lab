@@ -1,6 +1,7 @@
 import { newId, widthFor } from "./heat";
 import { boundsOf, inside, padShape, toLine, type Shape } from "./geometry";
 import { padOnLayer, type Laid, type PadOn } from "./netlist";
+import { ringOf } from "./makers";
 import { middleLayer, type Track, type Via, type XY } from "./types";
 
 export interface Routed {
@@ -76,8 +77,10 @@ export function route(laid: Laid, amps: (net: number) => number = () => 0, { kep
   const wide = Math.max(board.width, ...nets.map((net, n) => (net.used ? want(n) : 0)));
   const widths = [...new Set([board.width, ...[0.4, 0.7, 1.2, 2, 3.2, 5].filter((w) => w > board.width * 1.3 && w < wide * 0.8), wide].map((w) => Math.round(w * 100) / 100))];
   const K = widths.length;
-  const viaOf = (net: number) => { const strong = want(net) > 0.6; return strong ? { hole: 0.6, across: 1.2 } : { hole: 0.3, across: board.layers > 1 && fine < 0.12 ? 0.6 : 0.7 }; };
-  const viaR = nets.some((net, n) => net.used && want(n) > 0.6) ? 0.6 : 0.35;
+  // Some makers want more copper around a hole in thick copper than the smallest hole here would get.
+  const ringed = (hole: number, across: number) => Math.max(across, Math.ceil((hole + 2 * ringOf(board.maker, board.copper)) * 20 - 1e-6) / 20);
+  const viaOf = (net: number) => { const strong = want(net) > 0.6; return strong ? { hole: 0.6, across: ringed(0.6, 1.2) } : { hole: 0.3, across: ringed(0.3, board.layers > 1 && fine < 0.12 ? 0.6 : 0.7) }; };
+  const viaR = Math.max(nets.some((net, n) => net.used && want(n) > 0.6) ? ringed(0.6, 1.2) / 2 : 0.35, ringed(0.3, 0.6) / 2);
   const reach = [...widths.map((w) => w / 2), viaR];
   // Who may pass: 0 anyone, n + 1 only net n, -1 nobody. For every width, and last for vias.
   const fixed = reach.map(() => new Int32Array(cells * L));
@@ -125,8 +128,8 @@ export function route(laid: Laid, amps: (net: number) => number = () => 0, { kep
     for (let x = 0; x < cx; x += 1) for (let y = 0; y < cy; y += 1) {
       const spot: XY = [pad.at[0] + (x - (cx - 1) / 2) * 1.2, pad.at[1] + (y - (cy - 1) / 2) * 1.2];
       if (kept.vias.some(({ via }) => Math.hypot(via.at[0] - spot[0], via.at[1] - spot[1]) < 0.5)) continue;
-      vias.push({ id: newId(), at: spot, hole: 0.3, across: 0.6 });
-      block({ a: spot, b: spot, r: 0.3 }, () => true, pad.net + 1, gap);
+      vias.push({ id: newId(), at: spot, hole: 0.3, across: ringed(0.3, 0.6) });
+      block({ a: spot, b: spot, r: ringed(0.3, 0.6) / 2 }, () => true, pad.net + 1, gap);
     }
   }
 

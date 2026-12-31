@@ -16,8 +16,10 @@ import { closest, drawCoils, lapsThatFit } from "./coil";
 import { coilBoard, startBoard } from "./doc";
 import { warmer, widthFor } from "./heat";
 import { finish, freeParts, look, makeBoard, repair, suggest, withLayers } from "./make";
+import { leastGap, leastTrack, lineOf, MAKERS, ringOf } from "./makers";
 import { lay } from "./netlist";
 import { placement, shopping, table, valueOf } from "./parts";
+import { drawsNothing, paint } from "./proof";
 import { readGerber } from "./read";
 import type { Board, XY } from "./types";
 import { shareAmps } from "./share";
@@ -261,6 +263,93 @@ describe("boards that look fine and are not", { timeout: 60_000 }, () => {
     const made = makeBoard(motor, coilBoard(motor, id)!, {});
     expect(keys(motor, made.board)).not.toContain("fail drill");
     if (lay(motor, made.board).coils.some((coil) => coil.dots.some((dot) => dot.hole < 0.254))) expect(keys(motor, { ...made.board, maker: "oshpark" })).toContain("fail drill");
+  });
+  it("copper of no width is no copper, in the check and in the files", () => {
+    // Round 8 A11: a line 0 mm wide still coloured the dots it ran through, so the files seemed to join what no machine would draw.
+    const circuit = wire("z", { r: ["resistor", { ohms: 100 }], b: ["aa", { cells: 2 }] }, ["b.plus r.1", "r.2 b.minus"]) as Circuit;
+    const { board } = makeBoard(circuit, startBoard(), {}, { tries: 2 });
+    expect(board.tracks.length).toBeGreaterThan(0);
+    expect(finish(circuit, board).proof).toMatchObject({ ok: true, empty: 0 });
+    let opened = 0;
+    for (const track of board.tracks) {
+      const cut = { ...board, tracks: board.tracks.filter((item) => item.id !== track.id) };
+      const none = { ...board, tracks: board.tracks.map((item) => (item.id === track.id ? { ...item, width: 0 } : item)) };
+      const [gone, thin] = [look(circuit, cut, {}), look(circuit, none, {})];
+      opened += gone.open;
+      expect(thin.open).toBe(gone.open);
+      expect(thin.checked.problems.map((item) => `${item.level} ${item.key}`)).toEqual(expect.arrayContaining(["fail thin", "warn loose"]));
+      const { proof } = finish(circuit, none);
+      expect(proof.ok).toBe(false);
+      expect(proof.empty).toBeGreaterThan(0);
+      expect(proof.opens).toEqual(finish(circuit, cut).proof.opens);
+    }
+    expect(opened).toBeGreaterThan(0);
+    // Beside a good track it joins nothing new, and the files are still not ones to order.
+    const twice = { ...board, tracks: [...board.tracks, { ...board.tracks[0], id: "none", width: 0 }] };
+    expect(look(circuit, twice, {}).open).toBe(0);
+    expect(finish(circuit, twice).proof).toMatchObject({ ok: false, opens: [], shorts: [], empty: 1 });
+    // The same in files of other programs: tools of no size, as a circle, a box and an area.
+    const file = (body: string) => readGerber("x.gtl", `%FSLAX46Y46*%%MOMM*%%ADD10C,0*%%ADD11R,0X1*%%ADD12C,0.2*%${body}M02*`);
+    const dots = (body: string) => paint(file(body).marks, -1, -1, 0.05, 41, 41).reduce((sum, dot) => sum + dot, 0);
+    expect(file("D10*X0Y0D02*X1000000Y0D01*D11*X0Y0D03*G36*X0Y0D02*X1000000Y0D01*X0Y0D01*G37*").marks.map(drawsNothing)).toEqual([true, true, true]);
+    expect(dots("D10*X0Y0D02*X1000000Y0D01*X1000000Y1000000D01*D10*X0Y0D03*D11*X0Y0D03*")).toBe(0);
+    expect(dots("D12*X0Y0D02*X1000000Y0D01*")).toBeGreaterThan(40);
+    // A light one of no size takes nothing away either.
+    expect(dots("D12*X0Y0D02*X1000000Y0D01*%LPC*%D10*X0Y0D02*X1000000Y0D01*")).toBe(dots("D12*X0Y0D02*X1000000Y0D01*"));
+  });
+  it("PCBWay's limits for thick copper and for holes are those of its page", () => {
+    // Round 8 A6. https://www.pcbway.com/capabilities.html, read on 2026-12-31: 70 µm "≥7/8mil", 105 µm "≥10/12 mil", via hole to hole "≥11MIL", ring of a via 7 and 8 mil.
+    expect([70, 105].map((um) => [leastTrack("pcbway", um), leastGap("pcbway", um), ringOf("pcbway", um)])).toEqual([[0.18, 0.2, 0.18], [0.25, 0.3, 0.2]]);
+    expect([leastTrack("pcbway", 35), leastGap("pcbway", 35), ringOf("pcbway", 35)]).toEqual([0.1, 0.1, 0.15]);
+    expect([MAKERS.pcbway.viasApart, MAKERS.pcbway.holesApart]).toEqual([0.28, 0.41]);
+    // One number for both, as the Motors page uses it, is the larger of the two.
+    expect([35, 70, 105].map((um) => lineOf("pcbway", um))).toEqual([0.1, 0.2, 0.3]);
+    expect([35, 70].map((um) => lineOf("jlcpcb", um))).toEqual([0.1, 0.16]);
+    for (const maker of Object.values(MAKERS)) {
+      expect(maker.read).toBe("2026-12-31");
+      expect(maker.lines.map(([um]) => um)).toEqual(maker.copper);
+      expect(maker.rings.map(([um]) => um)).toEqual(maker.copper);
+      // Thicker copper never asks for less.
+      for (const rows of [maker.lines, maker.rings]) rows.slice(1).forEach((row, k) => row.slice(1).forEach((mm, j) => expect(mm).toBeGreaterThanOrEqual(rows[k][j + 1])));
+    }
+    const { circuit, board } = two({ maker: "pcbway", copper: 70 });
+    const found = (more: Partial<Board>) => look(circuit, { ...board, ...more }, {}).checked.problems.filter((item) => ["thin", "closeMaker", "holes", "ring"].includes(item.key)).map((item) => `${item.key} ${item.numbers!.need}`);
+    const pair = (width: number, room: number): Board["tracks"] => [straight([[-10, -20], [10, -20]], { id: "one", width }), straight([[-10, -20 + width + room], [10, -20 + width + room]], { id: "other", width })];
+    expect(found({ tracks: pair(0.17, 0.5) })).toEqual(["thin 0.18", "thin 0.18"]);
+    expect(found({ tracks: pair(0.18, 0.19) })).toEqual(["closeMaker 0.2"]);
+    expect(found({ tracks: pair(0.18, 0.2) })).toEqual([]);
+    expect(found({ copper: 105, gap: 0.3, tracks: pair(0.24, 0.29) })).toEqual(["closeMaker 0.3", "thin 0.25", "thin 0.25"]);
+    expect(found({ copper: 105, gap: 0.3, tracks: pair(0.25, 0.3) })).toEqual([]);
+    const vias = (apart: number, across: number): Board["vias"] => [{ id: "v1", at: [0, 0], hole: 0.3, across }, { id: "v2", at: [0.3 + apart, 0], hole: 0.3, across }];
+    expect(found({ vias: vias(0.25, 0.7) })).toEqual(["holes 0.28"]);
+    expect(found({ vias: vias(0.28, 0.7) })).toEqual([]);
+    expect(found({ vias: vias(2, 0.6) })).toEqual(["ring 0.18", "ring 0.18"]);
+    expect(found({ copper: 35, vias: vias(2, 0.6) })).toEqual([]);
+    expect(found({ copper: 105, gap: 0.3, vias: vias(2, 0.68) })).toEqual(["ring 0.2", "ring 0.2"]);
+    // Copper that is closer than the maker can etch because the board asks for less room can be put right with one press.
+    expect(look(circuit, { ...board, copper: 105, tracks: pair(0.25, 0.25) }, {}).checked.problems.find((item) => item.key === "closeMaker")?.fix).toEqual({ do: "gap", mm: 0.3 });
+  });
+  it("a board drawn for PCBWay in thick copper has holes with enough copper around them", () => {
+    for (const copper of [70, 105]) {
+      const circuit = starter("driver", "driver");
+      const { amps } = pinAmps(circuit);
+      const start = suggest(circuit, startBoard({ maker: "pcbway", copper, style: "small" }), amps);
+      const { board, checked, open } = makeBoard(circuit, { ...start, copper, gap: leastGap("pcbway", copper), width: Math.max(start.width, leastTrack("pcbway", copper)) }, amps);
+      expect(open).toBe(0);
+      expect(board.vias.length).toBeGreaterThan(0);
+      for (const via of board.vias) expect((via.across - via.hole) / 2).toBeGreaterThanOrEqual(ringOf("pcbway", copper) - 1e-9);
+      expect(checked.problems.filter((item) => item.level === "fail")).toEqual([]);
+    }
+  });
+  it("says plainly that spacing for voltage is not checked, and what to leave", () => {
+    // Round 8 A12. IPC-2221B table 6-1, bare copper outside (B2): 0.1 mm up to 30 V, 0.6 mm up to 150 V, 1.25 mm up to 250 V.
+    for (const text of ["spacing for voltage", "up to 30 V", "0.6 mm", "1.25 mm from 150 to 250 V"]) expect(boardEn["board.check.note"]).toContain(text);
+    for (const text of ["separación por tensión", "hasta 30 V", "0,6 mm", "1,25 mm de 150 a 250 V"]) expect(boardEs["board.check.note"]).toContain(text);
+    // Up to 30 V the table asks for 0.1 mm, and no maker lets copper come closer than that: there the check of the maker's gap does it.
+    for (const maker of Object.values(MAKERS)) for (const [, , gap] of maker.lines) expect(gap).toBeGreaterThanOrEqual(0.1);
+    const { circuit, board } = two({ gap: 0.6 });
+    const tracks = [straight([[-10, -20], [10, -20]], { id: "one" }), straight([[-10, -19.25], [10, -19.25]], { id: "other" })];
+    expect(keys(circuit, { ...board, tracks })).toContain("warn close");
   });
   it("a narrow track gets as warm in twenty pieces as in one", () => {
     const { circuit, board } = two({ size: [100, 100], places: { a: { at: [-40, 0], turn: 90, side: "top", foot: "" }, b: { at: [40, 0], turn: 90, side: "top", foot: "" }, v: { at: [0, 20], turn: 0, side: "top", foot: "" } } });

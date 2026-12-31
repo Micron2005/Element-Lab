@@ -28,13 +28,21 @@ function atHand(): Set<string> {
 }
 /** What an Arduino word is in MicroPython. */
 const ARDUINO: Record<string, string> = { pinMode: "Pin(…, Pin.OUT)", digitalWrite: "pin.value(1)", digitalRead: "pin.value()", analogWrite: "PWM, duty_u16()", analogRead: "ADC, read_u16()", delay: "time.sleep_ms()", delayMicroseconds: "time.sleep_us()", millis: "time.ticks_ms()", micros: "time.ticks_us()", Serial: "print()", HIGH: "1", LOW: "0", OUTPUT: "Pin.OUT", INPUT: "Pin.IN", INPUT_PULLUP: "Pin.PULL_UP", tone: "PWM, freq()", Servo: "PWM, duty_ns()" };
-/** How many letters have to be changed, up to 3. */
+/** How many letters have to be changed, up to 3. Two neighbours that changed places count as one change, as in "tmie" for "time". */
 function apart(a: string, b: string): number {
   if (Math.abs(a.length - b.length) > 2) return 3;
-  let row = Array.from({ length: b.length + 1 }, (_, k) => k);
-  for (let i = 1; i <= a.length; i += 1) row = row.reduce<number[]>((next, _, j) => [...next, j ? Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + Number(a[i - 1] !== b[j - 1])) : i], []);
+  let [before, row]: number[][] = [[], Array.from({ length: b.length + 1 }, (_, k) => k)];
+  for (let i = 1; i <= a.length; i += 1) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j += 1) {
+      next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + Number(a[i - 1] !== b[j - 1]));
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) next[j] = Math.min(next[j], before[j - 2] + 1);
+    }
+    [before, row] = [row, next];
+  }
   return Math.min(3, row[b.length]);
 }
+/** The closest of these names, or none when all are far. Of two that are as close, the one that comes first wins. */
 export function nearest(name: string, all: Iterable<string>): string {
   let [best, least] = ["", Math.min(3, Math.max(2, Math.ceil(name.length / 3) + 1))];
   for (const other of all) {
@@ -48,15 +56,17 @@ export function nearest(name: string, all: Iterable<string>): string {
 function unknown(main: Code): Mistake[] {
   const all = [...codes(main)];
   if (all.some((code) => code.op.includes(IMPORT_ALL))) return [];
-  const made = new Set(atHand());
+  // What the program itself brings in or makes comes first: of two names as close, that is the one that was meant.
+  const made = new Set<string>();
   for (const code of all) code.op.forEach((op, k) => { if (op === SET_NAME || op === SET_GLOBAL) made.add(code.arg[k] as string); });
+  for (const name of atHand()) made.add(name);
   const seen = new Set<string>();
   return all.flatMap((code) => code.op.flatMap((op, k): Mistake[] => {
     const name = code.arg[k] as string;
     if ((op !== NAME && op !== GLOBAL) || made.has(name) || seen.has(name)) return [];
     seen.add(name);
     if (ARDUINO[name]) return [{ id: "py.arduino", line: code.line[k], column: 1, mild: true, name, better: ARDUINO[name], raw: `NameError: name '${name}' isn't defined` }];
-    return [{ id: ["machine", "time", "math", "random", "json", "sys", "Pin", "PWM", "ADC", "sleep"].includes(name) ? "py.needsImport" : "py.name", line: code.line[k], column: 1, mild: true, name, better: nearest(name, [...made].filter((item) => !item.startsWith("_"))), raw: `NameError: name '${name}' isn't defined` }];
+    return [{ id: ["machine", "time", "math", "random", "json", "sys", "Pin", "PWM", "ADC", "sleep"].includes(name) ? "py.needsImport" : "py.name", line: code.line[k], column: 1, mild: true, name, better: nearest(name, [...code.locals, ...code.cells, ...made].filter((item) => !item.startsWith("_"))), raw: `NameError: name '${name}' isn't defined` }];
   }));
 }
 

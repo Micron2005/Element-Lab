@@ -12,16 +12,24 @@ export interface Proof {
   holes: number;
   /** Lines and dots looked at. */
   marks: number;
+  /** Copper in the files that has no size, as a track 0 mm wide: a machine draws nothing there. */
+  empty: number;
 }
+
+const areaOf = (ring: XY[]) => Math.abs(ring.reduce((sum, p, k) => { const q = ring[(k + 1) % ring.length]; return sum + p[0] * q[1] - q[0] * p[1]; }, 0)) / 2;
+/** A stroke with a tool of no width, or an area without any: nothing is drawn, whatever the file says is there. */
+export const drawsNothing = (mark: Mark): boolean => ("rings" in mark ? mark.rings.every((ring) => !(areaOf(ring) > 1e-12)) : !(mark.r > 0));
 
 /** Copper of one layer as dots. */
 export function paint(marks: Mark[], left: number, top: number, step: number, nx: number, ny: number): Uint8Array {
   const dots = new Uint8Array(nx * ny);
   const row = (y: number, from: number, to: number, value: number) => { const [a, b] = [Math.max(0, Math.ceil(from)), Math.min(nx - 1, Math.floor(to))]; if (b >= a) dots.fill(value, y * nx + a, y * nx + b + 1); };
   for (const mark of marks) {
+    // A line of no width would otherwise still colour the dots it happens to run through.
+    if (drawsNothing(mark)) continue;
     const value = mark.dark ? 1 : 0;
     if ("rings" in mark) {
-      const edges = mark.rings.flatMap((ring) => ring.map((p, k) => [p, ring[(k + 1) % ring.length]] as const));
+      const edges = mark.rings.filter((ring) => areaOf(ring) > 1e-12).flatMap((ring) => ring.map((p, k) => [p, ring[(k + 1) % ring.length]] as const));
       const ys = edges.flatMap(([p, q]) => [p[1], q[1]]);
       for (let y = Math.max(0, Math.ceil((ys.reduce((a, b) => Math.min(a, b), Infinity) - top) / step)); y <= Math.min(ny - 1, Math.floor((ys.reduce((a, b) => Math.max(a, b), -Infinity) - top) / step)); y += 1) {
         const at = top + y * step + 1e-7;
@@ -109,5 +117,6 @@ export function prove(laid: Laid, files: MadeFile[]): Proof {
   });
   const wanted = [...pads.filter((pad) => pad.hole).map((pad) => ({ at: place(pad.at), across: pad.hole })), ...board.vias.map((via) => ({ at: place(via.at), across: via.hole })), ...board.holes.map((hole) => ({ at: place(hole.at), across: hole.across })), ...laid.coils.flatMap((coil) => coil.dots.map((dot) => ({ at: place(dot.at), across: dot.hole })))];
   const missing = wanted.filter((want) => !holes.some((hole) => Math.hypot(hole.at[0] - want.at[0], hole.at[1] - want.at[1]) < 0.01 && Math.abs(hole.across - want.across) < 0.01)).length;
-  return { ok: !shorts.length && !opens.length && !missing && copper.length === board.layers && holes.length === wanted.length, shorts, opens, holes: missing, marks: read.reduce((sum, item) => sum + item.marks.length + item.holes.length, 0) };
+  const empty = copper.reduce((sum, layer) => sum + layer.marks.filter(drawsNothing).length, 0);
+  return { ok: !shorts.length && !opens.length && !missing && !empty && copper.length === board.layers && holes.length === wanted.length, shorts, opens, holes: missing, marks: read.reduce((sum, item) => sum + item.marks.length + item.holes.length, 0), empty };
 }

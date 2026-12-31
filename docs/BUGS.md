@@ -608,12 +608,13 @@ A2 [ ] MED circuit/modules/trouble.ts:80: DS18B20 without a pull-up on a Pico: t
 A3 [ ] MED circuit/modules: a DHT11 part read as a DHT22 passes while the output is nonsense ("614.4 C 1280.0 %", "nan"); the sonar set beyond its range passes while printing "-0.01715 cm": the report should say the mismatch
 A4 [ ] MED circuit/modules/trouble.ts:75: the "3.3 V signal into a 5 V strip" warning vanishes behind the usual 330 Ω series resistor
 A5 [ ] MED circuit/modules/parts.ts:55: the card reader takes 5 V signals from an Uno with no complaint (MFRC522: at most supply + 0.5 V = 3.8 V)
-A6 [ ] LOW board/makers.ts:34: PCBWay limits for 70 µm and 105 µm copper and via spacing are looser than its page (0.18/0.20 mm, 0.25/0.30 mm, hole to hole 0.28 mm)
+A6 [x] LOW board/makers.ts:34: PCBWay limits for 70 µm and 105 µm copper and via spacing are looser than its page (0.18/0.20 mm, 0.25/0.30 mm, hole to hole 0.28 mm) — PCBWay limits for thick copper, via spacing and rings set to its page as read on 2026-12-31 (track and gap now separate limits); the router makes vias the corrected ring allows
 A7 [ ] LOW circuit/modules/sensors.ts:333: the motion sensor answers 150 ms after power and no text says a real one needs about a minute
 A8 [ ] LOW circuit/code.ts:137: GPS wired RX to RX: the headline blames over-voltage (the library's own pull-up) and a missing pinMode on a SoftwareSerial line; the loose TX, the real cause, is only a warning
 A9 [ ] LOW circuit: with no shared ground the test rightly fails but the live run still reads the sensor
-A10 [ ] LOW python/check.ts:59: spelling help for "tmie.sleep" suggests "type" instead of the imported "time"
-A11 [ ] LOW board: the file proof accepts a zero-width track as copper (a saved file cannot carry one)
-A12 [ ] LOW board: no spacing-by-voltage rule and no text that says so
+A10 [x] LOW python/check.ts:59: spelling help for "tmie.sleep" suggests "type" instead of the imported "time" — spelling help prefers names the program has; two swapped letters count as one slip
+A11 [x] LOW board: the file proof accepts a zero-width track as copper (a saved file cannot carry one) — copper of no width is no copper in the check and the file proof; the export is refused
+A12 [x] LOW board: no spacing-by-voltage rule and no text that says so — the check's note says spacing for voltage is not checked: fine to 30 V, 0.6 mm above, 1.25 mm from 150 to 250 V (the board code does not know net voltages)
 E17 [ ] MED project/tools.ts: the project runs the body tests without the new shape reading (factsOfDesign), so a part with a loose piece can still pass strength there by formula
 B11 [ ] LOW strong: a part held by a single screw is taken not to swing round it, and the page does not say so
+A13 [ ] LOW board/makers.ts: PCBWay's page disagrees with itself for 35 µm copper (standard table 0.1/0.1 mm and 0.15 mm drill; "normal process" table 0.13/0.15 mm and 0.20 mm drill): the looser set is in use; the per-copper leg-ring figures are in the table but no check uses them; one largest-board size per maker though the pages give smaller ones for some layer counts; a new PCBWay 105 µm board starts with a 0.2 mm gap and fails "too close" until the fix is pressed; Motors' finest() asks PCBWay only

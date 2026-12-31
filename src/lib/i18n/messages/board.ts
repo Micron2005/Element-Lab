@@ -128,7 +128,8 @@ export const boardEn = {
   "board.check.fail": "Not yet. Mistakes to fix: {count}",
   "board.check.more": "And {count} more.",
   "board.check.part": "Not every setting of the switches could be tried in time, so one track may carry more than shown.",
-  "board.check.note": "Heat in tracks uses the usual IPC-2221 formula, which is on the careful side. Radio signals and very fast data are not checked.",
+  // Spacing for voltage: IPC-2221B table 6-1, bare copper on the outside up to 3050 m (B2): 0.1 mm to 30 V, 0.6 mm to 150 V, 1.25 mm to 250 V. Every maker's least gap is 0.1 mm or more.
+  "board.check.note": "Heat in tracks uses the usual IPC-2221 formula, which is on the careful side. Not checked: radio signals, very fast data, and spacing for voltage. That is fine up to 30 V; above it, leave 0.6 mm or more between tracks (1.25 mm from 150 to 250 V).",
   "board.fact.size": "Size",
   "board.fact.parts": "Parts",
   "board.fact.missing": "Still to be joined",
@@ -366,7 +367,7 @@ export const boardEs: Record<keyof typeof boardEn, string> = {
   "board.check.fail": "Todavía no. Errores por arreglar: {count}",
   "board.check.more": "Y {count} más.",
   "board.check.part": "No dio tiempo a probar todas las posiciones de los interruptores: alguna pista podría llevar más de lo indicado.",
-  "board.check.note": "El calor en las pistas usa la fórmula habitual IPC-2221, que es prudente. No se comprueban señales de radio ni datos muy rápidos.",
+  "board.check.note": "El calor en las pistas usa la prudente fórmula IPC-2221. No se comprueban radio, datos muy rápidos ni la separación por tensión: hasta 30 V basta; por encima, deja 0,6 mm o más entre pistas (1,25 mm de 150 a 250 V).",
   "board.fact.size": "Tamaño",
   "board.fact.parts": "Piezas",
   "board.fact.missing": "Aún sin unir",
