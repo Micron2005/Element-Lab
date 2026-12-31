@@ -107,7 +107,9 @@ describe("millimetres and inches", () => {
     const [before, after] = [sizes(design), sizes(inches)];
     before.forEach((steps, i) => steps.forEach((step, j) => Object.entries(step).forEach(([key, value]) => expect(after[i][j][key]).toBeCloseTo(value, 3))));
     expect(inches.parts[0].steps[0].sizes.outside).toBe("inside + 2*wall");
-    expect(Number(inches.names[2].value)).toBeCloseTo(3 / 25.4, 4);
+    // Round 10 (B10-10): "wall + 1" used to become the plain number 0.11811. It stays a sum now, with its 1 mm converted, and gives the same 3 mm.
+    expect(inches.names[2].value).toBe("wall + 0.03937");
+    expect(Number(inches.names[1].value) + 0.03937).toBeCloseTo(3 / 25.4, 4);
     expect(inches.parts[0].turn[1]).toBe("45");
     const back = sizes(changeUnit(inches, "mm"));
     before.forEach((steps, i) => steps.forEach((step, j) => Object.entries(step).forEach(([key, value]) => expect(back[i][j][key]).toBeCloseTo(value, 3))));

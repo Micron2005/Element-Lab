@@ -23,6 +23,10 @@ export function buckles(solid: Solid, moved: Float64Array, solve: ReturnType<typ
  * easy way already, it has nowhere to fall over to. Only what is deeper than wide twists and flops over sideways, and only what is pushed
  * along its length gives way like a ruler pressed on its end: both are deeper along the push than across it.
  * By how far the part's stuff lies from its middle each way (its second moments), so any shape can be asked.
+ *
+ * Round 10: this reads the part as a whole, which is wrong for a part of several members (a wide top on thin legs is "wider than deep",
+ * and its legs still give way). `squeezeOf` asks each member instead. This is kept for one case alone: a single plain bar whose sums did
+ * not come to rest, where the whole is the member.
  */
 export function bendsEasyWay(tri: Triangles, way: readonly number[] | null): boolean {
   if (!way || !(tri.volume > 0)) return false;
@@ -58,16 +62,185 @@ export function bendsEasyWay(tri: Triangles, way: readonly number[] | null): boo
   return narrow >= 0.9 * deep;
 }
 
+interface Spot { base: number; d: Float64Array; s: number[]; b: number; at: number[]; w: number }
+/** A wall counts as one from this many times as wide as it is thick. Below that it is a bar, judged by its whole section. */
+const WALL = 3;
+/** A section is stiffer one way than the other from this ratio of its two second moments (a bar 1.1 times as deep as wide). */
+const STIFFER = 1.2;
+/** A squeeze counts from this share of the most that the same place is squeezed or stretched at all... */
+const EVEN_SHARE = 0.05;
+/** ...and from this share of the most anywhere in the part. Below these it is what the sums leave over, not a force. */
+const EVEN_FLOOR = 0.03;
+/** Which two directions each of the six stresses lies along: xx, yy, zz, yz, zx, xy. */
+const WHERE = [[0, 0], [1, 1], [2, 2], [1, 2], [2, 0], [0, 1]];
+
+/** Where each brick sits in the box of bricks, and its neighbours. */
+function boxOf(solid: Solid) {
+  const { grid } = solid;
+  const n = grid.planes.map((list) => list.length - 1);
+  const cell = (b: number): number[] => { const id = grid.bricks[b]; return [id % n[0], Math.floor(id / n[0]) % n[1], Math.floor(id / n[0] / n[1])]; };
+  const brickAt = (c: number[]): number => (c.every((v, i) => v >= 0 && v < n[i]) ? grid.at[(c[2] * n[1] + c[1]) * n[0] + c[0]] : -1);
+  /** The bricks in one unbroken row through a brick. */
+  const row = (b: number, axis: number): number[] => {
+    const out = [b];
+    for (const step of [-1, 1]) for (let c = cell(b); ;) { c = c.map((v, i) => (i === axis ? v + step : v)); const next = brickAt(c); if (next < 0) break; out.push(next); }
+    return out;
+  };
+  return { n, cell, brickAt, row };
+}
+
 /**
- * The same, with whether its sums settled. Not settled, the number is at best a guess from above: whoever reads it must say that the check
- * could not be made, and never take it for the load.
+ * The push inside every thin wall, evened out through the wall's thickness: what is left is the force in the wall's own plane, which
+ * is what makes a wall bulge. The moments that merely bend the wall are gone (Timoshenko and Gere, Theory of Elastic Stability, ch. 9:
+ * a plate buckles by the forces in its middle plane). Bricks that are in no wall get nothing: bars are judged by `sections`.
+ * Returns, for every brick, the way through its wall, or -1.
  */
-export function bucklesAt(solid: Solid, moved: Float64Array, solve: ReturnType<typeof solver>, rounds = 9, told: (share: number) => void = () => {}): { times: number; settled: boolean } {
-  const { points, grid, count } = solid;
-  const n = count * 3;
-  // At some spots in each brick: slopes of the shapes and the push there. In a brick that is cut, only where there is something:
-  // what the sums say about its empty corner means nothing.
-  const spots: { base: number; d: Float64Array; s: number[] }[] = [];
+function evenOut(solid: Solid, spots: Spot[]): { through: Int8Array; wide: Float64Array } {
+  const { grid } = solid;
+  const { row } = boxOf(solid);
+  const through = new Int8Array(grid.bricks.length).fill(-1);
+  const wide = new Float64Array(grid.bricks.length);
+  const byBrick: number[][] = Array.from({ length: grid.bricks.length }, () => []);
+  spots.forEach((spot, i) => byBrick[spot.b].push(i));
+  const raw = spots.map((spot) => spot.s);
+  for (let b = 0; b < grid.bricks.length; b += 1) {
+    if (!byBrick[b].length) continue;
+    const long = [0, 1, 2].map((axis) => row(b, axis).reduce((sum, other) => sum + solid.size(other)[axis], 0));
+    const order = [0, 1, 2].sort((p, q) => long[p] - long[q]);
+    if (long[order[1]] < WALL * long[order[0]]) { for (const i of byBrick[b]) spots[i].s = [0, 0, 0, 0, 0, 0]; continue; }
+    const thin = order[0];
+    through[b] = thin;
+    wide[b] = long[order[1]];
+    const kept = [0, 1, 2].filter((axis) => axis !== thin);
+    // A flat fit along the wall, by least squares over everything through its thickness there.
+    const terms = (at: number[]): number[] => [1, at[kept[0]] - 0.5, at[kept[1]] - 0.5, (at[kept[0]] - 0.5) * (at[kept[1]] - 0.5)];
+    const m = Array.from({ length: 4 }, () => new Float64Array(10));
+    for (const other of row(b, thin)) for (const i of byBrick[other]) {
+      const t = terms(spots[i].at);
+      for (let u = 0; u < 4; u += 1) { for (let v = 0; v < 4; v += 1) m[u][v] += spots[i].w * t[u] * t[v]; for (let k = 0; k < 6; k += 1) m[u][4 + k] += spots[i].w * t[u] * raw[i][k]; }
+    }
+    const whole = m[0][0];
+    for (let u = 0; u < 4; u += 1) m[u][u] += 1e-9 * whole;
+    for (let u = 0; u < 4; u += 1) {
+      let best = u;
+      for (let v = u + 1; v < 4; v += 1) if (Math.abs(m[v][u]) > Math.abs(m[best][u])) best = v;
+      [m[u], m[best]] = [m[best], m[u]];
+      for (let v = 0; v < 4; v += 1) if (v !== u) { const f = m[v][u] / m[u][u]; for (let k = u; k < 10; k += 1) m[v][k] -= f * m[u][k]; }
+    }
+    // Only what runs along the wall: what pushes or shears through its thickness is no force in its plane.
+    const along = WHERE.map((pair) => !pair.includes(thin));
+    for (const i of byBrick[b]) {
+      const t = terms(spots[i].at);
+      spots[i].s = [0, 1, 2, 3, 4, 5].map((k) => { if (!along[k]) return 0; let sum = 0; for (let u = 0; u < 4; u += 1) sum += (t[u] * m[u][4 + k]) / m[u][u]; return sum; });
+    }
+  }
+  return { through, wide };
+}
+
+/**
+ * The part cut across, one layer of bricks at a time and each way in turn: every piece of such a cut is one member's section. Of each:
+ * how hard it is squeezed along its length as a whole (force over area), and how hard at its edge by being bent the stiff way, when it
+ * has a stiff way. Both as a stress, and how deep the shallowest section is that is bent the stiff way by more than `least`.
+ */
+function sections(solid: Solid, spots: readonly Spot[], least: number): { whole: number; edge: number; deep: number } {
+  const { grid } = solid;
+  const { cell, brickAt } = boxOf(solid);
+  const byBrick: number[][] = Array.from({ length: grid.bricks.length }, () => []);
+  spots.forEach((spot, i) => byBrick[spot.b].push(i));
+  const cells = Array.from({ length: grid.bricks.length }, (_, b) => cell(b));
+  const worst = { whole: 0, edge: 0, deep: Infinity };
+  for (let axis = 0; axis < 3; axis += 1) {
+    const [p, q] = [0, 1, 2].filter((other) => other !== axis);
+    const seen = new Uint8Array(grid.bricks.length);
+    for (let first = 0; first < grid.bricks.length; first += 1) {
+      if (seen[first]) continue;
+      // One piece: the bricks of this layer that touch each other.
+      const piece = [first];
+      seen[first] = 1;
+      for (let k = 0; k < piece.length; k += 1) for (const way of [p, q]) for (const step of [-1, 1]) {
+        const next = brickAt(cells[piece[k]].map((v, i) => (i === way ? v + step : v)));
+        if (next >= 0 && !seen[next]) { seen[next] = 1; piece.push(next); }
+      }
+      let area = 0, force = 0, mp = 0, mq = 0;
+      const list: number[][] = [];
+      for (const b of piece) {
+        const size = solid.size(b);
+        const corner = solid.corner(b);
+        for (const i of byBrick[b]) {
+          const spot = spots[i];
+          const a = spot.w / size[axis];
+          const at = [corner[p] + spot.at[p] * size[p], corner[q] + spot.at[q] * size[q]];
+          list.push([a, at[0], at[1], spot.s[axis]]);
+          area += a; force += a * spot.s[axis]; mp += a * at[0]; mq += a * at[1];
+        }
+      }
+      if (!(area > 0)) continue;
+      worst.whole = Math.max(worst.whole, -force / area);
+      // Bent the stiff way: how the push changes across the section, set against the section's two second moments.
+      const [cp, cq] = [mp / area, mq / area];
+      let ipp = 0, iqq = 0, ipq = 0, sp = 0, sq = 0;
+      for (const [a, u, v, s] of list) { ipp += a * (u - cp) ** 2; iqq += a * (v - cq) ** 2; ipq += a * (u - cp) * (v - cq); sp += a * s * (u - cp); sq += a * s * (v - cq); }
+      const turn = 0.5 * Math.atan2(2 * ipq, ipp - iqq);
+      const [c, t] = [Math.cos(turn), Math.sin(turn)];
+      const deep = ipp * c * c + 2 * ipq * c * t + iqq * t * t;
+      const narrow = ipp * t * t - 2 * ipq * c * t + iqq * c * c;
+      if (!(deep >= STIFFER * narrow) || !(deep > 0)) continue;
+      const slopeDeep = (sp * c + sq * t) / deep;
+      const far = list.reduce((top, [, u, v]) => Math.max(top, Math.abs((u - cp) * c + (v - cq) * t)), 0);
+      const edge = Math.abs(slopeDeep) * far;
+      worst.edge = Math.max(worst.edge, edge);
+      if (edge > least) worst.deep = Math.min(worst.deep, 2 * far);
+    }
+  }
+  return worst;
+}
+
+/**
+ * Whether anything in the part can give way sideways at all, asked member by member from where the push goes, never from the shape of
+ * the whole part. Three things can:
+ * - a member squeezed along its length as a whole: a column, a leg under a top;
+ * - a member bent the stiff way, whose squeezed edge can move aside: a strip or a bar on edge (Timoshenko and Gere, Theory of Elastic
+ *   Stability, ch. 6: lateral buckling needs the bending to be about the stiffer way);
+ * - a thin wall squeezed in its own plane: the toe of an angle, the flange of a channel, the wall of a tube (the same book, ch. 9).
+ * What is merely bent the easy way (a strip lying flat, a sheet, a round or a square bar under a weight) is squeezed on one face and
+ * stretched on the other, and has nowhere to fall over to.
+ * Limits: a squeeze below 3 % of the hardest stress in the part counts as none, and a bar less than 1.1 times as deep as wide as square.
+ * Null when nothing can. Otherwise whether a whole member is squeezed, and how wide the narrowest squeezed wall or edge is: a wall
+ * wrinkles in waves about as long as it is wide, so the bricks that are to show it must be shorter than that.
+ */
+export function squeezeOf(solid: Solid, moved: Float64Array): { whole: boolean; width: number } | null {
+  const spots = spotsOf(solid, moved);
+  const size = (q: Spot) => Math.max(...q.s.map(Math.abs));
+  const peak = new Float64Array(solid.grid.bricks.length);
+  let most = 0;
+  for (const q of spots) { const v = size(q); if (v > peak[q.b]) peak[q.b] = v; if (v > most) most = v; }
+  if (!(most > 0)) return null;
+  const least = EVEN_FLOOR * most;
+  const cut = sections(solid, spots, least);
+  let width = cut.deep;
+  const { through, wide } = evenOut(solid, spots);
+  for (const q of spots) {
+    if (through[q.b] < 0) continue;
+    // The hardest squeeze in the wall's plane: of its two ways, with the shear between them.
+    const [u, v] = [0, 1, 2].filter((axis) => axis !== through[q.b]);
+    const shear = q.s[WHERE.findIndex((pair) => pair.includes(u) && pair.includes(v))];
+    const squeeze = Math.hypot((q.s[u] - q.s[v]) / 2, shear) - (q.s[u] + q.s[v]) / 2;
+    if (squeeze > EVEN_SHARE * peak[q.b] && squeeze > least) width = Math.min(width, wide[q.b]);
+  }
+  const whole = cut.whole > least;
+  return whole || Number.isFinite(width) ? { whole, width } : null;
+}
+
+/** Whether anything in the part can give way sideways at all. See `squeezeOf`. */
+export const squeezedAlong = (solid: Solid, moved: Float64Array): boolean => squeezeOf(solid, moved) !== null;
+
+/**
+ * At some spots in each brick: slopes of the shapes and the push there. In a brick that is cut, only where there is something:
+ * what the sums say about its empty corner means nothing.
+ */
+function spotsOf(solid: Solid, moved: Float64Array): Spot[] {
+  const { points, grid } = solid;
+  const spots: Spot[] = [];
   for (let b = 0; b < grid.bricks.length; b += 1) {
     const size = solid.size(b);
     const room = size[0] * size[1] * size[2];
@@ -84,9 +257,21 @@ export function bucklesAt(solid: Solid, moved: Float64Array, solve: ReturnType<t
         const o = points[b * 27 + m] * 3;
         for (let u = 0; u < 3; u += 1) for (let v = 0; v < 3; v += 1) g[u * 3 + v] += moved[o + u] * d[m * 3 + v];
       }
-      spots.push({ base: b * 27, d, s: stressOf(solid.stuff, [g[0], g[4], g[8], g[5] + g[7], g[2] + g[6], g[1] + g[3]]).map((v) => v * w) });
+      spots.push({ base: b * 27, d, s: stressOf(solid.stuff, [g[0], g[4], g[8], g[5] + g[7], g[2] + g[6], g[1] + g[3]]), b, at, w });
     }
   }
+  return spots;
+}
+
+/**
+ * The same, with whether its sums settled. Not settled, the number is at best a guess from above: whoever reads it must say that the check
+ * could not be made, and never take it for the load.
+ */
+export function bucklesAt(solid: Solid, moved: Float64Array, solve: ReturnType<typeof solver>, rounds = 9, told: (share: number) => void = () => {}): { times: number; settled: boolean } {
+  const { points, grid, count } = solid;
+  const n = count * 3;
+  const spots = spotsOf(solid, moved);
+  for (const spot of spots) spot.s = spot.s.map((v) => v * spot.w);
   /** What the push adds to a small bend: positive where it makes it worse. */
   const worsen = (x: Float64Array): Float64Array => {
     const y = new Float64Array(n);

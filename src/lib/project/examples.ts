@@ -90,7 +90,7 @@ function pump(say: Say): Made {
   const barrel = newPart(say("project.part.barrel"), newStep("tube", "mm", sized({ outside: 19, wall: 2, length: 80, floor: 0 })));
   const nozzle = newPart(say("build.kind.nozzle"), newStep("nozzle", "mm", sized({ fits: 14.8, flange: 19, thick: 3, plug: 6, wall: 1.5, tip: 8, hole: 0.8, straight: 4 })), { seat: { on: barrel.id, end: "top" } });
   // A round bar lies along its own x: stood up, on the middle line of the barrel, with its lower end 10 mm in.
-  const plunger = newPart(say("project.part.plunger"), newStep("bar", "mm", sized({ length: 12, width: 14.9, height: 14.9 }), { shape: "round" }), { at: ["-7.45", "0", "16"], turn: ["0", "90", "0"] });
+  const plunger = newPart(say("project.part.plunger"), newStep("bar", "mm", sized({ length: 12, width: 14.8, height: 14.8 }), { shape: "round" }), { at: ["-7.4", "0", "16"], turn: ["0", "90", "0"] });
   design.parts = [barrel, nozzle, plunger];
   design.joins = [joined(barrel, nozzle, "screwed")];
   design.tests.pressure = { ...design.tests.pressure, part: barrel.id, bar: 0.5 };

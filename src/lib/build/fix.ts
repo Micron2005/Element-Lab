@@ -1,5 +1,5 @@
 import { tidy } from "./doc";
-import { closureGap } from "./fit";
+import { closureGap, pinFits } from "./fit";
 import { evaluate, readNumber, resolveNames } from "./expr";
 import { boundsOf, boxSeenFrom, followsCut, sideOf, spotsIn, unsureCuts } from "./making";
 import { MATERIALS, type MaterialId } from "./materials";
@@ -483,6 +483,8 @@ function leversFor(design: Design, test: TestId, finding: { id: string; part?: s
     }
   }
   if (test === "load") {
+    // A spring: thicker wire is stiffer and is twisted less hard. The coil stays as wide outside.
+    if (step.kind === "spring") return single("wire");
     if (finding.id === "sideways") return step.kind === "plate" ? single("thick") : [...single("width"), ...single("height")];
     if (step.kind === "plate" || step.kind === "bracket") return single("thick");
     if (step.options.shape === "round") return [{ start: step.v.height, most: step.v.height * 12, set: (d, mm) => setSize(setSize(d, step.id, "height", mm), step.id, "width", (step.v.width * mm) / step.v.height) }];
@@ -666,11 +668,11 @@ export function suggestFixes(design: Design, test: TestId, report: TestReport): 
       }
       if (!finding.lever || finding.level === "ok") continue;
       const { step, key, mm } = finding.lever;
-      const next = setSize(design, step, key, mm);
+      const next = (finding.lever.also ?? []).reduce((changed, more) => setSize(changed, step, more.key, more.mm), setSize(design, step, key, mm));
       if (!resolveDesign(next).parts.every((part) => part.part.hidden || isSound(part))) continue;
       const done = test === "make"
         ? !testStill(next, finding.id, finding.part) && failures(runTest(next, "make")) <= failures(report)
-        : fitSettled(next, finding.part, finding.id);
+        : fitSettled(next, finding.part, finding.id, step);
       if (done) offer(`${finding.id}:${step}`, msg("build.fix.label.size"), next);
     }
     return out;
@@ -793,10 +795,16 @@ function safePressure(design: Design, report: TestReport): Design | null {
 export const failures = (report: TestReport): number => report.findings.filter((finding) => finding.level === "fail").length;
 const testStill = (design: Design, id: string, part?: string): boolean => runTest(design, "make").findings.some((finding) => finding.id === id && finding.part === part);
 
-function fitSettled(design: Design, partId: string | undefined, id: string): boolean {
+function fitSettled(design: Design, partId: string | undefined, id: string, step?: string): boolean {
   const resolved = resolveDesign(design);
   const closure = resolved.byId.get(partId ?? "");
   const on = closure?.part.seat && resolved.byId.get(closure.part.seat.on);
   const found = on && closure ? closureGap(on, closure) : null;
+  // A pin in a hole of another part: after the change, every pin in that hole has the room its way of making asks for, and is not loose.
+  if (!found && (id === "tight" || id === "tooBig")) {
+    const pins = pinFits(resolved).filter((pin) => pin.step === step);
+    return pins.length > 0 && pins.every((pin) => pin.side >= -SAME_MM && pin.room >= pin.least - SAME_MM && pin.room <= 0.5);
+  }
+  if (found && id === "tight") return found.gap >= found.least - SAME_MM && found.gap <= 0.5;
   return Boolean(found && (id === "tooLong" ? !found.tooLong : found.gap >= 0 && found.gap <= 0.5));
 }

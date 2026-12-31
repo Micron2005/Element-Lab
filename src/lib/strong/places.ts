@@ -7,7 +7,8 @@ export const cross = (a: Vec, b: Vec): Vec => [a[1] * b[2] - a[2] * b[1], a[2] *
 const far = (a: Vec, b: Vec): number => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 
 /** A round hole in a part, from one end of its middle line to the other. */
-export interface Bore { from: Vec; to: Vec; r: number }
+/** `deep`: a thread, whose turns reach this far in from its radius. It is held by its turns, which lean every way. */
+export interface Bore { from: Vec; to: Vec; r: number; deep?: number }
 /** A piece of the part's skin. */
 export type Region =
   /** The end of the part on this side. */
@@ -106,8 +107,12 @@ export function pickSkin(tri: Triangles, region: Region): (skin: readonly Skin[]
         }
         // A flat rim can be narrow, as on a box or a tube. It still is all there is to press on.
         const flat = skin.filter((q) => high - dot(q.at, d) <= 0.0005 * (high - low) + 1e-6 && dot(q.out, d) > 0.999);
-        if (flat.reduce((sum, q) => sum + q.area, 0) > 0.03 * seen) return flat;
+        const flatArea = flat.reduce((sum, q) => sum + q.area, 0);
+        if (flatArea > 0.03 * seen) return flat;
         const facingIt = (list: Skin[]) => list.reduce((sum, q) => sum + q.area * Math.max(0, dot(q.out, d)), 0);
+        // Feet: small flat ends under straight sides, with nothing else near them that faces the same way. The part stands on those. Held
+        // by a band of its height instead, a thin leg would be gripped by its sides and come out shorter than it is.
+        if (flatArea > 0 && facingIt(take(0.08)) <= 1.02 * flatArea) return flat;
         for (const band of [0.0005, 0.01, 0.02, 0.04, 0.08]) { const found = take(band); if (facingIt(found) > 0.15 * seen) return band < 0.001 ? found.filter((q) => dot(q.out, d) > 0.5) : found; }
         return take(0.12);
       };
@@ -131,14 +136,16 @@ export function pickSkin(tri: Triangles, region: Region): (skin: readonly Skin[]
       const size = Math.max(...tri.high.map((v, i) => v - tri.low[i]));
       return (skin) => skin.filter((q) => dot(q.out, region.toward) > 0.9 && side - dot(q.at, region.toward) < 0.01 * size && foot[1] - dot(q.at, region.down) < 0.12 * (foot[1] - foot[0]));
     }
-    case "bores": return (skin) => skin.filter((q) => region.bores.some(({ from, to, r }) => {
+    case "bores": return (skin) => skin.filter((q) => region.bores.some(({ from, to, r, deep }) => {
       const line: Vec = [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
       const l = Math.hypot(...line);
       const v: Vec = [q.at[0] - from[0], q.at[1] - from[1], q.at[2] - from[2]];
       const k = dot(v, line) / l / l;
       if (k < -0.01 || k > 1.01) return false;
       const side: Vec = [v[0] - k * line[0], v[1] - k * line[1], v[2] - k * line[2]];
-      return Math.abs(Math.hypot(...side) - r) < 0.06 * r && dot(q.out, side) < -0.5 * r;
+      const far = Math.hypot(...side);
+      if (deep) return far > r - deep - 0.06 * r && far < 1.06 * r && dot(q.out, side) < -0.2 * far;
+      return Math.abs(far - r) < 0.06 * r && dot(q.out, side) < -0.5 * r;
     }));
     case "faces": {
       const all = new Set(region.at.flatMap((at) => [...faceAt(tri, at)]));

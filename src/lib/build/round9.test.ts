@@ -47,9 +47,10 @@ describe("a thread is judged by its own size, and its flanks and run-out are no 
     expect(printed.notes.map((note) => note.key)).toContain("build.make.note.threadPrinted");
     // Moulded: the thread inside holds the core, which has to screw out. That is said of the thread, and not as a shape nobody can name.
     const moulded = made(one([plate(3), tapped()], { material: "abs", making: "moulded" }));
-    expect(ids(moulded)).toEqual(["warn:threadMould", "warn:draft"]);
+    // Round 10 (B10-7): 3 mm of plate under a thread of 1.25 mm a turn is 2.4 turns, fewer than the three a screw wants. That is warned of now.
+    expect(ids(moulded)).toEqual(["warn:fewTurns", "warn:threadMould", "warn:draft"]);
     expect(ids(made(one([plate(3)], { material: "abs", making: "moulded" })))).toEqual(["warn:draft"]);
-    expect(plain(says.en(moulded.findings[0].text))).toBe("P: a thread inside a moulded part needs a core that screws out of it, or a metal insert pressed in afterwards.");
+    expect(plain(says.en(moulded.findings.find((item) => item.id === "threadMould")!.text))).toBe("P: a thread inside a moulded part needs a core that screws out of it, or a metal insert pressed in afterwards.");
     expect(moulded.notes.map((note) => note.key)).toContain("build.make.note.threadMould");
     for (const report of [cut, steel, printed, moulded]) all(report);
     expect(plain(says.en(printed.notes.find((note) => note.key === "build.make.note.threadPrinted")!))).toContain("turns of 1 mm or more (M6 and up)");
@@ -122,7 +123,9 @@ describe("a thread is judged by its own size, and its flanks and run-out are no 
       for (const [making, materials] of makings) {
         // A wall thick enough for every material here, so that only the thread is in question.
         const thick = making === "moulded" ? 5 : Math.max(8, across);
-        const block = () => step("plate", { length: across * 4, width: across * 3, thick, corners: 0, edge: 0 });
+        // Round 10: at least 2.9 mm is left beside the thread. The block for M2 used to be 6 mm wide, which leaves 1.9 mm beside the hole: less
+        // than the 2 mm cast aluminium wants, a real thin wall that a plain hole of the same size is failed for too, and that is now found (B10-3).
+        const block = () => step("plate", { length: across * 4, width: Math.max(across * 3, across + 6), thick, corners: 0, edge: 0 });
         const shapes: Record<string, Step[]> = {
           through: [block(), step("thread", { across, pitch, length: thick + 10 }, { form }, { op: "cut", at: ["0", "0", "-5"] })],
           // The floor under a blind hole is half the block: 2.5 mm in a mould, which every material here allows.

@@ -2,7 +2,7 @@ import { makingsOf, stockOf } from "./mixes";
 import { flatsFor, ROUND, STROKE, threadDepth, threadSag, wide } from "./detail";
 import { boxOfLoop, loopOf } from "./outline";
 import type { Lump, Rough, ShapeFacts } from "./real";
-import { applyPose, compose, invert, nozzleEntry, SAME_MM, type Pose, type Resolved, type ResolvedPart, type ResolvedStep } from "./resolve";
+import { applyPose, applyRotation, compose, invert, nozzleEntry, SAME_MM, type Pose, type Resolved, type ResolvedPart, type ResolvedStep } from "./resolve";
 import { axisOf } from "./strength";
 import { AXES, msg, type Design, type Finding, type Msg, type TestReport, type Vec } from "./types";
 
@@ -545,6 +545,9 @@ function threadsOf(target: ResolvedPart, all?: Resolved, seen: ReadonlySet<strin
   });
 }
 
+/** Fewer whole turns of a thread than this in the material, and a screw is likely to strip it. A rule of thumb. */
+const LEAST_TURNS = 3;
+
 /**
  * Where on a part its finished shape is not read. Faces are not read for overhangs and corners in the room of a thread, whose turns are drawn
  * with few flat faces. Thin is no fault in the room of letters: their strokes are no walls. The turns of a thread are cut by a tap or a die,
@@ -556,11 +559,12 @@ export function roughOf(target: ResolvedPart, all?: Resolved): Rough | undefined
     const rooms = target.steps.filter((step) => step.kind === kind).map((step) => ({ into: invert(step.pose), ends: boundsOf(step) }));
     return rooms.length ? (at: Vec) => rooms.some(({ into, ends: [low, high] }) => { const p = applyPose(into, at); return [0, 1, 2].every((k) => p[k] >= low[k] - 0.5 && p[k] <= high[k] + 0.5); }) : undefined;
   };
-  const turns = threadsOf(target, all).map(({ step, pose }) => {
+  const turns = threadsOf(target, all).map(({ step, pose, cut }) => {
     // The size the thread is drawn with: a cut one is wider by its play. The drawing has flat faces, whose middles lie a little inside.
     const top = (step.v.across + (step.op === "cut" ? step.v.play : 0)) / 2;
     const slack = 0.05 + top * threadSag(step.v);
-    return { own: target.steps.includes(step), into: invert(pose), from: top - threadDepth(step.v, step.options.form) - slack, to: top + slack, length: step.v.length };
+    const deep = threadDepth(step.v, step.options.form);
+    return { own: target.steps.includes(step), pose, cut, into: invert(pose), from: top - deep - slack, to: top + slack, length: step.v.length, top, deep, pitch: step.v.pitch };
   });
   const within = (at: Vec, list: typeof turns, least: boolean, more: number) => list.some(({ into, from, to, length }) => {
     const p = applyPose(into, at);
@@ -582,7 +586,21 @@ export function roughOf(target: ResolvedPart, all?: Resolved): Rough | undefined
     const [on, near] = [(r: number) => r >= from && r <= to, (r: number) => r >= from - 0.6 * far && r <= to + 0.6 * far];
     return (on(a) && near(b)) || (on(b) && near(a));
   }) : undefined;
-  return faces || walls || threads ? { ...(faces ? { faces } : {}), ...(walls ? { walls } : {}), ...(threads ? { threads, turns: between } : {}) } : undefined;
+  // Which way a thread as a whole faces at one of its turns: straight across it, out of the part. Towards its middle line where it is cut
+  // into the part, away from it where it stands on the part. The small faces it is drawn with lean every way and do not say this.
+  const out = turns.length ? (at: Vec): Vec | null => {
+    for (const { pose, cut, into, from, to, length } of turns) {
+      const p = applyPose(into, at);
+      const r = Math.hypot(p[0], p[1]);
+      if (r < from || r > to || p[2] < -0.5 || p[2] > length + 0.5 || r < 1e-9) continue;
+      const sign = cut ? -1 : 1;
+      return applyRotation(pose.r, [(sign * p[0]) / r, (sign * p[1]) / r, 0]);
+    }
+    return null;
+  } : undefined;
+  // What the part has round each thread cut into it is asked of its finished shape.
+  const cuts = turns.filter((item) => item.cut).map(({ pose, into, top, deep, length, pitch }) => ({ place: (at: Vec) => applyPose(pose, at), into: (at: Vec) => applyPose(into, at), top, deep, length, pitch }));
+  return faces || walls || threads ? { ...(faces ? { faces } : {}), ...(walls ? { walls } : {}), ...(threads ? { threads, turns: between, out, ...(cuts.length ? { cuts } : {}) } : {}) } : undefined;
 }
 
 /** The step, added to the part, whose own room the middle of a piece lies in: the last such step, which is the one that put it there. */
@@ -755,6 +773,16 @@ function checkPart(design: Design, target: ResolvedPart, opens?: Readonly<Record
       const caught = Math.min(...real.undercut);
       if (caught > Math.max(5, 0.002 * real.area)) say("warn", "undercut");
     }
+    // A thread cut where the part is narrower than the thread leaves no whole turn, only slivers of them. And a thread holds by its turns:
+    // with fewer than about three in the material a screw strips it. The rule of thumb for the least a screw should be screwed in is three
+    // whole turns (Machinery's Handbook, length of thread engagement, gives more for soft materials: about once the screw's width in steel).
+    for (const tap of real.tapped ?? []) {
+      if (!tap.faces) continue;
+      if (tap.round < 0.5) say("fail", "threadWide");
+      else if (tap.turns < LEAST_TURNS - 0.25) say("warn", "fewTurns", { n: Math.round(tap.turns * 2) / 2, least: LEAST_TURNS });
+    }
+    // A surface so finely drawn that most of it was not looked at face by face is something to watch, and no plain yes.
+    if (real.sampled && (real.seen ?? 1) < 0.5 && !out.some((item) => item.level === "fail")) say("warn", "partlyRead", { percent: Math.max(1, Math.round((real.seen ?? 0) * 100)) });
   }
   // A thread inside a moulded part holds the core that shapes it. An outside one comes free in a mould split along it.
   const inside = once.some((step) => (step.kind === "thread" && step.op === "cut")
@@ -785,6 +813,8 @@ export function testMaking(design: Design, resolved: Resolved, opens?: Readonly<
   for (const [making, key] of [["cut", "threadCut"], ["printed", "threadPrinted"], ["moulded", "threadMould"]] as const) {
     if (visible.some((part) => part.part.making === making && roughOf(part, resolved)?.threads)) looks.push(msg(`build.make.note.${key}`, { least: { mm: FINE_THREAD } }));
   }
+  // What a thread holds is not judged at all, and that is said wherever a thread is cut into a part.
+  if (visible.some((part) => roughOf(part, resolved)?.cuts)) looks.push(msg("build.make.note.threadGrip", { least: LEAST_TURNS }));
   // The two rules of thumb the reading goes by are said too, so that nobody takes them for more than they are.
   if (visible.every(read) && visible.some((part) => part.part.making === "printed")) looks.push(msg("build.make.note.ledge"));
   if (visible.every(read) && visible.some((part) => facts?.[part.id]?.sampled)) looks.push(msg("build.make.note.sampled"));

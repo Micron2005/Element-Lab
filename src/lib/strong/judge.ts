@@ -1,9 +1,10 @@
 import { stockOf, type Stock } from "../build/mixes";
+import { threadDepth } from "../build/detail";
 import { piecesOfMesh, type Lump } from "../build/real";
 import { applyRotation, invert, type ResolvedPart } from "../build/resolve";
 import { screwHeights, type MeshData } from "../build/shape";
 import type { Design, Part, Side, Vec } from "../build/types";
-import { bendsEasyWay, bucklesAt } from "./bend";
+import { bendsEasyWay, bucklesAt, squeezeOf } from "./bend";
 import { CannotRun, fineSkin, run, setUp, sizeFor, type Answer, type Job, type Notch } from "./field";
 import { facing, trianglesOf, type Triangles } from "./grid";
 import { LASTING_STIFFNESS, limitsOf, stuffOf, type Way } from "./limits";
@@ -42,6 +43,8 @@ export function boresOf(target: ResolvedPart): Bore[] {
       half[AXES[step.options.along as "x" | "y" | "z"]] = step.v.depth / 2;
       return [put(half.map((v) => -v) as Vec, half, step.v.across / 2)];
     }
+    // A hole with a thread cut in it is held by the screw in it, all along its turns. It is drawn wider by its play.
+    if (step.kind === "thread" && step.op === "cut") return [{ ...put([0, 0, 0], [0, 0, step.v.length], (step.v.across + step.v.play) / 2), deep: threadDepth(step.v, step.options.form) }];
     if (step.kind === "gear" && step.op === "add" && step.v.bore > 0) return [put([0, 0, 0], [0, 0, step.v.thick], step.v.bore / 2)];
     if (step.kind === "ring" && step.op === "add") return [put([0, 0, 0], [0, 0, step.v.height], step.v.inside / 2)];
     if (step.kind === "screwhole") {
@@ -261,6 +264,11 @@ export interface Strong extends Answer {
   ms: number;
 }
 
+/** The most bricks the sideways sum is given to follow a thin wall with. More of them take longer than anybody waits. */
+const WALL_BRICKS = 700;
+/** A part that fills this much of the box round it is one plain bar: a round one fills 0.785 of its box. */
+const PLAIN_BAR = 0.75;
+
 export function judge(asked: Asked, told: (share: number) => void = () => {}, quick = false): Strong {
   const start = performance.now();
   const { job, target } = asked;
@@ -273,16 +281,38 @@ export function judge(asked: Asked, told: (share: number) => void = () => {}, qu
   told(0.85);
   // Only thin things give way sideways, and they show it with coarse bricks too.
   const tri = trianglesOf(job.mesh);
-  // What is bent the easy way has nowhere to fall over to: a strip lying flat on two supports sags, and that is all it does.
-  if (bendsEasyWay(tri, job.way)) {
+  let size = sizeFor(tri, 160);
+  let setup = setUp(job, tri, { size });
+  let solve = solver(setup.solid.stiff, setup.solid.ways);
+  told(0.875);
+  let first = solve.solve(setup.force);
+  const again = (finer: number): void => {
+    size = finer;
+    setup = setUp(job, tri, { size });
+    solve = solver(setup.solid.stiff, setup.solid.ways);
+    first = solve.solve(setup.force);
+  };
+  // A very long, very thin part may not come to rest on bricks this coarse. Once more with finer ones, before anything is read from it.
+  if (!(first.left < 0.03)) again(sizeFor(tri, 260));
+  told(0.9);
+  // Still not at rest: nothing can be read from where the push goes in the part. One case needs no reading: a single plain bar or strip,
+  // which fills its own outline, bent the easy way. Its shape as a whole is the shape of its one member, and it has nowhere to fall over
+  // to (the rule of round 9, kept for this alone: a wide top on thin legs fills little of its outline and is never passed by it).
+  if (!(first.left < 0.03) && !job.twist && tri.volume >= PLAIN_BAR * tri.high.reduce((sum, v, i) => sum * (v - tri.low[i]), 1) && bendsEasyWay(tri, job.way)) {
     told(1);
     return { ...answer, part: target.id, force: asked.force, sideways: Infinity, ms: performance.now() - start };
   }
-  const setup = setUp(job, tri, { size: sizeFor(tri, 160) });
-  const solve = solver(setup.solid.stiff, setup.solid.ways);
-  told(0.875);
-  const first = solve.solve(setup.force);
-  told(0.9);
+  // What is merely bent the easy way has nowhere to fall over to: a strip lying flat on two supports sags, and that is all it does.
+  // That is asked of every member by itself, from where the push goes in it: a wide top on thin legs is still thin legs.
+  // A twist squeezes slantwise all round, and a long shaft can wind itself into a coil: that sum is always made.
+  const squeeze = first.left < 0.03 && !job.twist ? squeezeOf(setup.solid, first.x) : { whole: true, width: Infinity };
+  if (!squeeze) {
+    told(1);
+    return { ...answer, part: target.id, force: asked.force, sideways: Infinity, ms: performance.now() - start };
+  }
+  // A thin wall wrinkles in waves about as long as it is wide. Bricks longer than half its width cannot follow them and call the wall
+  // stiffer than it is, so they are made that short, as far as the number of bricks allows.
+  if (first.left < 0.03 && squeeze.width / 2 < size / 1.2) again(Math.max(squeeze.width / 2, sizeFor(tri, WALL_BRICKS)));
   const { times: sideways, settled } = bucklesAt(setup.solid, first.x, solve, 9, (share) => told(0.9 + 0.1 * share));
   told(1);
   // With coarse bricks a very long, very thin part may not come to rest at all: what follows from such a sum is no answer, and no number

@@ -4,9 +4,9 @@ import { cannotJudge, unknown } from "./pressure";
 import { applyPose, applyRotation, compose, invert, isSound, SAME_MM, type Resolved, type ResolvedPart, type ResolvedStep } from "./resolve";
 import { screwHeights } from "./shape";
 import { bendsOff, between, givesWay } from "./tried";
-import { apart, piecesReport, strongReport, troubleReport, type Solved } from "../strong/report";
+import { apart, BIG_BEND, piecesReport, strongReport, troubleReport, type Solved } from "../strong/report";
 import type { ShapeFacts } from "./real";
-import { forceOf, type Asked } from "../strong/judge";
+import { forceOf, TOWARD, type Asked } from "../strong/judge";
 import { deepOf, notchFactor } from "../strong/limits";
 import { axisOf, dot, holdAlong } from "./strength";
 import { msg, type Design, type Finding, type Msg, type TestReport, type Vec } from "./types";
@@ -42,6 +42,8 @@ export interface LoadReport extends TestReport {
   safeKg?: number;
   /** Set on a pass by the formulas that lies above what the solver calls safe: the solver's safe weight, kg. The headline says so. */
   lowerKg?: number;
+  /** The formulas answer by themselves here: the bricks of the other way cannot follow the part, so nothing of theirs is put beside it. */
+  alone?: true;
 }
 
 const TESTABLE = ["bar", "plate", "bracket"];
@@ -58,6 +60,8 @@ export const loadTarget = (design: Design, resolved: Resolved): ResolvedPart | u
 /** What the beam formulas cannot do and the solver can. */
 const FOR_SOLVER: readonly string[] = ["build.load.tilted", "build.load.stubby", "build.load.otherShape", "build.load.oddHole", "build.load.closeHoles", "build.load.bracketUp", "build.cannot.hollow", "build.cannot.stretchy"];
 
+/** A part with a coil spring in it is worked out by the spring formulas or not at all: the other way is never asked about it. */
+export const isCoil = (target: Pick<ResolvedPart, "steps">): boolean => target.steps.some((step) => step.kind === "spring" && step.op === "add");
 /** True when the page shows the solver's answer for this design and not the formula's: `report` is what the formulas alone say of it. */
 export const forSolver = (report: TestReport): boolean => FOR_SOLVER.includes(report.headline.key);
 
@@ -130,7 +134,7 @@ export function testLoad(design: Design, resolved: Resolved, solved?: Solved, as
   // A part in pieces that do not touch is no bar and no bracket, whatever its first step says: told before any sum is believed.
   const pieces = !target ? undefined : asked ? asked.pieces : facts?.[target.id]?.pieces;
   if (target && pieces && pieces.length > 1 && isSound(target)) return piecesReport(target, pieces);
-  if (!target || solved === undefined) return report;
+  if (!target || solved === undefined || report.alone) return report;
   if (!FOR_SOLVER.includes(report.headline.key)) {
     const droop = report.findings.find((item) => item.id === "droop")?.text.vars?.droop;
     if (!solved || "trouble" in solved || !asked || typeof droop !== "object" || !("mm" in droop)) return report;
@@ -165,6 +169,9 @@ function byFormula(design: Design, resolved: Resolved): LoadReport {
     return { verdict: "fail", blame: "design", headline: text, findings: [{ id: "broken", level: "fail", text, part: target.id }], notes: [], numbers: [], target };
   }
   const stock = stockOf(design, target.part);
+  // A coil is a spring, and is worked out as one: its wire is thinner than the bricks of the other way can follow. Printed, a wire
+  // is all skin, so it counts as solid whatever the infill.
+  if (stock && isCoil(target)) return coil(design, target, stock, named);
   const why = cannotJudge(stock, target, settings.staysOn);
   if (why) return { ...unknown(why.key, why.vars, target.id), target };
   // A bracket screwed on through the holes in its back is the same bracket hung on a wall by its back: one answer for both choices.
@@ -177,8 +184,8 @@ function byFormula(design: Design, resolved: Resolved): LoadReport {
 
 const worldOf = (target: ResolvedPart, step: ResolvedStep, p: Vec): Vec => applyPose(target.pose, applyPose(step.pose, p));
 
-/** `checksAt` gives every check for a weight in kg. */
-function finish(design: Design, target: ResolvedPart, stock: Stock, named: Msg, checksAt: (kg: number) => LoadCheck[], notes: Msg[]): LoadReport {
+/** `checksAt` gives every check for a weight in kg. `reach` is how long the bent stretch is, in mm. */
+function finish(design: Design, target: ResolvedPart, stock: Stock, named: Msg, checksAt: (kg: number) => LoadCheck[], notes: Msg[], reach: number): LoadReport {
   const { kg, staysOn } = design.tests.load;
   const checks = checksAt(kg);
   const worst = checks.reduce((a, b) => (b.used > a.used ? b : a));
@@ -224,6 +231,9 @@ function finish(design: Design, target: ResolvedPart, stock: Stock, named: Msg, 
   if (target.part.making === "moulded") notes.push(msg("build.note.moulded"));
   if (stock.tried) notes.push(msg("build.tried.used"));
   if (stock.density === null) notes.push(msg("build.load.note.noWeight"));
+  // Beam formulas hold for small bends. A sag of an eighth of the length and more is shown, with the caution it needs (B9-13).
+  if (droop && droop.value > BIG_BEND * reach) notes.push(msg("build.strong.note.bigBend"));
+  notes.push(msg("build.strong.note.once"));
   const verdict = !passes ? "fail" : stock.grade.stiffnessGPa === null ? "unknown" : "pass";
   return {
     verdict,
@@ -241,6 +251,121 @@ function finish(design: Design, target: ResolvedPart, stock: Stock, named: Msg, 
       ...(droop ? [{ label: msg("build.number.droop"), value: msg("build.unit.length", { n: { mm: droop.value } }) }, { label: msg("build.number.droopReal"), value: msg("build.between", { low: msg("build.unit.length", { n: { mm: droop.value * (1 - off) } }), high: msg("build.unit.length", { n: { mm: droop.value * (1 + off) } }) }) }] : []),
     ],
     worst, target, safeKg,
+  };
+}
+
+/** Shear that a stuff holds, as a share of the pull it holds: the distortion-energy rule (von Mises), 1 / sqrt(3). */
+const SHEAR = 0.577;
+/** Shear stiffness as a share of Young's modulus, for a wire that is twisted. Metals: Poisson's ratio 0.3, as in the other sums. */
+const COIL_G = { ...TWIST, metal: 1 / 2.6 } as const;
+/** A spring between two flat seats that stay level (Shigley, table 10-2). */
+const FLAT_SEATS = 0.5;
+
+/** What a coil spring does when it is pushed or pulled along its length. All in N, mm and MPa. `stiffness` and `shear`: E and G. */
+export interface Coil { rate: number; wahl: number; stressPerN: number; travel: number; bowsAt: number }
+/**
+ * A helical spring of round wire, by the textbook (Shigley's Mechanical Engineering Design, ch. 10):
+ * rate k = G d^4 / (8 D^3 n), with D the middle of the coil and every turn working, as for plain ends (table 10-1);
+ * shear in the wire, worst on the inside of the coil, Kw x 8 F D / (pi d^3) with Wahl's factor Kw = (4C - 1) / (4C - 4) + 0.615 / C
+ * and C = D / d (eq. 10-5); coils touching after L0 - d (n + 1); and, squeezed between flat seats, bowing out sideways once it has
+ * given by L0 C1 (1 - sqrt(1 - C2 / l^2)), l = 0.5 L0 / D, C1 = E / (2 (E - G)), C2 = 2 pi^2 (E - G) / (2 G + E) (eq. 10-10 to 10-12).
+ */
+export function coilOf(v: { outside: number; wire: number; turns: number; length: number }, stiffness: number, shear: number): Coil {
+  const [d, D] = [v.wire, v.outside - v.wire];
+  const c = D / d;
+  const rate = (shear * d ** 4) / (8 * D ** 3 * v.turns);
+  const wahl = (4 * c - 1) / (4 * c - 4) + 0.615 / c;
+  const slender = (FLAT_SEATS * v.length) / D;
+  const c2 = (2 * Math.PI ** 2 * (stiffness - shear)) / (2 * shear + stiffness);
+  const bowsBy = slender ** 2 > c2 ? ((v.length * stiffness) / (2 * (stiffness - shear))) * (1 - Math.sqrt(1 - c2 / slender ** 2)) : Infinity;
+  return { rate, wahl, stressPerN: (wahl * 8 * D) / (Math.PI * d ** 3), travel: Math.max(0, v.length - d * (v.turns + 1)), bowsAt: rate * bowsBy };
+}
+
+function coil(design: Design, target: ResolvedPart, stock: Stock, named: Msg): LoadReport {
+  const { kg, staysOn, margin, droop: limit, held, where, way } = design.tests.load;
+  // Anything else with a coil in it, or a coil pushed any other way: no sum here can follow it, and the app says so.
+  const only = (): LoadReport => ({ ...unknown("build.coil.only", { part: named }, target.id), target, alone: true });
+  const step = target.steps[0];
+  if (target.steps.length !== 1 || stock.family === "rubbery") return only();
+  const axis = applyRotation(compose(target.pose, step.pose).r, [0, 0, 1]);
+  const side = (name: string | undefined): Vec | null => (name !== undefined && name in TOWARD ? TOWARD[name as keyof typeof TOWARD] : null);
+  const [from, at] = [side(held), side(where)];
+  if (!from || !at || dot(from, at) > -0.999 || Math.abs(dot(axis, at)) < 0.999) return only();
+  const push = way === "in" ? from : way === "out" ? at : side(way ?? "bottom");
+  if (!push || Math.abs(dot(axis, push)) < 0.999) return only();
+  const squeezed = dot(push, at) < 0;
+  const { family } = stock;
+  const E = stock.grade.stiffnessGPa === null ? null : stock.grade.stiffnessGPa * 1000 * (staysOn ? LASTING_STIFFNESS[family] : 1);
+  const sizes = { outside: step.v.outside, wire: step.v.wire, turns: step.v.turns, length: step.v.length };
+  const spring = coilOf(sizes, E ?? 1, (E ?? 1) * COIL_G[family]);
+  // The wire runs all the way round, so it crosses the layers or the grain somewhere: the weaker way counts.
+  const hold = [holdAlong(stock, target.part, axisOf(step.pose, "x"), staysOn), holdAlong(stock, target.part, axisOf(step.pose, "z"), staysOn)].sort((a, b) => a.mpa - b.mpa)[0];
+  const holds = SHEAR * hold.mpa;
+  const force = kg * GRAVITY;
+  const allowed = sizes.length / limit;
+  // Each limit as the weight that reaches it, kg.
+  const yieldsKg = holds / spring.stressPerN / GRAVITY;
+  const wireKg = yieldsKg / margin;
+  const known = E !== null;
+  const solidKg = squeezed && known ? (spring.rate * spring.travel) / GRAVITY : Infinity;
+  const bowsKg = squeezed && known ? spring.bowsAt / GRAVITY : Infinity;
+  const sagKg = known ? (spring.rate * allowed) / GRAVITY : Infinity;
+  const gives = force / spring.rate;
+  const band = givesWay(stock, target.part, false, staysOn);
+  const breaksKg = Math.min(yieldsKg, bowsKg);
+  const realKg = breaksKg * band[0];
+  const holdsKg = Math.min(wireKg, bowsKg / margin);
+  const byMargin = Math.min(holdsKg, solidKg, sagKg);
+  const safeKg = Math.min(byMargin, realKg);
+  const over = (top: number) => kg > top * (1 + 1e-9);
+  const fails = { wire: over(wireKg), bows: over(bowsKg / margin), solid: over(solidKg), droop: over(sagKg), real: over(realKg) };
+  const passes = !Object.values(fails).some(Boolean);
+  const turn = (sizes.turns * Math.PI) * (step.options.hand === "left" ? -1 : 1);
+  const inside = (sizes.outside - 2 * sizes.wire) / 2;
+  const place = worldOf(target, step, [inside * Math.cos(turn), inside * Math.sin(turn), sizes.length / 2]);
+  const weight = (n: number): Msg => msg("build.unit.kg", { n });
+  const words = { gives: msg(squeezed && (way ?? "bottom") === "bottom" ? "build.word.sags" : "build.word.givesBy"), yields: msg("build.word.gives") };
+  const findings: Finding[] = [
+    { id: "wire", level: fails.wire ? "fail" : "ok", used: kg / wireKg, part: target.id, place, text: msg("build.coil.check.wire", { stress: force * spring.stressPerN, holds, factor: spring.wahl }) },
+    ...(Number.isFinite(bowsKg) ? [{ id: "sideways", level: fails.bows ? "fail" as const : "ok" as const, used: (kg * margin) / bowsKg, part: target.id, place, text: msg("build.coil.check.bows", { load: weight(bowsKg) }) }] : []),
+    ...(Number.isFinite(solidKg) ? [{ id: "solid", level: fails.solid ? "fail" as const : "ok" as const, used: kg / solidKg, part: target.id, text: msg("build.coil.check.solid", { travel: { mm: spring.travel }, load: weight(solidKg) }) }] : []),
+    ...(known ? [{ id: "droop", level: fails.droop ? "fail" as const : "ok" as const, used: gives / allowed, part: target.id, text: msg(words.gives.key === "build.word.sags" ? "build.load.check.droop" : "build.strong.check.gives", { droop: { mm: gives }, limit: { mm: allowed } }) }] : []),
+  ];
+  const lowest = realKg < byMargin ? "real" : "margin";
+  if (lowest === "real") findings.push({ id: "real", level: fails.real ? "fail" : "ok", used: kg / Math.max(1e-12, realKg), part: target.id, place, text: msg("build.load.check.real", { safe: realKg }) });
+  if (!known) findings.push({ id: "droop-unknown", level: "unknown", text: msg("build.load.droopUnknown", { material: stock.name }), part: target.id });
+  const notes: Msg[] = [msg("build.coil.note.how"), msg("build.coil.note.seats")];
+  if (lowest === "real") notes.push(msg("build.load.note.realLimits", { safe: safeKg, holds: byMargin }));
+  if (hold.weak && !passes) notes.push(family === "wood" ? msg("build.load.note.grain") : msg("build.pressure.note.layers", { percent: layerPercent(stock) }));
+  if (staysOn && stock.longTermGuess) notes.push(msg("build.note.lastingGuess"));
+  if (target.part.making === "moulded") notes.push(msg("build.note.moulded"));
+  if (stock.tried) notes.push(msg("build.tried.used"));
+  notes.push(msg("build.strong.note.once"));
+  const count = msg(lowest === "real" ? "build.load.limit.count" : sagKg < Math.min(holdsKg, solidKg) ? "build.load.limit.sag" : "build.load.limit.margin", { safe: safeKg, kg, holds: holdsKg });
+  const verdict = !passes ? "fail" : known ? "pass" : "unknown";
+  const off = bendsOff(stock, staysOn);
+  return {
+    verdict, target, safeKg, alone: true,
+    ...(verdict === "pass" ? {} : { blame: verdict === "fail" ? "design" as const : "limit" as const }),
+    // Of the two that end the spring, the one that comes first is the news.
+    headline: fails.bows && bowsKg / margin <= wireKg ? msg("build.coil.fail.bows", { part: named, load: weight(bowsKg), limit: count })
+      : fails.wire ? msg("build.coil.fail.wire", { part: named, limit: count })
+      : fails.real ? msg("build.load.fail.real", { part: named, kg, real: realKg, safe: safeKg, limit: count })
+      : fails.solid ? msg("build.coil.fail.solid", { part: named, load: weight(solidKg), kg })
+      : fails.droop ? msg("build.strong.fail.droop", { ...words, part: named, load: weight(kg), safe: weight(sagKg), droop: { mm: gives } })
+      : !known ? msg("build.load.halfKnown", { kg, material: stock.name })
+      : msg("build.strong.pass", { ...words, part: named, load: weight(kg), droop: { mm: gives } }),
+    findings: findings.sort((a, b) => (b.used ?? 0) - (a.used ?? 0)),
+    notes,
+    numbers: [
+      { label: msg("build.number.safeLoad"), value: weight(safeKg) },
+      { label: msg("build.number.breaks"), value: between(breaksKg, band, "kg") },
+      ...(known ? [
+        { label: msg("build.coil.number.rate"), value: msg("build.coil.unit.rate", { n: spring.rate }) },
+        { label: msg(words.gives.key === "build.word.sags" ? "build.number.droop" : "build.strong.number.gives"), value: msg("build.unit.length", { n: { mm: gives } }) },
+        { label: msg(words.gives.key === "build.word.sags" ? "build.number.droopReal" : "build.strong.number.givesReal"), value: msg("build.between", { low: msg("build.unit.length", { n: { mm: gives * (1 - off) } }), high: msg("build.unit.length", { n: { mm: gives * (1 + off) } }) }) },
+      ] : []),
+    ],
   };
 }
 
@@ -317,7 +442,7 @@ function beam(design: Design, target: ResolvedPart, stock: Stock, named: Msg): L
   };
   const notes = held === "both" ? [msg("build.load.note.rests")] : [msg("build.load.note.fixed")];
   if (b.width > b.length) notes.push(msg("build.load.note.wide"));
-  return finish(design, target, stock, named, checksAt, notes);
+  return finish(design, target, stock, named, checksAt, notes, b.length);
 }
 
 function bracket(design: Design, target: ResolvedPart, stock: Stock, named: Msg): LoadReport {
@@ -372,5 +497,5 @@ function bracket(design: Design, target: ResolvedPart, stock: Stock, named: Msg)
   };
   // A bracket too short for its second screw hangs by one: it is counted as not swinging round it, and the page says so (B11).
   const alone = screw > 0 && (([top, low]) => top - low <= screw * 1.5)(screwHeights(step.v));
-  return finish(design, target, stock, named, checksAt, [msg("build.load.note.screws"), ...(alone ? [msg("build.strong.note.single")] : [])]);
+  return finish(design, target, stock, named, checksAt, [msg("build.load.note.screws"), ...(alone ? [msg("build.strong.note.single")] : [])], reach);
 }

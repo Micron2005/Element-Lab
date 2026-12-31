@@ -695,7 +695,7 @@ C10-15 [x] LOW alginate + chalk + citric acid (setting from inside) warned as "g
 C10-16 [x] LOW confidence quirks: neat PVA film 85 %, the same with a pinch of silica 100 %, with chalk 70 %
 C10-17 [x] LOW quest "Enzyme helper": trypsin at 0.0001 % still earns 3 stars
 C10-18 [x] LOW water test has no alcohol or oil; "acidic"/"alkaline" give "no visible change" with no note on strength (nylon dissolves in the app's own formic acid) — labels say weak acid and weak lye; the liquid test has no alcohol or oil and says so
-B9-13 [ ] LOW strong: a sag far outside small-bend sums is shown without a caution (2 m strip "sags 418 mm", a fifth of its span)
+B9-13 [x] LOW strong: a sag far outside small-bend sums is shown without a caution (2 m strip "sags 418 mm", a fifth of its span)
 M9-17 [x] LOW motors leftovers: 28BYJ-48 gives 21 mN·m at a crawl where its sheet promises more than 34.3 (in a circuit it gives 23.8 held still; the 17HS19 gives 417 against a sheet 590: the gap is in the circuit's mover numbers or driver current); SY57 in the last tenth of its speed 0.05 vs 0.15 N·m; a servo typed in kg·cm with realistic amps only caught when work exceeds input; library 17HS19 has 1.6 ohm against the sheet's 1.4; unit choice only for turning force in the typed-sheet form; some sheet-check thresholds and Ca-48 beam energies are from memory — 17HS19 at its sheet's 1.4 ohm; servo sheets checked for force per weight; lb·ft offered
 
 ## Round 10: Motors, Machines and element review
@@ -716,16 +716,16 @@ M10-13 [x] LOW not said on the pages: no propellers or battery sizing on Motors;
 
 ## Round 10: Build and strength review
 
-B10-1 [ ] HIGH strong/judge.ts:277, bend.ts:27: the sideways-buckling check is skipped for parts that stand on slender legs or posts (decided from the whole part's shape). Aluminium post 4x4x150 under a 100x100x20 head: safe weight 214 kg, Euler 16.4 kg; table on four 3x3x150 legs: 460 kg vs 83-125 kg; angle 30x30x2 legs up over 2 m: 10.8 kg vs about 5-9 kg
-B10-2 [ ] MED strong (grid.ts cutUp/filled, report.ts:170,193): a coil spring comes out 2.6-3.9 times too stiff and the stated bend range does not show it (OD 16, wire 2, 5 turns, 1 kg: 0.31 mm; formula 0.65-0.875 mm)
-B10-3 [ ] MED build/real.ts:204: one feature with many small faces (a thread) switches off the thin-place and cutter-reach checks for the rest of the part; a 0.3 mm floor then reads "Yes, every part can be made this way"
-B10-4 [ ] MED build/fit.ts:57,79: the fit test says "The parts fit." for printed parts with no clearance (6.00 pin in a 6.00 hole; lid lip the same size as the box); a press fit reads as an overlap
-B10-5 [ ] MED strong/report.ts:126,192: a column of middle length gives way below the stated range (aluminium 10x10x58: range 2,636-3,920 kg; Johnson 2,352 kg, AISC 2,125 kg)
-B10-6 [ ] LOW build/real.ts roughOf, making.ts: a thread wider than the boss it is cut in passes (M8 in a ring 7 outside)
-B10-7 [ ] LOW strong/judge.ts:37: tapped holes are not holes to hold by; thread engagement never judged or said (M8 in 1 mm sheet passes)
-B10-8 [ ] LOW not said: the strength test is for room temperature and a load put on once (PLA softens at 55 C; aluminium at the safe weight is above its fatigue strength for very many flexes)
-B10-9 [ ] LOW Spanish in messages/strong.ts: "{percent}%" vs "{percent} %", "uno de verdad" vs "una de verdad"
-B10-10 [ ] LOW build/clean.ts:139: changing the unit to inches and back turns named sums into plain numbers
+B10-1 [x] HIGH strong/judge.ts:277, bend.ts:27: the sideways-buckling check is skipped for parts that stand on slender legs or posts (decided from the whole part's shape). Aluminium post 4x4x150 under a 100x100x20 head: safe weight 214 kg, Euler 16.4 kg; table on four 3x3x150 legs: 460 kg vs 83-125 kg; angle 30x30x2 legs up over 2 m: 10.8 kg vs about 5-9 kg — the sideways sum is read member by member, so thin legs under a wide top are judged: post 4x4x150 under a head, 214 kg -> 6.41 kg (hand 6.4); largest safe weight over a sweep 1.01 x Euler/margin
+B10-2 [x] MED strong (grid.ts cutUp/filled, report.ts:170,193): a coil spring comes out 2.6-3.9 times too stiff and the stated bend range does not show it (OD 16, wire 2, 5 turns, 1 kg: 0.31 mm; formula 0.65-0.875 mm) — a coil spring loaded along its length is worked out by the spring formula with Wahl's factor: 0.31 -> 0.87 mm (hand 0.875); any other way of loading says the app can't tell
+B10-3 [x] MED build/real.ts:204: one feature with many small faces (a thread) switches off the thin-place and cutter-reach checks for the rest of the part; a 0.3 mm floor then reads "Yes, every part can be made this way" — thread faces are set aside first, every other face is read up to 20,000
+B10-4 [x] MED build/fit.ts:57,79: the fit test says "The parts fit." for printed parts with no clearance (6.00 pin in a 6.00 hole; lid lip the same size as the box); a press fit reads as an overlap — least room per side by way of making (print 0.1, mould 0.05, cut 0.01 mm); zero clearance warns with a tried fix; a press fit says the app does not test press fits
+B10-5 [x] MED strong/report.ts:126,192: a column of middle length gives way below the stated range (aluminium 10x10x58: range 2,636-3,920 kg; Johnson 2,352 kg, AISC 2,125 kg) — Johnson's rule for columns of middle length: 2,636-3,920 -> 2,198-3,271 kg (hand 2,125-2,352)
+B10-6 [x] LOW build/real.ts roughOf, making.ts: a thread wider than the boss it is cut in passes (M8 in a ring 7 outside)
+B10-7 [x] LOW strong/judge.ts:37: tapped holes are not holes to hold by; thread engagement never judged or said (M8 in 1 mm sheet passes)
+B10-8 [x] LOW not said: the strength test is for room temperature and a load put on once (PLA softens at 55 C; aluminium at the safe weight is above its fatigue strength for very many flexes)
+B10-9 [x] LOW Spanish in messages/strong.ts: "{percent}%" vs "{percent} %", "uno de verdad" vs "una de verdad"
+B10-10 [x] LOW build/clean.ts:139: changing the unit to inches and back turns named sums into plain numbers
 
 ## Round 9: whole-project review
 
@@ -791,3 +791,4 @@ C11-13 [ ] LOW bench: new hazards with no line of their own (formic acid + 10 % 
 C11-14 [ ] LOW bench not said: fibre strengths as-spun or drawn; the bath's price and yield are not in the cost; sulfate baths and the viscose route not offered; lye taking up CO2 in air; shrinkage and warping; Spanish "no tiene fondo", PELIGRO/PELIGROSO mixed
 M10-14 [ ] LOW motors leftovers after round 10: 9 of 138 makers' stepper points still outside the range (17HS13 reads 0 from 742 rpm where its maker runs to 1,320; 14HS13 at 12 V about 1.4 times high at 270-360 rpm); the 8HS11's middle figure still 2-5 times its maker at 120-210 rpm (range and note are honest); when the pull exceeds both bearings and hands only the bearing caution shows; Kv too high is only a caution; unit choice only for torque fields; eddy drag in board motors has nothing measured to set it against; HTD 8M's 22 teeth, the axial-load rule and several bounds are from memory
 E9-13 [ ] LOW project leftovers after round 9: the Circuits section still says "never sets them together" for a mover that was only on too briefly (needs a change in circuit); the burn test does not say when a burning part is the program's doing; a servo's goal angle is not readable so "how far it got" is a swing figure only
+B10-11 [ ] LOW build leftovers after round 10: a tight pin in a tube bore or a tray in a box gets the warning but no fix button; an odd-shaped insert that does not touch gets no note; a pocket's walls are read only from box-shaped pieces; a squeeze under 3 % counts as none; thin-wall sideways sums stop at about 700 bricks; the unit change tries at most 8 names and 4 numbers a sum

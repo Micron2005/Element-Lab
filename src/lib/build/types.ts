@@ -158,8 +158,8 @@ export interface Finding {
   part?: string;
   /** Weakest place, in the coordinates of the whole design (mm). */
   place?: Vec;
-  /** A single size that would settle it. */
-  lever?: { step: string; key: string; mm: number };
+  /** A single size that would settle it. `also`: more sizes of the same step that have to change with it. */
+  lever?: { step: string; key: string; mm: number; also?: { key: string; mm: number }[] };
   /** Another way up for printing that would settle it, as the finished shape says. */
   turn?: Axis;
 }

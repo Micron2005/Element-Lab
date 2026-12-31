@@ -45,9 +45,33 @@ export interface ShapeFacts {
   unreached?: number;
   /** The whole surface, mm². */
   area: number;
-  /** The surface has so many faces that thin places, corners and reach were looked at on some of them only. Pieces, hollows and overhangs never are. */
+  /**
+   * The surface outside threads has so many faces that thin places, corners and reach were looked at from the largest of them and from some
+   * of the rest only. Pieces, hollows and overhangs never are. The turns of a thread are judged by the size of the thread, and do not count here.
+   */
   sampled?: boolean;
+  /** With `sampled`: the share of the surface outside threads whose faces were all looked from, 0 to 1. */
+  seen?: number;
+  /** What is left of the part round each thread cut into it, in the order they were given in. */
+  tapped?: Tapped[];
 }
+
+/** A thread cut into a part, and what the part has round it. */
+export interface Tapped {
+  /** Faces of the part that lie among the thread's turns: none when the thread cuts nothing. */
+  faces: number;
+  /** The largest share of the way round, at any height, that has the part's material just outside the roots of the turns, 0 to 1. */
+  round: number;
+  /** How many turns have material round at least half of them. */
+  turns: number;
+}
+
+/**
+ * A thread cut into a part, for asking what of the part is left round it. Its middle line is its own z, from 0 to `length`; `top` is the
+ * radius its roots are cut to, `deep` how far its turns stand in from there. `place` and `into` turn a spot from the thread's own mm into
+ * the part's and back.
+ */
+export interface ThreadCut { place: (p: Vec) => Vec; into: (p: Vec) => Vec; top: number; deep: number; length: number; pitch: number }
 
 /** Walls are only measured up to this, mm: nothing thicker is too thin to make. */
 export const THIN_LOOK = 3;
@@ -200,41 +224,175 @@ function meets(at: Vec[], tris: Tri[], from: Vec, way: Vec, least: number, most:
   return first;
 }
 
-/** How many faces are looked from: fewer on a fine surface, where each look costs more and neighbours say the same, so that reading a shape stays quick. */
-const looks = (count: number, most: number): number => Math.round(Math.min(most, Math.max(60, 4e6 / Math.max(1, count))));
-
 /** Every `step`th of a list, so that about `most` are left. */
 const some = <T,>(list: T[], most: number): { list: T[]; each: number } => { const each = Math.max(1, Math.ceil(list.length / most)); return { list: list.filter((_, i) => i % each === 0), each }; };
 
-function thinnest(at: Vec[], tris: Tri[], rough?: Rough): ShapeFacts["thin"] {
-  let best: ShapeFacts["thin"] = null;
+/** Up to this many faces outside threads are looked from: all of them when there are no more, else the largest and an even spread of the rest. */
+const SURE = 20_000;
+/** Of the turns of threads about this many are looked from, evenly spread, for what is thin between one thread and another. */
+const SPARE = 300;
+
+/** A face to look from, and how many faces like it it stands for. */
+interface Look { tri: Tri; each: number }
+interface Looks {
+  /** For thin places: the faces outside threads, and some turns of threads, which can leave a thin wall between two threads. */
+  all: Look[];
+  /** For what a cutter reaches and a mould lets go of: the faces outside threads only. A thread is made in its own way. */
+  plain: Look[];
+  /** Whether some face outside threads was not looked from, and the share of that surface whose faces all were. */
+  sampled: boolean;
+  seen: number;
+  /** Every turn of a thread, and every face that is none. */
+  turns: Tri[];
+  walls: Tri[];
+}
+
+/**
+ * Which faces are looked from. A thread is drawn with tens of thousands of tiny faces, and so are a ball, a spring or a gear: picked by
+ * count, they would use up every look and leave the few large faces of the rest of the part unread. So the turns of threads, which are
+ * known, are set aside first, and the other faces are taken by size, the largest first: what is left out, if anything, is the smallest.
+ */
+function looksOf(tris: Tri[], rough?: Rough): Looks {
+  const [plain, turns]: [Tri[], Tri[]] = [[], []];
+  for (const tri of tris) (rough?.threads?.(tri.mid) ? turns : plain).push(tri);
+  const spread = (list: Tri[], most: number): Look[] => { const { list: picked, each } = some(list, most); return picked.map((tri) => ({ tri, each })); };
+  const area = (list: { tri: Tri }[]) => list.reduce((sum, { tri }) => sum + tri.area, 0);
+  const every = plain.map((tri): Look => ({ tri, each: 1 }));
+  if (plain.length <= SURE) return { all: [...every, ...spread(turns, SPARE)], plain: every, sampled: false, seen: 1, turns, walls: plain };
+  // Too many to look from all: the largest for half of the looks, and the others evenly spread for the other half, in the order they are
+  // drawn in, so that every stretch of a fine surface is looked at somewhere.
+  const least = plain.map((tri) => tri.area).sort((p, q) => q - p)[SURE / 2];
+  const [first, others]: [Look[], Tri[]] = [[], []];
+  for (const tri of plain) { if (tri.area > least && first.length < SURE / 2) first.push({ tri, each: 1 }); else others.push(tri); }
+  const picked = [...first, ...spread(others, SURE / 2)];
+  return { all: [...picked, ...spread(turns, SPARE)], plain: picked, sampled: true, seen: area(picked) / Math.max(area(every), 1e-12), turns, walls: plain };
+}
+
+/**
+ * Finds the faces whose own box reaches into a box, without going through all of them: they are kept by the cells of a grid they lie in.
+ * `axes`: the directions the grid is cut along, and the only ones the boxes are compared in.
+ */
+function cellsOf(at: Vec[], tris: Tri[], least: number, axes: number[]): (low: ArrayLike<number>, high: ArrayLike<number>, out: number[]) => void {
   const count = tris.length;
-  const flat = new Float64Array(count * 6);
-  tris.forEach((tri, t) => { flat.set(tri.n, t * 6); flat.set(tri.mid, t * 6 + 3); });
+  const box = new Float64Array(count * 6);
+  const [from, to] = [[Infinity, Infinity, Infinity], [-Infinity, -Infinity, -Infinity]];
+  for (let t = 0; t < count; t += 1) {
+    const [a, b, c] = [at[tris[t].a], at[tris[t].b], at[tris[t].c]];
+    for (let i = 0; i < 3; i += 1) {
+      const [low, high] = [Math.min(a[i], b[i], c[i]), Math.max(a[i], b[i], c[i])];
+      box[t * 6 + i * 2] = low;
+      box[t * 6 + i * 2 + 1] = high;
+      if (low < from[i]) from[i] = low;
+      if (high > to[i]) to[i] = high;
+    }
+  }
+  const MOST = 64;
+  // A direction the grid is not cut along is one cell deep.
+  const used = [0, 1, 2].map((i) => axes.includes(i));
+  const size = [0, 1, 2].map((i) => (used[i] ? Math.max(least, (to[i] - from[i]) / MOST, 1e-9) : Infinity));
+  const n = [0, 1, 2].map((i) => (used[i] && count ? Math.max(1, Math.min(MOST, Math.ceil((to[i] - from[i]) / size[i]))) : 1));
+  const cellAt = (i: number, v: number): number => (n[i] === 1 ? 0 : Math.max(0, Math.min(n[i] - 1, Math.floor((v - from[i]) / size[i]))));
+  // Every face is listed under each cell its box touches: counted first, then written, so that the lists lie in one row.
+  const range = new Int32Array(count * 6);
+  const starts = new Int32Array(n[0] * n[1] * n[2] + 1);
+  for (let t = 0; t < count; t += 1) {
+    for (let i = 0; i < 3; i += 1) { range[t * 6 + i * 2] = cellAt(i, box[t * 6 + i * 2]); range[t * 6 + i * 2 + 1] = cellAt(i, box[t * 6 + i * 2 + 1]); }
+    for (let z = range[t * 6 + 4]; z <= range[t * 6 + 5]; z += 1) for (let y = range[t * 6 + 2]; y <= range[t * 6 + 3]; y += 1) for (let x = range[t * 6]; x <= range[t * 6 + 1]; x += 1) starts[(z * n[1] + y) * n[0] + x + 1] += 1;
+  }
+  for (let cell = 0; cell < starts.length - 1; cell += 1) starts[cell + 1] += starts[cell];
+  const listed = new Int32Array(starts[starts.length - 1]);
+  const next = starts.slice(0, -1);
+  for (let t = 0; t < count; t += 1) {
+    for (let z = range[t * 6 + 4]; z <= range[t * 6 + 5]; z += 1) for (let y = range[t * 6 + 2]; y <= range[t * 6 + 3]; y += 1) for (let x = range[t * 6]; x <= range[t * 6 + 1]; x += 1) { const cell = (z * n[1] + y) * n[0] + x; listed[next[cell]] = t; next[cell] += 1; }
+  }
+  const stamp = new Int32Array(count);
+  let round = 0;
+  return (low, high, out) => {
+    round += 1;
+    out.length = 0;
+    const [x0, x1, y0, y1, z0, z1] = [cellAt(0, low[0]), cellAt(0, high[0]), cellAt(1, low[1]), cellAt(1, high[1]), cellAt(2, low[2]), cellAt(2, high[2])];
+    for (let z = z0; z <= z1; z += 1) for (let y = y0; y <= y1; y += 1) for (let x = x0; x <= x1; x += 1) {
+      const cell = (z * n[1] + y) * n[0] + x;
+      for (let k = starts[cell]; k < starts[cell + 1]; k += 1) {
+        const t = listed[k];
+        if (stamp[t] === round) continue;
+        stamp[t] = round;
+        const o = t * 6;
+        if ((!used[0] || (box[o] <= high[0] && box[o + 1] >= low[0])) && (!used[1] || (box[o + 2] <= high[1] && box[o + 3] >= low[1])) && (!used[2] || (box[o + 4] <= high[2] && box[o + 5] >= low[2]))) out.push(t);
+      }
+    }
+  };
+}
+
+function thinnest(at: Vec[], tris: Tri[], { all: looks, turns, walls }: Looks, rough?: Rough): ShapeFacts["thin"] {
+  let best: ShapeFacts["thin"] = null;
+  const near = cellsOf(at, tris, THIN_LOOK / 3, [0, 1, 2]);
+  const [low, high] = [[0, 0, 0], [0, 0, 0]];
   const behind: Tri[] = [];
-  for (const tri of some(tris, looks(count, 1500)).list) {
+  const close: number[] = [];
+  for (const { tri } of looks) {
     if (rough?.walls?.(tri.mid)) continue;
     const [nx, ny, nz] = tri.n;
     const [mx, my, mz] = tri.mid;
-    // Only sides that face the other way, and lie close behind this one.
-    behind.length = 0;
-    for (let t = 0; t < count; t += 1) {
-      const o = t * 6;
-      if (flat[o] * nx + flat[o + 1] * ny + flat[o + 2] * nz > -0.9) continue;
-      const far = -((flat[o + 3] - mx) * nx + (flat[o + 4] - my) * ny + (flat[o + 5] - mz) * nz);
-      if (far > -THIN_LOOK && far < 2 * THIN_LOOK) behind.push(tris[t]);
-    }
-    if (!behind.length) continue;
     const back: Vec = [-nx, -ny, -nz];
     // Its middle, and a spot towards each corner: a large face has more than one place.
-    for (const corner of [null, tri.a, tri.b, tri.c]) {
-      const from = corner === null ? tri.mid : [0, 1, 2].map((i) => (tri.mid[i] + at[corner][i]) / 2) as Vec;
+    const spots = [null, tri.a, tri.b, tri.c].map((corner) => (corner === null ? tri.mid : [0, 1, 2].map((i) => (tri.mid[i] + at[corner][i]) / 2) as Vec));
+    // Only sides that face the other way, and lie close behind this one: looked for where the looks go, and no further.
+    for (let i = 0; i < 3; i += 1) {
+      low[i] = Infinity;
+      high[i] = -Infinity;
+      for (const from of spots) for (const end of [from[i], from[i] + back[i] * THIN_LOOK]) { if (end < low[i]) low[i] = end; if (end > high[i]) high[i] = end; }
+    }
+    near(low, high, close);
+    behind.length = 0;
+    for (const t of close) {
+      const other = tris[t];
+      if (other.n[0] * nx + other.n[1] * ny + other.n[2] * nz > -0.9) continue;
+      const far = -((other.mid[0] - mx) * nx + (other.mid[1] - my) * ny + (other.mid[2] - mz) * nz);
+      if (far > -THIN_LOOK && far < 2 * THIN_LOOK) behind.push(other);
+    }
+    if (!behind.length) continue;
+    for (const from of spots) {
       const far = meets(at, behind, from, back, 1e-5, best?.mm ?? THIN_LOOK);
       if (far >= (best?.mm ?? THIN_LOOK)) continue;
       const [half, to] = [0.5, 1].map((part) => [0, 1, 2].map((i) => from[i] + back[i] * far * part) as Vec);
       // A turn of a thread, and the feather edge where the turns run out at a face, are no walls.
       if (rough?.turns?.(from, to)) continue;
       best = { mm: far, at: half };
+    }
+  }
+  // What is left between a thread and a face beside it: a hole next to it, the outside of a boss, the edge of a plate. A look from that
+  // face meets the root of the thread only by luck, between two turns, so this is measured the other way round, from every turn of
+  // every thread: straight towards each face close in front of it that is no turn, as far as that face's own plane.
+  if (turns.length && walls.length) {
+    const beside = cellsOf(at, walls, THIN_LOOK, [0, 1, 2]);
+    const one: Tri[] = [walls[0]];
+    const between: number[] = [];
+    for (const tri of turns) {
+      const limit = best?.mm ?? THIN_LOOK;
+      const faces = rough?.out?.(tri.mid) ?? tri.n;
+      for (let i = 0; i < 3; i += 1) { low[i] = tri.mid[i] - limit; high[i] = tri.mid[i] + limit; }
+      beside(low, high, close);
+      for (const t of close) {
+        const wall = walls[t];
+        // The thread lies behind the face and looks the other way, as squarely as any two sides of a wall are asked to. Its own small
+        // face has to look that way too, however it leans: the flat end of the part round the thread's mouth is no turn.
+        if (dot(wall.n, faces) > -0.9 || dot(wall.n, tri.n) > -0.2) continue;
+        const far = dot(sub(wall.mid, tri.mid), wall.n);
+        if (!(far > 1e-5 && far < (best?.mm ?? THIN_LOOK)) || rough?.walls?.(wall.mid)) continue;
+        one[0] = wall;
+        if (meets(at, one, tri.mid, wall.n, 1e-5, THIN_LOOK) === Infinity) continue;
+        const to = [0, 1, 2].map((i) => tri.mid[i] + wall.n[i] * far) as Vec;
+        // Along the thread this is one of its own turns, or the edge where they run out at a face.
+        if (rough?.turns?.(tri.mid, to)) continue;
+        // Something else of the part in between: then it is no wall from here to there.
+        for (let i = 0; i < 3; i += 1) { low[i] = Math.min(tri.mid[i], to[i]); high[i] = Math.max(tri.mid[i], to[i]); }
+        near(low, high, between);
+        behind.length = 0;
+        for (const other of between) if (tris[other] !== wall && tris[other] !== tri) behind.push(tris[other]);
+        if (meets(at, behind, tri.mid, wall.n, 1e-4, far - 1e-4) < Infinity) continue;
+        best = { mm: far, at: [0, 1, 2].map((i) => (tri.mid[i] + to[i]) / 2) as Vec };
+      }
     }
   }
   return best;
@@ -257,7 +415,8 @@ function sharpInside(at: Vec[], tris: Tri[], rough?: Rough): NonNullable<ShapeFa
     }
   }
   let [count, first] = [0, null as Vec | null];
-  const { list, each } = some(found, looks(tris.length, 400));
+  // Each corner is looked from along two lines through the whole part: fewer of them on a surface with very many faces.
+  const { list, each } = some(found, Math.round(Math.min(400, Math.max(60, 4e6 / Math.max(1, tris.length)))));
   for (const { mid, n1, n2 } of list) {
     const out = [0, 1, 2].map((i) => n1[i] + n2[i]) as Vec;
     const l = Math.hypot(...out) || 1;
@@ -271,18 +430,18 @@ function sharpInside(at: Vec[], tris: Tri[], rough?: Rough): NonNullable<ShapeFa
 }
 
 /** Looks from faces along x, y and z, both ways, for something of the part in the way. */
-function sights(at: Vec[], tris: Tri[], most: number, seen: (tri: Tri, each: number, blocked: (axis: number, sign: number) => boolean) => void): void {
-  const count = tris.length;
-  const box = new Float64Array(count * 6);
-  tris.forEach((tri, t) => { for (let i = 0; i < 3; i += 1) { box[t * 6 + i * 2] = Math.min(at[tri.a][i], at[tri.b][i], at[tri.c][i]); box[t * 6 + i * 2 + 1] = Math.max(at[tri.a][i], at[tri.b][i], at[tri.c][i]); } });
-  const { list, each } = some(tris, most);
+function sights(at: Vec[], tris: Tri[], looks: Look[], seen: (tri: Tri, each: number, blocked: (axis: number, sign: number) => boolean) => void): void {
+  // The faces a line along one axis can meet lie over one spot of the other two: kept by that spot, once for each axis that is asked.
+  const along: (((low: number[], high: number[], out: number[]) => void) | undefined)[] = [undefined, undefined, undefined];
   const over: Tri[] = [];
-  for (const tri of list) {
+  const found: number[] = [];
+  for (const { tri, each } of looks) {
     const from = [0, 1, 2].map((m) => tri.mid[m] + 1e-3 * tri.n[m]) as Vec;
     seen(tri, each, (axis, sign) => {
-      const [i, j] = [(axis + 1) % 3, (axis + 2) % 3];
+      const lookup = along[axis] ??= cellsOf(at, tris, 0.25, [(axis + 1) % 3, (axis + 2) % 3]);
+      lookup(from, from, found);
       over.length = 0;
-      for (let t = 0; t < count; t += 1) { const o = t * 6; if (box[o + i * 2] <= from[i] && box[o + i * 2 + 1] >= from[i] && box[o + j * 2] <= from[j] && box[o + j * 2 + 1] >= from[j]) over.push(tris[t]); }
+      for (const t of found) over.push(tris[t]);
       const way: Vec = [0, 0, 0];
       way[axis] = sign;
       return meets(at, over, from, way, 1e-3, Infinity) < Infinity;
@@ -290,11 +449,10 @@ function sights(at: Vec[], tris: Tri[], most: number, seen: (tri: Tri, each: num
   }
 }
 
-function heldBy(at: Vec[], tris: Tri[], rough?: Rough): Vec {
+function heldBy(at: Vec[], tris: Tri[], looks: Look[]): Vec {
   const caught: Vec = [0, 0, 0];
-  sights(at, tris, looks(tris.length, 1500), (tri, each, blocked) => {
-    // The turns of a thread hold on to whatever shapes them. That is told of the thread, with what it needs, and not counted here.
-    if (rough?.threads?.(tri.mid)) return;
+  // The turns of a thread hold on to whatever shapes them. That is told of the thread, with what it needs, and not counted here.
+  sights(at, tris, looks, (tri, each, blocked) => {
     for (let axis = 0; axis < 3; axis += 1) {
       // A side wall slides out along the pull. Any other face has to see daylight on its own side.
       if (Math.abs(tri.n[axis]) >= 0.05 && blocked(axis, Math.sign(tri.n[axis]))) caught[axis] += tri.area * each;
@@ -304,11 +462,10 @@ function heldBy(at: Vec[], tris: Tri[], rough?: Rough): Vec {
 }
 
 /** A cutter works with its end or with its side: a face is reached when a straight line leads away from it that does not lean back into it. */
-function notReached(at: Vec[], tris: Tri[], rough?: Rough): number {
+function notReached(at: Vec[], tris: Tri[], looks: Look[]): number {
   let area = 0;
-  sights(at, tris, looks(tris.length, 1000), (tri, each, blocked) => {
-    // The turns of a thread are cut by a tap or a die that follows them, and by no straight cutter.
-    if (rough?.threads?.(tri.mid)) return;
+  // The turns of a thread are cut by a tap or a die that follows them, and by no straight cutter: they are not among the looks.
+  sights(at, tris, looks, (tri, each, blocked) => {
     for (let axis = 0; axis < 3; axis += 1) for (const sign of [1, -1]) if (tri.n[axis] * sign > -0.05 && !blocked(axis, sign)) return;
     area += tri.area * each;
   });
@@ -321,19 +478,91 @@ function notReached(at: Vec[], tris: Tri[], rough?: Rough): number {
  * and the crest of a thread: its faces are neither reached by a straight cutter nor let go by a mould in two halves, for a thread is made in
  * its own way. `turns`: whether what is measured between two spots is a turn of a thread, or the edge where its turns run out, and no wall.
  */
-export interface Rough { faces?: (at: Vec) => boolean; walls?: (at: Vec) => boolean; threads?: (at: Vec) => boolean; turns?: (from: Vec, to: Vec) => boolean }
+export interface Rough {
+  faces?: (at: Vec) => boolean; walls?: (at: Vec) => boolean; threads?: (at: Vec) => boolean; turns?: (from: Vec, to: Vec) => boolean;
+  /** At a turn of a thread: the way the thread as a whole faces there, out of the part and straight across the thread. Its small faces lean every way. */
+  out?: (at: Vec) => Vec | null;
+  /** The threads cut into the part. */
+  cuts?: ThreadCut[];
+}
+
+/** How many of these triangles a straight line from `from` goes through. */
+function crossings(at: Vec[], tris: Tri[], from: Vec, way: Vec): number {
+  let count = 0;
+  for (const tri of tris) {
+    const [p, e1, e2] = [at[tri.a], sub(at[tri.b], at[tri.a]), sub(at[tri.c], at[tri.a])];
+    const h = cross(way, e2);
+    const det = dot(e1, h);
+    if (Math.abs(det) < 1e-12) continue;
+    const s = sub(from, p);
+    const u = dot(s, h) / det;
+    if (u < 0 || u > 1) continue;
+    const q = cross(s, e1);
+    const v = dot(way, q) / det;
+    if (v < 0 || u + v > 1) continue;
+    if (dot(e2, q) / det > 0) count += 1;
+  }
+  return count;
+}
+
+/**
+ * What is left of the part round each thread cut into it: asked at spots just outside the roots of its turns, ring by ring along the thread.
+ * A spot is in the part when a straight line from it leaves through the surface an odd number of times: asked along two directions, and
+ * along the third when they do not agree.
+ */
+function roundThreads(at: Vec[], tris: Tri[], cuts: ThreadCut[]): Tapped[] {
+  const along: (((low: ArrayLike<number>, high: ArrayLike<number>, out: number[]) => void) | undefined)[] = [undefined, undefined, undefined];
+  const found: number[] = [];
+  const over: Tri[] = [];
+  const odd = (from: Vec, axis: number): boolean => {
+    const lookup = along[axis] ??= cellsOf(at, tris, 0.25, [(axis + 1) % 3, (axis + 2) % 3]);
+    lookup(from, from, found);
+    over.length = 0;
+    for (const t of found) over.push(tris[t]);
+    const way: Vec = [0, 0, 0];
+    way[axis] = 1;
+    return crossings(at, over, from, way) % 2 === 1;
+  };
+  const inside = (from: Vec): boolean => { const [a, b] = [odd(from, 0), odd(from, 1)]; return a === b ? a : odd(from, 2); };
+  const AROUND = 12;
+  return cuts.map((cut) => {
+    let faces = 0;
+    for (const tri of tris) {
+      const p = cut.into(tri.mid);
+      const r = Math.hypot(p[0], p[1]);
+      if (r > cut.top - cut.deep - 0.05 && r < cut.top + 0.05 && p[2] > 0 && p[2] < cut.length) faces += 1;
+    }
+    if (!faces) return { faces, round: 0, turns: 0 };
+    // Four rings to a turn, so that the turns in the material are counted to a quarter.
+    const rings = Math.max(4, Math.min(64, Math.ceil((4 * cut.length) / cut.pitch)));
+    const r = cut.top + 0.06;
+    let [round, held] = [0, 0];
+    for (let ring = 0; ring < rings; ring += 1) {
+      let within = 0;
+      for (let i = 0; i < AROUND; i += 1) {
+        const turn = (2 * Math.PI * (i + 0.37 + 0.11 * ring)) / AROUND;
+        if (inside(cut.place([r * Math.cos(turn), r * Math.sin(turn), ((ring + 0.5) * cut.length) / rings]))) within += 1;
+      }
+      round = Math.max(round, within / AROUND);
+      if (within >= AROUND / 2) held += 1;
+    }
+    return { faces, round, turns: ((held / rings) * cut.length) / cut.pitch };
+  });
+}
 
 function read(at: Vec[], tris: Tri[], making: string, rough?: Rough): ShapeFacts {
   const faces = making === "printed" ? facesByEdge(at, tris) : null;
+  const looks = looksOf(tris, rough);
   return {
     making,
     area: tris.reduce((sum, tri) => sum + tri.area, 0),
-    ...(tris.length > looks(tris.length, 1500) ? { sampled: true } : {}),
+    ...(looks.sampled ? { sampled: true, seen: looks.seen } : {}),
     ...lumps(at, tris),
-    thin: thinnest(at, tris, rough),
+    thin: thinnest(at, tris, looks, rough),
     ...(faces ? { printed: [printedOn(at, tris, faces, 0, rough), printedOn(at, tris, faces, 1, rough), printedOn(at, tris, faces, 2, rough)] as [Printed, Printed, Printed] } : {}),
-    ...(making === "cut" ? { corners: sharpInside(at, tris, rough), unreached: notReached(at, tris, rough) } : {}),
-    ...(making === "moulded" ? { undercut: heldBy(at, tris, rough) } : {}),
+    ...(making === "cut" ? { corners: sharpInside(at, tris, rough), unreached: notReached(at, tris, looks.plain) } : {}),
+    ...(making === "moulded" ? { undercut: heldBy(at, tris, looks.plain) } : {}),
+    ...(rough?.cuts?.length && tris.length ? { tapped: roundThreads(at, tris, rough.cuts) } : {}),
   };
 }
 

@@ -1,6 +1,6 @@
 import type { MeshData } from "../build/shape";
 import type { Vec } from "../build/types";
-import { cutUp, trianglesOf, type Fine, type Grid, type Hollow, type Triangles } from "./grid";
+import { cutUp, facing, trianglesOf, type Fine, type Grid, type Hollow, type Triangles } from "./grid";
 import { notchFactor, type Limits, type Way } from "./limits";
 import { cross, dot, pickSkin, reach, type Region } from "./places";
 import { solver } from "./sparse";
@@ -154,6 +154,18 @@ export function setUp(job: Job, tri: Triangles, fine: Fine, onlyHeld = false, ke
   if (!pushed.length) throw new CannotRun(wanted.length ? "same" : "nothingPushed");
   const E = Math.max(...job.stuff.pull);
   const thick = (2 * tri.volume) / tri.area;
+  /**
+   * A small face held by a handful of spots is held like a hinge: two spots on the foot of a leg lie on one line. Where whole faces are
+   * held by fewer than two dozen spots, the same faces are held by spots close enough to keep them flat, whatever the bricks are like.
+   */
+  const flatly = (spots: Skin[]): Skin[] => {
+    if (!spots.length || spots.length >= 24) return spots;
+    const faces = new Set(spots.map((q) => q.t));
+    const whole = [...faces].reduce((sum, t) => sum + Math.hypot(...facing(tri.corners, t)) / 2, 0);
+    const area = spots.reduce((sum, q) => sum + q.area, 0);
+    if (Math.abs(area - whole) > 1e-6 * whole) return spots;
+    return skinOf(tri, Math.sqrt(area / 400), (t) => faces.has(t), 20_000);
+  };
   // What holds it on its own, for whoever adds the rest.
   if (onlyHeld) solid.stiff.val.fill(0);
   if (job.rests) {
@@ -170,9 +182,9 @@ export function setUp(job: Job, tri: Triangles, fine: Fine, onlyHeld = false, ke
       if (region.kind === "leans") { hold(solid, at, firm, 0); continue; }
       const left = spots.filter((q) => !done.has(q));
       for (const q of left) done.add(q);
-      hold(solid, left, firm, (region.kind === "bores" || region.kind === "heel") && region.grip ? firm : slide);
+      hold(solid, region.kind === "end" ? flatly(left) : left, firm, (region.kind === "bores" || region.kind === "heel") && region.grip ? firm : slide);
     }
-  } else hold(solid, held, (300 * E) / thick, (0.6 * E) / thick);
+  } else hold(solid, flatly(held), (300 * E) / thick, (0.6 * E) / thick);
   const area = pushed.reduce((sum, q) => sum + q.area, 0);
   let push: (q: Skin) => Vec;
   if (job.twist) {

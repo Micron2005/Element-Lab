@@ -18,8 +18,22 @@ export interface StrongReport extends TestReport {
   worstUsed?: number;
 }
 
+/**
+ * The load at which a column gives way when it could bow out at `sideways` (Euler's load, for a perfectly straight elastic column) and
+ * be crushed at `crush`. A long one bows out at Euler's load. One of middle length yields on the inside of the bow before that, and
+ * gives way to both together: J. B. Johnson's parabola, crush x (1 - crush / (4 x sideways)), which meets Euler's curve where the
+ * sideways load is half the crushing load (Shigley's Mechanical Engineering Design, section 4-13, "Columns of intermediate length";
+ * AISC 360 section E3 draws nearly the same curve for steel and comes out a little lower). The rule is used while the sideways load
+ * is within three times the crushing load and fades out by four times, where it would take off less than a sixteenth.
+ */
+export function withCrushing(crush: number, sideways: number): number {
+  if (!(crush > 0) || !(sideways < 4 * crush) || sideways <= crush / 2) return sideways;
+  const share = Math.min(1, 4 - sideways / crush);
+  return crush * (1 - (share * crush) / (4 * sideways));
+}
+
 /** Above this share of its length a bend is so large that sums for small bends drift off. */
-const BIG_BEND = 0.12;
+export const BIG_BEND = 0.12;
 /** Still moving by more than this when the bricks were made finer. */
 const UNSETTLED = 0.12;
 /** Giving way sideways is shown, and counts, up to this many times the push asked for or held. */
@@ -114,7 +128,9 @@ export function strongReport(design: Design, asked: Asked, strong: Strong): Stro
   // Far above anything asked of the part, an unsettled number does no harm: only near the push that is asked for or held is the check lost.
   // Sums that ran wild left no number at all.
   const lost = known && strong.sidewaysUnsure === true && (!Number.isFinite(strong.sideways) || strong.sideways < SIDEWAYS_NEAR * margin * Math.max(force, Number.isFinite(holds) ? holds : force));
-  const sideways = known && !lost ? strong.sideways : Infinity;
+  const alone = known && !lost ? strong.sideways : Infinity;
+  // A column of middle length is crushed and bows out at once, before it would do either alone. A twist has no such rule.
+  const sideways = twisted ? alone : withCrushing(breaks, alone);
   const over = (force * margin) / sideways;
   const holdsAll = Math.min(holds, sideways / margin);
   const byMargin = Math.min(holdsAll, sagsAt);
@@ -143,6 +159,7 @@ export function strongReport(design: Design, asked: Asked, strong: Strong): Stro
   if (known && !twisted) findings.push({ id: "droop", level: fails.droop ? "fail" : "ok", used: droop / allowed, part: target.id, ...(fails.droop ? { place: inDesign(furthest(strong, force)) } : {}), text: msg(sags ? "build.load.check.droop" : "build.strong.check.gives", { droop: { mm: droop }, limit: { mm: allowed } }) });
   if (sideways < SIDEWAYS_SHOWN * Math.max(force, holds)) findings.push({ id: "sideways", level: fails.sideways ? "fail" : "ok", used: over, part: target.id, place: inDesign(furthest(strong, force)), text: msg("build.strong.check.sideways", { load: amount(sideways) }) });
   if (lost) findings.push({ id: "sideways-unknown", level: "unknown", part: target.id, text: msg("build.strong.check.sidewaysUnknown") });
+  if (sideways < 0.97 * Math.min(alone, breaks)) notes.push(msg("build.strong.note.middle", { alone: amount(alone), crush: amount(breaks), both: amount(sideways) }));
   if (lowest === "real") {
     findings.push({ id: "real", level: fails.real ? "fail" : "ok", used: force / Math.max(1e-12, realAt), part: target.id, place: inDesign(place), text: msg("build.strong.check.real", { safe: amount(realAt) }) });
     notes.push(msg("build.strong.note.realLimits", { safe: amount(safe), holds: amount(byMargin) }));
@@ -166,6 +183,8 @@ export function strongReport(design: Design, asked: Asked, strong: Strong): Stro
   if (target.part.making === "moulded") notes.push(msg("build.note.moulded"));
   if (stock.tried) notes.push(msg("build.tried.used"));
   if (stock.density === null) notes.push(msg("build.load.note.noWeight"));
+  // What no sum here counts, said in every answer: warmth, and a load that comes and goes very many times (B10-8).
+  notes.push(msg("build.strong.note.once"));
 
   const off = bendsOff(stock, staysOn) + (strong.bent ? 0.15 : 0);
   // Followed only part of the way and nothing wrong so far: that is no pass and no fail.

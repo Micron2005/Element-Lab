@@ -198,7 +198,9 @@ describe("the making test reads the finished shape, and says what it did not loo
     // The rule of thumb for small ledges is said with every printed part, and that a fine surface is only sampled is said where it is.
     expect(read.notes.map((note) => note.key)).toContain("build.make.note.ledge");
     expect(read.notes.map((note) => note.key)).not.toContain("build.make.note.sampled");
-    const fine = made(one(step("ball", { across: 40 }), { material: "steel", making: "cut" }));
+    // Round 10: a ball 40 mm across, 9,024 faces, is now looked at from every one of them, so the note is asked of a finer shape (B10-3).
+    expect(Object.values(made(one(step("ball", { across: 40 }), { material: "steel", making: "cut" })).facts)[0].sampled).toBeUndefined();
+    const fine = made(one(step("ball", { across: 150 }), { material: "steel", making: "cut" }));
     expect(Object.values(fine.facts)[0].sampled).toBe(true);
     expect(fine.read.notes.map((note) => note.key)).toContain("build.make.note.sampled");
     expect(fine.read.notes.map((note) => note.key)).not.toContain("build.make.note.ledge");

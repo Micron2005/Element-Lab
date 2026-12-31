@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Shapes } from "@/lib/build/engine";
 import type { Fix } from "@/lib/build/fix";
-import { loadTarget } from "@/lib/build/load";
+import { isCoil, loadTarget } from "@/lib/build/load";
 import { applyPose, invert, isSound, type Resolved } from "@/lib/build/resolve";
 import type { MeshData } from "@/lib/build/shape";
 import type { Design, TestReport, Vec } from "@/lib/build/types";
@@ -51,7 +51,8 @@ export function useStrong(on: boolean, design: Design, resolved: Resolved, shape
     const target = on ? loadTarget(design, resolved) : undefined;
     // Another weight or margin leaves every shape as it was.
     const fresh = shapes && (shapes.design === design || (shapes.design.parts === design.parts && shapes.design.names === design.names && shapes.design.unit === design.unit));
-    const shape = target && isSound(target) && fresh ? shapes.parts.find((item) => item.id === target.id && item.volume !== undefined && item.mesh.triangles.length) : undefined;
+    // A coil spring is worked out by its own formulas: the bricks cannot follow its wire, so they are not asked.
+    const shape = target && isSound(target) && fresh && !isCoil(target) ? shapes.parts.find((item) => item.id === target.id && item.volume !== undefined && item.mesh.triangles.length) : undefined;
     const about = target && shape ? askFor(design, target, shape.mesh) : null;
     return { asked: about, key: about && target && shape ? strongKey(design, target, shape.key) : "", mesh: shape?.mesh, part: target?.id ?? "" };
   }, [on, design, resolved, shapes]);

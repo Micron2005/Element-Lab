@@ -210,7 +210,7 @@ describe("nothing passes above the low end of the app's own range (I3)", () => {
     expect(note.vars!.safe).toBe(report.safeKg);
     expect(note.vars!.holds as number).toBeGreaterThan(report.safeKg!);
     expect(says.en(note)).toMatch(/^The safe weight is [\d.]+ kg because a real one may give way from there\. Your safety margin alone would allow [\d.]+ kg\.$/);
-    expect(says.es(note)).toMatch(/^El peso seguro es [\d,]+ kg porque uno de verdad puede ceder desde ahí\./);
+    expect(says.es(note)).toMatch(/^El peso seguro es [\d,]+ kg porque una de verdad puede ceder desde ahí\./);
     // Between the two limits it fails, and the headline says which limit it is.
     const between = loaded(withLoad(design, { kg: (report.safeKg! + (note.vars!.holds as number)) / 2 }));
     expect(between.verdict).toBe("fail");
