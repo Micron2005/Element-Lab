@@ -163,15 +163,17 @@ export function assemble(grid: Grid, stuff: Stuff): Solid {
   for (let q = 0; q < points.length; q += 1) inBrick[next[points[q]]++] = Math.floor(q / 27);
   const start = new Int32Array(count + 1);
   const seen = new Int32Array(count).fill(-1);
-  const col: number[] = [];
+  // A point shares bricks with 125 points at the very most.
+  let col = new Int32Array(Math.min(count * 125, Math.max(1024, count * 64)));
+  let end = 0;
   for (let p = 0; p < count; p += 1) {
-    const from = col.length;
-    for (let q = first[p]; q < first[p + 1]; q += 1) for (let m = 0; m < 27; m += 1) { const o = points[inBrick[q] * 27 + m]; if (seen[o] !== p) { seen[o] = p; col.push(o); } }
-    const row = col.slice(from).sort((a, b) => a - b);
-    for (let i = 0; i < row.length; i += 1) col[from + i] = row[i];
-    start[p + 1] = col.length;
+    const from = end;
+    if (end + 125 > col.length) { const more = new Int32Array(Math.min(count * 125, col.length * 2 + 125)); more.set(col.subarray(0, end)); col = more; }
+    for (let q = first[p]; q < first[p + 1]; q += 1) for (let m = 0; m < 27; m += 1) { const o = points[inBrick[q] * 27 + m]; if (seen[o] !== p) { seen[o] = p; col[end++] = o; } }
+    col.subarray(from, end).sort();
+    start[p + 1] = end;
   }
-  const stiff: Blocks = { rows: count, cols: count, r: 3, c: 3, start, col: Int32Array.from(col), val: new Float64Array(col.length * 9) };
+  const stiff: Blocks = { rows: count, cols: count, r: 3, c: 3, start, col: col.slice(0, end), val: new Float64Array(end * 9) };
   const known = new Map<string, Float64Array>();
   const whole = (s: Vec): Float64Array => {
     const key = s.map((v) => v.toPrecision(9)).join();
@@ -211,22 +213,39 @@ export function spread(to: Blocks, points: Int32Array, b: number, table: Float64
     for (let o = 0; o < 27; o += 1) {
       const want = points[b * 27 + o];
       while (to.col[k] !== want) k += 1;
-      for (let i = 0; i < 3; i += 1) for (let j = 0; j < 3; j += 1) to.val[k * 9 + i * 3 + j] += table[(a * 3 + i) * 81 + o * 3 + j];
+      const [v, at] = [k * 9, a * 243 + o * 3];
+      const val = to.val;
+      val[v] += table[at]; val[v + 1] += table[at + 1]; val[v + 2] += table[at + 2];
+      val[v + 3] += table[at + 81]; val[v + 4] += table[at + 82]; val[v + 5] += table[at + 83];
+      val[v + 6] += table[at + 162]; val[v + 7] += table[at + 163]; val[v + 8] += table[at + 164];
     }
   }
 }
 
+/** Which stretch of a rising list holds x. */
+function inOne(list: Float64Array, x: number): number {
+  let a = 0;
+  let b = list.length - 1;
+  while (b - a > 1) { const m = (a + b) >> 1; if (list[m] <= x) a = m; else b = m; }
+  return a;
+}
+const DEEPER = [1e-5, 0.02, 0.1, 0.3, 0.7];
+
 /** The brick a spot on the skin belongs to, looked up a hair inside, and where in it. */
 export function findBrick({ grid }: Solid, at: Vec, out: Vec = [0, 0, 0]): { b: number; u: Vec } | null {
   const [X, Y, Z] = grid.planes;
-  const n = [X.length - 1, Y.length - 1, Z.length - 1];
-  const inOne = (list: Float64Array, x: number) => { let a = 0; let b = list.length - 1; while (b - a > 1) { const m = (a + b) >> 1; if (list[m] <= x) a = m; else b = m; } return a; };
-  for (const deep of [1e-5, 0.02, 0.1, 0.3, 0.7]) {
-    const guess = [X, Y, Z].map((list, i) => { const k = inOne(list, at[i]); return list[k + 1] - list[k]; });
-    const step = deep * Math.min(...guess.map((g, i) => (Math.abs(out[i]) > 0.05 ? g / Math.abs(out[i]) : Infinity)), Math.max(...guess));
-    const p = at.map((v, i) => v - out[i] * step);
-    const [i, j, k] = [X, Y, Z].map((list, axis) => inOne(list, p[axis]));
-    const b = grid.at[(k * n[1] + j) * n[0] + i];
+  const [nx, ny] = [X.length - 1, Y.length - 1];
+  // This is asked for every spot on the skin, many times over: no lists are made on the way.
+  const [kx, ky, kz] = [inOne(X, at[0]), inOne(Y, at[1]), inOne(Z, at[2])];
+  const [gx, gy, gz] = [X[kx + 1] - X[kx], Y[ky + 1] - Y[ky], Z[kz + 1] - Z[kz]];
+  const [ox, oy, oz] = [Math.abs(out[0]), Math.abs(out[1]), Math.abs(out[2])];
+  const most = Math.min(ox > 0.05 ? gx / ox : Infinity, oy > 0.05 ? gy / oy : Infinity, oz > 0.05 ? gz / oz : Infinity, Math.max(gx, gy, gz));
+  for (let d = 0; d < DEEPER.length; d += 1) {
+    const step = DEEPER[d] * most;
+    const i = inOne(X, at[0] - out[0] * step);
+    const j = inOne(Y, at[1] - out[1] * step);
+    const k = inOne(Z, at[2] - out[2] * step);
+    const b = grid.at[(k * ny + j) * nx + i];
     if (b >= 0) return { b, u: [(at[0] - X[i]) / (X[i + 1] - X[i]), (at[1] - Y[j]) / (Y[j + 1] - Y[j]), (at[2] - Z[k]) / (Z[k + 1] - Z[k])] };
   }
   return null;
@@ -345,13 +364,15 @@ export function stretch(solid: Solid, moved: Float64Array): Stretch {
 
 export function stretchAt({ solid, fits }: Stretch, { b, u }: { b: number; u: Vec }): number[] {
   const out = [0, 0, 0, 0, 0, 0];
-  const s = solid.size(b);
+  const [s0, s1, s2] = solid.size(b);
+  const [u0, u1, u2] = u;
+  const points = solid.points;
   for (let c = 0; c < 8; c += 1) {
-    const p = solid.points[b * 27 + (c & 1) * 2 + ((c >> 1) & 1) * 6 + (c >> 2) * 18] * 24;
-    const e = [c & 1, (c >> 1) & 1, c >> 2];
-    const f = (e[0] ? u[0] : 1 - u[0]) * (e[1] ? u[1] : 1 - u[1]) * (e[2] ? u[2] : 1 - u[2]);
-    const [x, y, z] = [(u[0] - e[0]) * s[0], (u[1] - e[1]) * s[1], (u[2] - e[2]) * s[2]];
-    for (let i = 0; i < 6; i += 1) out[i] += f * (fits[p + i * 4] + fits[p + i * 4 + 1] * x + fits[p + i * 4 + 2] * y + fits[p + i * 4 + 3] * z);
+    const e0 = c & 1, e1 = (c >> 1) & 1, e2 = c >> 2;
+    const p = points[b * 27 + e0 * 2 + e1 * 6 + e2 * 18] * 24;
+    const f = (e0 ? u0 : 1 - u0) * (e1 ? u1 : 1 - u1) * (e2 ? u2 : 1 - u2);
+    const x = (u0 - e0) * s0, y = (u1 - e1) * s1, z = (u2 - e2) * s2;
+    for (let i = 0, q = p; i < 6; i += 1, q += 4) out[i] += f * (fits[q] + fits[q + 1] * x + fits[q + 2] * y + fits[q + 3] * z);
   }
   return out;
 }

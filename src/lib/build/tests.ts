@@ -10,12 +10,13 @@ import type { Solved } from "../strong/report";
 import { msg, type Design, type TestId, type TestReport } from "./types";
 
 /** Runs one test. An error in the app's own code becomes a report that says so. */
-export function runTest(design: Design, id: TestId, contacts: Contact[] | null = null, resolved: Resolved = resolveDesign(design), solved?: Solved, asked?: Asked | null): TestReport {
+/** `opens` is what the real shapes say of cuts in a tank that the making test cannot follow by itself. */
+export function runTest(design: Design, id: TestId, contacts: Contact[] | null = null, resolved: Resolved = resolveDesign(design), solved?: Solved, asked?: Asked | null, opens?: Readonly<Record<string, boolean>>): TestReport {
   try {
     switch (id) {
       case "load": return testLoad(design, resolved, solved, asked);
       case "fit": return testFit(design, resolved, contacts);
-      case "make": return testMaking(design, resolved);
+      case "make": return testMaking(design, resolved, opens);
       case "pressure": return testPressure(design, resolved);
       case "spray": return testSpray(design, resolved);
     }

@@ -1,4 +1,4 @@
-import { describe, failures, setBoxWall, setSize, setWall, withPart, type Fix } from "../build/fix";
+import { describe, failures, setBoxHeight, setBoxWall, setSize, setWall, withPart, type Fix } from "../build/fix";
 import { MATERIALS, MATERIAL_IDS, type MaterialId } from "../build/materials";
 import { isSound, resolveDesign, type ResolvedStep } from "../build/resolve";
 import { buildDesign, meshOf, type Kernel } from "../build/shape";
@@ -53,7 +53,9 @@ export function tryFixes(k: Kernel, design: Design, partId: string, report: Stro
   const seen = new Set<string>();
   const good = (next: Design): StrongReport | null => { const found = judgeDesign(k, next, partId); free(); return found; };
   // The wall of a tube, tank or box grows outwards, so the room inside stays.
-  const sized = (from: Design, step: ResolvedStep, key: string, mm: number) => (key !== "wall" ? setSize(from, step.id, key, mm)
+  // A box made taller takes what lies on its top edge up with it.
+  const sized = (from: Design, step: ResolvedStep, key: string, mm: number) => (key === "height" && step.kind === "box" && step === steps[0] ? setBoxHeight(from, partId, step, mm)
+    : key !== "wall" ? setSize(from, step.id, key, mm)
     : step.kind === "tube" || step.kind === "tank" ? setWall(from, partId, step, mm) : step.kind === "box" ? setBoxWall(from, partId, step, mm) : setSize(from, step.id, key, mm));
   // A change after which it cannot be made, or its cap or lid no longer fits, is no help.
   const makes = (next: Design) => failures(runTest(next, "make")) <= wrong && failures(runTest(next, "fit")) <= loose;

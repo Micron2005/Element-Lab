@@ -18,6 +18,8 @@ export interface PartShape {
   mesh?: MeshData;
   volume: number;
   errors: Record<string, Msg>;
+  /** For cuts in a tank that the making test cannot follow by itself: whether each goes through to the room, by step, as the real shape has it. */
+  opens?: Record<string, boolean>;
 }
 
 export interface BuildRequest {

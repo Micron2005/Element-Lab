@@ -160,6 +160,10 @@
 .build-draw-scale { fill: #9eb1b5; font-size: 13px; }
 
 .build-paint { margin-top: 10px; }
+/* The words about the colours, and unseen under them every line that could stand there: the room is the tallest one's. */
+.build-paint-room { display: grid; }
+.build-paint-room > * { grid-area: 1 / 1; min-width: 0; }
+.build-paint-room > [aria-hidden="true"] { visibility: hidden; }
 .build-legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0; padding: 0; list-style: none; color: #c2d0ce; font-size: .85rem; }
 .build-legend li { display: inline-flex; align-items: center; gap: 8px; }
 .build-ramp { width: 96px; height: 12px; border-radius: 4px; }

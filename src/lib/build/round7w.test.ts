@@ -53,9 +53,7 @@ describe("a size box reads numbers as the reader's language writes them (W10)", 
       expect(typeof typed(text, "es"), text).toBe("string");
     }
   });
-  it("English is kept as typed, and one number alone may have spaces between its thousands", () => {
-    for (const text of ["2.5", "2,5", "width/2 + 1.5", "2.000", "1,000", "1.000.000"]) expect(readSum(text, "en"), text).toEqual({ text });
-    expect(typed("1,000", "en")).toBe("build.expr.comma");
+  it("one number alone may have spaces between its thousands in English too", () => {
     expect(typed("1 000 000", "en")).toBe(1_000_000);
     expect(typed("12 500.5", "en")).toBe(12_500.5);
   });
@@ -80,6 +78,84 @@ describe("a size box reads numbers as the reader's language writes them (W10)", 
       // The app writes six digits that count.
       expect(typed(writeNumber(n, "es"), "es"), String(n)).toBe(n === 0 ? 0 : Number(n.toPrecision(6)));
       expect(typed(showSum(String(n), "es"), "es"), String(n)).toBe(n === 0 ? 0 : n);
+    }
+  });
+});
+
+describe("size boxes and number boxes read by one rule, in both languages (W12)", () => {
+  /** What a number box makes of it: the number, "ask" when it could be two, "no" when it is none. */
+  const boxed = (text: string, lang: "en" | "es"): number | "ask" | "no" => {
+    const read = readNumber(text, lang);
+    return read.value !== undefined ? read.value : read.error.key === "build.expr.unclear" ? "ask" : "no";
+  };
+  const sized = (text: string, lang: "en" | "es"): number | "ask" | "no" => {
+    const got = typed(text, lang);
+    return typeof got === "number" ? got : got === "build.expr.unclear" ? "ask" : "no";
+  };
+  // The form, then what it is in English and in Spanish.
+  const TABLE: [string, number | "ask" | "no", number | "ask" | "no"][] = [
+    ["0", 0, 0], ["7", 7, 7], ["2000", 2000, 2000], ["-3", -3, -3], ["+4", 4, 4], ["1e3", 1000, 1000],
+    ["2.5", 2.5, 2.5], ["2,5", 2.5, 2.5], ["0.5", 0.5, 0.5], ["0,5", 0.5, 0.5], [".5", 0.5, 0.5], [",5", 0.5, 0.5], ["1.50", 1.5, 1.5], ["10,00", 10, 10], ["1.375", 1.375, 1375], ["1,375", 1375, 1.375],
+    ["0.250", 0.25, 0.25], ["0,250", 0.25, 0.25], ["1234.567", 1234.567, 1234.567], ["1234,567", 1234.567, 1234.567],
+    // Thousands: commas in English, points in Spanish.
+    ["1,000", 1000, "ask"], ["1.000", "ask", 1000], ["2,000", 2000, "ask"], ["2.000", "ask", 2000], ["2,500", 2500, "ask"], ["2.500", "ask", 2500], ["12,340", 12_340, "ask"], ["12.340", "ask", 12_340],
+    ["-2,000", -2000, "ask"], ["-2.000", "ask", -2000], ["200,000", 200_000, "ask"], ["200.000", "ask", 200_000], ["12,345", 12_345, 12.345], ["12.345", 12.345, 12_345],
+    ["1,000,000", 1_000_000, "no"], ["1.000.000", "no", 1_000_000], ["16,817.18", 16_817.18, "no"], ["16.817,18", "no", 16_817.18], ["1,234,567.5", 1_234_567.5, "no"], ["1.234.567,5", "no", 1_234_567.5],
+    // Spaces between groups of three, in both.
+    ["1 500", 1500, 1500], ["1 500.5", 1500.5, 1500.5], ["1 500,5", 1500.5, 1500.5], ["100 000", 100_000, 100_000], ["1\u202f234\u202f567", 1_234_567, 1_234_567], ["2\u00a0500,5", 2500.5, 2500.5],
+    // No number in either.
+    ["abc", "no", "no"], ["1.2.3", "no", "no"], ["1,,5", "no", "no"], ["1 50", "no", "no"], ["0x10", "no", "no"], ["", "no", "no"],
+  ];
+  it("every form is the same number, the same question or the same refusal in a size box as in a number box", () => {
+    let seen = 0;
+    for (const [form, en, es] of TABLE) for (const [lang, want] of [["en", en], ["es", es]] as const) {
+      expect(boxed(form, lang), `number box, ${JSON.stringify(form)} ${lang}`).toBe(want);
+      expect(sized(form, lang), `size box, ${JSON.stringify(form)} ${lang}`).toBe(want);
+      seen += 1;
+    }
+    expect(seen).toBe(TABLE.length * 2);
+  });
+  it("English: commas between thousands inside a sum, and the design keeps none of them", () => {
+    expect(readSum("1,000", "en")).toEqual({ text: "1000" });
+    expect(readSum("16,817.18", "en")).toEqual({ text: "16817.18" });
+    expect(readSum("(width + 2,000) * 1.5", "en")).toEqual({ text: "(width + 2000) * 1.5" });
+    expect(readSum("width/2 + 1,5", "en")).toEqual({ text: "width/2 + 1.5" });
+    expect(typed("width*1.5 + 1,000", "en")).toBe(1060);
+    expect(typed("1,000,000/4", "en")).toBe(250_000);
+    expect(typed("-2,000.5", "en")).toBe(-2000.5);
+    expect(readSum("side2 * 2", "en")).toEqual({ text: "side2 * 2" });
+    // What is kept is the same whichever language it was typed in.
+    expect(readSum("2,000.5 + width", "en")).toEqual(readSum("2.000,5 + width", "es"));
+  });
+  it("English: asks when a number could be two, with the words of the number boxes", () => {
+    for (const text of ["2.000", "2.500", "width + 12.340", "(1.250)*2"]) expect(typed(text, "en"), text).toBe("build.expr.unclear");
+    expect(says.en(readSum("2.000", "en").error as Msg)).toBe("\"2.000\" could mean 2 or 2000. Type it as 2 or as 2000.");
+    expect(says.en(readSum("2.500", "en").error as Msg)).toBe(says.en(readNumber("2.500", "en").error as Msg));
+    // What cannot be read stays as typed, so that the box can say what is wrong.
+    for (const text of ["1.000.000", "16.817,18", "1.2.3", "2..5"]) {
+      expect(readSum(text, "en"), text).toEqual({ text });
+      expect(typeof typed(text, "en"), text).toBe("string");
+    }
+  });
+  it("what a size box shows is read back as the same number, in both languages", () => {
+    expect(showSum("2.500", "en")).toBe("2.5");
+    expect(showSum("2.000 + a", "en")).toBe("2 + a");
+    expect(showSum("12.340", "en")).toBe("12.34");
+    expect(showSum("width/2 + 1.5", "en")).toBe("width/2 + 1.5");
+    expect(showSum("1.375", "en")).toBe("1.375");
+    const kept = ["0", "2", "2.5", "0.25", ".5", "2.", "12.345", "2.500", "2.000", "0.250", "1234.560", "1500", "1000000", "1234567.891", "width/2 + 1.5", "(width + 2.50) * 1.5", "width*1.250", "2.5e3", "1e-3", "width2 * 2", "-0.001", "999.990"];
+    for (const lang of ["en", "es"] as const) for (const text of kept) {
+      const shown = showSum(text, lang);
+      const back = readSum(shown, lang);
+      expect(back.error, `${text} ${lang}`).toBeUndefined();
+      expect(evaluate(back.text!, NAMES), `${text} ${lang}`).toEqual(evaluate(text, NAMES));
+      expect(showSum(back.text!, lang), `${text} ${lang}`).toBe(shown);
+    }
+    for (const n of [0, 0.001, 0.05, 0.125, 1, 1.375, 2.5, 12.7, 99.95, 123.456, 999.999, 1000, 1234.5, 2000, 2500, 16_817.18, 123_456.789, 1_000_000, 25_400_000].flatMap((v) => [v, -v])) {
+      for (const lang of ["en", "es"] as const) {
+        expect(typed(writeNumber(n, lang), lang), `${n} ${lang}`).toBe(n === 0 ? 0 : Number(n.toPrecision(6)));
+        expect(typed(showSum(String(n), lang), lang), `${n} ${lang}`).toBe(n === 0 ? 0 : n);
+      }
     }
   });
 });

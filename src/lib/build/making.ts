@@ -138,7 +138,7 @@ const GRID = 24;
  * They lie along its middle from end to end and all over its skin: its rim, its corners and its flat sides.
  * So a cut that reaches somewhere only with its edge is seen there too.
  */
-function spotsIn(cut: ResolvedStep): Vec[][] {
+export function spotsIn(cut: ResolvedStep): Vec[][] {
   const { v, options } = cut;
   const drilled = cut.kind === "hole" || cut.kind === "screwhole";
   const lies = AXES.indexOf(options.along as "x" | "y" | "z");
@@ -302,15 +302,199 @@ function drawnSpots(cut: ResolvedStep): Vec[] {
   return out;
 }
 
-/** How wide the widest cut is that goes through the wall of a tank to the room inside, mm. 0 when it is closed all round. */
-function openingOf(steps: readonly ResolvedStep[], tank: ResolvedStep): number {
-  const { outside, wall, length } = tank.v;
-  /** How far a spot lies inside the tank's outer skin, mm. */
-  const under = (p: Vec): number => {
-    const [r, far] = [Math.hypot(p[0], p[1]), Math.min(p[2], length - p[2])];
-    return tank.options.ends === "flat" ? Math.min(outside / 2 - r, far) : outside / 2 - Math.hypot(r, Math.max(0, outside / 2 - far));
+/** Sixteen ways to step from a spot: a ridge between two edges is rarely straight along x or y. */
+const AROUND = Array.from({ length: 16 }, (_, k): [number, number] => [Math.cos((k * Math.PI) / 8), Math.sin((k * Math.PI) / 8)]);
+
+/**
+ * How wide a drawn cut is for something round to go through it, mm, and where in its own drawing that is.
+ * Pulled straight up: the widest circle its outline holds, less what softened edges take at its two ends; with a twist, the widest one
+ * about the line it turns round. Spun: the widest round bar that goes through along the line it is spun about, from end to end; where it
+ * does not reach that line all the way, the widest ball that fits in it. The space it takes says none of this: an L is not as wide as its two arms are long.
+ *
+ * `where` tells of a wall it is to go through, for any spot in the cut's own directions: 1 in the room behind it, 0 in the wall, -1 in the open.
+ * Then only a straight bar counts that leads from the open into the room along the cut's own direction, and a spun cut is as wide as it is
+ * inside the wall. Width 0: no such bar goes through, so how wide the way in is cannot be named from the drawing.
+ */
+export function drawnWay(cut: ResolvedStep, where?: (spot: Vec) => -1 | 0 | 1): { width: number; at: [number, number]; way: "bar" | "ball" } {
+  const { v, options } = cut;
+  const spun = options.made === "spun";
+  const drawn = loopOf(cut.outline ?? [], options.line === "smooth");
+  const loop = spun ? drawn.map(([x, y]): [number, number] => [Math.max(0, x), y]) : drawn;
+  if (loop.length < 3) return { width: 0, at: [0, 0], way: "bar" };
+  const [low, high] = boxOfLoop(loop);
+  const within = (p: readonly number[]): boolean => {
+    let inside = false;
+    for (let n = 0; n < loop.length; n += 1) {
+      const [a, b] = [loop[n], loop[(n + 1) % loop.length]];
+      if ((a[1] > p[1]) !== (b[1] > p[1]) && p[0] < a[0] + ((p[1] - a[1]) * (b[0] - a[0])) / (b[1] - a[1])) inside = !inside;
+    }
+    return inside;
   };
+  /** Whether a straight line along the cut's own direction, at this spot of a pulled drawing or along the line a spun one turns about, leads from the open into the room. */
+  const leads = (x: number, y: number): boolean => {
+    if (!where) return true;
+    const [from, to] = spun ? [low[1], high[1]] : [0, v.height];
+    let [inside, outside] = [false, false];
+    for (let n = 0; n <= 32 && !(inside && outside); n += 1) {
+      const side = where([x, y, from + ((to - from) * n) / 32]);
+      if (side > 0) inside = true; else if (side < 0) outside = true;
+    }
+    return inside && outside;
+  };
+  // A bar must lead into the room with all of its width. Where the drawing stops leading there is found once: on a grid first,
+  // then closely between each spot that does not lead and its neighbours that do.
+  const GRID = 48;
+  const stops: [number, number][] = [];
+  if (where && !spun && !v.twist) {
+    const spot = (n: number, m: number): [number, number] => [low[0] + ((high[0] - low[0]) * n) / GRID, low[1] + ((high[1] - low[1]) * m) / GRID];
+    /** 0 outside the drawing, 1 leads into the room, 2 does not. */
+    const kind = new Uint8Array((GRID + 1) ** 2);
+    for (let n = 0; n <= GRID; n += 1) for (let m = 0; m <= GRID; m += 1) { const at = spot(n, m); if (within(at)) kind[n * (GRID + 1) + m] = leads(at[0], at[1]) ? 1 : 2; }
+    for (let n = 0; n <= GRID; n += 1) for (let m = 0; m <= GRID; m += 1) {
+      if (kind[n * (GRID + 1) + m] !== 2) continue;
+      for (const [i, j] of [[n - 1, m], [n + 1, m], [n, m - 1], [n, m + 1]]) {
+        if (i < 0 || j < 0 || i > GRID || j > GRID || kind[i * (GRID + 1) + j] !== 1) continue;
+        let [bad, good] = [spot(n, m), spot(i, j)];
+        for (let go = 0; go < 10; go += 1) { const mid: [number, number] = [(bad[0] + good[0]) / 2, (bad[1] + good[1]) / 2]; if (leads(mid[0], mid[1])) good = mid; else bad = mid; }
+        stops.push(bad);
+      }
+    }
+  }
+  /** How far a spot the outline holds is from the line, and 0 outside it. Spun, the line it turns about is no edge: the shape goes on beyond it. */
+  const room = (p: readonly number[]): number => {
+    if (!within(p) || (!spun && !leads(p[0], p[1]))) return 0;
+    let clear = edgeAway(p);
+    for (const stop of stops) clear = Math.min(clear, Math.hypot(stop[0] - p[0], stop[1] - p[1]));
+    return clear;
+  };
+  const edgeAway = (p: readonly number[]): number => {
+    let least = Infinity;
+    for (let n = 0; n < loop.length; n += 1) {
+      const [a, b] = [loop[n], loop[(n + 1) % loop.length]];
+      if (spun && a[0] < 1e-9 && b[0] < 1e-9) continue;
+      const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+      const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / Math.max(1e-18, dx * dx + dy * dy)));
+      least = Math.min(least, Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy));
+    }
+    // Only part of the way round, its two flat ends are in the way as well.
+    const turn = spun && v.round < 360 ? p[0] * (v.round < 180 ? Math.sin((v.round * Math.PI) / 360) : 1) : Infinity;
+    return Math.min(least, turn);
+  };
+  /** The widest circle: the best spot of a grid, then ever smaller steps from it. */
+  const widest = (): { r: number; at: [number, number] } => {
+    let best: { r: number; at: [number, number] } = { r: 0, at: [0, 0] };
+    const N = GRID;
+    for (let n = 0; n <= N; n += 1) for (let m = 0; m <= N; m += 1) {
+      const at: [number, number] = [low[0] + ((high[0] - low[0]) * n) / N, low[1] + ((high[1] - low[1]) * m) / N];
+      const r = room(at);
+      if (r > best.r) best = { r, at };
+    }
+    for (let step = Math.max(high[0] - low[0], high[1] - low[1]) / N; step > 1e-5 && best.r > 0; step /= 2) {
+      for (let go = 0; go < 40; go += 1) {
+        const near = AROUND.map(([x, y]): { r: number; at: [number, number] } => { const at: [number, number] = [best.at[0] + x * step, best.at[1] + y * step]; return { r: room(at), at }; })
+          .reduce((a, b) => (b.r > a.r ? b : a));
+        if (near.r <= best.r + 1e-12) break;
+        best = near;
+      }
+    }
+    return best;
+  };
+  if (!spun) {
+    const edge = Math.max(0, v.edge ?? 0);
+    // Twisted, only what is round about the line it turns on goes straight through.
+    const best = v.twist ? { r: room([0, 0]), at: [0, 0] as [number, number] } : widest();
+    return { width: Math.max(0, 2 * (best.r - edge)), at: best.at, way: "bar" };
+  }
+  // Along the line it is spun about: at each height, how far out it goes from that line without a gap. The narrowest height decides.
+  if (v.round >= 360 && leads(0, 0)) {
+    const ROWS = 200;
+    const rows = Array.from({ length: ROWS }, (_, n) => low[1] + ((high[1] - low[1]) * (n + 0.5)) / ROWS);
+    const runs = rows.filter((up) => !where || where([0, 0, up]) === 0).map((up) => {
+      const cross = loop.flatMap((a, k) => { const b = loop[(k + 1) % loop.length]; return (a[1] > up) !== (b[1] > up) ? [a[0] + ((up - a[1]) * (b[0] - a[0])) / (b[1] - a[1])] : []; }).sort((x, y) => x - y);
+      // It reaches the line where a spot right beside it is held by the outline. From there it goes as far as the outline next crosses this height.
+      return within([Math.min(1e-6, high[0] / 1e6), up]) ? cross.find((x) => x > 1e-6) ?? 0 : 0;
+    });
+    const through = runs.length ? Math.min(...runs) : 0;
+    if (through > 0) return { width: 2 * through, at: [0, (low[1] + high[1]) / 2], way: "bar" };
+  }
+  // Through a wall some other way than along its own line: the drawing alone does not say how wide.
+  if (where) return { width: 0, at: [0, 0], way: "bar" };
+  const best = widest();
+  return { width: 2 * best.r, at: best.at, way: "ball" };
+}
+
+/** How far a spot lies inside the outer skin of a tank, mm, in the tank's own coordinates. */
+const underSkin = (tank: ResolvedStep, p: Vec): number => {
+  const { outside, length } = tank.v;
+  const [r, far] = [Math.hypot(p[0], p[1]), Math.min(p[2], length - p[2])];
+  return tank.options.ends === "flat" ? Math.min(outside / 2 - r, far) : outside / 2 - Math.hypot(r, Math.max(0, outside / 2 - far));
+};
+
+const measured = new Map<string, number>();
+
+/** Where a spot of a cut lies for a tank, in the cut's own directions: 1 in the room, 0 in the wall, -1 in the open. */
+export function sideOf(tank: ResolvedStep, cut: ResolvedStep): (spot: Vec) => -1 | 0 | 1 {
+  const from = compose(invert(tank.pose), cut.pose);
+  return (spot) => { const deep = underSkin(tank, applyPose(from, spot)); return deep > tank.v.wall + SAME_MM ? 1 : deep < SAME_MM ? -1 : 0; };
+}
+
+/**
+ * How wide a cut is where it goes through the wall of a tank, mm. 0: it cannot be named.
+ * A drilled hole and a thread are as wide as they are across. A drawn cut is measured on its drawing. A ring, a spring, letters, a gear and a bracket
+ * are hollow or bent: the space they take says nothing of how wide a way they leave.
+ */
+function widthOf(tank: ResolvedStep, cut: ResolvedStep): number {
+  if (cut.kind === "hole" || cut.kind === "screwhole" || cut.kind === "thread") return cut.v.across;
+  if (cut.kind === "drawn") {
+    // Measuring a drawing takes a while, and the test runs again at every change to the design: the same cut in the same tank is measured once.
+    const key = JSON.stringify([cut.outline, cut.v, cut.options, tank.v, tank.options, compose(invert(tank.pose), cut.pose)]);
+    let wide = measured.get(key);
+    if (wide === undefined) {
+      wide = drawnWay(cut, sideOf(tank, cut)).width;
+      if (measured.size >= 40) measured.delete(measured.keys().next().value!);
+      measured.set(key, wide);
+    }
+    return wide;
+  }
+  return SOLID.includes(cut.kind) ? reach(cut).sort((a, b) => a - b)[1] : 0;
+}
+
+/**
+ * Whether the space a cut takes reaches both the room of a tank and the open. A cut lies inside that space, so one that does not reach both
+ * cannot have gone through the wall, whatever its shape. One that does may have, or may not.
+ */
+function mayGoThrough(tank: ResolvedStep, cut: ResolvedStep): boolean {
+  const [low, high] = boundsOf(cut);
+  const from = compose(invert(tank.pose), cut.pose);
+  const N = 24;
+  // Depth under the skin changes by no more than the way gone, so a spot of the room is never further from a spot tried than this.
+  const slack = Math.hypot(...high.map((n, i) => (n - low[i]) / N)) / 2;
+  let [room, open] = [false, false];
+  for (let a = 0; a <= N && !(room && open); a += 1) for (let b = 0; b <= N && !(room && open); b += 1) for (let c = 0; c <= N; c += 1) {
+    const deep = underSkin(tank, applyPose(from, [low[0] + ((high[0] - low[0]) * a) / N, low[1] + ((high[1] - low[1]) * b) / N, low[2] + ((high[2] - low[2]) * c) / N]));
+    if (deep > tank.v.wall + SAME_MM - slack) room = true;
+    if (deep < SAME_MM + slack) open = true;
+  }
+  return room && open;
+}
+
+/**
+ * Cuts in a tank that only the real shape can settle: of a kind not followed here, and reaching both the room and the open.
+ * Another part that is cut away is always one of them: where it is and what it is like is not looked at here.
+ */
+export function unsureCuts(steps: readonly ResolvedStep[], tank: ResolvedStep): ResolvedStep[] {
+  return steps.slice(steps.indexOf(tank) + 1).filter((cut) => cut.op === "cut" && !SOLID.includes(cut.kind) && (cut.kind === "part" || mayGoThrough(tank, cut)));
+}
+
+/**
+ * How wide the widest cut is that goes through the wall of a tank to the room inside, mm. 0 when it is closed all round.
+ * `opens` is what the real shape says of the cuts that are not followed here, by step: true where one goes through.
+ * `unsure` are those it says nothing of. `unsized` is a cut that goes through, of a width that cannot be named.
+ */
+function openingOf(steps: readonly ResolvedStep[], tank: ResolvedStep, opens?: Readonly<Record<string, boolean>>): { most: number; unsure: ResolvedStep[]; unsized?: ResolvedStep } {
+  const { wall } = tank.v;
   let most = 0;
+  let unsized: ResolvedStep | undefined;
   for (const cut of steps.slice(steps.indexOf(tank) + 1)) {
     if (cut.op !== "cut" || !SOLID.includes(cut.kind)) continue;
     const from = compose(invert(tank.pose), cut.pose);
@@ -318,19 +502,29 @@ function openingOf(steps: readonly ResolvedStep[], tank: ResolvedStep): number {
     const through = spotsIn(cut).some((spots) => {
       let [room, open] = [false, false];
       for (const spot of spots) {
-        const deep = under(applyPose(from, spot));
+        const deep = underSkin(tank, applyPose(from, spot));
         if (deep > wall + SAME_MM) room = true;
         else if (deep < SAME_MM) open = true;
         if (room && open) return true;
       }
       return false;
     });
-    if (through) most = Math.max(most, cut.kind === "hole" || cut.kind === "screwhole" ? cut.v.across : reach(cut).sort((a, b) => a - b)[1]);
+    if (!through) continue;
+    // A drawn cut that goes through sideways, or twists about a line outside itself, lets no straight bar through along its own line: how wide it is cannot be named.
+    const wide = widthOf(tank, cut);
+    if (wide > 0) most = Math.max(most, wide);
+    else unsized ??= cut;
   }
-  return most;
+  const unsure: ResolvedStep[] = [];
+  for (const cut of unsureCuts(steps, tank)) {
+    const said = opens?.[cut.id];
+    if (said === undefined) unsure.push(cut);
+    else if (said) { const wide = widthOf(tank, cut); if (wide > 0) most = Math.max(most, wide); else unsized ??= cut; }
+  }
+  return { most, unsure, unsized };
 }
 
-function checkPart(design: Design, target: ResolvedPart): Finding[] {
+function checkPart(design: Design, target: ResolvedPart, opens?: Readonly<Record<string, boolean>>): Finding[] {
   const out: Finding[] = [];
   const { part } = target;
   const named = msg("build.plainText", { text: part.name });
@@ -363,12 +557,18 @@ function checkPart(design: Design, target: ResolvedPart): Finding[] {
       if (step.kind === "bracket" && step.v.corner < step.v.thick / 2 - SAME_MM) say("warn", "sharpMould", { size: { mm: step.v.thick / 2 } }, { step: step.id, key: "corner", mm: step.v.thick / 2 });
     }
     if (step.kind === "tank") {
-      const [open, room] = [openingOf(target.steps, step), step.v.outside - 2 * step.v.wall];
+      const [{ most: open, unsure, unsized }, room] = [openingOf(target.steps, step, opens), step.v.outside - 2 * step.v.wall];
       const way = part.making === "printed" ? { level: "warn" as const, shut: "trapped", narrow: "narrowOut" } : { level: "fail" as const, shut: "closed", narrow: "narrowIn" };
-      // What another part cuts away is not followed here, so nothing is said about it either way.
-      const unseen = target.steps.slice(target.steps.indexOf(step) + 1).some((cut) => cut.op === "cut" && cut.kind === "part");
-      if (!open && !unseen) say(way.level, way.shut);
-      else if (open < room - SAME_MM) say(way.level, way.narrow, { size: { mm: open }, room: { mm: room } });
+      if (open < room - SAME_MM) {
+        // What is not known here would stop a cut or moulded tank from being made. A printed one it would only make harder to clean out.
+        const untold = part.making === "printed" ? "warn" : "unknown";
+        // A cut that may or may not go through, and that could be the way in or a wider one: neither "closed" nor a width can be said.
+        if (unsure.length) say(untold, "cutUnsure", { what: msg(`build.kind.${unsure[0].kind}`) });
+        // A cut goes through, and how wide that way in is, is not known here: another part that is cut away, or a drawn cut that twists.
+        else if (unsized) say(untold, "cutWidth", { what: msg(`build.kind.${unsized.kind}`) });
+        else if (!open) say(way.level, way.shut);
+        else say(way.level, way.narrow, { size: { mm: open }, room: { mm: room } });
+      }
     }
     if (part.making === "cut") {
       if (step.kind === "plate" || step.kind === "lid") {
@@ -418,13 +618,14 @@ function checkPart(design: Design, target: ResolvedPart): Finding[] {
   return out;
 }
 
-export function testMaking(design: Design, resolved: Resolved): TestReport {
+/** `opens`: what the real shape says of cuts in a tank that are not followed here, by step. Without it such a cut is said not to be known. */
+export function testMaking(design: Design, resolved: Resolved, opens?: Readonly<Record<string, boolean>>): TestReport {
   const visible = resolved.parts.filter((part) => !part.part.hidden);
   if (!visible.length) {
     const text = msg("build.make.nothing");
     return { verdict: "unknown", blame: "limit", headline: text, findings: [{ id: "nothing", level: "unknown", text }], notes: [], numbers: [] };
   }
-  const findings = visible.flatMap((part) => checkPart(design, part));
+  const findings = visible.flatMap((part) => checkPart(design, part, opens));
   for (const join of design.joins) {
     const closure = [join.a, join.b].map((id) => resolved.byId.get(id)).find((part) => part?.part.seat);
     const base = closure && resolved.byId.get(closure.part.seat!.on);

@@ -4,6 +4,7 @@ import type { Kernel } from "../build/shape";
 import type { Design, Msg, TestReport, TestSettings } from "../build/types";
 import { judge, type Strong } from "./judge";
 import { strongReport } from "./report";
+import { times, type Blocks } from "./sparse";
 import { ask, bar, make, step } from "./testkit";
 
 let k: Kernel;
@@ -75,4 +76,55 @@ describe("the answer does not hang on the weight that was in the box when the su
     expect(range(twisted[1])[1] / range(twisted[0])[1]).toBeCloseTo(1, 4);
     expect(twisted[1].safeKg! / twisted[0].safeKg!).toBeCloseTo(1, 4);
   }, 120_000);
+});
+
+describe("the sums for a twisted bar take less work, and say how far they are (W14)", () => {
+  const twisted = () => make(bar({ length: 1000, width: 20, height: 20 }), { material: "steel", making: "cut" }, { held: "left", where: "right", way: "twist", margin: 2, kg: 0, turn: 100 });
+
+  it("the same numbers to the last digit, with far fewer looks at every place on the skin, and news of every stage of a round", () => {
+    const design = twisted();
+    const asked = ask(k, design);
+    asked.job.most = 2500;
+    // Every look at a place asks how much of its strength is used there.
+    let looks = 0;
+    const { used } = asked.job.limits;
+    asked.job.limits = { ...asked.job.limits, used: (...all) => { looks += 1; return used(...all); } };
+    const shares: number[] = [];
+    const strong = judge(asked, (share) => shares.push(share));
+    const report = strongReport(design, asked, strong);
+    // As before the work was cut down: not one digit moved.
+    expect(strong.points).toBe(3975);
+    expect(range(report)[0]).toBeCloseTo(298.3178222139036, 9);
+    expect(range(report)[1]).toBeCloseTo(439.62626431522636, 9);
+    expect(report.safeKg!).toBeCloseTo(156.60241422250448, 9);
+    expect(strong.turns / 5.719421444968116e-7).toBeCloseTo(1, 11);
+    // Finding the twist that breaks it went over all 52 896 places 22 times a round: four times more, again and again, from 1 N·mm up. Now 14 times.
+    expect(looks).toBeLessThan(1_700_000);
+    // A round used to be heard of once, at its end: the bar on the page stood still for seconds. Now at five stages of each.
+    for (let i = 1; i < shares.length; i += 1) expect(shares[i]).toBeGreaterThanOrEqual(shares[i - 1]);
+    expect(shares.filter((share) => share < 0.25 * 0.85 - 1e-9).length).toBeGreaterThanOrEqual(4);
+    expect(shares[shares.length - 1]).toBe(1);
+  }, 120_000);
+
+  it("sums written out for groups of three and six give the same as plain ones, to the last bit", () => {
+    // A made-up table of groups, r down and c across, and the plain sum: row by row, group by group, left to right.
+    let seed = 7;
+    const next = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648 - 0.5; };
+    for (const [r, c] of [[3, 3], [3, 6], [6, 3], [6, 6], [2, 5]]) {
+      const [rows, cols] = [40, 31];
+      const start = [0];
+      const col: number[] = [];
+      for (let i = 0; i < rows; i += 1) { for (let j = 0; j < cols; j += 1) if ((i * 7 + j * 3) % 5 < 2) col.push(j); start.push(col.length); }
+      const a: Blocks = { rows, cols, r, c, start: Int32Array.from(start), col: Int32Array.from(col), val: Float64Array.from({ length: col.length * r * c }, next) };
+      const x = Float64Array.from({ length: cols * c }, next);
+      const y = new Float64Array(rows * r);
+      times(a, x, y);
+      for (let i = 0; i < rows; i += 1) for (let u = 0; u < r; u += 1) {
+        let sum = 0;
+        if (r === 3 && c === 3) for (let n = start[i]; n < start[i + 1]; n += 1) { const p = (n * r + u) * c; sum += a.val[p] * x[col[n] * 3] + a.val[p + 1] * x[col[n] * 3 + 1] + a.val[p + 2] * x[col[n] * 3 + 2]; }
+        else for (let n = start[i]; n < start[i + 1]; n += 1) for (let v = 0; v < c; v += 1) sum += a.val[(n * r + u) * c + v] * x[col[n] * c + v];
+        expect(y[i * r + u], `${r} by ${c}, row ${i}`).toBe(sum);
+      }
+    }
+  });
 });

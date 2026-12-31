@@ -1,7 +1,8 @@
 import Module from "manifold-3d";
 import type { BuildReply, BuildRequest, Contact, PartShape } from "./protocol";
 import { compose, invert, isSound, resolveDesign, type Resolved, type ResolvedPart } from "./resolve";
-import { buildDesign, meshOf, placed, trackShapes, weldParts, type BuiltPart } from "./shape";
+import { unsureCuts } from "./making";
+import { buildDesign, cutOpens, meshOf, placed, trackShapes, weldParts, type BuiltPart } from "./shape";
 
 /** Parts further apart than this are not said to have a gap. */
 const FAR_MM = 50;
@@ -33,7 +34,8 @@ function shapeKeys(resolved: Resolved): Map<string, string> {
   return keys;
 }
 
-const known = new Map<string, Omit<PartShape, "id" | "key" | "mesh">>();
+/** `opens` is kept by the step's place in the list, as the errors are. */
+const known = new Map<string, Omit<PartShape, "id" | "key" | "mesh" | "opens"> & { opens: [number, boolean][] }>();
 
 async function answer({ run, design, have, contacts, weld }: BuildRequest): Promise<BuildReply> {
   const { k, freeAll } = await ready;
@@ -56,11 +58,19 @@ async function answer({ run, design, have, contacts, weld }: BuildRequest): Prom
       const now = built.get(part.id);
       if (now && missing.includes(part)) {
         // Step ids differ between equal parts, so errors are kept with the step's place in the list.
-        known.set(key, { volume: now.shape.isEmpty() ? 0 : now.shape.volume(), errors: Object.fromEntries(Object.entries(now.errors).map(([id, why]) => [part.steps.findIndex((step) => step.id === id), why])) as PartShape["errors"] });
+        // Cuts in a tank whose shape the making test does not follow: the real shape says whether each goes through to the room.
+        const opens = part.steps.filter((step) => step.kind === "tank" && step.op === "add")
+          .flatMap((tank) => unsureCuts(part.steps, tank).flatMap((cut): [number, boolean][] => {
+            // A cut whose shape cannot be made is left without an answer: the making test then says it cannot tell.
+            try { return [[part.steps.indexOf(cut), cutOpens(k, tank, cut, resolved, built, part)]]; } catch { return []; }
+          }));
+        known.set(key, { volume: now.shape.isEmpty() ? 0 : now.shape.volume(), errors: Object.fromEntries(Object.entries(now.errors).map(([id, why]) => [part.steps.findIndex((step) => step.id === id), why])) as PartShape["errors"], opens });
       }
-      const { volume, errors } = known.get(key)!;
+      const { volume, errors, opens } = known.get(key)!;
       return {
         id: part.id, key, volume, errors: Object.fromEntries(Object.entries(errors).map(([index, why]) => [part.steps[Number(index)]?.id ?? "", why])),
+        // Copies of a cut share its name: it goes through where any of them does.
+        ...(opens.length ? { opens: opens.reduce<Record<string, boolean>>((all, [index, open]) => { const id = part.steps[index]?.id ?? ""; return { ...all, [id]: Boolean(all[id]) || open }; }, {}) } : {}),
         ...(now && missing.includes(part) ? { mesh: meshOf(now.shape) } : {}),
       };
     });

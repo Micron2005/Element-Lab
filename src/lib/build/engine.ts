@@ -10,6 +10,8 @@ export interface ShapeState {
   /** Undefined while something is wrong with the part. The shape is then only for looking at. */
   volume: number | undefined;
   errors: Record<string, Msg>;
+  /** What the real shape says of cuts in a tank that the making test cannot follow by itself, by step. */
+  opens?: Record<string, boolean>;
 }
 
 export interface Shapes {

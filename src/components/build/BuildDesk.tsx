@@ -218,7 +218,9 @@ export default function BuildDesk() {
 
   const contacts = shapes?.design === design ? shapes.contacts : null;
   const { state: strong, id: strongId, seek, find } = useStrong(test === "load", design, resolved, shapes);
-  const report = useMemo(() => runTest(design, test, contacts, resolved, strong.solved, strong.asked), [design, test, contacts, resolved, strong.solved, strong.asked]);
+  // What the real shapes say of cuts in a tank that the making test cannot follow by itself.
+  const opens = useMemo(() => (shapes?.design === design ? Object.assign({}, ...shapes.parts.map((part) => part.opens ?? {})) as Record<string, boolean> : undefined), [shapes, design]);
+  const report = useMemo(() => runTest(design, test, contacts, resolved, strong.solved, strong.asked, opens), [design, test, contacts, resolved, strong.solved, strong.asked, opens]);
   const seeks = seek(report);
   const look = useRef(find);
   useEffect(() => { look.current = find; });
@@ -320,6 +322,23 @@ export default function BuildDesk() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sceneParts, loaded, design, strong.solved, strong.asked, choosing, paints]);
   const viewParts = useMemo(() => (painted ? sceneParts.map((part) => (part.id === painted.part.id ? painted.part : part)) : sceneParts), [sceneParts, painted]);
+  // The line about the colours, under the picture. Every change to the design takes the result away for a few seconds, and this line with it:
+  // in one column the sizes lie below it, and the button just tapped would jump up and come back. So the line stays while the new sums are done,
+  // with the room of its words kept.
+  const coloursShown = test === "load" && Boolean(strong.solved || choosing) && !(strong.solved && "trouble" in strong.solved && !choosing);
+  // On their way: the shapes of the changed design, or the sums about them.
+  const coloursAwaited = !coloursShown && loaded !== undefined && !strong.solved
+    && ((shapes?.design !== design && !fault) || (strong.asked !== null && !(strong.asked.lasting && strong.asked.stock.longTerm === null)));
+  const legend = (ramp: boolean) => (
+    <ul className="build-legend">
+      {ramp && <li><span className="build-ramp" style={{ background: PAINTS.ramp }} aria-hidden="true" /><span>{t("build.strong.legend.none")} → {t("build.strong.legend.all")}</span></li>}
+      <li><span className="build-swatch" style={{ background: PAINTS.held }} aria-hidden="true" />{t("build.strong.legend.held")}</li>
+      <li><span className="build-swatch" style={{ background: PAINTS.pushed }} aria-hidden="true" />{t("build.strong.legend.pushed")}</li>
+    </ul>
+  );
+  // Whichever of the three lines about the bend comes with a result, and however it wraps: all three hold their room, unseen.
+  const bendLines = [t("build.strong.legend.flat"), t("build.strong.legend.true"), t("build.strong.legend.times", { n: (1000).toLocaleString(locale) })];
+  const coloursKept = paints && !choosing && loaded !== undefined && !resolved.byId.get(loaded)?.part.hidden;
   const mark: Vec | null = choosing ? null : marked?.place ? painted?.move(marked.place) ?? marked.place : null;
 
   const link = useMemo(() => encodeShare({ v: 1, kind: "build", design }), [design]);
@@ -447,17 +466,18 @@ export default function BuildDesk() {
                 const key = choosing === "held" ? "heldAt" : "whereAt";
                 if (part === loaded && shape) edit((now) => ({ ...now, tests: { ...now.tests, load: { ...now.tests.load, [key]: toggleFace(shape.mesh, now.tests.load[key] ?? [], at) } } }));
               } : undefined} mark={mark} sags={marked?.id === "droop"} working={shapes?.design !== design && !fault} unit={design.unit} />
-              {test === "load" && (strong.solved || choosing) && !(strong.solved && "trouble" in strong.solved && !choosing) && (
+              {(coloursShown || coloursAwaited) && (
                 <div className="build-paint">
                   {!choosing && <label className="build-tick"><input type="checkbox" checked={paints} onChange={(event) => setPaints(event.target.checked)} />{t("build.strong.show")}</label>}
-                  {painted && (
-                    <ul className="build-legend">
-                      {!choosing && <li><span className="build-ramp" style={{ background: PAINTS.ramp }} aria-hidden="true" /><span>{t("build.strong.legend.none")} → {t("build.strong.legend.all")}</span></li>}
-                      <li><span className="build-swatch" style={{ background: PAINTS.held }} aria-hidden="true" />{t("build.strong.legend.held")}</li>
-                      <li><span className="build-swatch" style={{ background: PAINTS.pushed }} aria-hidden="true" />{t("build.strong.legend.pushed")}</li>
-                    </ul>
-                  )}
-                  {painted && !choosing && <p className="build-hint">{painted.times === 0 ? t("build.strong.legend.flat") : painted.times === 1 ? t("build.strong.legend.true") : t("build.strong.legend.times", { n: painted.times.toLocaleString(locale) })}</p>}
+                  <div className="build-paint-room">
+                    {coloursKept && bendLines.map((line) => <div key={line} aria-hidden="true">{legend(true)}<p className="build-hint">{line}</p></div>)}
+                    {painted && (
+                      <div>
+                        {legend(!choosing)}
+                        {!choosing && <p className="build-hint">{painted.times === 0 ? t("build.strong.legend.flat") : painted.times === 1 ? t("build.strong.legend.true") : t("build.strong.legend.times", { n: painted.times.toLocaleString(locale) })}</p>}
+                      </div>
+                    )}
+                  </div>
                 </div>
               )}
               <a className="build-jump" href="#build-tests"><span>{t("build.test.title")}: {t(`build.test.${test}`)}</span>{!isWaiting(report) && <span className={`badge ${report.verdict === "pass" ? "badge-good" : report.verdict === "fail" ? "badge-bad" : "badge-warn"}`}>{t(`build.test.verdict.${report.verdict}`)}</span>}</a>
