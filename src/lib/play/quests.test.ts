@@ -122,7 +122,7 @@ describe("play quests", () => {
       { id: "pva", pct: 12 },
       { id: "gelatin", pct: 30 },
       { id: "water", pct: 58 },
-    ], { forming: "cast-film" });
+    ], { forming: "cast-film", cureMinutes: 120 });
     expect(film.grade(weakerFilm, run(weakerFilm)).stars).toBe(2);
 
     const sticky = questById("mix-sticky-situation") as MixQuest;

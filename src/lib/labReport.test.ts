@@ -76,7 +76,8 @@ describe("lab report documents", () => {
     const parts = PRESETS.find((preset) => preset.nameKey === "formula.preset.silkAdhesive")!.parts;
     const report = formulaReport(parts, analyze(parts), { question: "Can it stretch?" });
     expect(report.sections.map((section) => section.heading)).toEqual([
-      "Question", "Materials", "Results", "Cure mechanisms", "Environment", "Checks", "Safety", "Notes",
+      // Y11: the Lab's report now has the Bench's "Model limits" section too (confidence, and what is not modelled).
+      "Question", "Materials", "Results", "Cure mechanisms", "Environment", "Checks", "Safety", "Model limits", "Notes",
     ]);
     expect(report.sections[1].table?.rows.map((row) => row[0])).toContain("Recombinant spider silk protein (MaSp)");
   });

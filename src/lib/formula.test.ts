@@ -10,7 +10,7 @@ describe("analyze", () => {
   });
 
   it("estimates silk adhesive strength and flags that it is not edible", () => {
-    const result = analyze(PRESETS.find((preset) => preset.name.startsWith("Silk adhesive"))!.parts);
+    const result = analyze(PRESETS.find((preset) => preset.nameKey === "formula.preset.silkAdhesive")!.parts);
     // Y9: the number is the Bench's for a strand made by people and not drawn out: far below the 1,000 MPa of a spider's own thread.
     // Before, this expected more than 500, the Lab's own figure for natural silk.
     expect(result.tensileMPa).toBeGreaterThan(50);
@@ -63,8 +63,9 @@ describe("analyze", () => {
   it("a trace of linker changes next to nothing", () => {
     const stretch = (pct: number) => analyze([{ id: "chitosan", pct: 5 }, { id: "acetic-acid", pct: 95 - pct }, ...(pct ? [{ id: "genipin", pct }] : [])]).elongationPct;
     expect(stretch(0.00001) / stretch(0)).toBeCloseTo(1, 3);
-    // Y9: how much a tenth of a part of linker takes off the stretch is the Bench's figure now (0.82; the Lab's own was 0.75).
-    expect(stretch(0.1) / stretch(0)).toBeGreaterThan(0.7);
-    expect(stretch(0.1) / stretch(0)).toBeLessThan(0.9);
+    // Y12: genipin needs four hours, and this page stands for a strand left one: a quarter of its links have formed,
+    // so it takes about a twentieth off the stretch. Before, all of them were counted (0.82).
+    expect(stretch(0.1) / stretch(0)).toBeGreaterThan(0.9);
+    expect(stretch(0.1) / stretch(0)).toBeLessThan(0.99);
   });
 });

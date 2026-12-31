@@ -46,9 +46,13 @@ export interface FormulaResult {
   dissolveTime: string;
   biodegradable: boolean;
   costPerKg: number;
+  /** A rough figure reckoned from the ingredients' own densities: the Bench's model gives none. */
   densityCured: number;
   environment: string[];
   checks: Check[];
+  /** How far the Bench trusts this run, 0.2 to 1, and what it found in the mix that it has no rule for. Shown as the Bench shows them. */
+  confidence: number;
+  notModelled: string[];
 }
 
 export const HAZARD_LABEL_KEYS: Record<Hazard, MessageKey> = {
@@ -174,7 +178,9 @@ export function analyze(parts: Part[], locale: Locale = DEFAULT_LOCALE): Formula
   const checks: Check[] = run.warnings.map(({ level, text }) => ({ level, text }));
   // Reactions that were stopped, or went only part of the way, with the Bench's reason.
   for (const event of run.events) {
-    if (event.status !== "happened" && event.reasons.length) checks.push({ level: "warn", text: reactionLine(event, locale) });
+    // How far the slowest unfinished reaction has come is told in a line of the run already: it is not said twice.
+    const reasons = event.id === run.waitingFor ? event.reasons.slice(1) : event.reasons;
+    if (event.status !== "happened" && reasons.length) checks.push({ level: "warn", text: reactionLine({ ...event, reasons }, locale) });
   }
 
   // Tips of this page. Each is chosen from the run, so none can say anything else than the run does.
@@ -220,10 +226,14 @@ export function analyze(parts: Part[], locale: Locale = DEFAULT_LOCALE): Formula
     if (run.wetToxicity >= 2 && items.some((i) => i.ing.role === "solvent" && i.ing.toxicity >= 2)) environment.push(tr(locale, "formula.environment.toxicSolvent"));
   }
 
-  // The weight of what is left when the liquid has gone. The Bench gives no density, and nothing else here is reckoned from it.
-  const left = items.filter((i) => i.ing.role !== "solvent");
+  // The Bench's model gives no density, so this one is a rough figure from the ingredients, and the report says so.
+  // It is that of what is left once the liquid has gone, or of the whole mix where the run says the piece still holds its liquid.
+  // The volumes of the parts are added up, as for parts that mix without shrinking or swelling: mass over the sum of mass / density.
+  const dryParts = items.filter((i) => i.ing.role !== "solvent");
+  const left = run.dried && dryParts.length ? dryParts : items;
   const leftW = left.reduce((s, i) => s + i.w, 0);
-  const densityCured = leftW ? left.reduce((s, i) => s + (i.w / leftW) * i.ing.density, 0) : 1;
+  const leftVolume = left.reduce((s, i) => s + i.w / Math.max(i.ing.density, 0.01), 0);
+  const densityCured = leftW > 0 && leftVolume > 0 ? leftW / leftVolume : 1;
 
   return {
     product: run.product,
@@ -248,6 +258,8 @@ export function analyze(parts: Part[], locale: Locale = DEFAULT_LOCALE): Formula
     densityCured,
     environment,
     checks,
+    confidence: run.confidence,
+    notModelled: run.notModelled,
   };
 }
 
@@ -257,6 +269,7 @@ export const PRESETS = [
   {
     nameKey: "formula.preset.slime",
     name: tr(DEFAULT_LOCALE, "formula.preset.slime"),
+    aboutKey: "formula.presetAbout.slime",
     parts: [
       { id: "pva", pct: 8 },
       { id: "borax", pct: 0.5 },
@@ -266,6 +279,7 @@ export const PRESETS = [
   {
     nameKey: "formula.preset.rubber",
     name: tr(DEFAULT_LOCALE, "formula.preset.rubber"),
+    aboutKey: "formula.presetAbout.rubber",
     parts: [
       { id: "pu", pct: 70 },
       { id: "pib", pct: 25 },
@@ -275,6 +289,7 @@ export const PRESETS = [
   {
     nameKey: "formula.preset.silkAdhesive",
     name: tr(DEFAULT_LOCALE, "formula.preset.silkAdhesive"),
+    aboutKey: "formula.presetAbout.silkAdhesive",
     parts: [
       { id: "spider-silk", pct: 20 },
       { id: "dopamine", pct: 2 },
@@ -286,6 +301,7 @@ export const PRESETS = [
   {
     nameKey: "formula.preset.budgetSilk",
     name: tr(DEFAULT_LOCALE, "formula.preset.budgetSilk"),
+    aboutKey: "formula.presetAbout.budgetSilk",
     parts: [
       { id: "silk-fibroin", pct: 18 },
       { id: "genipin", pct: 0.5 },
@@ -301,5 +317,11 @@ export const PRESETS = [
     | "formula.preset.budgetSilk"
     | "formula.preset.rubber"
     | "formula.preset.slime";
+  /** What the preset is at this page's conditions, in a sentence or two. The numbers of the page must bear it out. */
+  aboutKey:
+    | "formula.presetAbout.silkAdhesive"
+    | "formula.presetAbout.budgetSilk"
+    | "formula.presetAbout.rubber"
+    | "formula.presetAbout.slime";
   parts: Part[];
 }[];

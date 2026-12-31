@@ -220,7 +220,7 @@ describe("bench simulation", () => {
           { id: "sulfur", pct: 60 },
           { id: "water", pct: 30 },
         ],
-        { tempC: 25, forming: "cast-film" },
+        { tempC: 25, forming: "cast-film", cureMinutes: 120 },
       ),
     );
     const silkAndWater = simulate(
@@ -229,7 +229,7 @@ describe("bench simulation", () => {
           { id: "spider-silk", pct: 40 },
           { id: "water", pct: 60 },
         ],
-        { forming: "cast-film" },
+        { forming: "cast-film", cureMinutes: 120 },
       ),
     );
     const dryPowder = simulate(
@@ -250,7 +250,7 @@ describe("bench simulation", () => {
           { id: "formic-acid", pct: 70 },
           { id: "water", pct: 30 },
         ],
-        { forming: "cast-film" },
+        { forming: "cast-film", cureMinutes: 120 },
       ),
     );
     const slimePreset = benchPresets.find((preset) => preset.id === "borax-slime")!;
@@ -301,7 +301,7 @@ describe("bench simulation", () => {
           { id: "pva", pct: 40 },
           { id: "water", pct: 60 },
         ],
-        { forming: "cast-film" },
+        { forming: "cast-film", cureMinutes: 120 },
       ),
     );
     const alcoholFilm = simulate(
@@ -310,7 +310,7 @@ describe("bench simulation", () => {
           { id: "zein", pct: 40 },
           { id: "ethanol", pct: 60 },
         ],
-        { forming: "cast-film" },
+        { forming: "cast-film", cureMinutes: 120 },
       ),
     );
 

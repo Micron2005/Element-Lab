@@ -11,7 +11,8 @@ import type { Conditions, Experiment } from "./types";
 type Mix = [string, number][];
 const exp = (parts: Mix, conditions: Partial<Conditions> = {}): Experiment => ({ parts: parts.map(([id, pct]) => ({ id, pct })), conditions: { ...DEFAULT_CONDITIONS, ...conditions } });
 const run = (parts: Mix, conditions: Partial<Conditions> = {}) => simulate(exp(parts, conditions));
-const film = { forming: "cast-film" } as const, oven = { forming: "heat-cure" } as const;
+// A cast layer is given the two hours it needs to dry into a film. Before Y12 the model made a film of it in one.
+const film = { forming: "cast-film", cureMinutes: 120 } as const, oven = { forming: "heat-cure" } as const;
 
 describe("what a real bench would say", () => {
   it("dissolves in what really dissolves it", () => {
@@ -81,8 +82,15 @@ describe("what a real bench would say", () => {
   });
   it("says when it was not given the time to set", () => {
     const parts: Mix = [["chitosan", 3], ["acetic-acid", 50], ["water", 46], ["genipin", 1]];
-    expect(run(parts, { tempC: 37, cureMinutes: 5 }).warnings.some((item) => item.text.startsWith("It needs about 4.0 h to set. You gave it 5 min"))).toBe(true);
-    expect(run(parts, { tempC: 37, cureMinutes: 300 }).warnings.some((item) => item.text.includes("You gave it"))).toBe(false);
+    // Y12: the line now says how far it has come, and the numbers are for the piece as it is then. Before, it read
+    // "It needs about 4.0 h to set. You gave it 5 min, so it is still soft then. The numbers are for when it has set."
+    const early = run(parts, { tempC: 37, cureMinutes: 5 });
+    // At 37 °C genipin links faster than at room temperature: 1.7 h in place of 4.
+    expect(early.warnings.some((item) => item.text.startsWith("Not finished after 10 min of mixing and waiting: “Genipin protein crosslinking” has gone only about 10 % of the way and needs about 1.7 h."))).toBe(true);
+    expect(early.product).toBe("solution");
+    const done = run(parts, { tempC: 37, cureMinutes: 300 });
+    expect(done.warnings.some((item) => item.text.includes("Not finished"))).toBe(false);
+    expect(done.product).toBe("gel");
   });
 });
 

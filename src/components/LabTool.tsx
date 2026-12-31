@@ -19,6 +19,7 @@ import { keep, readKept, type Kept } from "@/lib/keep";
 import { undoTo } from "@/lib/undo";
 import { dropSaved, saveAs, stillFits, type SavedFormula, type SavedUndo } from "@/lib/bench/labSaved";
 import { fixed, plain, tr, type MessageKey, type MessageVars } from "@/lib/i18n";
+import { benchConfidenceLine } from "@/lib/bench/displayLabels";
 
 type LabMessage = { key: MessageKey; vars?: MessageVars };
 const STORAGE_CURRENT = "elementlab.current";
@@ -264,6 +265,9 @@ export default function LabTool() {
   // The same digits as the Bench shows.
   const few = (value: number) => (value >= 100 ? fixed(value, 0, locale) : value >= 1 || value === 0 ? fixed(value, 1, locale) : plain(Number(value.toPrecision(2)), locale));
   const ifSolid = (value: string, unit: string) => (result.solid ? <>{value} <span className="metric-label">{unit}</span></> : <span className="metric-label">{t("bench.notSolid")}</span>);
+  // What the chosen preset is, shown only while the mix is still that preset.
+  const chosenPreset = selectedPreset === "" ? undefined : PRESETS[Number(selectedPreset)];
+  const presetAbout = chosenPreset && JSON.stringify(chosenPreset.parts.map(({ id, pct }) => [id, pct])) === JSON.stringify(parts.map(({ id, pct }) => [id, pct])) ? chosenPreset.aboutKey : undefined;
   const sortedChecks = [...result.checks].sort((a, b) => ({ bad: 0, warn: 1, good: 2 }[a.level] - { bad: 0, warn: 1, good: 2 }[b.level]));
 
   function undoSharedFormula() {
@@ -301,6 +305,7 @@ export default function LabTool() {
               <button className="button button-secondary button-small" type="button" onClick={() => edit((current) => current.map((part) => ({ ...part, pct: total ? part.pct * 100 / total : 0 })))}>{t("lab.ui.normalize")}</button>
               <label className="button button-secondary button-small build-upload"><input type="file" accept="application/json,.json" onChange={(event) => { void importFormula(event.target.files?.[0]); event.target.value = ""; }} />{t("lab.ui.import")}</label>
             </div>
+            {presetAbout && <p className="small muted">{t(presetAbout)}</p>}
             {before?.mix && <p className="small muted" role="status">{t("lab.ui.replaced")} <button className="button button-secondary button-small" type="button" onClick={undoMix}>{t("share.undo")}</button></p>}
             {parts.length === 0 && <p className="small muted">{t("lab.emptyMix")}</p>}
             {parts.map((part, index) => {
@@ -368,6 +373,7 @@ export default function LabTool() {
               ? <p><Link href={benchLink} className="button button-secondary button-small">{t("lab.ui.testOnBench")}</Link></p>
               : <p className="small muted">{t("lab.ui.testOnBenchLong", { forming: t("bench.model.compare.forming.extrudeAir") })}</p>}
             <p className="small"><strong>{result.productLabel}.</strong> {result.summary}</p>
+            <p className="small muted">{benchConfidenceLine(result.confidence, Math.round(result.confidence * 100), locale)}</p>
             <div className="metric-grid">
               <div className="metric-card"><span className="metric-label">{t("lab.ui.strength")}</span><p className="metric-value">{ifSolid(few(result.tensileMPa), "MPa")}</p></div>
               <div className="metric-card"><span className="metric-label">{t("lab.ui.stretch")}</span><p className="metric-value">{ifSolid(fixed(result.elongationPct, 0, locale), "%")}</p></div>
@@ -398,6 +404,12 @@ export default function LabTool() {
           </Panel>
           <Panel title={t("report.checks")}>
             {sortedChecks.length ? <ul className="check-list">{sortedChecks.map((check, index) => <li key={`${check.text}-${index}`}><span className={`check-icon ${check.level}`}>{check.level === "bad" ? "×" : check.level === "warn" ? "!" : "✓"}</span>{check.text}</li>)}</ul> : <p className="small good">{t("lab.ui.noIssues")}</p>}
+          </Panel>
+          <Panel title={t("bench.notModelled")}>
+            {result.notModelled.length > 0
+              ? <ul className="plain-list">{result.notModelled.map((item) => <li key={item}><span className="check-icon warn">?</span>{item}</li>)}</ul>
+              : <p className="small muted">{t("bench.noUnmodelled")}</p>}
+            <p className="small muted">{t("bench.confidenceNote")}</p>
           </Panel>
           <Panel title={t("lab.ui.whereHow")}>
             <ul className="plain-list">{result.environment.map((line, index) => <li key={index}><span className="check-icon good">›</span>{line}</li>)}</ul>

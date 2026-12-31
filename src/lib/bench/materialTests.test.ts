@@ -117,7 +117,7 @@ describe("material bench tests", () => {
         { id: "spider-silk", pct: 55 },
         { id: "water", pct: 45 },
       ],
-      { forming: "cast-film" },
+      { forming: "cast-film", cureMinutes: 120 },
     );
     const sample = run(exp);
     expect(sample.result.product).toBe("film");

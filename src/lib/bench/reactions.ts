@@ -59,7 +59,12 @@ export interface Reaction {
 
 export interface EvaluatedReaction {
   reaction: Reaction;
+  /** How far it has gone by the time the piece was given. */
   activity: number;
+  /** How far it goes when it is given all the time it needs. */
+  full: number;
+  /** The share of that reached in the time given: 1 when it has finished. */
+  progress: number;
   status: EventStatus;
   reasons: string[];
   setSeconds: number;
@@ -799,7 +804,10 @@ export const REACTIONS: Reaction[] = [
         return { activity: 1, reasons: [tr("en", "bench.reaction.reason.latexCoagulation")] };
       }
       const byAlcohol = forming === "extrude-bath" && LATEX_ALCOHOLS.includes(bathId ?? "") ? 1 : latexAlcohol(ctx);
-      if (byAlcohol > 0) return { activity: byAlcohol, reasons: [tr("en", "bench.reaction.reason.latexAlcohol")] };
+      // How much alcohol it takes is our own estimate: where the answer hangs on it, the result says so.
+      const alcoholInMix = LATEX_ALCOHOLS.some((id) => ctx.amount(id) > 0);
+      if (byAlcohol > 0) return { activity: byAlcohol, reasons: [tr("en", "bench.reaction.reason.latexAlcohol"), ...(alcoholInMix && byAlcohol === latexAlcohol(ctx) ? [tr("en", "bench.reaction.reason.latexAlcoholRough")] : [])] };
+      if (alcoholInMix && !ctx.present.has("sulfur")) return { activity: 0, reasons: [tr("en", "bench.reaction.reason.latexAlcoholLittle")] };
       if (ctx.present.has("sulfur")) {
         return {
           activity: 0,

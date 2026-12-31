@@ -382,7 +382,7 @@ const mixQuests: MixQuest[] = [
     ],
     reference: experiment(
       [{ id: "pva", pct: 12 }, { id: "water", pct: 88 }],
-      { forming: "cast-film" },
+      { forming: "cast-film", cureMinutes: 120 },
     ),
     grade: (_experiment, result, locale = DEFAULT_LOCALE) => {
       if (result.product !== "film" || result.water !== "dissolves") {

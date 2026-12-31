@@ -52,6 +52,8 @@ export const benchPresets: BenchPreset[] = [
       ],
       conditions: {
         ...DEFAULT_CONDITIONS,
+        // A cast layer with water in it takes two hours to dry into a film at room conditions.
+        cureMinutes: 120,
         forming: "cast-film",
       },
     },

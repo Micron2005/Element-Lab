@@ -129,6 +129,8 @@ export interface ReactionEvent {
   activity: number;
   mechanism: string;
   reasons: string[];
+  /** Set where the time given was too short for it to finish: the share of it that has happened, from 0 to 1. */
+  progress?: number;
 }
 
 export interface Warning {
@@ -141,8 +143,10 @@ export interface RunResult {
   productLabel: string;
   /** Set on a solid that only dried, cooled or was a gum from the start: nothing in it cured. */
   uncured?: boolean;
-  /** Set on a solid of rubber that has only part of the links sulfur can make. */
+  /** Set on a solid of rubber that has only part of the links sulfur can make, and on one whose cure was not given the time to finish. */
   partCured?: boolean;
+  /** The id of the reaction that the "not finished" line of the warnings is about: the slowest one that was not given its time. */
+  waitingFor?: string;
   summary: string;
   tensileMPa: number;
   elongationPct: number;
@@ -159,6 +163,8 @@ export interface RunResult {
   solidsPct?: number;
   /** Set where the numbers are for the piece after its liquid has gone. */
   dried?: boolean;
+  /** Set where the piece was not given the time to dry: the seconds it needs. */
+  stillWet?: number;
   /** The chain formers that lie undissolved in the mix, each with why. The Lab reads this, so the two pages say the same. */
   undissolved?: { id: string; why: WhyUndissolved }[];
   biodegradable: boolean;

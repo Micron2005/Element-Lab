@@ -384,6 +384,12 @@ export function formulaReport(
         [tr(locale, "report.biodegradable"), result.biodegradable ? tr(locale, "report.yes") : tr(locale, "report.no")],
       ],
     },
+    // As in the Bench's own report: how far the model trusts this run, and what it has no rule for.
+    {
+      heading: tr(locale, "report.modelLimits"),
+      rows: [[tr(locale, "report.confidence"), `${Math.round(result.confidence * 100)}%`]],
+      ...(result.notModelled.length ? { bullets: result.notModelled } : {}),
+    },
     { heading: tr(locale, "report.notes"), ruledLines: 5 },
   ];
   return baseDoc(

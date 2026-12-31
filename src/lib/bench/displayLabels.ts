@@ -9,6 +9,7 @@ import type {
 } from "./materialTests";
 import type { ShotVerdict } from "./shootTest";
 import type { Category, EventStatus, Hazard, Product, WaterBehavior } from "./types";
+import { isNotSolid } from "./simulate";
 
 export type IngredientFilter =
   | "All"
@@ -205,6 +206,24 @@ export const BENCH_SCENE_PHASE_LABEL_KEYS: Record<BenchScenePhaseId, MessageKey>
 
 export function benchCategoryLabel(category: Category, locale: Locale): string {
   return tr(locale, CATEGORY_LABEL_KEYS[category]);
+}
+
+/**
+ * The line of strength, stretch and stickiness that the assistant is told about a mix. Where there is no piece to
+ * pull on it says so and gives no numbers, as the Bench and the Lab do on their pages.
+ */
+export function assistantNumbersLine(
+  result: { product: Product; productLabel: string; tensileMPa: number; elongationPct: number; tack: number; toughnessMJm3: number },
+  withToughness: boolean,
+  locale: Locale,
+): string {
+  if (isNotSolid(result.product)) return tr(locale, "bench.assistant.notSolid", { product: result.productLabel });
+  // A weak gel is not told as "0.0 MPa": below one, two digits that count.
+  const small = (value: number, digits: number) => (value >= 1 || value === 0 ? value.toFixed(digits) : String(Number(value.toPrecision(2))));
+  const values = { strength: small(result.tensileMPa, 1), stretch: result.elongationPct.toFixed(1), stickiness: result.tack.toFixed(1) };
+  return withToughness
+    ? tr(locale, "assistant.state.estimatedResults", { ...values, toughness: small(result.toughnessMJm3, 2) })
+    : tr(locale, "assistant.state.strengthStretch", values);
 }
 
 export function benchConfidenceLabel(confidence: number, locale: Locale): string {
