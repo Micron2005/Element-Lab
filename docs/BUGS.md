@@ -477,7 +477,7 @@ W7 [ ] LOW build/making.ts: a drawn cut is followed only along its middle lines;
 W8 [ ] LOW build/vessel.ts: a cup with only 2 mm of its length in the bore still counts as a piston
 Y6 [x] MED Lab and Bench disagree on three mixes: alginate with calcium chloride and formic acid (Bench dissolves, Lab swells: the Lab has no pH); alginate in acetic acid with no water (Lab resists, Bench dissolves); PVA with borax (Lab swells, Bench dissolves) — the Lab now asks the Bench's model for the water answer, so the two cannot differ: 0 differences in 6,000 random mixes (2,626 before). Alginate now takes up acid in the pH sum; PVA with borax dissolves in plenty of water on both pages; gels linked for good swell instead of resisting
 Y7 [x] LOW bench/amounts.ts: 10 g of calcium chloride per 100 g of alginate for a full set was not checked against a source and may be low (about 20 g by a rough count of binding sites) — counted: full exchange of every acid group takes about 28 g of calcium chloride per 100 g of sodium alginate (198 g per unit, one calcium for two units); only the G blocks, 30 to 70 % of the chain, hold calcium firmly, which gives 8 to 20 g. 10 g stays as a fair estimate; no change
-Y8 [ ] MED ingredients.ts (Lab): the line "won't dissolve in your solvent" is the Lab's own rule and contradicts the answer below it in about a tenth of random mixes, mostly with 2 % acetic acid, which the Bench counts as water
+Y8 [x] MED ingredients.ts (Lab): the line "won't dissolve in your solvent" is the Lab's own rule and contradicts the answer below it in about a tenth of random mixes, mostly with 2 % acetic acid, which the Bench counts as water — the line now comes from the Bench run itself: 0 differences in 6,000 random mixes (1,007 before)
 
 # ROUND 7 — D (the pages in a browser). Nothing HIGH. Prefix I
 I1 [ ] MED build/expr.ts:56 readNumber (Build and Motors number boxes): in Spanish "2.000" is read as 2 without a word, "1.000.000" and "1 500" are refused, though the app itself prints numbers that way
@@ -486,11 +486,13 @@ I3 [ ] MED build/tried.ts:71, strong/report.ts:147: for printed plastic a load t
 I4 [ ] MED circuit/tests.ts:193: a load between 5 V and a pin that sinks it is told "current has no way round" while the same panel shows it carrying 165 mA
 I5 [ ] MED messages/circuit.ts (13 Spanish texts): "al menos" (at least) stands where "al negativo" (to minus) is meant
 I6 [ ] LOW build: choosing faces for the strength test: the picture is out of view on small screens and nothing scrolls to it; no keyboard way and no word that the named sides are the keyboard route
-I7 [ ] LOW bench/simulate.ts:386: an own ingredient that reacts through a ticked trait gets "High confidence 100 %"
-I8 [ ] LOW bench/compare.ts:225: the comparison gives a stickiness for runs that are not solid
+I7 [x] LOW bench/simulate.ts:386: an own ingredient that reacts through a ticked trait gets "High confidence 100 %" — every own ingredient present takes 15 points off the confidence
+I8 [x] LOW bench/compare.ts:225: the comparison gives a stickiness for runs that are not solid — the stickiness row says not a solid, as the result does
 I9 [ ] LOW components/circuit/CircuitTests.tsx:89: a passing result shows "No single change was found that fixes this"
 I10 [ ] LOW strong/report.ts:139: the "gives way" range changes with the weight typed
 I11 [ ] LOW circuit texts: "has no program yet… Write some code" although code is in the editor and only not uploaded
 I12 [ ] LOW circuit/fix.ts: fixes missing on one tab that another has (coin cell + step-up + motor on the burn tab; ESP32 servo + on 3V3 gets none though VIN is a feed)
 I13 [ ] LOW build/load.ts:170: headline "holds 0.95 kg" beside "Safe weight 0.59 kg": the sag limit is the lower one but is not in the headline
 I14 [ ] LOW components/build/fields.tsx: 0.0000001 typed is shown back as "1e-7"
+Y9 [ ] MED Lab against Bench for the same mix, beyond the water answer (6,000 random mixes): strength over 3 times apart in 462 (spider silk 0.7 % in dilute acid: Lab 1,100 MPa, Bench film 138 MPa), stickiness 2 of 10 apart in 3,187, set time over 10 times apart in 736 (gelatin with genipin: Lab 20 s, Bench 4 h), a set time where the Bench never sets in 873, hazards differ in hundreds. The Lab describes a sprayed strand dried through and the Bench what sits in the beaker, but neither page says so
+Y10 [ ] LOW bench: alcohol really coagulates latex, but there is no such rule; "Dry powder: nothing here dissolves it" for PVA 80 + water 20 though water is there; gelatin also dissolves in formic acid

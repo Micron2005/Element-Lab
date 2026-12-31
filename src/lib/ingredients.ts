@@ -36,7 +36,10 @@ export interface Ingredient {
   tack: number;
   density: number;
   cure: CureMechanism[];
-  /** Solvent the polymer needs to be dissolved in for spinning. */
+  /**
+   * The liquids to name when it lies undissolved. Whether it does is not decided from this list:
+   * that is the Bench's rule (`undissolved`), and a test holds the two together.
+   */
   dissolvesIn?: string[];
   /** Polymers this crosslinker reacts with. */
   crosslinks?: string[];
@@ -89,7 +92,7 @@ export const INGREDIENTS: Ingredient[] = [
     tack: 1,
     density: 1.3,
     cure: ["shear", "evaporation"],
-    dissolvesIn: ["water", "hfip"],
+    dissolvesIn: ["water", "acetic-acid", "hfip", "formic-acid"],
     toxicity: 0,
     skin: 0,
     edible: true,
@@ -111,7 +114,7 @@ export const INGREDIENTS: Ingredient[] = [
     tack: 1,
     density: 1.35,
     cure: ["shear", "evaporation"],
-    dissolvesIn: ["water", "hfip", "formic-acid"],
+    dissolvesIn: ["water", "acetic-acid", "hfip", "formic-acid"],
     toxicity: 0,
     skin: 0,
     edible: true,
@@ -133,7 +136,7 @@ export const INGREDIENTS: Ingredient[] = [
     tack: 3,
     density: 1.19,
     cure: ["evaporation"],
-    dissolvesIn: ["water"],
+    dissolvesIn: ["water", "acetic-acid"],
     toxicity: 0,
     skin: 0,
     edible: false,
@@ -154,7 +157,7 @@ export const INGREDIENTS: Ingredient[] = [
     tack: 2,
     density: 1.6,
     cure: ["ionic-bath"],
-    dissolvesIn: ["water"],
+    dissolvesIn: ["water", "acetic-acid"],
     toxicity: 0,
     skin: 0,
     edible: true,
@@ -176,7 +179,7 @@ export const INGREDIENTS: Ingredient[] = [
     tack: 4,
     density: 1.35,
     cure: ["cooling", "evaporation"],
-    dissolvesIn: ["water"],
+    dissolvesIn: ["water", "acetic-acid"],
     toxicity: 0,
     skin: 0,
     edible: true,
@@ -239,7 +242,6 @@ export const INGREDIENTS: Ingredient[] = [
     tack: 7,
     density: 0.93,
     cure: ["evaporation"],
-    dissolvesIn: ["water"],
     toxicity: 1,
     skin: 2,
     edible: false,

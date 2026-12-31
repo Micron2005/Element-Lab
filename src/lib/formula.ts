@@ -2,8 +2,8 @@ import { byId, CureMechanism, Hazard, Ingredient, localizeIngredient } from "./i
 import { DEFAULT_LOCALE, tr, type Locale, type MessageKey } from "./i18n";
 import { SALT_PER_ALGINATE, SETS_FROM, saltHoldsAlginate } from "./bench/amounts";
 import { DEFAULT_CONDITIONS } from "./bench/conditions";
-import type { Forming } from "./bench/types";
-import { simulate } from "./bench/simulate";
+import type { Forming, RunResult, WhyUndissolved } from "./bench/types";
+import { requiresSolutionSolvent, simulate, SOLVENT_LEAST_PCT } from "./bench/simulate";
 import { fmtTime } from "./bench/time";
 
 export interface Part {
@@ -80,11 +80,44 @@ function normalize(parts: Part[]) {
     .map((p) => ({ ing: byId[p.id] as Ingredient, w: p.pct / total }));
 }
 
-/** What the Bench says water does to this mix, and how fast, with nothing changed from the way the Bench starts. */
-export function waterOnBench(parts: Part[], locale: Locale = DEFAULT_LOCALE, forming: Forming = DEFAULT_CONDITIONS.forming): Pick<FormulaResult, "water" | "dissolveTime"> {
+/** What the Bench makes of this mix, with nothing changed from the way the Bench starts. */
+export function onBench(parts: Part[], locale: Locale = DEFAULT_LOCALE, forming: Forming = DEFAULT_CONDITIONS.forming): RunResult {
   const known = parts.filter((part) => byId[part.id] && part.pct > 0).map(({ id, pct }) => ({ id, pct }));
-  const { water, dissolveTime } = simulate({ parts: known, conditions: { ...DEFAULT_CONDITIONS, forming } }, locale);
-  return { water, dissolveTime };
+  return simulate({ parts: known, conditions: { ...DEFAULT_CONDITIONS, forming } }, locale);
+}
+
+export interface SolventLine {
+  id: string;
+  /** Dry nylon can still be melted, so it holds; everything else here holds nothing. */
+  melts: boolean;
+  text: string;
+}
+
+/**
+ * The lines on what lies undissolved in the mix. Which parts do is the Bench's answer for the same mix,
+ * left as the Bench starts it; this page only chooses the words.
+ */
+export function solventLines(parts: Part[], locale: Locale = DEFAULT_LOCALE, run: RunResult = onBench(parts, locale)): SolventLine[] {
+  const liquid = parts.some((part) => byId[part.id]?.role === "solvent" && part.pct > 0);
+  const name = (id: string) => ingredientName(byId[id], locale);
+  const keys: Record<WhyUndissolved, MessageKey> = {
+    noLiquid: liquid ? "formula.check.polymerSolvent" : "formula.check.solidSolvent",
+    tooLittle: "formula.check.solventLittle",
+    notSour: "formula.check.needsAcid",
+    tooSour: "formula.check.tooSour",
+  };
+  return (run.undissolved ?? []).map(({ id, why }) => {
+    // With no liquid in the mix, what the Bench can melt is not lost: it says so once "Heat cure" is chosen there.
+    const melts = !liquid && why === "noLiquid" && !requiresSolutionSolvent(id, "heat-cure");
+    const solvents = (byId[id].dissolvesIn ?? []).map(name).join(` ${tr(locale, "formula.list.or")} `);
+    return {
+      id,
+      melts,
+      text: melts
+        ? tr(locale, "formula.check.meltOnly", { name: name(id), solvents, bench: tr(locale, "bench.title"), forming: tr(locale, "bench.model.compare.forming.heatCure") })
+        : tr(locale, keys[why], { name: name(id), solvents, percent: SOLVENT_LEAST_PCT }),
+    };
+  });
 }
 
 export function analyze(parts: Part[], locale: Locale = DEFAULT_LOCALE): FormulaResult {
@@ -97,8 +130,12 @@ export function analyze(parts: Part[], locale: Locale = DEFAULT_LOCALE): Formula
 
   const everyPolymer = solids.filter((i) => i.ing.tensileMPa !== undefined && i.ing.role !== "filler");
   // What stays as dry grains holds nothing together. Nylon can also be melted, but not in a liquid that does not dissolve it.
-  const loose = (i: { ing: Ingredient }) => Boolean(i.ing.dissolvesIn && (solvents.length ? !solvents.some((s) => i.ing.dissolvesIn!.includes(s.ing.id)) : !i.ing.cure.includes("cooling")));
-  const polymers = everyPolymer.filter((i) => !loose(i));
+  const run = onBench(parts, locale);
+  const lying = solventLines(parts, locale, run);
+  const loose = (i: { ing: Ingredient }) => lying.some((line) => line.id === i.ing.id && !line.melts);
+  // Where the grains outweigh what could hold them, the Bench makes clumps of it all, and then nothing here holds either.
+  const lumps = run.product === "clumps" && lying.some((line) => !line.melts);
+  const polymers = lumps ? [] : everyPolymer.filter((i) => !loose(i));
   const polyW = polymers.reduce((s, i) => s + share(i), 0);
   let tensile = polyW
     ? polymers.reduce((s, i) => s + share(i) * (i.ing.tensileMPa ?? 0), 0) / polyW
@@ -197,32 +234,7 @@ export function analyze(parts: Part[], locale: Locale = DEFAULT_LOCALE): Formula
   }
 
   // Polymer without a matching solvent won't flow out of a nozzle.
-  for (const p of everyPolymer) {
-    if (p.ing.dissolvesIn && solvents.length && !solvents.some((s) => p.ing.dissolvesIn!.includes(s.ing.id))) {
-      checks.push({
-        level: "bad",
-        text: tr(locale, "formula.check.polymerSolvent", {
-          name: ingredientName(p.ing, locale),
-          solvents: p.ing.dissolvesIn.map((id) => {
-            const ingredient = byId[id];
-            return ingredient ? ingredientName(ingredient, locale) : id;
-          }).join(` ${tr(locale, "formula.list.or")} `),
-        }),
-      });
-    }
-    if (p.ing.dissolvesIn && !solvents.length && !p.ing.cure.includes("cooling")) {
-      checks.push({
-        level: "bad",
-        text: tr(locale, "formula.check.solidSolvent", {
-          name: ingredientName(p.ing, locale),
-          solvents: p.ing.dissolvesIn.map((id) => {
-            const ingredient = byId[id];
-            return ingredient ? ingredientName(ingredient, locale) : id;
-          }).join(` ${tr(locale, "formula.list.or")} `),
-        }),
-      });
-    }
-  }
+  for (const line of lying) checks.push({ level: line.melts ? "warn" : "bad", text: line.text });
 
   // Solid content controls viscosity: too thin = droplets, too thick = clog.
   if (solvents.length) {
@@ -234,8 +246,7 @@ export function analyze(parts: Part[], locale: Locale = DEFAULT_LOCALE): Formula
 
   // What water does to it is the Bench's answer for the same mix, left as it is on the bench.
   // The Lab keeps no rule of its own for this, so the two pages cannot say different things.
-  const onBench = waterOnBench(parts, locale);
-  const avgWater = onBench.water;
+  const avgWater = run.water;
 
   const tack = Math.min(10, items.reduce((m, i) => Math.max(m, i.ing.tack * Math.min(1, share(i) * 6 + (i.ing.role === "adhesive" ? 0.4 : 0))), 0));
   if (tack < 4) checks.push({ level: "warn", text: tr(locale, "formula.check.lowTack") });
@@ -271,13 +282,13 @@ export function analyze(parts: Part[], locale: Locale = DEFAULT_LOCALE): Formula
   const biodegradable = items.length > 0 && items.every((i) => i.ing.biodegradable);
   // How fast is the Bench's line too, so the two pages do not give two times. What resists gets this page's line on how long it lasts.
   const dissolveTime =
-    avgWater !== "resists" ? onBench.dissolveTime :
+    avgWater !== "resists" ? run.dissolveTime :
     biodegradable ? tr(locale, "formula.waterTime.biodegradable") :
     tr(locale, "formula.waterTime.durable");
   // With no chains in the mix there is nothing to link: the line on the missing polymer says what to do.
   if (avgWater === "dissolves" && everyPolymer.length) {
     // The Bench starts with the mix left to stand. Where pushing it out as a thread changes the answer, say so: that is what this page is about.
-    const thread = waterOnBench(parts, locale, "extrude-air").water;
+    const thread = onBench(parts, locale, "extrude-air").water;
     const linked = items.some((i) => everyPolymer.some((p) => p.ing.water === "dissolves" && links(i.ing, p.ing.id)));
     checks.push({
       level: "warn",

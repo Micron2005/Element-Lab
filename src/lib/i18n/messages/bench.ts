@@ -393,6 +393,7 @@ export const benchEn = {
   "bench.model.water.seconds": "Seconds to minutes; stirring helps.",
   "bench.model.notModeled.pair": "{left} + {right}: not in the model",
   "bench.model.notModeled.single": "{ingredient}: no modeled interaction with another present ingredient",
+  "bench.model.notModeled.own": "{ingredient}: your own ingredient. The model only knows the numbers you typed in and the traits you ticked.",
   "bench.model.material.unsafe": "Unsafe mix; the model won't run this test.",
   "bench.model.material.breakingForce": "Breaking force",
   "bench.model.material.holds": "Holds",
@@ -1098,4 +1099,5 @@ export const benchEs: Record<keyof typeof benchEn, string> = {
   "bench.model.water.seconds": "De segundos a minutos; remover ayuda.",
   "bench.model.notModeled.pair": "{left} + {right}: no está en el modelo",
   "bench.model.notModeled.single": "{ingredient}: no hay una interacción modelada con otro ingrediente presente",
+  "bench.model.notModeled.own": "{ingredient}: es tu propio ingrediente. El modelo solo conoce los números que escribiste y las características que marcaste.",
 };

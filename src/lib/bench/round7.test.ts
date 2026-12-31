@@ -9,8 +9,8 @@ import { DEFAULT_DISSOLVE, DEFAULT_HEAT, dissolveTest, heatTest } from "./materi
 import { benchPresets } from "./presets";
 import { SETS_FROM, SULFUR_FULL, SULFUR_LEAST } from "./reactions";
 import { simulate } from "./simulate";
-import { analyze, PRESETS } from "../formula";
-import { INGREDIENTS } from "../ingredients";
+import { analyze, PRESETS, solventLines } from "../formula";
+import { byId, INGREDIENTS, localizeIngredient } from "../ingredients";
 import { localizeGhsHazardStatement } from "../ghsSpanish";
 import { tr, type Locale } from "../i18n";
 import { atomicNumber, elementLesson } from "../inside/elements";
@@ -519,6 +519,28 @@ describe("Y5: boxes of an own ingredient that would do nothing", () => {
   });
 });
 
+/** Mixes of the Lab's ingredients made at random, the same ones on every run: up to four things, mostly in one or two liquids. */
+function randomLabMixes(count: number, start = 20261231): Record<string, number>[] {
+  let seed = start;
+  const random = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+  const pick = (ids: string[]) => ids[Math.floor(random() * ids.length)];
+  const liquids = INGREDIENTS.filter(({ role }) => role === "solvent").map(({ id }) => id);
+  const others = INGREDIENTS.filter(({ role }) => role !== "solvent").map(({ id }) => id);
+  return Array.from({ length: count }, () => {
+    const parts: Record<string, number> = {};
+    const things = 1 + Math.floor(random() * 4);
+    for (let j = 0; j < things; j += 1) parts[pick(others)] = Number((10 ** (-2 + random() * 3.4)).toPrecision(2));
+    const used = Object.values(parts).reduce((sum, pct) => sum + pct, 0);
+    const wet = random();
+    if (wet > 0.12 && used < 95) {
+      const share = wet > 0.75 ? random() : 1;
+      parts[pick(liquids)] = Number(((100 - used) * share).toPrecision(4));
+      if (share < 1) { const second = pick(liquids); parts[second] = (parts[second] ?? 0) + Number(((100 - used) * (1 - share)).toPrecision(4)); }
+    }
+    return parts;
+  });
+}
+
 describe("Y6: the Lab and the Bench give one answer about water", () => {
   const listed = (parts: Record<string, number>) => Object.entries(parts).map(([id, pct]) => ({ id, pct }));
   const lab = (parts: Record<string, number>, locale: Locale = "en") => analyze(listed(parts), locale);
@@ -618,24 +640,9 @@ describe("Y6: the Lab and the Bench give one answer about water", () => {
     expect(PRESETS.filter(({ parts }) => parts.some(({ id }) => id.includes("silk"))).length).toBeGreaterThan(0);
   });
   it("gives the same answer for every one of 3000 mixes made at random", () => {
-    let seed = 20261231;
-    const random = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
-    const pick = (ids: string[]) => ids[Math.floor(random() * ids.length)];
-    const liquids = INGREDIENTS.filter(({ role }) => role === "solvent").map(({ id }) => id);
-    const others = INGREDIENTS.filter(({ role }) => role !== "solvent").map(({ id }) => id);
     const differ: string[] = [];
     const seen = new Set<string>();
-    for (let k = 0; k < 3000; k += 1) {
-      const parts: Record<string, number> = {};
-      const count = 1 + Math.floor(random() * 4);
-      for (let j = 0; j < count; j += 1) parts[pick(others)] = Number((10 ** (-2 + random() * 3.4)).toPrecision(2));
-      const used = Object.values(parts).reduce((sum, pct) => sum + pct, 0);
-      const wet = random();
-      if (wet > 0.12 && used < 95) {
-        const share = wet > 0.75 ? random() : 1;
-        parts[pick(liquids)] = Number(((100 - used) * share).toPrecision(4));
-        if (share < 1) { const second = pick(liquids); parts[second] = (parts[second] ?? 0) + Number(((100 - used) * (1 - share)).toPrecision(4)); }
-      }
+    for (const parts of randomLabMixes(3000)) {
       const onLab = lab(parts);
       const onBench = simulate(mix(parts));
       seen.add(onBench.water);
@@ -645,5 +652,189 @@ describe("Y6: the Lab and the Bench give one answer about water", () => {
     }
     expect(differ).toEqual([]);
     expect([...seen].sort()).toEqual(["dissolves", "resists", "swells"]);
+  });
+});
+
+describe("Y8: what lies undissolved is said the same on the Lab and on the Bench", () => {
+  const listed = (parts: Record<string, number>) => Object.entries(parts).map(([id, pct]) => ({ id, pct }));
+  const lab = (parts: Record<string, number>, locale: Locale = "en") => analyze(listed(parts), locale);
+  const lines = (parts: Record<string, number>, locale: Locale = "en") => lab(parts, locale).checks.map(({ text }) => text);
+  /** The Lab's lines of this kind, in English, and the three the Bench has. */
+  const LAB_LINE = /won't dissolve|is a solid; add a solvent|Not enough liquid to dissolve|too sour for|stays as dry grains/;
+  const BENCH_LINE = /does not dissolve in this liquid|does not dissolve here|Dry powder: nothing here dissolves/;
+  const labSays = (parts: Record<string, number>) => lines(parts).filter((text) => LAB_LINE.test(text));
+  const benchSays = (parts: Record<string, number>) => said(mix(parts)).filter((text) => BENCH_LINE.test(text));
+  const name = (id: string, locale: Locale) => localizeIngredient(byId[id], locale).name;
+
+  it("takes dilute acetic acid for the water it is, as the Bench does", () => {
+    expect(benchById["acetic-acid"].name).toMatch(/2%/);
+    for (const parts of [{ pva: 5, "acetic-acid": 95 }, { gelatin: 5, "acetic-acid": 95 }, { "silk-fibroin": 5, "acetic-acid": 95 }, { "spider-silk": 5, "acetic-acid": 95 }, { alginate: 3, "acetic-acid": 97 }, { "spider-silk": 5, "formic-acid": 95 }] as Record<string, number>[]) {
+      expect(labSays(parts)).toEqual([]);
+      expect(benchSays(parts)).toEqual([]);
+      expect(lab(parts).tensileMPa).toBeGreaterThan(0);
+    }
+  });
+  it("still says what really does not dissolve, and it then holds nothing", () => {
+    for (const [parts, words] of [
+      [{ pva: 5, ethanol: 95 }, /Polyvinyl alcohol \(PVA\) won't dissolve in your solvent\. It needs: Water or Dilute acetic acid \(2%\)\./],
+      [{ nylon66: 20, water: 80 }, /Nylon 6,6 won't dissolve in your solvent\. It needs: Formic acid or Hexafluoroisopropanol \(HFIP\)\./],
+      [{ alginate: 3, "formic-acid": 97 }, /Sodium alginate won't dissolve in your solvent/],
+      [{ gelatin: 100 }, /Gelatin is a solid; add a solvent \(Water or Dilute acetic acid \(2%\)\)/],
+    ] as [Record<string, number>, RegExp][]) {
+      expect(labSays(parts)).toHaveLength(1);
+      expect(labSays(parts)[0]).toMatch(words);
+      expect(benchSays(parts)).toHaveLength(1);
+      expect(lab(parts).tensileMPa).toBe(0);
+    }
+  });
+  it.each(LOCALES)("says that chitosan needs acid, and more of it where there is too little, in %s", (locale) => {
+    const acids = `${name("acetic-acid", locale)} ${tr(locale, "formula.list.or")} ${name("formic-acid", locale)}`;
+    const line = tr(locale, "formula.check.needsAcid" as never, { name: name("chitosan", locale), solvents: acids });
+    expect(line).not.toMatch(/\{|undefined/);
+    // 5 parts of the 2 % acid hold 1.7 mmol of acid for the 17 mmol or so of amine groups in 3 g of chitosan.
+    for (const parts of [{ chitosan: 3, water: 97 }, { chitosan: 3, "acetic-acid": 5, water: 92 }] as Record<string, number>[]) {
+      expect(lines(parts, locale)).toContain(line);
+      expect(simulate(mix(parts)).undissolved).toEqual([{ id: "chitosan", why: "notSour" }]);
+      expect(benchSays(parts)).toHaveLength(1);
+    }
+    for (const parts of [{ chitosan: 2, "acetic-acid": 98 }, { chitosan: 3, "formic-acid": 2, water: 95 }] as Record<string, number>[]) {
+      expect(labSays(parts)).toEqual([]);
+      expect(benchSays(parts)).toEqual([]);
+    }
+  });
+  it.each(LOCALES)("says that a mix too sour for alginate leaves alginic acid, not a solution, in %s", (locale) => {
+    const sour = { alginate: 3, "formic-acid": 3, water: 94 };
+    expect(effectivePH(mix(sour))).toBeLessThan(ALGINIC_PKA);
+    expect(lines(sour, locale)).toContain(tr(locale, "formula.check.tooSour" as never, { name: name("alginate", locale) }));
+    expect(simulate(mix(sour)).product).toBe("clumps");
+    expect(simulate(mix(sour)).undissolved).toEqual([{ id: "alginate", why: "tooSour" }]);
+    expect(benchSays(sour)).toHaveLength(1);
+    // Iron chloride is sour too, and sets it all the same: that is a gel, and nothing lies undissolved.
+    const iron = simulate(mix({ alginate: 2, fecl3: 1, water: 97 }));
+    expect(iron.effectivePH).toBeLessThan(ALGINIC_PKA);
+    expect(iron.product).toBe("gel");
+    expect(iron.undissolved).toEqual([]);
+  });
+  it.each(LOCALES)("says where the right liquid is there but too little of it, in %s", (locale) => {
+    const thick = { pva: 80, water: 20 };
+    const liquids = `${name("water", locale)} ${tr(locale, "formula.list.or")} ${name("acetic-acid", locale)}`;
+    expect(lines(thick, locale)).toContain(tr(locale, "formula.check.solventLittle" as never, { name: name("pva", locale), solvents: liquids, percent: 30 }));
+    expect(simulate(mix(thick)).undissolved).toEqual([{ id: "pva", why: "tooLittle" }]);
+    expect(benchSays(thick)).toHaveLength(1);
+    expect(labSays({ pva: 60, water: 40 })).toEqual([]);
+    expect(benchSays({ pva: 60, water: 40 })).toEqual([]);
+  });
+  it.each(LOCALES)("keeps dry nylon as something that can be melted, and says where the Bench does that, in %s", (locale) => {
+    const dry = { nylon66: 100 };
+    const [line] = solventLines(listed(dry), locale);
+    expect(line).toMatchObject({ id: "nylon66", melts: true });
+    expect(line.text).toContain(tr(locale, "bench.model.compare.forming.heatCure"));
+    expect(line.text).toContain(tr(locale, "bench.title"));
+    expect(line.text).not.toMatch(/\{|undefined/);
+    expect(lab(dry, locale).checks).toContainEqual({ level: "warn", text: line.text });
+    expect(lab(dry, locale).tensileMPa).toBeGreaterThan(50);
+    // As the Bench starts it is dry powder there; with "Heat cure" it is not.
+    expect(benchSays(dry)).toHaveLength(1);
+    expect(simulate(mix(dry, { forming: "heat-cure" })).undissolved).toEqual([]);
+  });
+  it("gives no strength where the Bench makes clumps of undissolved grains, and one where enough else holds them", () => {
+    const [mostlyGrains, fewGrains] = [{ pva: 5, pu: 1, ethanol: 94 }, { pva: 1, pu: 5, ethanol: 94 }];
+    expect(simulate(mix(mostlyGrains)).product).toBe("clumps");
+    expect(labSays(mostlyGrains)).toHaveLength(1);
+    expect(lab(mostlyGrains).tensileMPa).toBe(0);
+    expect(simulate(mix(fewGrains)).product).not.toBe("clumps");
+    expect(labSays(fewGrains)).toHaveLength(1);
+    expect(benchSays(fewGrains)[0]).toMatch(/stays as grains inside the rest/);
+    expect(lab(fewGrains).tensileMPa).toBeGreaterThan(0);
+  });
+  it("asks no solvent for latex, which is a liquid already", () => {
+    for (const parts of [{ latex: 100 }, { latex: 20, water: 80 }, { latex: 60, pu: 40 }] as Record<string, number>[]) {
+      expect(labSays(parts)).toEqual([]);
+      expect(benchSays(parts)).toEqual([]);
+    }
+  });
+  it("names for each thing just the liquids the Bench lets it dissolve in", () => {
+    const liquids = INGREDIENTS.filter(({ role }) => role === "solvent").map(({ id }) => id);
+    expect(liquids.length).toBeGreaterThanOrEqual(5);
+    const wrong: string[] = [];
+    for (const { id, dissolvesIn } of INGREDIENTS.filter(({ role }) => role !== "solvent")) {
+      for (const liquid of liquids) {
+        const lies = (simulate(mix({ [id]: 2, [liquid]: 98 })).undissolved ?? []).some((part) => part.id === id);
+        if (lies !== (dissolvesIn !== undefined && !dissolvesIn.includes(liquid))) wrong.push(`${id} in ${liquid}: the Bench says it ${lies ? "lies undissolved" : "dissolves"}`);
+      }
+      // What has no list needs no liquid at all.
+      if (!dissolvesIn && (simulate(mix({ [id]: 100 })).undissolved ?? []).length) wrong.push(`${id} dry`);
+    }
+    expect(wrong).toEqual([]);
+    expect(byId.chitosan.dissolvesIn).toEqual(["acetic-acid", "formic-acid"]);
+    expect(byId.nylon66.dissolvesIn).toEqual(["formic-acid", "hfip"]);
+  });
+  it("says it on the Lab exactly where the Bench says it, for every one of 3000 mixes made at random", () => {
+    const differ: string[] = [];
+    let named = 0;
+    for (const parts of randomLabMixes(3000)) {
+      const onLab = labSays(parts);
+      const onBench = benchSays(parts);
+      if (onLab.length) named += 1;
+      const lying = (simulate(mix(parts)).undissolved ?? []).map(({ id }) => id);
+      if (Boolean(onLab.length) !== Boolean(onBench.length)) differ.push(`${JSON.stringify(parts)}: Lab ${JSON.stringify(onLab)}, Bench ${JSON.stringify(onBench)}`);
+      // One line for each thing the Bench finds undissolved, with its name in it.
+      else if (onLab.length !== lying.length || lying.some((id) => !onLab.some((text) => text.includes(byId[id].name)))) differ.push(`${JSON.stringify(parts)}: Lab ${JSON.stringify(onLab)}, Bench finds ${lying.join(", ")}`);
+    }
+    expect(differ).toEqual([]);
+    expect(named).toBeGreaterThan(300);
+  });
+});
+
+describe("I7: an own ingredient always lowers the confidence", () => {
+  const run = (name: string, experiment: Experiment, locale: Locale = "en") => ({ name, experiment, result: simulate(experiment, locale) });
+  it.each(LOCALES)("stays lowered when a ticked trait lets it react, and says why, in %s", (locale) => {
+    const gum = own({ name: "Gum X", category: "polymer", traits: ["protein"], tensileMPa: "50", elongationPct: "100", tack: "2", density: "1.2", costPerKg: "3" });
+    setCustomIngredients([gum]);
+    const alone = mix({ [gum.id]: 20, water: 80 });
+    const linked = mix({ [gum.id]: 20, transglutaminase: 1, water: 79 });
+    expect(simulate(alone, locale).confidence).toBe(0.85);
+    const result = simulate(linked, locale);
+    // The trait did its work: the enzyme links it.
+    expect(result.events.find(({ id }) => id === "transglutaminase")!.activity).toBeGreaterThan(0);
+    expect(result.confidence).toBe(0.85);
+    expect(result.notModelled).toContain(tr(locale, "bench.model.notModeled.own" as never, { ingredient: "Gum X" }));
+    expect(result.notModelled.join(" ")).not.toMatch(/\{|undefined/);
+    // The comparison table shows it too.
+    const row = compareRuns([run("a", alone, locale), run("b", linked, locale)], locale).measures.find(({ label }) => label === tr(locale, "bench.model.compare.measure.confidence"))!;
+    expect(row.values).toEqual(["85%", "85%"]);
+    // Two of them count twice, and the library's own things stay at 100 %.
+    const second = own({ name: "Gum Y", category: "polymer", traits: ["protein"], tensileMPa: "50", elongationPct: "100" }, `${CUSTOM_PREFIX}two`);
+    setCustomIngredients([gum, second]);
+    expect(simulate(mix({ [gum.id]: 10, [second.id]: 10, transglutaminase: 1, water: 79 }), locale).confidence).toBe(0.7);
+    expect(simulate(mix({ gelatin: 20, transglutaminase: 1, water: 79 }), locale).confidence).toBe(1);
+  });
+});
+
+describe("I8: the comparison gives no stickiness for what is not a solid", () => {
+  const run = (name: string, experiment: Experiment, locale: Locale = "en") => ({ name, experiment, result: simulate(experiment, locale) });
+  it.each(LOCALES)("says not a solid there, as the result panel and the strength row do, in %s", (locale) => {
+    const thin = [run("a", mix({ pva: 5, water: 95 }), locale), run("b", mix({ pva: 8, water: 92 }), locale)];
+    for (const { result } of thin) expect(result.product).toBe("solution");
+    expect(thin[0].result.tack).not.toBe(thin[1].result.tack);
+    const compared = compareRuns(thin, locale);
+    const row = (label: string) => compared.measures.find((measure) => measure.label === tr(locale, label as never))!;
+    const notSolid = tr(locale, "bench.model.compare.notSolid");
+    for (const label of ["bench.model.compare.measure.strength", "bench.model.compare.measure.stretch", "bench.model.compare.measure.toughness", "bench.model.compare.measure.stickiness"]) {
+      expect(row(label).values).toEqual([notSolid, notSolid]);
+      expect(row(label).deltas).toEqual(["—", "—"]);
+    }
+    expect(compared.why.join(" ")).not.toContain(tr(locale, "bench.model.compare.measure.stickiness"));
+  });
+  it("still gives it, and its change, for two solids", () => {
+    const film = { forming: "cast-film" } as const;
+    const solids = [run("a", mix({ pva: 10, water: 90 }, film)), run("b", mix({ pva: 10, glycerol: 3, water: 87 }, film))];
+    for (const { result } of solids) expect(result.product).toBe("film");
+    const row = compareRuns(solids).measures.find(({ label }) => label === tr("en", "bench.model.compare.measure.stickiness"))!;
+    expect(row.values[0]).toMatch(/^\d+\.\d\/10$/);
+    expect(row.deltas[1]).toMatch(/^[+−-]?\d+\.\d\/10$/);
+    // One solid beside one that is not: no change to give.
+    const mixed = compareRuns([solids[0], run("c", mix({ pva: 5, water: 95 }))]).measures.find(({ label }) => label === tr("en", "bench.model.compare.measure.stickiness"))!;
+    expect(mixed.deltas).toEqual(["—", "—"]);
   });
 });

@@ -1,4 +1,4 @@
-import { alginicAcid, effectivePH, hasWater, solventBoilingPointC, waterBoilingPointC } from "./conditions";
+import { ALGINIC_PKA, alginicAcid, effectivePH, hasWater, solventBoilingPointC, waterBoilingPointC } from "./conditions";
 import { CUSTOM_PREFIX } from "./custom";
 import { atomicNumber, elementFacts } from "../inside/elements";
 import { elementSymbolOf, isGasElement, WATER_REACTIVE_METAL_IDS } from "./elementIngredients";
@@ -29,10 +29,12 @@ import {
 import { clashes } from "./violent";
 import type {
   Experiment,
+  Part,
   Product,
   ReactionEvent,
   RunResult,
   Warning,
+  WhyUndissolved,
 } from "./types";
 
 const clamp = (value: number, min: number, max: number) =>
@@ -105,6 +107,35 @@ export function matchingSolventPct(experiment: Experiment, id: string, ph = 7): 
     (total, part) => total + (solvents.has(part.id) ? Math.max(0, part.pct) : 0),
     0,
   );
+}
+
+/** A chain former counts as dissolved when liquid that dissolves it makes up at least this much of the mix, in parts of 100. */
+export const SOLVENT_LEAST_PCT = 30;
+/** The mix as the model reads it: only what it knows, as shares of 100, and no bath where nothing is pushed into one. */
+function settled(experiment: Experiment): Experiment {
+  const known = experiment.parts.filter(
+    (part) => benchById[part.id] && Number.isFinite(part.pct) && part.pct > 0,
+  );
+  // Only shares matter: 5 parts in 25 is the same mix as 20 in 100.
+  const whole = known.reduce((sum, part) => sum + part.pct, 0);
+  return {
+    ...experiment,
+    parts: Math.abs(whole - 100) > 0.01 ? known.map((part) => ({ ...part, pct: (part.pct / whole) * 100 })) : known,
+    // A bath chosen earlier plays no part once nothing is pushed into it.
+    conditions: { ...experiment.conditions, bathId: experiment.conditions.forming === "extrude-bath" ? experiment.conditions.bathId : undefined },
+  };
+}
+
+function whyUndissolved(experiment: Experiment, id: string, ph: number, alginateSet: boolean): WhyUndissolved | undefined {
+  if (!["protein", "polymer"].includes(benchById[id].category) || !requiresSolutionSolvent(id, experiment.conditions.forming)) return undefined;
+  // In a mix this sour alginate is alginic acid, which swells in water but does not dissolve. Iron or calcium that still sets it makes a gel of it all the same.
+  const alginicAcid = id === "alginate" && ph < ALGINIC_PKA && !alginateSet;
+  if (!alginicAcid && matchingSolventPct(experiment, id, ph) >= SOLVENT_LEAST_PCT) return undefined;
+  // Its liquids without asking how sour the mix is: where there is enough of them, the sourness is what stops it.
+  const liquids = solutionSolvents[id] ?? [];
+  const there = experiment.parts.reduce((sum, part) => sum + (liquids.includes(part.id) ? part.pct : 0), 0);
+  if (there >= SOLVENT_LEAST_PCT) return id === "alginate" ? "tooSour" : "notSour";
+  return there > 0 ? "tooLittle" : "noLiquid";
 }
 
 function productLabel(product: Product, locale: Locale): string {
@@ -418,7 +449,12 @@ function notModelledInteractions(
       ingredient: localizeBenchIngredient(benchById[id], locale).name,
     }));
   }
-  return { notModelled: lines, count: unmodelledIds.length };
+  // An own ingredient is reckoned from the numbers typed in, also where a ticked trait lets it react: it always counts.
+  const ownReacting = presentIds.filter((id) => id.startsWith(CUSTOM_PREFIX) && !unmodelledIds.includes(id));
+  for (const id of ownReacting) {
+    lines.push(tr(locale, "bench.model.notModeled.own", { ingredient: localizeBenchIngredient(benchById[id], locale).name }));
+  }
+  return { notModelled: lines, count: unmodelledIds.length + ownReacting.length };
 }
 
 export const isRadioactive = (id: string): boolean => {
@@ -594,31 +630,10 @@ export function simulate(experiment: Experiment, locale: Locale = DEFAULT_LOCALE
 }
 
 function simulateAt(experiment: Experiment, locale: Locale, forcedCure?: number): { result: RunResult; cure: number } {
-  const known = experiment.parts.filter(
-    (part) => benchById[part.id] && Number.isFinite(part.pct) && part.pct > 0,
-  );
-  // Only shares matter: 5 parts in 25 is the same mix as 20 in 100.
-  const whole = known.reduce((sum, part) => sum + part.pct, 0);
-  const inputParts = Math.abs(whole - 100) > 0.01 ? known.map((part) => ({ ...part, pct: (part.pct / whole) * 100 })) : known;
-  const partsExperiment: Experiment = {
-    ...experiment,
-    parts: inputParts,
-    // A bath chosen earlier plays no part once nothing is pushed into it.
-    conditions: { ...experiment.conditions, bathId: experiment.conditions.forming === "extrude-bath" ? experiment.conditions.bathId : undefined },
-  };
+  const partsExperiment = settled(experiment);
+  const inputParts = partsExperiment.parts;
   const ph = effectivePH(partsExperiment);
-  const missingSolventParts = inputParts.filter((part) => {
-    const ingredient = benchById[part.id];
-    return (
-      ["protein", "polymer"].includes(ingredient.category) &&
-      requiresSolutionSolvent(part.id, partsExperiment.conditions.forming) &&
-      matchingSolventPct(partsExperiment, part.id, ph) < 30
-    );
-  });
-  // Grains that nothing dissolves only spoil the whole when there is not at least as much around them to hold them.
-  const missingMass = missingSolventParts.reduce((sum, part) => sum + part.pct, 0);
   const structureMass = inputParts.reduce((sum, part) => sum + (["protein", "polymer"].includes(benchById[part.id].category) ? part.pct : 0), 0);
-  const missingSolvent = missingMass > 0 && structureMass - missingMass < missingMass;
   const present = new Set(inputParts.map((part) => part.id));
   if (partsExperiment.conditions.bathId) present.add(partsExperiment.conditions.bathId);
   const waterPct = inputParts.reduce((total, part) => {
@@ -654,6 +669,15 @@ function simulateAt(experiment: Experiment, locale: Locale, forcedCure?: number)
         setSeconds: 0,
       };
     });
+  const alginateSet = evaluated.some((event) => ["alginate-calcium", "alginate-fe-zn"].includes(event.reaction.id) && event.activity >= SETS_FROM);
+  const undissolved = inputParts.flatMap((part) => {
+    const why = whyUndissolved(partsExperiment, part.id, ph, alginateSet);
+    return why ? [{ ...part, why }] : [];
+  });
+  const missingSolventParts: Part[] = undissolved;
+  // Grains that nothing dissolves only spoil the whole when there is not at least as much around them to hold them.
+  const missingMass = missingSolventParts.reduce((sum, part) => sum + part.pct, 0);
+  const missingSolvent = missingMass > 0 && structureMass - missingMass < missingMass;
   const proteaseEvent = evaluated.find((event) => event.reaction.id === "protease-digestion");
   if (proteaseEvent && proteaseEvent.activity > 0) {
     for (const event of evaluated) {
@@ -1154,6 +1178,7 @@ function simulateAt(experiment: Experiment, locale: Locale, forcedCure?: number)
     edible,
     water: baseWater.water,
     dissolveTime: baseWater.dissolveTime,
+    undissolved: undissolved.map(({ id, why }) => ({ id, why })),
     biodegradable,
     costPerKg: roundTo(costPerKg, 2),
     effectivePH: roundTo(ph, 2),

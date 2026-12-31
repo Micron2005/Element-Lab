@@ -17,6 +17,7 @@ import {
 import { simulate } from "./simulate";
 import { DEFAULT_SHOT, shootTest } from "./shootTest";
 import type { BenchIngredient, Experiment } from "./types";
+import { tr } from "../i18n";
 
 function ingredientFrom(overrides: Partial<ReturnType<typeof emptyDraft>> = {}): BenchIngredient {
   const draft = { ...emptyDraft(), name: "My material", density: "1.2", ...overrides };
@@ -132,7 +133,7 @@ describe("custom Bench ingredients", () => {
     expect(benchLibrary).toHaveLength(builtInCount);
   });
 
-  it("uses custom diol tags for borax crosslinking without lowering confidence", () => {
+  it("uses custom diol tags for borax crosslinking, with the confidence still lowered for the own ingredient", () => {
     const polymer = ingredientFrom({
       name: "Custom diol polymer",
       traits: ["diol"],
@@ -150,7 +151,10 @@ describe("custom Bench ingredients", () => {
     const event = result.events.find((item) => item.id === "borax-pva");
     expect(result.effectivePH).toBeGreaterThanOrEqual(8);
     expect(event?.activity).toBeGreaterThan(0);
-    expect(result.notModelled.join(" ")).not.toContain(polymer.name);
+    // I7: the pair is in the model, so it is not listed as a gap; the own ingredient itself still is, and it lowers the confidence.
+    // Before, this test wanted no line with its name at all.
+    expect(result.notModelled.filter((line) => line.includes(polymer.name))).toEqual([tr("en", "bench.model.notModeled.own", { ingredient: polymer.name })]);
+    expect(result.confidence).toBeLessThan(1);
   });
 
   it("reports untested interactions for a no-trait custom ingredient", () => {
@@ -194,7 +198,9 @@ describe("custom Bench ingredients", () => {
       { id: "transglutaminase", pct: 2 },
     ]));
     expect(result.events.some((event) => event.id === "transglutaminase")).toBe(true);
-    expect(result.notModelled.join(" ")).not.toContain(protein.name);
+    // I7: as above, only the line on the own ingredient itself names it.
+    expect(result.notModelled.filter((line) => line.includes(protein.name))).toEqual([tr("en", "bench.model.notModeled.own", { ingredient: protein.name })]);
+    expect(result.confidence).toBeLessThan(1);
   });
 
   it("shoots a custom liquid mix without throwing", () => {

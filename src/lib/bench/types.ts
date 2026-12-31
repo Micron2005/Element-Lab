@@ -33,6 +33,8 @@ export type Tag =
 
 export type Hazard = 0 | 1 | 2 | 3;
 export type WaterBehavior = "dissolves" | "swells" | "resists";
+/** No liquid for it in the mix, too little of it, or liquid enough in a mix that is not sour enough (chitosan) or too sour (alginate). */
+export type WhyUndissolved = "noLiquid" | "tooLittle" | "notSour" | "tooSour";
 export type Atmosphere = "air" | "nitrogen" | "vacuum";
 export type Forming =
   | "beaker"
@@ -153,6 +155,8 @@ export interface RunResult {
   edible: boolean;
   water: WaterBehavior;
   dissolveTime: string;
+  /** The chain formers that lie undissolved in the mix, each with why. The Lab reads this, so the two pages say the same. */
+  undissolved?: { id: string; why: WhyUndissolved }[];
   biodegradable: boolean;
   costPerKg: number;
   effectivePH: number;

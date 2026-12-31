@@ -222,10 +222,12 @@ function makeMeasures(runs: CompareInput[], locale: Locale): Comparison["measure
     ),
     metric(
       tr(locale, "bench.model.compare.measure.stickiness"),
-      results.map(({ tack }) => `${fixed(tack, 1, locale)}/10`),
+      // Like strength: the result panel gives no stickiness for what is not a solid, so this row gives none either.
+      results.map((result) => isNotSolid(result.product) ? tr(locale, "bench.model.compare.notSolid") : `${fixed(result.tack, 1, locale)}/10`),
       null,
       results.map(({ tack }) => tack),
       (value) => `${signed(value, 1, locale)}/10`,
+      ({ product }) => !isNotSolid(product),
     ),
     metric(
       tr(locale, "bench.model.compare.measure.setTime"),
@@ -310,7 +312,7 @@ function makeWhy(
     { label: tr(locale, "bench.model.compare.measure.strength"), values: runs.map(({ result }) => result.tensileMPa), unit: " MPa", solidOnly: true },
     { label: tr(locale, "bench.model.compare.measure.stretch"), values: runs.map(({ result }) => result.elongationPct), unit: "%" , solidOnly: true },
     { label: tr(locale, "bench.model.compare.measure.toughness"), values: runs.map(({ result }) => result.toughnessMJm3), unit: " MJ/m³", solidOnly: true },
-    { label: tr(locale, "bench.model.compare.measure.stickiness"), values: runs.map(({ result }) => result.tack), unit: "/10" },
+    { label: tr(locale, "bench.model.compare.measure.stickiness"), values: runs.map(({ result }) => result.tack), unit: "/10", solidOnly: true },
     { label: tr(locale, "bench.model.compare.measure.setTime"), values: runs.map(({ result }) => result.setSeconds), unit: " s" },
     { label: tr(locale, "bench.model.compare.measure.cost"), values: runs.map(({ result }) => result.costPerKg), unit: " $/kg" },
     { label: tr(locale, "bench.model.compare.measure.safetyShort"), values: runs.map(({ result }) => maxHazard(result)), unit: ` ${tr(locale, "bench.model.compare.hazardLevel", { value: "" }).trim()}` },
