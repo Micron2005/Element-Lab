@@ -168,7 +168,8 @@ export function insideFor(experiment: Experiment, result: RunResult, locale: Loc
     blocked: result.events
       .filter(({ status }) => status === "blocked")
       .map(({ name, reasons }) => ({ name, reasons })),
-    fallback: (es ? PRODUCT_LESSONS_ES : PRODUCT_LESSONS_EN)[result.product],
+    // A frozen mix is "nothing" as a product, but the reason is the ice, not a lack of long chains.
+    fallback: (es ? PRODUCT_LESSONS_ES : PRODUCT_LESSONS_EN)[result.frozen ? "frozen" : result.product],
     items,
     elements: [...new Set(items.flatMap(({ structure }) => elementsIn(structure).map(({ el }) => el)))]
       .sort((a, b) => (atomicNumber(a) ?? 0) - (atomicNumber(b) ?? 0)),

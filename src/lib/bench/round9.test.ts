@@ -6,7 +6,7 @@ import { CUSTOM_PREFIX, emptyDraft, validateCustomDraft } from "./custom";
 import { benchById, benchLibrary, localizeBenchIngredient, missingFrom, setCustomIngredients } from "./library";
 import { DEFAULT_DISSOLVE, DEFAULT_STICK, dissolveTest, stickTest } from "./materialTests";
 import { benchPresets } from "./presets";
-import { CATECHOL_TOO_SLOW, catecholPHSlowdown, enzymeWarmth, IRON_SOUR_SHARE, PU_BUBBLES_FROM_C, PU_LINKS_LET_GO_C } from "./reactions";
+import { CATECHOL_TOO_SLOW, catecholPHSlowdown, enzymeWarmth, ironLinkShare, PU_BUBBLES_FROM_C, PU_LINKS_LET_GO_C } from "./reactions";
 import { FOOD_MAIN_SHARE_PCT, simulate } from "./simulate";
 import { looseState, mixFrozen } from "./state";
 import { fmtTime } from "./time";
@@ -177,7 +177,7 @@ describe("C17b: air oxidises a catechol faster the more basic the mix, with no s
     expect(iron.some(({ pH }) => pH < 6.5)).toBe(true);
     expect(iron.filter(({ pH }) => pH > 6.5 && pH < 7.5).length).toBeGreaterThanOrEqual(3);
     expect(iron.some(({ pH }) => pH > 7.5)).toBe(true);
-    for (const { pH, activity } of iron) expect(activity, `pH ${pH}`).toBeCloseTo(pH >= 7.5 ? 1 : IRON_SOUR_SHARE + (1 - IRON_SOUR_SHARE) * Math.min(1, Math.max(0, pH - 6.5)), 2);
+    for (const { pH, activity } of iron) expect(activity, `pH ${pH}`).toBeCloseTo(ironLinkShare(pH), 2); // C19: below pH 5.6 the share now falls to none at pH 5 (one arm), as measured
     for (let index = 1; index < iron.length; index += 1) expect(iron[index].activity - iron[index - 1].activity, `pH ${iron[index].pH}`).toBeLessThan(0.05 + 0.6 * (iron[index].pH - iron[index - 1].pH));
     const sour = iron.find(({ pH }) => pH > 6.6 && pH < 7.4);
     if (sour) expect(sour.reasons.join(" ")).toMatch(locale === "es" ? /el hierro sujeta el catecol con menos brazos: cerca del \d+ % de los enlaces/ : /iron holds catechol by fewer arms: about \d+ % of the links/);

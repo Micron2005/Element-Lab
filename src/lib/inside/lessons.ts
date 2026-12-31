@@ -417,7 +417,13 @@ export const LESSONS_EN: Record<LessonId, LessonText> = {
 };
 
 /** For a mix where no reaction in the app applies: what the result itself means. */
-export const PRODUCT_LESSONS_EN: Record<Product, Leveled> = {
+export const PRODUCT_LESSONS_EN: Record<Product | "frozen", Leveled> = {
+  // Not a product: for a frozen mix (result.frozen). Its product is "nothing", but not for want of long chains: the water is ice.
+  frozen: {
+    simple: "The water in this mix is ice. The chains and everything else are locked in place, so nothing can meet, react or dry.",
+    standard: "To react, two molecules must find each other. To dry, water must leave as vapour. In ice the water sits in a fixed lattice and holds the rest between its crystals, so both stop until the mix thaws.",
+    deeper: "Freezing can change a mix: growing ice crystals push the dissolved chains together. That can set PVA to a gel or make latex clot. The app does not work that out, so it does not say what the mix is once thawed.",
+  },
   nothing: {
     simple: "Nothing in here has long chains, so there is nothing to build a solid with.",
     standard: "To make a material you need something that can form a network, such as a polymer or a protein. This mix has none, so it stays a mixture.",

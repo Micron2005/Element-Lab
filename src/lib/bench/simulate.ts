@@ -38,6 +38,7 @@ import {
   PU_BUBBLES_FROM_C,
   PU_LINKS_LET_GO_C,
   catecholPHSlowdown,
+  IRON_MEASURED_TO_PH,
 } from "./reactions";
 import { clashes } from "./violent";
 import { eventParticipantIds } from "./participants";
@@ -1406,7 +1407,8 @@ function simulateAt(experiment: Experiment, locale: Locale, forcedCure?: number)
   if (unfinished && product !== "dangerous") {
     warnings.push({
       level: "warn",
-      text: tr(locale, unfinished.progress > 0 ? "bench.model.warning.notFinished" : "bench.model.warning.notStarted", {
+      // Where no piece was made there are no numbers of a piece to speak of: the same words without that sentence.
+      text: tr(locale, `bench.model.warning.${unfinished.progress > 0 ? "notFinished" : "notStarted"}${product === "nothing" ? "NoPiece" : ""}`, {
         reaction: reactionName(unfinished.reaction.id, context, locale),
         given: clockText.get(unfinished.reaction.id) ?? givenText,
         percent: Math.max(unfinished.progress > 0 ? 1 : 0, Math.round(unfinished.progress * 100)),
@@ -1465,6 +1467,10 @@ function simulateAt(experiment: Experiment, locale: Locale, forcedCure?: number)
   const SETS_IN_A_POT = ["gelatin-thermogel", "heat-gel", "transglutaminase", "phenol-oxidase", "hrp-crosslinking", "genipin-amine", "glutaraldehyde-amine", "silk-beta-sheet", "borax-pva", "catechol-oxidation", "catechol-iron"];
   if (!frozenMix && conditions.forming === "extrude-bath" && product === "solution" && SETS_IN_A_POT.some((id) => activeEventIds.has(id))) {
     outside.push(tr(locale, "bench.model.outside.bathUnknown"));
+  }
+  // Iron with catechol was measured up to pH 12 (see ironLinkShare): beyond that the answer is carried on, and said so.
+  if (!frozenMix && context.effectivePH > IRON_MEASURED_TO_PH && activeEventIds.has("catechol-iron")) {
+    outside.push(tr(locale, "bench.model.outside.ironHighPH"));
   }
   const notModelled = product === "dangerous" ? unknownPairs : [...unknownPairs, ...outside, ...(frozenMix ? [] : timeNotes(partsExperiment, context, evaluated, madeByDrying, locale))];
   // That a frozen mix does nothing is sure. What is not known, what it is once thawed, is said in the note.

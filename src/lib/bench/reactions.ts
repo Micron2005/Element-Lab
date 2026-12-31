@@ -277,8 +277,32 @@ export function pHActivity(
 
 /** The pKa of the first hydroxyl group of dopamine's catechol ring: about 8.9 (from memory). */
 export const CATECHOL_PKA = 8.9;
-/** The share of its links that iron makes with catechol groups in a sour mix (pH 6.5 and below). */
+/** The share of its links that iron makes with catechol groups in a sour mix (pH 5.6 to 6.5). */
 export const IRON_SOUR_SHARE = 0.4;
+/** At this pH and below each iron holds one catechol only and ties no chains together. */
+export const IRON_ONE_ARM_PH = 5;
+/** Below this pH one-armed iron takes over; from here up to IRON_THREE_ARMS_PH iron holds two catechols. */
+export const IRON_TWO_ARMS_PH = 5.6;
+/** Above this pH iron holds three catechols. */
+export const IRON_THREE_ARMS_PH = 9.1;
+/** The highest pH at which the source measured iron with catechol. */
+export const IRON_MEASURED_TO_PH = 12;
+/**
+ * The share of its links that iron makes with catechol groups at a pH (0 to 1), with no step anywhere.
+ * Holten-Andersen et al., "pH-induced metal-ligand cross-links inspired by mussel yield self-healing polymer networks
+ * with near-covalent elastic moduli", PNAS 2011 (https://pmc.ncbi.nlm.nih.gov/articles/PMC3041094; read as a fetched
+ * summary): iron holds one catechol below pH 5.6, two from 5.6 to 9.1 and three above. At pH 5 the mix is a fluid with
+ * no links; at pH 8 a sticky gel whose links last 0.07 s; at pH 12 an elastic gel whose links last 2.6 s, with all
+ * the iron three-armed. So the links do not fall away above pH 9: the gel stays and gets stiffer. The model counts
+ * them the same from pH 7.5 up (it has no figure for "stiffer") and says so; above pH 12 nothing was measured.
+ * The 40 % for the sour side and the even rise from pH 6.5 to 7.5 are this model's own.
+ */
+export function ironLinkShare(pH: number): number {
+  if (pH >= 7.5) return 1;
+  if (pH >= 6.5) return IRON_SOUR_SHARE + (1 - IRON_SOUR_SHARE) * (pH - 6.5);
+  if (pH >= IRON_TWO_ARMS_PH) return IRON_SOUR_SHARE;
+  return IRON_SOUR_SHARE * clamp01((pH - IRON_ONE_ARM_PH) / (IRON_TWO_ARMS_PH - IRON_ONE_ARM_PH));
+}
 /**
  * How many times more slowly air oxidises a catechol at a pH than at pH 9, where the rule's 16 h were measured.
  * Herlinger, Jameson and Linert, "Spontaneous autoxidation of dopamine", J. Chem. Soc., Perkin Trans. 2, 1995
@@ -392,6 +416,7 @@ export function enzymeActivity(
     reasons.push(tr("en", "bench.reaction.reason.phOptimum", {
       ph: reasonPH(ctx.effectivePH),
       optimum: reasonNumber(enzyme.optPH),
+      percent: Math.max(1, Math.round(phFactor * 100)),
     }));
   }
   let oxygenFactor = 1;
@@ -409,11 +434,18 @@ export function enzymeActivity(
   // temperature it is simply colder; above it, in the picture the curve comes from (Daniel and Danson, see
   // enzymeWarmth), a share of it is folded out of shape at any moment and folds back, which slows it without wearing
   // it out. Lasting damage is the "denatured" line, where it stops.
-  const onlySlow = temperatureFactor > 0;
+  // A pH away from the best one does the same: the bell curve of pHActivity is the share of enzyme whose two working
+  // groups hold the right protons at that moment, which goes back and forth and wears nothing out (the Michaelis pH
+  // functions; Cornish-Bowden, "Fundamentals of Enzyme Kinetics"; from memory). So it only slows, as cold does.
+  // Lasting loss by pH is another matter, the pH where the protein unfolds for good. From memory: most enzymes below
+  // about pH 3 or above about 11, pepsin already above about pH 7 to 8. The library lists no such range for its
+  // enzymes, so the model's stop stands in for it: two pH units outside the working range, where the rate is under a
+  // hundredth, counts as none (for every enzyme of the library that lies at or beyond pH 3 and 10).
+  const works = temperatureFactor > 0 && phFactor > 0;
   return {
-    activity: clamp01((onlySlow ? 1 : temperatureFactor) * phFactor * oxygenFactor * waterFactor),
+    activity: works ? clamp01(oxygenFactor * waterFactor) : 0,
     reasons,
-    slow: onlySlow ? 1 / temperatureFactor : 1,
+    slow: works ? 1 / (temperatureFactor * phFactor) : 1,
   };
 }
 
@@ -778,28 +810,19 @@ export const REACTIONS: Reaction[] = [
       hasAny(present, ["dopamine", "mfp5"]) && present.has("fecl3"),
     fit: (ctx) => {
       const amount = enough(ctx, ["fecl3"], ["dopamine", "mfp5"], 0.05);
-      if (ctx.effectivePH < 7.5) {
-        // Sourer, iron holds a catechol by fewer arms and ties fewer chains: 40 % of the links from pH 6.5 down, rising
-        // evenly to all of them at pH 7.5, with no switch there. Holten-Andersen et al., "pH-induced metal-ligand
-        // cross-links inspired by mussel yield self-healing polymer networks", PNAS 2011, found one arm below about
-        // pH 5.6, two up to about 9.1 and three above, each passing into the next over a pH unit or so (from memory;
-        // the 40 % and the 6.5 are this model's own).
-        const share = IRON_SOUR_SHARE + (1 - IRON_SOUR_SHARE) * clamp01(ctx.effectivePH - 6.5);
+      // How many of its links iron makes goes with the pH, with no step and no window (see ironLinkShare).
+      const pH = ctx.effectivePH;
+      const share = ironLinkShare(pH);
+      if (share === 0) return { activity: 0, reasons: [tr("en", "bench.reaction.reason.ironOneArm", { ph: reasonPH(pH) })] };
+      if (share < 1) {
         return {
           activity: share * amount.factor,
-          reasons: [tr("en", "bench.reaction.reason.weakIronCoordination", { ph: reasonPH(ctx.effectivePH), percent: Math.round(share * 100) }), ...amount.reasons],
+          reasons: [tr("en", "bench.reaction.reason.weakIronCoordination", { ph: reasonPH(pH), percent: Math.max(1, Math.round(share * 100)) }), ...amount.reasons],
         };
       }
-      const factor = windowActivity(ctx.effectivePH, 7.5, 9, 1);
       return {
-        activity: factor * amount.factor,
-        reasons: factor === 0
-          ? [tr("en", "bench.reaction.reason.coordinationWindow")]
-          : factor < 1
-            ? [tr("en", "bench.reaction.reason.catecholPhEdge", {
-                ph: reasonPH(ctx.effectivePH),
-              }), ...amount.reasons]
-            : amount.reasons,
+        activity: amount.factor,
+        reasons: pH > IRON_THREE_ARMS_PH ? [tr("en", "bench.reaction.reason.ironThreeArms", { ph: reasonPH(pH) }), ...amount.reasons] : amount.reasons,
       };
     },
     network: 0.6,
@@ -1199,11 +1222,12 @@ function localizeReactionReason(reason: string, locale: Locale): string {
       percent: number(match[4]),
     });
   }
-  match = reason.match(/^effective pH ([\d.]+) is away from the enzyme optimum of ([\d.]+)$/);
+  match = reason.match(/^effective pH ([\d.]+) is away from the enzyme optimum of ([\d.]+): it runs at about ([\d.]+) %/);
   if (match) {
     return tr(locale, "bench.reaction.reason.phOptimum", {
       ph: number(match[1], true),
       optimum: number(match[2]),
+      percent: number(match[3]),
     });
   }
   match = reason.match(/^effective pH ([\d.]+) is near the edge of the pH 4–10 alginate crosslink window$/);
@@ -1212,8 +1236,10 @@ function localizeReactionReason(reason: string, locale: Locale): string {
   if (match) return tr(locale, "bench.reaction.reason.boraxPhLow", { ph: number(match[1], true) });
   match = reason.match(/^at pH ([\d.]+) iron holds catechol by fewer arms: about ([\d.]+) % of the links it makes at pH 7\.5 to 9$/);
   if (match) return tr(locale, "bench.reaction.reason.weakIronCoordination", { ph: number(match[1], true), percent: number(match[2]) });
-  match = reason.match(/^effective pH ([\d.]+) is near the edge of the pH 7\.5–9 coordination window$/);
-  if (match) return tr(locale, "bench.reaction.reason.catecholPhEdge", { ph: number(match[1], true) });
+  match = reason.match(/^at pH ([\d.]+) each iron holds only one catechol, so it ties no chains together/);
+  if (match) return tr(locale, "bench.reaction.reason.ironOneArm", { ph: number(match[1], true) });
+  match = reason.match(/^at pH ([\d.]+) each iron holds three catechols:/);
+  if (match) return tr(locale, "bench.reaction.reason.ironThreeArms", { ph: number(match[1], true) });
   match = reason.match(/^at ([\d.]+) % humidity the cure takes about ([\d.]+) times/);
   if (match) return tr(locale, "bench.reaction.reason.humidityPartial", { humidity: number(match[1]), times: number(match[2], true) });
   for (const key of ["curdles", "curdNotSour", "curdTooSour"] as const) {

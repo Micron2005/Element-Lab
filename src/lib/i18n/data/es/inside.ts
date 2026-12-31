@@ -356,7 +356,13 @@ export const LESSONS_ES: Record<LessonId, LessonText> = {
   },
 };
 
-export const PRODUCT_LESSONS_ES: Record<Product, Leveled> = {
+export const PRODUCT_LESSONS_ES: Record<Product | "frozen", Leveled> = {
+  // No es un producto: para una mezcla congelada (result.frozen).
+  frozen: {
+    simple: "El agua de esta mezcla es hielo. Las cadenas y todo lo demás quedan fijos en su sitio: nada puede encontrarse, reaccionar ni secarse.",
+    standard: "Para reaccionar, dos moléculas deben encontrarse. Para secarse, el agua debe salir como vapor. En el hielo el agua forma una red fija que retiene lo demás entre sus cristales: todo se detiene hasta que se descongele.",
+    deeper: "Congelar puede cambiar una mezcla: los cristales de hielo, al crecer, juntan las cadenas disueltas. Así el PVA puede volverse gel o el látex coagularse. La app no lo calcula y no dice qué es la mezcla al descongelarse.",
+  },
   nothing: {
     simple: "Aquí nada tiene cadenas largas, así que no hay con qué construir un sólido.",
     standard: "Para hacer un material hace falta algo que forme una red, como un polímero o una proteína. Esta mezcla no lo tiene, así que sigue siendo una mezcla.",

@@ -156,6 +156,7 @@ function phaseLabel(
     case "pour":
       return tr(locale, "bench.model.scene.pour");
     case "mix":
+      if (result.frozen) return tr(locale, "bench.model.scene.frozen");
       if (experiment.conditions.mixRpm === 0) return tr(locale, "bench.model.scene.rest");
       if (experiment.conditions.mixMinutes <= 0) return tr(locale, "bench.model.scene.noMix");
       return tr(locale, "bench.model.scene.stir", {
@@ -182,11 +183,12 @@ function phaseLabel(
 
 function buildPhases(experiment: Experiment, result: RunResult, locale: Locale): ScenePhase[] {
   const middle: { id: ScenePhase["id"]; realSeconds: number }[] = [];
-  const mixSeconds = experiment.conditions.mixRpm === 0
+  // A frozen mix is not stirred, does not react and is not cured: one still phase, which says so.
+  const mixSeconds = experiment.conditions.mixRpm === 0 || result.frozen
     ? 0
     : Math.max(0, experiment.conditions.mixMinutes) * 60;
   const reactSeconds = Math.max(0, holdsAfter(result));
-  const cureSeconds = experiment.conditions.forming === "heat-cure"
+  const cureSeconds = experiment.conditions.forming === "heat-cure" && !result.frozen
     ? Math.max(0, experiment.conditions.cureMinutes) * 60
     : 0;
   if (mixSeconds > 0) middle.push({ id: "mix", realSeconds: mixSeconds });
@@ -424,12 +426,15 @@ export function buildMixScene(
           total + (effect.kind === "bonds" || effect.kind === "align" ? effect.strength : 0),
         0,
       ));
-  const stirSpeed = clamp01(experiment.conditions.mixRpm / 2000);
+  // Frozen: a still block, as poured. No stirrer turns, nothing spreads through the ice and nothing bonds.
+  const frozen = result.frozen === true && species.length > 0;
+  if (frozen) finalShape = "block";
+  const stirSpeed = frozen ? 0 : clamp01(experiment.conditions.mixRpm / 2000);
   const thermal = clamp01((experiment.conditions.tempC + 20) / 220);
   const mixing = 1 - Math.exp(
     -(experiment.conditions.mixRpm * experiment.conditions.mixMinutes) / 3000,
   );
-  const mixCompleteness = clamp01(Math.max(0.15, mixing) + 0.15 * thermal);
+  const mixCompleteness = frozen ? 0 : clamp01(Math.max(0.15, mixing) + 0.15 * thermal);
   const totalRealSeconds = phases.reduce((total, phase) => total + phase.realSeconds, 0);
 
   return {
@@ -442,9 +447,9 @@ export function buildMixScene(
     forming: experiment.conditions.forming,
     product: result.product,
     finalShape,
-    network,
+    network: frozen ? 0 : network,
     phases,
-    effects,
+    effects: frozen ? [] : effects,
     blocked,
     totalRealSeconds,
   };

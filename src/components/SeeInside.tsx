@@ -70,7 +70,7 @@ export default function SeeInside({
             {partial && <p className="inside-note">{t("inside.partial")} {reasons.join("; ")}</p>}
           </div>
         ))}
-        {!view.happened.length && <p>{t("inside.noReaction")}</p>}
+        {!view.happened.length && <p>{t(result.frozen ? "inside.frozen" : "inside.noReaction")}</p>}
       </section>
 
       {view.items.length > 0 && <Molecules items={view.items} />}
