@@ -750,3 +750,25 @@ Z19 [ ] MED circuit: a shorted driver output only warns "hot to touch" on the bu
 Z20 [ ] MED circuit: PQ12 at 44 N in its example circuit fails on heat with no fix (rests worked out for 14 N); on a bare bench "less to move" is offered though heat still fails
 Z21 [ ] LOW circuit: hobby drone motors whose sheet current is measured at the battery are understated 13 %; GPS TX on the board's sending pin gets no good fix; a #define hiding digitalWrite loses the pinMode advice; sonar prints nonsense while its supply cuts out; a strip beyond a 3 A charger gets no fix and "lower brightness" is never offered; Uno shows "restarts 0" though its rail fell; a 74HC595 on a sagging supply names the pin, not the supply; the motors library holds Actuonix stall currents as ampsLoad and reads the yellow gear motor as 250 rpm/160 mA where the catalog has 200 rpm/150 mA; SG90 currents and several module board details are from memory
 A14 [ ] LOW board: the router keeps its own slanted tracks apart by grid distance, so two parallel slanted tracks can end a few hundredths closer than asked (the gap fix draws with room to spare); the RGB LED does not fit PCBWay 105 µm copper (said); PCBWay's smallest board stays 3 mm; Settings wiring has no component test
+
+## Round 9: circuits, modules and robots review
+
+Z9-1 [ ] HIGH circuit/engine.ts:576, trial.ts:140: a right circuit is reported wrong: Uno + ultrasonic sensor on TRIG 9 / ECHO 10 + an LED on almost any pin fails "There is a mistake in the wiring" (the solver gives up and the work test judges a circuit that never started); 20 of 22 variants
+Z9-2 [ ] HIGH circuit/catalog.ts:950: a board's own regulator has no heat sum (Uno at 12 V with 0.45 A from its 5 V pin passes; (12-5) x 0.5 = 3.5 W in a part safe to about 1 W; 20 V passes too; ESP32 likewise)
+Z9-3 [ ] HIGH circuit/tests.ts:651-736: battery test with the board's USB plug in (the default): "About 5,999,995 h", "Drawn while on = 0 A"; Pico with 2xAA: "-750 mA", "27,999,992 h"
+Z9-4 [ ] HIGH circuit/graph.ts:107: a knob wired wrong passes as working (wiper on 5 V: reads 1023 at every turn); nothing checks that turning it changes anything
+Z9-5 [ ] MED circuit/engine.ts:661: no part has a peak rating; currents are averaged over 0.1 s (LED without resistor at 20 % PWM: 72 mA peak passes; 2N7000 at 0.587 A peak; 2N3904 at 0.444 A in pulses); wires and breadboard rails at high current not said
+Z9-6 [ ] MED circuit: a supply set exactly at a part's rating "breaks" it ("got 12 V and can take 12 V. It broke after 302 µs"): switch-on overshoot of the model
+Z9-7 [ ] MED circuit: a button wired between 5 V and GND: the short is never named; first fix "one that can carry 3 A" does not fix; false "a delay() is in the way" warning
+Z9-8 [ ] MED circuit: sleep is accepted by the code runner but not counted in the battery test and nothing says so (Pico asleep: 25 mA, 105 h; real about 1-2 mA)
+Z9-9 [ ] MED circuit/modules: report passes while the run shows the sensor is not read (DS18B20 resistor to GND: prints -127; DHT type wrong when the right word is in a string or given as a number; two I2C parts on one address; clock wired with motion-sensor code and the reverse)
+Z9-10 [ ] MED circuit/modules/plain.ts: 5 V-only analogue sensors on 3.3 V pass in silence (gas sensor reads 0; ACS712 prints -13.5 A)
+Z9-11 [ ] MED circuit: LED with a resistor of the wrong decade: the resistor is not named and no fix is offered (22 k; 2.2 ohm)
+Z9-12 [ ] LOW circuit: LCD on the Uno's 3V3 pin "gets 4.19 V" (a switched-off module draws 10 µA and the rail floats up)
+Z9-13 [ ] LOW circuit: every Uno burn headline "comes closest, at 91 %" is its own 5 V rail against 5.5 V
+Z9-14 [ ] LOW circuit: DS18B20 with a 100 ohm pull-up: 25 s then "could not follow"; LCD 16x2 with 20x4 code passes; NEO_RGB on a GRB strip no word; "gets 43.3 V at most. That is too little" (diode backwards); 4xAA shorted "723 °C" not called a short, no fix; solenoid kept on: no fix; NiMH cells and power banks that switch off not offered or said
+R9-1 [ ] MED robot/report.ts:127: legs: servos asked for more than their sheet torque only warn and the robot passes (198-208 mN·m asked, 176 given); an arm with the same shortfall fails
+R9-2 [ ] MED robot: a drone that is too heavy is blamed on the code (push 98.1 g, weight 95 g, motors at 146 °C: "It flies too low", code)
+R9-3 [ ] MED robot/report.ts:227: a wet 25° ramp it cannot climb is blamed on the code (hit blamed before slip; grip 0.405 against 0.6 needed)
+R9-4 [ ] MED robot: a gripper too slippery is blamed on the code (needs 5.06 N, fingers give 4.85 N)
+R9-5 [ ] MED robot: sideways wheels: a roller slanted the wrong way gets no finding (blamed on code); plain wheels with sideways code: "turns the wrong way" with an idea that fails
