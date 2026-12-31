@@ -1,6 +1,10 @@
 import { byId, CureMechanism, Hazard, Ingredient, localizeIngredient } from "./ingredients";
 import { DEFAULT_LOCALE, tr, type Locale, type MessageKey } from "./i18n";
 import { SALT_PER_ALGINATE, SETS_FROM, saltHoldsAlginate } from "./bench/amounts";
+import { DEFAULT_CONDITIONS } from "./bench/conditions";
+import type { Forming } from "./bench/types";
+import { simulate } from "./bench/simulate";
+import { fmtTime } from "./bench/time";
 
 export interface Part {
   id: string;
@@ -74,6 +78,13 @@ function normalize(parts: Part[]) {
   return parts
     .filter((p) => byId[p.id] && p.pct > 0)
     .map((p) => ({ ing: byId[p.id] as Ingredient, w: p.pct / total }));
+}
+
+/** What the Bench says water does to this mix, and how fast, with nothing changed from the way the Bench starts. */
+export function waterOnBench(parts: Part[], locale: Locale = DEFAULT_LOCALE, forming: Forming = DEFAULT_CONDITIONS.forming): Pick<FormulaResult, "water" | "dissolveTime"> {
+  const known = parts.filter((part) => byId[part.id] && part.pct > 0).map(({ id, pct }) => ({ id, pct }));
+  const { water, dissolveTime } = simulate({ parts: known, conditions: { ...DEFAULT_CONDITIONS, forming } }, locale);
+  return { water, dissolveTime };
 }
 
 export function analyze(parts: Part[], locale: Locale = DEFAULT_LOCALE): FormulaResult {
@@ -221,12 +232,10 @@ export function analyze(parts: Part[], locale: Locale = DEFAULT_LOCALE): Formula
     else checks.push({ level: "good", text: tr(locale, "formula.check.solidsSprayable", { percent }) });
   }
 
-  // Weak-when-wet adjustment.
-  const avgWater = polymers.some((p) => p.ing.water === "dissolves") && !items.some((i) => polymers.some((p) => links(i.ing, p.ing.id)))
-    ? "dissolves"
-    : polymers.some((p) => p.ing.water === "swells") || polymers.some((p) => p.ing.water === "dissolves")
-      ? "swells"
-      : "resists";
+  // What water does to it is the Bench's answer for the same mix, left as it is on the bench.
+  // The Lab keeps no rule of its own for this, so the two pages cannot say different things.
+  const onBench = waterOnBench(parts, locale);
+  const avgWater = onBench.water;
 
   const tack = Math.min(10, items.reduce((m, i) => Math.max(m, i.ing.tack * Math.min(1, share(i) * 6 + (i.ing.role === "adhesive" ? 0.4 : 0))), 0));
   if (tack < 4) checks.push({ level: "warn", text: tr(locale, "formula.check.lowTack") });
@@ -260,12 +269,24 @@ export function analyze(parts: Part[], locale: Locale = DEFAULT_LOCALE): Formula
   if (items.some((i) => i.ing.id === "borax")) checks.push({ level: "warn", text: tr(locale, "formula.check.borax") });
 
   const biodegradable = items.length > 0 && items.every((i) => i.ing.biodegradable);
+  // How fast is the Bench's line too, so the two pages do not give two times. What resists gets this page's line on how long it lasts.
   const dissolveTime =
-    avgWater === "dissolves" ? tr(locale, "formula.waterTime.dissolves") :
-    avgWater === "swells" ? tr(locale, "formula.waterTime.swells") :
+    avgWater !== "resists" ? onBench.dissolveTime :
     biodegradable ? tr(locale, "formula.waterTime.biodegradable") :
     tr(locale, "formula.waterTime.durable");
-  if (avgWater === "dissolves") checks.push({ level: "warn", text: tr(locale, "formula.check.waterDissolves") });
+  // With no chains in the mix there is nothing to link: the line on the missing polymer says what to do.
+  if (avgWater === "dissolves" && everyPolymer.length) {
+    // The Bench starts with the mix left to stand. Where pushing it out as a thread changes the answer, say so: that is what this page is about.
+    const thread = waterOnBench(parts, locale, "extrude-air").water;
+    const linked = items.some((i) => everyPolymer.some((p) => p.ing.water === "dissolves" && links(i.ing, p.ing.id)));
+    checks.push({
+      level: "warn",
+      text: thread !== "dissolves"
+        ? tr(locale, "formula.check.waterThread", { bench: tr(locale, "bench.title"), forming: tr(locale, "bench.model.compare.forming.extrudeAir"), water: waterLabel(thread, locale) })
+        // A crosslinker is there already: borax lets go in plenty of water, and others need what this mix does not give them.
+        : tr(locale, linked ? "formula.check.waterDissolvesLinked" : "formula.check.waterDissolves"),
+    });
+  }
 
   const densityCured = solidW
     ? solids.reduce((s, i) => s + share(i) * i.ing.density, 0)
@@ -312,11 +333,7 @@ export function analyze(parts: Part[], locale: Locale = DEFAULT_LOCALE): Formula
   };
 }
 
-export function fmtTime(s: number, locale: Locale = DEFAULT_LOCALE) {
-  if (s < 60) return `${Math.round(s).toLocaleString(locale === "es" ? "es" : "en-US")} s`;
-  if (s < 3600) return `${Math.round(s / 60).toLocaleString(locale === "es" ? "es" : "en-US")} min`;
-  return `${(s / 3600).toLocaleString(locale === "es" ? "es" : "en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} h`;
-}
+export { fmtTime };
 
 export const PRESETS = [
   {

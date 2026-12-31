@@ -1,4 +1,5 @@
 import { fmtTime } from "../formula";
+import { alginicAcid } from "./conditions";
 import { CUSTOM_PREFIX } from "./custom";
 import { atomicNumber, elementFacts } from "../inside/elements";
 import { ELEMENT_BENCH_ALIASES, elementSymbolOf, WATER_REACTIVE_METAL_IDS } from "./elementIngredients";
@@ -875,6 +876,9 @@ function dissolveTestCore(
         verdict = "no-change";
         notes.push(tr(locale, "bench.model.material.chitosanOnlyAcid"));
       }
+    } else if (setup.liquid === "alkaline" && alginicAcid(experiment) && parts.some(({ ingredient, pct }) => ingredient.id === "alginate" && pct > formers * 0.3)) {
+      verdict = "dissolves";
+      notes.push(tr(locale, "bench.model.material.alginicAcidLye"));
     } else if (active.has("borax-pva")) {
       verdict = "dissolves";
       if (setup.liquid === "acidic") {

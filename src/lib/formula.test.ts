@@ -16,13 +16,14 @@ describe("analyze", () => {
     expect(result.edible).toBe(false);
   });
 
-  it("describes PVA, borax, and water as swelling and flags borax", () => {
+  it("describes PVA, borax, and water as dissolving and flags borax", () => {
     const result = analyze([
       { id: "pva", pct: 8 },
       { id: "borax", pct: 0.5 },
       { id: "water", pct: 91.5 },
     ]);
-    expect(result.water).toBe("swells");
+    // Borax links let go again: in plenty of water the slime comes apart and dissolves. This line expected "swells" before, against the Bench.
+    expect(result.water).toBe("dissolves");
     expect(result.checks.some((check) => check.text.toLowerCase().includes("borax"))).toBe(true);
   });
 

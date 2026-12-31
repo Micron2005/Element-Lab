@@ -1,9 +1,9 @@
-import { effectivePH, hasWater, solventBoilingPointC, waterBoilingPointC } from "./conditions";
+import { alginicAcid, effectivePH, hasWater, solventBoilingPointC, waterBoilingPointC } from "./conditions";
 import { CUSTOM_PREFIX } from "./custom";
 import { atomicNumber, elementFacts } from "../inside/elements";
 import { elementSymbolOf, isGasElement, WATER_REACTIVE_METAL_IDS } from "./elementIngredients";
 import { benchById, localizeBenchIngredient, missingFrom } from "./library";
-import { fmtTime } from "../formula";
+import { fmtTime } from "./time";
 import { DEFAULT_LOCALE, fixed, tr, type Locale, type MessageKey } from "../i18n";
 import {
   localizeReaction,
@@ -439,6 +439,8 @@ function highestHazard(experiment: Experiment, field: "toxicity" | "skin"): 0 | 
   }, 0 as 0 | 1 | 2 | 3);
 }
 
+/** Links between chains that water does not undo. */
+const LINKS_FOR_GOOD = ["transglutaminase", "phenol-oxidase", "hrp-crosslinking", "genipin-amine", "glutaraldehyde-amine"];
 const staysInWater = (id: string): boolean => { const ingredient = benchById[id]; return ingredient ? ingredient.category !== "solvent" && ingredient.water === "resists" && !isGasElement(id) : false; };
 function waterBehavior(
   experiment: Experiment,
@@ -446,20 +448,21 @@ function waterBehavior(
   locale: Locale,
 ): { water: RunResult["water"]; dissolveTime: string } {
   const active = new Set(evaluated.filter((event) => event.activity >= SETS_FROM).map((event) => event.reaction.id));
-  if (active.has("alginate-calcium") || active.has("alginate-fe-zn")) {
+  const formers = experiment.parts.reduce((sum, part) => sum + (["protein", "polymer"].includes(benchById[part.id]?.category ?? "") ? part.pct : 0), 0);
+  // A trace of set alginate does not decide for the whole piece: it is counted with the rest further down.
+  const alginateSet = active.has("alginate-calcium") || active.has("alginate-fe-zn");
+  if (alginateSet && partAmount(experiment, "alginate") > formers * 0.3) {
     return { water: "swells", dissolveTime: tr(locale, "bench.model.water.ionExchange") };
   }
-  if (
-    active.has("transglutaminase") ||
-    active.has("phenol-oxidase") ||
-    active.has("hrp-crosslinking") ||
-    active.has("genipin-amine") ||
-    active.has("glutaraldehyde-amine") ||
-    (active.has("latex-cure") && vulcanized(experiment))
-  ) {
+  if (LINKS_FOR_GOOD.some((id) => active.has(id))) {
+    // Links that do not let go keep chains from dissolving. Chains that take up water still do: a linked gelatin gel swells to several times its weight.
+    const thirsty = experiment.parts.reduce((sum, part) => sum + (["protein", "polymer"].includes(benchById[part.id]?.category ?? "") && benchById[part.id].water !== "resists" ? part.pct : 0), 0);
+    if (thirsty > formers * 0.3) return { water: "swells", dissolveTime: tr(locale, "bench.model.water.linkedSwells") };
     return { water: "resists", dissolveTime: tr(locale, "bench.model.water.noDissolve") };
   }
-  const formers = experiment.parts.reduce((sum, part) => sum + (["protein", "polymer"].includes(benchById[part.id]?.category ?? "") ? part.pct : 0), 0);
+  if (active.has("latex-cure") && vulcanized(experiment)) {
+    return { water: "resists", dissolveTime: tr(locale, "bench.model.water.noDissolve") };
+  }
   // Silk only stands up to water once its chains have folded into β-sheets.
   const looseSilk = evaluated.some((event) => event.reaction.id === "silk-beta-sheet" && event.activity < SETS_FROM) && partAmount(experiment, "silk-fibroin") + partAmount(experiment, "spider-silk") > formers * 0.3;
   if (partAmount(experiment, "keratin") > formers / 2 && effectivePH(experiment) >= 12) return { water: "dissolves", dissolveTime: tr(locale, "bench.model.water.minutesToHours") };
@@ -471,8 +474,8 @@ function waterBehavior(
   const structural = experiment.parts
     .map((part) => benchById[part.id])
     .filter((ingredient) => ingredient && ["protein", "polymer"].includes(ingredient.category));
-  // Alginate that chitosan holds in a complex no longer dissolves, though no salt has set it.
-  const held = (id: string) => id === "alginate" && active.has("chitosan-solubility") && partAmount(experiment, "chitosan") > 0;
+  // Alginate that chitosan holds in a complex no longer dissolves, though no salt has set it. Nor does alginic acid, which is what acid makes of it.
+  const held = (id: string) => id === "alginate" && (alginateSet || (active.has("chitosan-solubility") && partAmount(experiment, "chitosan") > 0) || alginicAcid(experiment));
   // A trace that washes out leaves the rest standing.
   const share = (water: "dissolves" | "swells") => experiment.parts.reduce((sum, part) => {
     const ingredient = benchById[part.id];
@@ -481,8 +484,11 @@ function waterBehavior(
   if (!structural.length) {
     // Salts, sugars, acids and liquids: what is left standing is only what water cannot take up.
     const left = experiment.parts.reduce((sum, part) => sum + (staysInWater(part.id) ? part.pct : 0), 0);
+    // Fibres and flakes that take up water, like cellulose, stay too: they swell and come apart, but do not dissolve.
+    const swelling = experiment.parts.reduce((sum, part) => sum + (benchById[part.id]?.category !== "solvent" && benchById[part.id]?.water === "swells" ? part.pct : 0), 0);
     const total = experiment.parts.reduce((sum, part) => sum + part.pct, 0);
-    if (total > 0 && left < total / 2) return { water: "dissolves", dissolveTime: tr(locale, experiment.parts.some((part) => benchById[part.id]?.category === "solvent") ? "bench.model.water.mixes" : "bench.model.water.seconds") };
+    if (total > 0 && left + swelling < total / 2) return { water: "dissolves", dissolveTime: tr(locale, experiment.parts.some((part) => benchById[part.id]?.category === "solvent") ? "bench.model.water.mixes" : "bench.model.water.seconds") };
+    if (swelling > left) return { water: "swells", dissolveTime: tr(locale, "bench.model.water.swells") };
   }
   if (share("dissolves") > formers * 0.3) {
     return { water: "dissolves", dissolveTime: tr(locale, "bench.model.water.minutesToHours") };

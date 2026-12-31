@@ -55,6 +55,11 @@ export function chalkDissolved(experiment: Experiment): number {
   return high;
 }
 
+/** Acid has turned the alginate in this mix into alginic acid. */
+export function alginicAcid(experiment: Experiment): boolean {
+  return amountOf(experiment, ["alginate"]) > 0 && effectivePH(experiment) < ALGINIC_PKA;
+}
+
 export function effectivePH(experiment: Experiment): number {
   if (!actsAsAcid(experiment)) return 7;
   const chalk = chalkDissolved(experiment);
@@ -73,9 +78,16 @@ export function effectivePH(experiment: Experiment): number {
  * They take up acid and lye, so milk needs far more lemon than water does. All are sold close to neutral.
  */
 const PROTEIN_GROUPS: Record<string, readonly [acids: number, amines: number]> = { casein: [1.25, 0.55], "soy-protein": [1.3, 0.4], "whey-protein": [1.4, 0.8], gelatin: [1.1, 0.3] };
+/**
+ * Where half of the acid groups of alginate hold their hydrogen: 3.4 for one of its two sugars and 3.7 for the other.
+ * In a mix sourer than this it is alginic acid, which water swells but does not dissolve.
+ */
+export const ALGINIC_PKA = 3.5;
+/** Millimoles of acid groups in a gram of sodium alginate: one for each sugar unit of 198 g/mol. It is sold as the salt, and takes up acid like the proteins do. */
+const ALGINATE_GROUPS = 5.05;
 type Species = { acidBase: NonNullable<BenchIngredient["acidBase"]>; concentration: number; cations: number };
-const buffers = (id: string, pct: number): Species[] => (PROTEIN_GROUPS[id] ?? []).map((mmol, k) => {
-  const pKa = k ? 10.4 : 4.4;
+const buffers = (id: string, pct: number): Species[] => (id === "alginate" ? [ALGINATE_GROUPS] : PROTEIN_GROUPS[id] ?? []).map((mmol, k) => {
+  const pKa = id === "alginate" ? ALGINIC_PKA : k ? 10.4 : 4.4;
   const lost = 1 / (1 + 10 ** (pKa - 7));
   const concentration = (mmol / 100) * pct;
   return { acidBase: { molPerPct: mmol / 100, pKas: [pKa], chargeProtonated: k }, concentration, cations: concentration * (lost - k) };

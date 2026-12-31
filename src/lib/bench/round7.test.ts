@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import { compareRuns } from "./compare";
-import { DEFAULT_CONDITIONS, hasWater } from "./conditions";
+import { ALGINIC_PKA, DEFAULT_CONDITIONS, effectivePH, hasWater } from "./conditions";
 import { CUSTOM_PREFIX, draftFromIngredient, emptyDraft, traitWorks, typedNumber, validateCustomDraft, type CustomDraft } from "./custom";
 import { dropSaved, saveAs, stillFits, type SavedFormula } from "./labSaved";
 import { benchById, setCustomIngredients } from "./library";
@@ -9,7 +9,8 @@ import { DEFAULT_DISSOLVE, DEFAULT_HEAT, dissolveTest, heatTest } from "./materi
 import { benchPresets } from "./presets";
 import { SETS_FROM, SULFUR_FULL, SULFUR_LEAST } from "./reactions";
 import { simulate } from "./simulate";
-import { analyze } from "../formula";
+import { analyze, PRESETS } from "../formula";
+import { INGREDIENTS } from "../ingredients";
 import { localizeGhsHazardStatement } from "../ghsSpanish";
 import { tr, type Locale } from "../i18n";
 import { atomicNumber, elementLesson } from "../inside/elements";
@@ -465,9 +466,13 @@ describe("Y3: how much calcium the Lab asks for before alginate holds", () => {
     expect(texts).not.toMatch(/\{|undefined|NaN/);
     expect(analyze([{ id: "alginate", pct: 3 }, { id: "cacl2", pct: 0.3 }, { id: "water", pct: 96.7 }], locale).checks.map(({ text }) => text).join(" ")).not.toMatch(/Too little calcium|Muy poca cantidad/i);
   });
-  it("leaves other crosslinkers as they were", () => {
-    expect(analyze([{ id: "pva", pct: 8 }, { id: "borax", pct: 0.01 }, { id: "water", pct: 91.99 }]).water).toBe("swells");
+  it("asks this amount of no other crosslinker", () => {
+    // Y6: borax links let go in plenty of water, so PVA with borax dissolves, as on the Bench. Before, this line expected "swells".
+    expect(analyze([{ id: "pva", pct: 8 }, { id: "borax", pct: 0.01 }, { id: "water", pct: 91.99 }]).water).toBe("dissolves");
     expect(analyze([{ id: "gelatin", pct: 10 }, { id: "genipin", pct: 0.01 }, { id: "water", pct: 89.99 }]).water).toBe("swells");
+    for (const parts of [[{ id: "pva", pct: 8 }, { id: "borax", pct: 0.01 }, { id: "water", pct: 91.99 }], [{ id: "gelatin", pct: 10 }, { id: "genipin", pct: 0.01 }, { id: "water", pct: 89.99 }]]) {
+      expect(analyze(parts).checks.map(({ text }) => text).join(" ")).not.toMatch(/Too little/);
+    }
   });
 });
 
@@ -511,5 +516,134 @@ describe("Y5: boxes of an own ingredient that would do nothing", () => {
       expect(tr(locale, key as never)).not.toBe(key);
       expect(tr(locale, key as never).length).toBeLessThanOrEqual(220);
     }
+  });
+});
+
+describe("Y6: the Lab and the Bench give one answer about water", () => {
+  const listed = (parts: Record<string, number>) => Object.entries(parts).map(([id, pct]) => ({ id, pct }));
+  const lab = (parts: Record<string, number>, locale: Locale = "en") => analyze(listed(parts), locale);
+  const both = (parts: Record<string, number>) => [lab(parts).water, simulate(mix(parts)).water];
+  it.each([0.2, 0.5, 1, 3, 10])("alginate with calcium chloride and %s parts of formic acid swells on both pages", (acid) => {
+    expect(both({ alginate: 3, cacl2: 0.3, "formic-acid": acid, water: 96.7 - acid })).toEqual(["swells", "swells"]);
+  });
+  it("reckons that alginate takes up acid, and that below its pKa it is alginic acid", () => {
+    expect(ALGINIC_PKA).toBeGreaterThanOrEqual(3.4);
+    expect(ALGINIC_PKA).toBeLessThanOrEqual(3.7);
+    expect(effectivePH(mix({ alginate: 3, water: 97 }))).toBeCloseTo(7, 1);
+    const acidAlone = effectivePH(mix({ "formic-acid": 0.5, water: 99.5 }));
+    const withAlginate = effectivePH(mix({ alginate: 3, "formic-acid": 0.5, water: 96.5 }));
+    expect(acidAlone).toBeLessThan(2.6);
+    // 0.11 mol of formic acid (pKa 3.75) with 0.15 mol of alginate groups (pKa 3.5) in a litre comes to about 3.75.
+    expect(withAlginate).toBeGreaterThan(3.6);
+    expect(withAlginate).toBeLessThan(3.9);
+    // Calcium still holds part of it there, and where it is too sour for calcium the alginic acid itself does not dissolve.
+    const sour = simulate(mix({ alginate: 3, cacl2: 0.3, "formic-acid": 10, water: 86.7 }));
+    expect(sour.events.find(({ id }) => id === "alginate-calcium")!.status).toBe("blocked");
+    expect(sour.water).toBe("swells");
+    expect(both({ alginate: 3, "formic-acid": 3, water: 94 })).toEqual(["swells", "swells"]);
+    expect(both({ alginate: 3, "formic-acid": 97 })).toEqual(["swells", "swells"]);
+    // A little acid leaves it a salt that dissolves.
+    expect(both({ alginate: 3, "formic-acid": 0.2, water: 96.8 })).toEqual(["dissolves", "dissolves"]);
+  });
+  it("alginate in the dilute acetic acid of the Lab dissolves on both pages", () => {
+    const vinegar = mix({ alginate: 3, "acetic-acid": 97 });
+    expect(benchById["acetic-acid"].name).toMatch(/2%/);
+    expect(effectivePH(vinegar)).toBeGreaterThan(ALGINIC_PKA);
+    expect(both({ alginate: 3, "acetic-acid": 97 })).toEqual(["dissolves", "dissolves"]);
+    expect(both({ alginate: 3, ethanol: 97 })).toEqual(["dissolves", "dissolves"]);
+  });
+  it.each(LOCALES)("lets lye dissolve alginic acid again, and water only swell it, in %s", (locale) => {
+    const acid = mix({ alginate: 10, "formic-acid": 10, water: 80 }, { forming: "cast-film" });
+    const tested = (liquid: "water" | "alkaline") => dissolveTest(acid, simulate(acid, locale), { ...DEFAULT_DISSOLVE, liquid }, locale);
+    expect(tested("water").verdict).toBe("swells");
+    expect(tested("alkaline").verdict).toBe("dissolves");
+    expect(tested("alkaline").notes).toContain(tr(locale, "bench.model.material.alginicAcidLye" as never));
+  });
+  it.each(LOCALES)("PVA with borax dissolves on both pages, and the Lab does not ask for the crosslinker that is there, in %s", (locale) => {
+    const slime = { pva: 8, borax: 0.5, water: 91.5 };
+    expect(both(slime)).toEqual(["dissolves", "dissolves"]);
+    expect(simulate(mix(slime)).product).toBe("slime");
+    const texts = lab(slime, locale).checks.map(({ text }) => text);
+    expect(texts).toContain(tr(locale, "formula.check.waterDissolvesLinked" as never));
+    expect(texts).not.toContain(tr(locale, "formula.check.waterDissolves"));
+    expect(lab({ pva: 8, water: 92 }, locale).checks.map(({ text }) => text)).toContain(tr(locale, "formula.check.waterDissolves"));
+  });
+  it("a gelatin gel linked for good swells on both pages; what does not take up water still resists", () => {
+    expect(both({ gelatin: 10, genipin: 0.5, water: 89.5 })).toEqual(["swells", "swells"]);
+    expect(both({ gelatin: 10, glutaraldehyde: 0.5, water: 89.5 })).toEqual(["swells", "swells"]);
+    expect(simulate(mix({ gelatin: 10, transglutaminase: 0.1, water: 89.9 }, { tempC: 50, cureMinutes: 600 })).water).toBe("swells");
+    expect(both({ chitosan: 3, genipin: 0.3, "acetic-acid": 96.7 })).toEqual(["resists", "resists"]);
+    expect(simulate(benchPresets.find(({ id }) => id === "vulcanized-latex")!.experiment).water).toBe("resists");
+    expect(both({ gelatin: 10, water: 90 })).toEqual(["dissolves", "dissolves"]);
+  });
+  it("fibres that only swell do not dissolve, and with nothing to hold them the Lab no longer says they resist", () => {
+    expect(both({ cnf: 100 })).toEqual(["swells", "swells"]);
+    expect(both({ cnf: 60, water: 40 })).toEqual(["swells", "swells"]);
+    expect(both({ "graphene-oxide": 100 })).toEqual(["swells", "swells"]);
+    expect(both({ cnf: 24, "acetic-acid": 76 })).toEqual(["dissolves", "dissolves"]);
+    expect(both({ glycerol: 100 })).toEqual(["dissolves", "dissolves"]);
+    expect(both({ pva: 5, ethanol: 95 })).toEqual(["dissolves", "dissolves"]);
+  });
+  it.each(LOCALES)("gives the Bench's line on how fast, and asks for a crosslinker only where there are chains to link, in %s", (locale) => {
+    const mixes: Record<string, number>[] = [{ pva: 8, borax: 0.5, water: 91.5 }, { glycerol: 100 }, { alginate: 3, cacl2: 0.3, water: 96.7 }, { gelatin: 10, genipin: 0.5, water: 89.5 }, { cnf: 100 }];
+    for (const parts of mixes) {
+      const onLab = lab(parts, locale);
+      expect(onLab.water).not.toBe("resists");
+      expect(onLab.dissolveTime).toBe(simulate(mix(parts), locale).dissolveTime);
+    }
+    expect(lab({ pva: 8, borax: 0.5, water: 91.5 }, locale).dissolveTime).toBe(tr(locale, "bench.model.water.hoursOrLess"));
+    expect(lab({ gelatin: 10, genipin: 0.5, water: 89.5 }, locale).dissolveTime).toBe(tr(locale, "bench.model.water.linkedSwells" as never));
+    expect(lab({ pu: 100 }, locale).dissolveTime).toBe(tr(locale, "formula.waterTime.durable"));
+    const noChains = lab({ glycerol: 100 }, locale).checks.map(({ text }) => text);
+    expect(noChains).not.toContain(tr(locale, "formula.check.waterDissolves"));
+    expect(noChains).toContain(tr(locale, "formula.check.noPolymer" as never));
+  });
+  it("a trace of set alginate does not decide for the whole piece", () => {
+    expect(simulate(mix({ pu: 40, alginate: 2, cacl2: 0.5, water: 57.5 })).water).toBe("resists");
+    expect(simulate(mix({ alginate: 3, cacl2: 0.3, water: 96.7 })).water).toBe("swells");
+    expect(simulate(mix({ pva: 6, alginate: 1, cacl2: 0.3, water: 92.7 })).water).toBe("dissolves");
+  });
+  it.each(LOCALES)("says of silk left to stand what the Bench says, and that a thread of it holds, in %s", (locale) => {
+    for (const preset of PRESETS.filter(({ parts }) => parts.some(({ id }) => id.includes("silk")))) {
+      const parts = Object.fromEntries(preset.parts.map(({ id, pct }) => [id, pct]));
+      expect(both(parts)).toEqual(["dissolves", "dissolves"]);
+      expect(simulate(mix(parts, { forming: "extrude-air" })).water).toBe("resists");
+      const texts = lab(parts, locale).checks.map(({ text }) => text).join(" ");
+      expect(texts).toContain(tr(locale, "bench.model.compare.forming.extrudeAir"));
+      expect(texts).toContain(tr(locale, "formula.water.resists"));
+      expect(texts).toContain(tr(locale, "bench.title"));
+      expect(texts).not.toContain(tr(locale, "formula.check.waterDissolves"));
+      expect(texts).not.toMatch(/\{|undefined|NaN/);
+    }
+    expect(PRESETS.filter(({ parts }) => parts.some(({ id }) => id.includes("silk"))).length).toBeGreaterThan(0);
+  });
+  it("gives the same answer for every one of 3000 mixes made at random", () => {
+    let seed = 20261231;
+    const random = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+    const pick = (ids: string[]) => ids[Math.floor(random() * ids.length)];
+    const liquids = INGREDIENTS.filter(({ role }) => role === "solvent").map(({ id }) => id);
+    const others = INGREDIENTS.filter(({ role }) => role !== "solvent").map(({ id }) => id);
+    const differ: string[] = [];
+    const seen = new Set<string>();
+    for (let k = 0; k < 3000; k += 1) {
+      const parts: Record<string, number> = {};
+      const count = 1 + Math.floor(random() * 4);
+      for (let j = 0; j < count; j += 1) parts[pick(others)] = Number((10 ** (-2 + random() * 3.4)).toPrecision(2));
+      const used = Object.values(parts).reduce((sum, pct) => sum + pct, 0);
+      const wet = random();
+      if (wet > 0.12 && used < 95) {
+        const share = wet > 0.75 ? random() : 1;
+        parts[pick(liquids)] = Number(((100 - used) * share).toPrecision(4));
+        if (share < 1) { const second = pick(liquids); parts[second] = (parts[second] ?? 0) + Number(((100 - used) * (1 - share)).toPrecision(4)); }
+      }
+      const onLab = lab(parts);
+      const onBench = simulate(mix(parts));
+      seen.add(onBench.water);
+      if (onLab.water !== onBench.water) differ.push(`${JSON.stringify(parts)}: Lab ${onLab.water}, Bench ${onBench.water}`);
+      // How fast is one line too, where the thing does not last.
+      else if (onLab.water !== "resists" && onLab.dissolveTime !== onBench.dissolveTime) differ.push(`${JSON.stringify(parts)}: Lab "${onLab.dissolveTime}", Bench "${onBench.dissolveTime}"`);
+    }
+    expect(differ).toEqual([]);
+    expect([...seen].sort()).toEqual(["dissolves", "resists", "swells"]);
   });
 });
