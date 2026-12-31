@@ -42,6 +42,15 @@ const categories: Category[] = [
   "filler",
 ];
 const customTraits: CustomTrait[] = ["protein", "diol", "elastomer"];
+/**
+ * Where a box does something. Enzymes link or cut only an own protein or polymer, and borax links only a polymer.
+ * Anywhere else the tick would change nothing, so it is neither offered nor stored.
+ */
+export function traitWorks(trait: CustomTrait, category: Category): boolean {
+  if (trait === "protein") return category === "protein" || category === "polymer";
+  if (trait === "diol") return category === "polymer";
+  return true;
+}
 const waterBehaviors: WaterBehavior[] = ["dissolves", "swells", "resists"];
 
 function isCategory(value: unknown): value is Category {
@@ -109,7 +118,7 @@ export function draftFromIngredient(i: BenchIngredient, locale: Locale = "en"): 
     name: typeof i.name === "string" ? i.name : "",
     category: i.category,
     formula: typeof i.formula === "string" ? i.formula : "",
-    traits: Array.isArray(i.tags) ? i.tags.filter(isCustomTrait) : [],
+    traits: Array.isArray(i.tags) ? i.tags.filter(isCustomTrait).filter((trait) => traitWorks(trait, i.category)) : [],
     tensileMPa: numberString(i.tensileMPa),
     elongationPct: numberString(i.elongationPct),
     tack: numberString(i.tack),
@@ -302,7 +311,7 @@ export function validateCustomDraft(
     name,
     category: draft.category,
     formula,
-    tags: draft.traits.filter(isCustomTrait),
+    tags: customTraits.filter((trait) => draft.traits.includes(trait) && traitWorks(trait, draft.category)),
     tensileMPa,
     elongationPct,
     tack,

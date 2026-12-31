@@ -1,3 +1,4 @@
+import { linkerShare, SALT_PER_ALGINATE, SETS_FROM } from "./amounts";
 import { benchById } from "./library";
 import { chalkDissolved } from "./conditions";
 import { CUSTOM_PREFIX } from "./custom";
@@ -66,8 +67,7 @@ export interface EvaluatedReaction {
 
 const clamp01 = (value: number) => Math.max(0, Math.min(1, value));
 
-/** Below this share of its full effect, a reaction does not hold a mix together. */
-export const SETS_FROM = 0.1;
+export { SETS_FROM };
 
 /** Grams for a mole of each salt that links alginate, without crystal water, as in the library. */
 const MOLAR: Record<string, number> = { cacl2: 111, caco3: 100.1, fecl3: 162.2, zncl2: 136.3, cuso4: 159.6 };
@@ -92,7 +92,7 @@ function enough(
   const sum = (ids: readonly string[]) => ids.reduce((total, id) => total + ctx.amount(id), 0);
   const needed = sum(chains) * perGram;
   if (needed <= 0) return { factor: 1, reasons: [] };
-  const factor = clamp01(sum(linkers) / needed);
+  const factor = linkerShare(sum(linkers), sum(chains), perGram);
   return {
     factor,
     reasons: factor < 1
@@ -119,9 +119,28 @@ export function cureShare(ctx: Rubber): number {
   const rubber = shareOf(ctx.experiment, "latex");
   return rubber <= 0 ? 1 : clamp01(((100 * shareOf(ctx.experiment, "sulfur")) / rubber - SULFUR_LEAST) / (SULFUR_FULL - SULFUR_LEAST));
 }
-/** Sulfur links rubber only when it is hot for long enough, and when there is enough of it for the links to hold the piece. */
+/**
+ * Sulfur links rubber only when it is hot for long enough, and when there is more of it than the least that links.
+ * This is the one answer: the product, its label, the reaction line and every test ask it, so they all change at the same amount of sulfur.
+ */
 export function vulcanizes(ctx: Rubber): boolean {
-  return cureShare(ctx) >= SETS_FROM;
+  return cureShare(ctx) > 0;
+}
+/** The same for a mix as it stands, for those who have no run at hand. */
+export function vulcanized(experiment: Experiment): boolean {
+  return vulcanizes({ experiment, present: new Set(experiment.parts.filter((part) => part.pct > 0).map((part) => part.id)) });
+}
+/**
+ * How far the linking of rubber counts as gone. With the first links it has set, and it is whole with all of them:
+ * at the least amount about a tenth of the sulfur of a full cure is there.
+ */
+export function cureActivity(ctx: Rubber): number {
+  const cure = cureShare(ctx);
+  return cure > 0 ? SETS_FROM + (1 - SETS_FROM) * cure : 0;
+}
+/** Rubber that has some of its links, but too few to be called cured. */
+export function partlyCured(ctx: Rubber): boolean {
+  return statusForActivity(cureActivity(ctx)) === "partial";
 }
 /** Metals that weak acid eats at once, giving hydrogen. */
 export const ACID_METALS: readonly string[] = ["iron-powder", "element-zn", "element-mg", "element-mn"];
@@ -366,7 +385,7 @@ export const REACTIONS: Reaction[] = [
         activity *= 1 - held;
         reasons.push(tr("en", "bench.reaction.reason.citrate"));
       }
-      const amount = enough(ctx, calciumCarbonateOnly ? ["caco3"] : ["cacl2", "caco3"], ["alginate"], 0.1);
+      const amount = enough(ctx, calciumCarbonateOnly ? ["caco3"] : ["cacl2", "caco3"], ["alginate"], SALT_PER_ALGINATE);
       if (activity > 0) reasons.push(...amount.reasons);
       return { activity: activity * amount.factor, reasons };
     },
@@ -390,7 +409,7 @@ export const REACTIONS: Reaction[] = [
               ph: reasonPH(ctx.effectivePH),
             })]
           : [];
-      const amount = enough(ctx, ["fecl3", "zncl2", "cuso4"], ["alginate"], 0.1);
+      const amount = enough(ctx, ["fecl3", "zncl2", "cuso4"], ["alginate"], SALT_PER_ALGINATE);
       const held = heldByCitrate(ctx, ["fecl3", "zncl2", "cuso4"]);
       if (held > 0 && ph > 0) reasons.push(tr("en", "bench.reaction.reason.citrateMetal"));
       return { activity: ph * amount.factor * (1 - held), reasons: ph > 0 ? [...reasons, ...amount.reasons] : reasons };
@@ -740,17 +759,14 @@ export const REACTIONS: Reaction[] = [
     name: "Latex coagulation and vulcanization",
     needs: (_exp, present) => present.has("latex"),
     fit: (ctx) => {
-      const cure = cureShare(ctx);
-      const linked = { activity: cure, reasons: [tr("en", "bench.reaction.reason.latexSulfur"), ...(cure < 0.8 ? [tr("en", "bench.reaction.reason.latexPartSulfur")] : [])] };
-      if (cure >= SETS_FROM) return linked;
+      // Any links at all count as links, whatever else is in the mix.
+      if (vulcanizes(ctx)) return { activity: cureActivity(ctx), reasons: [tr("en", "bench.reaction.reason.latexSulfur"), ...(partlyCured(ctx) ? [tr("en", "bench.reaction.reason.latexPartSulfur")] : [])] };
       const { forming, bathId } = ctx.experiment.conditions;
       const acidBath = forming === "extrude-bath" && acidIds.includes(bathId ?? "");
       // Chalk is a common filler in rubber: only acid frees its calcium.
       if (ctx.effectivePH < 5 || acidBath || ctx.present.has("cacl2") || chalkDissolved(ctx.experiment) > 0.02) {
         return { activity: 1, reasons: [tr("en", "bench.reaction.reason.latexCoagulation")] };
       }
-      // A few links are there, too few to hold the piece.
-      if (cure > 0) return linked;
       if (ctx.present.has("sulfur")) {
         return {
           activity: 0,

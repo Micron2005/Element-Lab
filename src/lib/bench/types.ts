@@ -139,6 +139,8 @@ export interface RunResult {
   productLabel: string;
   /** Set on a solid that only dried, cooled or was a gum from the start: nothing in it cured. */
   uncured?: boolean;
+  /** Set on a solid of rubber that has only part of the links sulfur can make. */
+  partCured?: boolean;
   summary: string;
   tensileMPa: number;
   elongationPct: number;

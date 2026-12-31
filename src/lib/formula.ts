@@ -1,5 +1,6 @@
 import { byId, CureMechanism, Hazard, Ingredient, localizeIngredient } from "./ingredients";
 import { DEFAULT_LOCALE, tr, type Locale, type MessageKey } from "./i18n";
+import { SALT_PER_ALGINATE, SETS_FROM, saltHoldsAlginate } from "./bench/amounts";
 
 export interface Part {
   id: string;
@@ -139,8 +140,23 @@ export function analyze(parts: Part[], locale: Locale = DEFAULT_LOCALE): Formula
 
   // Crosslinkers: only help if they match a polymer present.
   const presentIds = new Set(items.map((i) => i.ing.id));
+  // A salt holds alginate only from the amount the Bench asks for. Below it the alginate dissolves as if there were none.
+  const amount = (wanted: (ing: Ingredient) => boolean | undefined) => parts.reduce((sum, part) => sum + (part.pct > 0 && byId[part.id] && wanted(byId[part.id]) ? part.pct : 0), 0);
+  const saltEnough = saltHoldsAlginate(amount((ing) => ing.role === "crosslinker" && ing.crosslinks?.includes("alginate")), amount((ing) => ing.id === "alginate"));
+  const links = (linker: Ingredient, id: string) => Boolean(linker.crosslinks?.includes(id)) && presentIds.has(id) && (id !== "alginate" || linker.role !== "crosslinker" || saltEnough);
   for (const c of items.filter((i) => i.ing.crosslinks)) {
     const matches = c.ing.crosslinks!.filter((id) => presentIds.has(id));
+    if (matches.length && !matches.some((id) => links(c.ing, id))) {
+      checks.push({
+        level: "warn",
+        text: tr(locale, "formula.check.crosslinkTooLittle", {
+          name: ingredientName(c.ing, locale),
+          polymer: matches.map((id) => ingredientName(byId[id] as Ingredient, locale)).join(", "),
+          grams: Number((100 * SALT_PER_ALGINATE * SETS_FROM).toPrecision(2)),
+        }),
+      });
+      continue;
+    }
     if (!matches.length) {
       checks.push({
         level: "warn",
@@ -206,7 +222,7 @@ export function analyze(parts: Part[], locale: Locale = DEFAULT_LOCALE): Formula
   }
 
   // Weak-when-wet adjustment.
-  const avgWater = polymers.some((p) => p.ing.water === "dissolves") && !items.some((i) => i.ing.crosslinks?.some((id) => polymers.some((p) => p.ing.id === id)))
+  const avgWater = polymers.some((p) => p.ing.water === "dissolves") && !items.some((i) => polymers.some((p) => links(i.ing, p.ing.id)))
     ? "dissolves"
     : polymers.some((p) => p.ing.water === "swells") || polymers.some((p) => p.ing.water === "dissolves")
       ? "swells"
@@ -216,7 +232,7 @@ export function analyze(parts: Part[], locale: Locale = DEFAULT_LOCALE): Formula
   if (tack < 4) checks.push({ level: "warn", text: tr(locale, "formula.check.lowTack") });
 
   // Alginate only sets at once when it meets its salt. Without any it just dries. And water alone does not set at all.
-  const ions = items.some((i) => i.ing.role === "crosslinker" && i.ing.cure.includes("ionic-bath") && i.ing.crosslinks?.some((id) => presentIds.has(id)));
+  const ions = items.some((i) => i.ing.role === "crosslinker" && i.ing.cure.includes("ionic-bath") && i.ing.crosslinks?.some((id) => links(i.ing, id)));
   const setting = solidW > 0 ? items : [];
   const cure = Array.from(new Set(setting.flatMap((i) => i.ing.cure).filter((c) => c !== "none" && (c !== "ionic-bath" || ions))));
   let cureSeconds = solidW > 0 ? 3600 : 0;

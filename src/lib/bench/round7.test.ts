@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import { compareRuns } from "./compare";
 import { DEFAULT_CONDITIONS, hasWater } from "./conditions";
-import { CUSTOM_PREFIX, draftFromIngredient, emptyDraft, typedNumber, validateCustomDraft, type CustomDraft } from "./custom";
+import { CUSTOM_PREFIX, draftFromIngredient, emptyDraft, traitWorks, typedNumber, validateCustomDraft, type CustomDraft } from "./custom";
 import { dropSaved, saveAs, stillFits, type SavedFormula } from "./labSaved";
 import { benchById, setCustomIngredients } from "./library";
 import { DEFAULT_DISSOLVE, DEFAULT_HEAT, dissolveTest, heatTest } from "./materialTests";
@@ -349,5 +349,167 @@ describe("U12: what the card of nobelium says about its charge", () => {
     const neighbour = elementLesson(atomicNumber("Md")!, locale);
     expect(neighbour.deeper).not.toMatch(/nobeli/i);
     expect(lesson.deeper.startsWith(neighbour.deeper)).toBe(true);
+  });
+});
+
+describe("Y1: rubber with a little sulfur says one thing everywhere", () => {
+  const hot = { tempC: 150, cureMinutes: 30, forming: "heat-cure" as const, mixRpm: 300 };
+  const rubber = (phr: number, conditions: Partial<Conditions> = hot) => mix({ latex: 93, sulfur: 0.93 * phr, zno: 5 }, conditions);
+  /** Every hundredth of a part up to three, without the threshold itself, where rounding decides. */
+  const amounts = Array.from({ length: 301 }, (_, k) => k / 100).filter((phr) => Math.abs(phr - SULFUR_LEAST) > 1e-6);
+  const line = (run: ReturnType<typeof simulate>) => run.events.find(({ id }) => id === "latex-cure")!;
+  const label = { blocked: "bench.model.product.solidUncured", partial: "bench.model.product.solidPartCured", happened: "bench.model.product.solid" } as const;
+  const summary = { blocked: "bench.model.summary.solidUncured", partial: "bench.model.summary.solidPartCured", happened: "bench.model.summary.solid" } as const;
+  it.each(LOCALES)("has a label, a reaction line and a warning that agree at every amount in the oven, in %s", (locale) => {
+    for (const phr of amounts) {
+      const run = simulate(rubber(phr), locale);
+      const status = line(run).status as keyof typeof label;
+      expect(run.product).toBe("solid");
+      expect(run.productLabel, `label at ${phr}`).toBe(tr(locale, label[status] as never));
+      expect(run.summary, `summary at ${phr}`).toBe(tr(locale, summary[status] as never));
+      const warned = run.warnings.map(({ text }) => text);
+      expect(warned.includes(tr(locale, "bench.model.warning.partSulfur")), `warning at ${phr}`).toBe(status === "partial");
+      // With no sulfur at all there is nothing to call too little.
+      expect(warned.includes(tr(locale, "bench.model.warning.tooLittleSulfur")), `warning at ${phr}`).toBe(status === "blocked" && phr > 0);
+      expect(Boolean(run.uncured), `not cured at ${phr}`).toBe(status === "blocked");
+    }
+    expect(tr(locale, "bench.model.product.solidPartCured" as never)).toBe(locale === "es" ? "Sólido curado en parte" : "Partly cured solid");
+  });
+  it.each(["heat-cure", "beaker"] as const)("has one threshold, the least sulfur that links (%s)", (forming) => {
+    for (const phr of amounts) {
+      const run = simulate(rubber(phr, { ...hot, forming }));
+      const linked = phr > SULFUR_LEAST;
+      expect(line(run).status !== "blocked", `reaction line at ${phr}`).toBe(linked);
+      expect(line(run).activity >= SETS_FROM, `set at ${phr}`).toBe(linked);
+      expect(run.product, `product at ${phr}`).toBe(linked || forming === "heat-cure" ? "solid" : "solution");
+      if (linked) expect(run.productLabel, `label at ${phr}`).toBe(tr("en", label[line(run).status as keyof typeof label] as never));
+    }
+  });
+  it("turns from a liquid into a solid in a beaker with no jump in strength or stickiness", () => {
+    const [below, above] = [SULFUR_LEAST - 0.01, SULFUR_LEAST + 0.01].map((phr) => simulate(rubber(phr, { ...hot, forming: "beaker" })));
+    expect([below.product, above.product]).toEqual(["solution", "solid"]);
+    expect(Math.abs(above.tensileMPa - below.tensileMPa)).toBeLessThan(0.5);
+    expect(Math.abs(above.tack - below.tack)).toBeLessThan(0.2);
+    const runs = Array.from({ length: 276 }, (_, k) => simulate(rubber(SULFUR_LEAST + 0.01 + k / 100, { ...hot, forming: "beaker" })));
+    for (let k = 1; k < runs.length; k += 1) expect(Math.abs(runs[k].tensileMPa - runs[k - 1].tensileMPa), `strength at step ${k}`).toBeLessThan(0.5);
+  });
+  it("grows from the first links to all of them without going back", () => {
+    const shares = amounts.map((phr) => line(simulate(rubber(phr))).activity);
+    for (let k = 1; k < shares.length; k += 1) expect(shares[k], `at ${amounts[k]}`).toBeGreaterThanOrEqual(shares[k - 1]);
+    expect(line(simulate(rubber(SULFUR_FULL))).activity).toBe(1);
+    // Between the least and the full amount no two amounts a twentieth apart show the same figure.
+    for (let phr = SULFUR_LEAST + 0.01; phr + 0.05 < SULFUR_FULL; phr += 0.05) expect(line(simulate(rubber(phr + 0.05))).activity).toBeGreaterThan(line(simulate(rubber(phr))).activity);
+  });
+  it.each(LOCALES)("agrees with acid in the mix too, and in a comparison, in %s", (locale) => {
+    const sour = simulate(mix({ latex: 92, sulfur: 0.92 * 0.3, zno: 5, "acetic-acid": 2.7 }, hot), locale);
+    expect(sour.productLabel).toBe(tr(locale, label[line(sour).status as keyof typeof label] as never));
+    expect(line(sour).status).toBe("partial");
+    const [a, b] = [0.2, 0.5].map((phr, index) => ({ name: "ab"[index], experiment: rubber(phr, { ...hot, forming: "beaker" }), result: simulate(rubber(phr, { ...hot, forming: "beaker" }), locale) }));
+    expect(compareRuns([a, b], locale).why.join(" ")).toContain(tr(locale, "bench.model.product.solidPartCured" as never));
+  });
+  it("leaves a solid that something else cured, and the example, as cured", () => {
+    expect(simulate(benchPresets.find(({ id }) => id === "vulcanized-latex")!.experiment).productLabel).toBe("Cured solid");
+    expect(simulate(mix({ pu: 100 }, { humidityPct: 80 })).productLabel).toBe("Cured solid");
+  });
+});
+
+describe("Y2: heating latex that acid or calcium only clumped", () => {
+  const heated = (experiment: Experiment, locale: Locale = "en") => heatTest(experiment, simulate(experiment, locale), { ...DEFAULT_HEAT, maxTempC: 300 }, locale).events.map(({ text }) => text);
+  it.each([["acid", { latex: 90, sulfur: 2, "acetic-acid": 8 }], ["calcium", { latex: 93, sulfur: 2, cacl2: 5 }]] as const)("still has loose sulfur that melts and burns, clumped by %s", (_, parts) => {
+    const clumped = mix({ ...parts });
+    expect(event(clumped, "latex-cure")!.status).toBe("happened");
+    expect(simulate(clumped).product).toBe("clumps");
+    for (const locale of LOCALES) {
+      expect(heated(clumped, locale)).toContain(tr(locale, "bench.model.material.thermal.sulfur"));
+      expect(heated(clumped, locale)).toContain(tr(locale, "bench.model.material.sulfurBurn"));
+    }
+  });
+  it("says of clumped latex what it says of the same latex left alone", () => {
+    const sulfurLines = (experiment: Experiment) => heated(experiment).filter((text) => /[Ss]ulfur/.test(text));
+    expect(sulfurLines(mix({ latex: 93, sulfur: 2, cacl2: 5 }))).toEqual(sulfurLines(mix({ latex: 98, sulfur: 2 })));
+  });
+  it("leaves out the sulfur that vulcanized rubber holds, all of it or part", () => {
+    const hot = { tempC: 150, cureMinutes: 30, forming: "heat-cure" as const };
+    for (const experiment of [benchPresets.find(({ id }) => id === "vulcanized-latex")!.experiment, mix({ latex: 93, sulfur: 0.93, zno: 5 }, hot)]) {
+      expect(heated(experiment)).not.toContain(tr("en", "bench.model.material.thermal.sulfur"));
+      expect(heated(experiment)).not.toContain(tr("en", "bench.model.material.sulfurBurn"));
+    }
+  });
+  it("does not call a clumped mix with sulfur waterproof because of the sulfur", () => {
+    const withGlue = (sulfur: number) => simulate(mix({ latex: 10, pva: 30, sulfur, "acetic-acid": 8, water: 52 - sulfur })).water;
+    expect(withGlue(2)).toBe(withGlue(0));
+  });
+});
+
+describe("Y3: how much calcium the Lab asks for before alginate holds", () => {
+  const both = (parts: Record<string, number>) => ({ lab: analyze(Object.entries(parts).map(([id, pct]) => ({ id, pct }))), bench: simulate(mix(parts)) });
+  it.each([0, 0.002, 0.01, 0.02, 0.029, 0.031, 0.05, 0.1, 0.3, 1, 3])("says about water what the Bench says, with %s parts of calcium chloride in a hundred", (salt) => {
+    const { lab, bench } = both({ alginate: 3, cacl2: salt, water: 97 - salt });
+    expect(lab.water).toBe(bench.water);
+    // It sets at once only where the Bench has a gel.
+    expect(lab.cureSeconds === 1).toBe(bench.product === "gel");
+    expect(lab.cure.includes("ionic-bath")).toBe(bench.product === "gel");
+  });
+  it("uses the same amount for more or less alginate", () => {
+    for (const alginate of [0.5, 1, 2, 6, 10]) for (const share of [0.005, 0.009, 0.011, 0.02, 0.2]) {
+      const { lab, bench } = both({ alginate, cacl2: alginate * share, water: 100 - alginate * (1 + share) });
+      expect(lab.water, `${alginate} % with ${share}`).toBe(share > 0.01 ? "swells" : "dissolves");
+      if (alginate >= 2) expect(lab.water, `${alginate} % with ${share}`).toBe(bench.water);
+    }
+  });
+  it.each(LOCALES)("tells why a trace of salt does nothing, in %s", (locale) => {
+    const parts = [{ id: "alginate", pct: 3 }, { id: "cacl2", pct: 0.01 }, { id: "water", pct: 96.99 }];
+    const texts = analyze(parts, locale).checks.map(({ text }) => text).join(" ");
+    expect(texts).toMatch(locale === "es" ? /Muy poca cantidad de este ingrediente: cloruro de calcio/i : /Too little calcium chloride to hold sodium alginate/i);
+    expect(texts).toMatch(locale === "es" ? /1 g por cada 100 g/ : /1 g for every 100 g/);
+    expect(texts).not.toMatch(/\{|undefined|NaN/);
+    expect(analyze([{ id: "alginate", pct: 3 }, { id: "cacl2", pct: 0.3 }, { id: "water", pct: 96.7 }], locale).checks.map(({ text }) => text).join(" ")).not.toMatch(/Too little calcium|Muy poca cantidad/i);
+  });
+  it("leaves other crosslinkers as they were", () => {
+    expect(analyze([{ id: "pva", pct: 8 }, { id: "borax", pct: 0.01 }, { id: "water", pct: 91.99 }]).water).toBe("swells");
+    expect(analyze([{ id: "gelatin", pct: 10 }, { id: "genipin", pct: 0.01 }, { id: "water", pct: 89.99 }]).water).toBe("swells");
+  });
+});
+
+describe("Y4: what the assistant is told about a mix without water", () => {
+  const source = readFileSync("src/components/AssistantTool.tsx", "utf8");
+  it("gets no pH for it, as on the Bench", () => {
+    const lines = source.split("\n").filter((text) => text.includes("assistant.state.effectivePH"));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatch(/hasWater\(experiment\)\s*\?/);
+    expect(lines[0]).toContain('"bench.ph.dry"');
+    expect(source).toMatch(/import \{[^}]*\bhasWater\b[^}]*\} from "@\/lib\/bench\/conditions"/);
+    // Every other place that prints the worked-out pH asks the same question first.
+    expect(source.match(/effectivePH/g)!.length).toBe(2);
+  });
+});
+
+describe("Y5: boxes of an own ingredient that would do nothing", () => {
+  it("knows where each box has an effect", () => {
+    const works = (trait: "protein" | "diol" | "elastomer") => (["protein", "polymer", "filler", "salt", "additive", "solvent", "acid-base", "enzyme", "element"] as const).filter((category) => traitWorks(trait, category));
+    expect(works("protein")).toEqual(["protein", "polymer"]);
+    expect(works("diol")).toEqual(["polymer"]);
+    expect(works("elastomer")).toHaveLength(9);
+  });
+  it.each(["filler", "salt", "additive"] as const)("does not store a tick that does nothing on a %s", (category) => {
+    expect(own({ category, traits: ["protein", "diol", "elastomer"] }).tags).toEqual(["elastomer"]);
+  });
+  it("keeps the ticks that work", () => {
+    expect(own({ category: "polymer", traits: ["protein", "diol"], tensileMPa: "20", elongationPct: "10" }).tags).toEqual(["protein", "diol"]);
+    expect(own({ category: "protein", traits: ["protein", "diol"], tensileMPa: "20", elongationPct: "10" }).tags).toEqual(["protein"]);
+  });
+  it("does not show a stored tick that does nothing as ticked", () => {
+    const old = { ...own({ category: "filler" }), tags: ["protein" as const] };
+    expect(draftFromIngredient(old).traits).toEqual([]);
+  });
+  it("switches the box off in the form, with a word on why", () => {
+    const form = readFileSync("src/components/CustomIngredientForm.tsx", "utf8");
+    expect(form).toMatch(/traitWorks\(trait\.value, draft\.category\)/);
+    expect(form).toMatch(/disabled=\{!works\}/);
+    expect(form).toMatch(/checked=\{works && draft\.traits\.includes\(trait\.value\)\}/);
+    for (const locale of LOCALES) for (const key of ["bench.custom.trait.proteinOnly", "bench.custom.trait.diolOnly"] as const) {
+      expect(tr(locale, key as never)).not.toBe(key);
+      expect(tr(locale, key as never).length).toBeLessThanOrEqual(220);
+    }
   });
 });

@@ -5,6 +5,7 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { analyze, cureLabel, fmtTime, hazardWord, waterLabel } from "@/lib/formula";
 import { byId, localizeIngredient } from "@/lib/ingredients";
+import { hasWater } from "@/lib/bench/conditions";
 import { CUSTOM_PREFIX } from "@/lib/bench/custom";
 import { benchById, localizeBenchIngredient } from "@/lib/bench/library";
 import { simulate } from "@/lib/bench/simulate";
@@ -189,7 +190,7 @@ function buildBenchMixState(locale: Locale): string | null {
             : tr(locale, "assistant.state.none"),
         }),
       ].join("; "),
-      tr(locale, "assistant.state.effectivePH", { value: result.effectivePH.toFixed(1) }),
+      hasWater(experiment) ? tr(locale, "assistant.state.effectivePH", { value: result.effectivePH.toFixed(1) }) : `${tr(locale, "bench.ph.dry")}.`,
       `${result.productLabel}: ${result.summary}`,
       `${tr(locale, "assistant.state.events")}\n${events.join("\n") || tr(locale, "assistant.state.noEvents")}`,
       result.setSeconds > 0

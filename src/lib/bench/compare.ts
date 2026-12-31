@@ -293,8 +293,8 @@ const PRODUCT_LABEL_KEYS: Record<Product, MessageKey> = {
   dangerous: "bench.model.product.dangerous",
 };
 
-function productLabel({ product, uncured }: RunResult, locale: Locale): string {
-  return tr(locale, uncured ? "bench.model.product.solidUncured" : PRODUCT_LABEL_KEYS[product]);
+function productLabel({ product, uncured, partCured }: RunResult, locale: Locale): string {
+  return tr(locale, uncured ? "bench.model.product.solidUncured" : partCured ? "bench.model.product.solidPartCured" : PRODUCT_LABEL_KEYS[product]);
 }
 
 function makeWhy(

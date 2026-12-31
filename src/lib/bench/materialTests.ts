@@ -4,7 +4,7 @@ import { atomicNumber, elementFacts } from "../inside/elements";
 import { ELEMENT_BENCH_ALIASES, elementSymbolOf, WATER_REACTIVE_METAL_IDS } from "./elementIngredients";
 import { benchById, localizeBenchIngredient } from "./library";
 import { fluidFromMix } from "./shootTest";
-import { HEAT_SETS, SETS_FROM } from "./reactions";
+import { HEAT_SETS, SETS_FROM, vulcanized } from "./reactions";
 import { DRY_PRODUCTS, evaporates, workShare } from "./simulate";
 import { looseState } from "./state";
 import type { BenchIngredient, Experiment, RunResult } from "./types";
@@ -449,7 +449,8 @@ function heatTestCore(
       ingredientId,
     });
   };
-  const vulcanized = active.has("latex-cure") && parts.some(({ ingredient }) => ingredient.id === "sulfur");
+  // Sulfur is only held where it linked the rubber. In latex that acid or calcium clumped it lies loose.
+  const sulfurHeld = vulcanized(experiment);
   const gelatinPermanent = [...active].some((id) => PERMANENT_CROSSLINKS.has(id));
   if (active.has("gelatin-thermogel") && !gelatinPermanent) {
     add({
@@ -494,7 +495,7 @@ function heatTestCore(
     }
     const table = THERMAL[ingredient.id];
     // Sulfur that joined the rubber is not there as sulfur any more.
-    if (!(ingredient.id === "sulfur" && vulcanized)) for (const event of table ?? []) add(event, ingredient.id);
+    if (!(ingredient.id === "sulfur" && sulfurHeld)) for (const event of table ?? []) add(event, ingredient.id);
     for (const { tempC, kind, airOnly } of plainHeat(ingredient.id)) {
       if (airOnly && setup.atmosphere !== "air") continue;
       // Too thin in water, and its vapor does not burn.
@@ -575,7 +576,7 @@ function heatTestCore(
   if (
     setup.atmosphere === "air" &&
     setup.maxTempC >= 232 &&
-    !vulcanized &&
+    !sulfurHeld &&
     parts.some(({ ingredient }) => ingredient.id === "sulfur")
   ) {
     add({

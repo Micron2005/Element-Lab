@@ -457,11 +457,11 @@ X6 [x] LOW build/fromMotion.ts:112: engines with a bore under about 13 mm arrive
 X7 [x] LOW robot/report.ts:136, 271: a robot spinning on the spot also gets "one side goes further than the other", which is false — the second finding is left out when the robot spins on the spot
 
 # ROUND 7 — left over from the chemistry fixes (seen by the fixer, not fixed)
-Y1 [ ] LOW bench: between 0.25 and 0.43 parts of sulfur the oven label says "Solid, not cured" while the reaction line says "partial"; in a beaker the product still switches from liquid to solid at about 0.43
-Y2 [ ] LOW bench/materialTests.ts heat test: coagulated latex with sulfur in it is treated as vulcanized
-Y3 [ ] LOW formula.ts (Lab): any amount of crosslinker makes alginate swell; the Bench asks for enough calcium
-Y4 [ ] LOW AssistantTool.tsx:192 prints "Effective pH" for a mix without water (the assistant page is switched off)
-Y5 [ ] LOW CustomIngredientForm: an own filler can still have the protein box ticked, though it now does nothing
+Y1 [x] LOW bench: between 0.25 and 0.43 parts of sulfur the oven label says "Solid, not cured" while the reaction line says "partial"; in a beaker the product still switches from liquid to solid at about 0.43 — one threshold everywhere: up to a quarter of a part it is not cured, above it partly cured, then cured; checked at every hundredth of a part in oven and beaker, both languages
+Y2 [x] LOW bench/materialTests.ts heat test: coagulated latex with sulfur in it is treated as vulcanized — the heat test asks the simulation whether it was vulcanized
+Y3 [x] LOW formula.ts (Lab): any amount of crosslinker makes alginate swell; the Bench asks for enough calcium — Lab and Bench read the same threshold from bench/amounts.ts
+Y4 [x] LOW AssistantTool.tsx:192 prints "Effective pH" for a mix without water (the assistant page is switched off) — no pH without water
+Y5 [x] LOW CustomIngredientForm: an own filler can still have the protein box ticked, though it now does nothing — boxes that would do nothing are switched off with a hint and not stored
 
 # ROUND 7 — left over from the circuit fixes (seen by the fixer, not fixed)
 Z1 [ ] MED circuit: a jammed servo is told "gets 5 V and 624 mA at most. That is too little to work", which names the wrong cause
@@ -475,3 +475,5 @@ W5 [ ] LOW build/vessel.ts: only a single-step cup or round bar is seen as a pis
 W6 [ ] LOW build/fix.ts: the floor fix moves only the end piston; a rod or second piston placed by plain numbers, or things standing on a box floor, are not moved
 W7 [ ] LOW build/making.ts: a drawn cut is followed only along its middle lines; a ring or tube cut that goes round the tank without touching it is read as opening it
 W8 [ ] LOW build/vessel.ts: a cup with only 2 mm of its length in the bore still counts as a piston
+Y6 [ ] MED Lab and Bench disagree on three mixes: alginate with calcium chloride and formic acid (Bench dissolves, Lab swells: the Lab has no pH); alginate in acetic acid with no water (Lab resists, Bench dissolves); PVA with borax (Lab swells, Bench dissolves)
+Y7 [ ] LOW bench/amounts.ts: 10 g of calcium chloride per 100 g of alginate for a full set was not checked against a source and may be low (about 20 g by a rough count of binding sites)

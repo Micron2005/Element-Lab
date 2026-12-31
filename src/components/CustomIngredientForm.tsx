@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
 import {
   draftFromIngredient,
   draftInLanguage,
   emptyDraft,
   firstWrong,
   newCustomId,
+  traitWorks,
   validateCustomDraft,
 } from "@/lib/bench/custom";
 import {
@@ -73,9 +74,9 @@ export default function CustomIngredientForm({
   const categoryOptions: { value: Category; label: string }[] = (
     Object.keys(CUSTOM_CATEGORY_LABEL_KEYS) as Category[]
   ).map((value) => ({ value, label: t(CUSTOM_CATEGORY_LABEL_KEYS[value]) }));
-  const traitOptions: { value: CustomTrait; label: string }[] = [
-    { value: "protein", label: t("bench.custom.trait.protein") },
-    { value: "diol", label: t("bench.custom.trait.diol") },
+  const traitOptions: { value: CustomTrait; label: string; only?: string }[] = [
+    { value: "protein", label: t("bench.custom.trait.protein"), only: t("bench.custom.trait.proteinOnly") },
+    { value: "diol", label: t("bench.custom.trait.diol"), only: t("bench.custom.trait.diolOnly") },
     { value: "elastomer", label: t("bench.custom.trait.elastomer") },
   ];
 
@@ -236,18 +237,25 @@ export default function CustomIngredientForm({
         {traitOptions.map((trait) => {
           const id = `custom-ingredient-trait-${trait.value}`;
           const fieldError = errors.traits;
+          // A box that would change nothing for this type is switched off and says why. The tick comes back with a type it works for.
+          const works = traitWorks(trait.value, draft.category);
+          const hint = works ? undefined : `${id}-hint`;
           return (
-            <label className="toggle-row" htmlFor={id} key={trait.value}>
-              <span>{trait.label}</span>
-              <input
-                id={id}
-                type="checkbox"
-                checked={draft.traits.includes(trait.value)}
-                aria-describedby={fieldError ? errorId("traits") : undefined}
-                aria-invalid={Boolean(fieldError)}
-                onChange={(event) => toggleTrait(trait.value, event.target.checked)}
-              />
-            </label>
+            <Fragment key={trait.value}>
+              <label className="toggle-row" htmlFor={id} style={works ? undefined : { cursor: "default" }}>
+                <span>{trait.label}</span>
+                <input
+                  id={id}
+                  type="checkbox"
+                  checked={works && draft.traits.includes(trait.value)}
+                  disabled={!works}
+                  aria-describedby={[hint, fieldError ? errorId("traits") : undefined].filter(Boolean).join(" ") || undefined}
+                  aria-invalid={Boolean(fieldError)}
+                  onChange={(event) => toggleTrait(trait.value, event.target.checked)}
+                />
+              </label>
+              {hint && <span className="bench-muted" id={hint}>{trait.only}</span>}
+            </Fragment>
           );
         })}
         {errors.traits && <span className="bench-inline-error" id={errorId("traits")}>{errors.traits}</span>}

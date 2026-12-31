@@ -12,6 +12,8 @@ import {
   SETS_FROM,
   statusForActivity,
   vulcanizes,
+  vulcanized,
+  partlyCured,
   hotEnough,
   cureShare,
   ACID_METALS,
@@ -453,7 +455,7 @@ function waterBehavior(
     active.has("hrp-crosslinking") ||
     active.has("genipin-amine") ||
     active.has("glutaraldehyde-amine") ||
-    (active.has("latex-cure") && experiment.parts.some((part) => part.id === "sulfur"))
+    (active.has("latex-cure") && vulcanized(experiment))
   ) {
     return { water: "resists", dissolveTime: tr(locale, "bench.model.water.noDissolve") };
   }
@@ -767,7 +769,7 @@ function simulateAt(experiment: Experiment, locale: Locale, forcedCure?: number)
   if (sulfurPhr > 10) warnings.push({ level: "warn", text: tr(locale, "bench.model.warning.tooMuchSulfur") });
   const cure = cureShare(context);
   // Hot for long enough, so what is missing is sulfur: none of the links, or only part of them.
-  if (present.has("latex") && hotEnough(context) && cure < 0.8) warnings.push({ level: "warn", text: tr(locale, cure > 0 ? "bench.model.warning.partSulfur" : "bench.model.warning.tooLittleSulfur") });
+  if (present.has("latex") && hotEnough(context) && (partlyCured(context) || !vulcanizes(context))) warnings.push({ level: "warn", text: tr(locale, vulcanizes(context) ? "bench.model.warning.partSulfur" : "bench.model.warning.tooLittleSulfur") });
   if (evaluated.some((event) => event.reaction.id === "bicarbonate-bubbles" && event.activity > 0) && !degassed) {
     warnings.push({ level: "warn", text: tr(locale, present.has("sodium-bicarbonate") ? "bench.model.warning.bubbles" : "bench.model.warning.chalkBubbles") });
   }
@@ -1120,16 +1122,20 @@ function simulateAt(experiment: Experiment, locale: Locale, forcedCure?: number)
     dangerous: "bench.model.summary.dangerous",
   };
   // A solid that only dried, cooled or was a gum from the start is not a cured one.
-  const uncured = product === "solid" && !evaluated.some((event) => event.activity >= SETS_FROM && !NOT_A_CURE.has(event.reaction.id) && (event.reaction.id !== "latex-cure" || vulcanizes(context)));
-  const summary = tr(locale, uncured ? "bench.model.summary.solidUncured" : summaryKeys[product]);
+  const cures = evaluated.filter((event) => event.activity >= SETS_FROM && !NOT_A_CURE.has(event.reaction.id) && (event.reaction.id !== "latex-cure" || vulcanizes(context)));
+  const uncured = product === "solid" && !cures.length;
+  // Rubber with only part of its links is neither: the label says what the reaction line says.
+  const partCured = product === "solid" && cures.length > 0 && cures.every((event) => event.reaction.id === "latex-cure" && event.status === "partial");
+  const summary = tr(locale, uncured ? "bench.model.summary.solidUncured" : partCured ? "bench.model.summary.solidPartCured" : summaryKeys[product]);
   const warningsDeduplicated = warnings.filter(
     (warning, index) => warnings.findIndex((item) => item.text === warning.text) === index,
   );
 
   const result: RunResult = {
     product,
-    productLabel: uncured ? tr(locale, "bench.model.product.solidUncured") : productLabel(product, locale),
+    productLabel: uncured ? tr(locale, "bench.model.product.solidUncured") : partCured ? tr(locale, "bench.model.product.solidPartCured") : productLabel(product, locale),
     ...(uncured ? { uncured } : {}),
+    ...(partCured ? { partCured } : {}),
     summary,
     tensileMPa: precise(tensile),
     elongationPct: roundTo(elongation, 2),
