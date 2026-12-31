@@ -75,7 +75,7 @@ async function answer({ run, design, have, contacts, weld }: BuildRequest): Prom
       const mesh = now && missing.includes(part) ? meshOf(now.shape) : undefined;
       if (now && mesh && !facts.has(read(part))) {
         // A shape that cannot be read is told as not looked at, and never stops the shapes from being shown.
-        try { facts.set(read(part), factsOfShape(now.shape, part.part.making, roughOf(part))); } catch { /* left out */ }
+        try { facts.set(read(part), factsOfShape(now.shape, part.part.making, roughOf(part, resolved))); } catch { /* left out */ }
       }
       const said = facts.get(read(part));
       return {

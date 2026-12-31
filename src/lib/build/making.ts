@@ -1,5 +1,5 @@
 import { makingsOf, stockOf } from "./mixes";
-import { flatsFor, ROUND, STROKE, wide } from "./detail";
+import { flatsFor, ROUND, STROKE, threadDepth, threadSag, wide } from "./detail";
 import { boxOfLoop, loopOf } from "./outline";
 import type { Lump, Rough, ShapeFacts } from "./real";
 import { applyPose, compose, invert, nozzleEntry, SAME_MM, type Pose, type Resolved, type ResolvedPart, type ResolvedStep } from "./resolve";
@@ -531,17 +531,58 @@ function openingOf(steps: readonly ResolvedStep[], tank: ResolvedStep, opens?: R
   return { most, unsure, unsized, round };
 }
 
+/** A thread on or in a part, wherever it comes from: a step of its own, or the thread of another part that is joined on or cut out. */
+interface Turns { step: ResolvedStep; pose: Pose; cut: boolean }
+
+function threadsOf(target: ResolvedPart, all?: Resolved, seen: ReadonlySet<string> = new Set([target.id])): Turns[] {
+  return target.steps.flatMap((step): Turns[] => {
+    if (step.kind === "thread") return [{ step, pose: step.pose, cut: step.op === "cut" }];
+    const other = step.kind === "part" && step.source && !seen.has(step.source) ? all?.byId.get(step.source) : undefined;
+    if (!other) return [];
+    // What another part adds is taken away where that part is cut out, so its outside thread leaves an inside one. Its own cuts leave nothing.
+    return threadsOf(other, all, new Set([...seen, other.id])).filter((inner) => !inner.cut || step.op === "add")
+      .map((inner) => ({ step: inner.step, pose: compose(step.pose, inner.pose), cut: inner.cut || step.op === "cut" }));
+  });
+}
+
 /**
  * Where on a part its finished shape is not read. Faces are not read for overhangs and corners in the room of a thread, whose turns are drawn
- * with few flat faces. Thin is no fault in the room of letters: their strokes are no walls.
+ * with few flat faces. Thin is no fault in the room of letters: their strokes are no walls. The turns of a thread are cut by a tap or a die,
+ * printed, or moulded: they are judged by the size of the thread, and not as walls, as places a straight cutter must reach or as places a
+ * mould holds on to. `all`: the whole design, for the threads of other parts that are joined on or cut out.
  */
-export function roughOf(target: ResolvedPart): Rough | undefined {
+export function roughOf(target: ResolvedPart, all?: Resolved): Rough | undefined {
   const inRooms = (kind: string) => {
     const rooms = target.steps.filter((step) => step.kind === kind).map((step) => ({ into: invert(step.pose), ends: boundsOf(step) }));
     return rooms.length ? (at: Vec) => rooms.some(({ into, ends: [low, high] }) => { const p = applyPose(into, at); return [0, 1, 2].every((k) => p[k] >= low[k] - 0.5 && p[k] <= high[k] + 0.5); }) : undefined;
   };
-  const [faces, walls] = [inRooms("thread"), inRooms("text")];
-  return faces || walls ? { ...(faces ? { faces } : {}), ...(walls ? { walls } : {}) } : undefined;
+  const turns = threadsOf(target, all).map(({ step, pose }) => {
+    // The size the thread is drawn with: a cut one is wider by its play. The drawing has flat faces, whose middles lie a little inside.
+    const top = (step.v.across + (step.op === "cut" ? step.v.play : 0)) / 2;
+    const slack = 0.05 + top * threadSag(step.v);
+    return { own: target.steps.includes(step), into: invert(pose), from: top - threadDepth(step.v, step.options.form) - slack, to: top + slack, length: step.v.length };
+  });
+  const within = (at: Vec, list: typeof turns, least: boolean, more: number) => list.some(({ into, from, to, length }) => {
+    const p = applyPose(into, at);
+    const r = Math.hypot(p[0], p[1]);
+    return (!least || r >= from) && r <= to + more && p[2] >= -0.5 && p[2] <= length + 0.5;
+  });
+  // The thread of another part is as coarsely drawn as one of the part's own.
+  const [own, others] = [inRooms("thread"), turns.filter((item) => !item.own)];
+  const faces = own || others.length ? (at: Vec) => Boolean(own?.(at)) || within(at, others, false, 0.5) : undefined;
+  const walls = inRooms("text");
+  const threads = turns.length ? (at: Vec) => within(at, turns, true, 0) : undefined;
+  // Measured along a thread, from one of its turns: to the next turn, or to the face the thread starts or ends at. Across a thread, towards
+  // the outside or through its core, is a wall like any other, and so is what lies past the end of the thread.
+  const between = turns.length ? (start: Vec, end: Vec) => turns.some(({ into, from, to, length }) => {
+    const [p, q] = [applyPose(into, start), applyPose(into, end)];
+    const far = Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]);
+    if (Math.abs(q[2] - p[2]) < 0.85 * far || Math.min(p[2], q[2]) < -0.02 || Math.max(p[2], q[2]) > length + 0.02) return false;
+    const [a, b] = [Math.hypot(p[0], p[1]), Math.hypot(q[0], q[1])];
+    const [on, near] = [(r: number) => r >= from && r <= to, (r: number) => r >= from - 0.6 * far && r <= to + 0.6 * far];
+    return (on(a) && near(b)) || (on(b) && near(a));
+  }) : undefined;
+  return faces || walls || threads ? { ...(faces ? { faces } : {}), ...(walls ? { walls } : {}), ...(threads ? { threads, turns: between } : {}) } : undefined;
 }
 
 /** The step, added to the part, whose own room the middle of a piece lies in: the last such step, which is the one that put it there. */
@@ -561,9 +602,30 @@ function inPieces(target: ResolvedPart, named: Msg, pieces: readonly Lump[]): Fi
   const [main, made] = [stepOf(target, pieces[0]), stepOf(target, loose)];
   const size = { x: { mm: loose.high[0] - loose.low[0] }, y: { mm: loose.high[1] - loose.low[1] }, z: { mm: loose.high[2] - loose.low[2] } };
   const letters = made >= 0 && target.steps[made].kind === "text";
+  // A step stands apart when it never touched the rest. When the rooms of all the added steps hang together and the part has a cut, the cut
+  // is what parted it: that the middle of an L-shaped main piece lies in no step's room, or in another's, does not make the step that was cut
+  // through one that stands apart.
+  const cutOff = (() => {
+    if (made < 0 || made === main || !target.steps.some((step) => step.op === "cut")) return false;
+    const rooms = target.steps.filter((step) => step.op === "add").map((step) => {
+      const [low, high] = boundsOf(step);
+      const corners = [0, 1, 2, 3, 4, 5, 6, 7].map((n) => applyPose(step.pose, [n & 1 ? high[0] : low[0], n & 2 ? high[1] : low[1], n & 4 ? high[2] : low[2]]));
+      return [0, 1, 2].map((k) => [Math.min(...corners.map((p) => p[k])), Math.max(...corners.map((p) => p[k]))]);
+    });
+    const joined = new Set([0]);
+    for (let grew = true; grew;) {
+      grew = false;
+      rooms.forEach((room, i) => {
+        if (joined.has(i) || ![...joined].some((j) => [0, 1, 2].every((k) => Math.min(room[k][1], rooms[j][k][1]) - Math.max(room[k][0], rooms[j][k][0]) >= -SAME_MM))) return;
+        joined.add(i);
+        grew = true;
+      });
+    }
+    return joined.size === rooms.length;
+  })();
   // Letters alone on a part come out as loose letters, which can be what is wanted: a warning. Anything else in pieces is not one part.
   if (letters && made === main) return { id: "pieces", level: "warn", part: target.id, text: msg("build.make.pieces.letters", { part: named, n: pieces.length }) };
-  const text = made >= 0 && made !== main
+  const text = made >= 0 && made !== main && !cutOff
     ? msg("build.make.pieces.step", { part: named, n: pieces.length, what: msg(`build.kind.${target.steps[made].kind}`), step: made + 1 })
     : msg(target.steps.some((step) => step.op === "cut") ? "build.make.pieces.cut" : "build.make.pieces.apart", { part: named, n: pieces.length, ...size });
   return { id: "pieces", level: "fail", part: target.id, text };
@@ -694,6 +756,10 @@ function checkPart(design: Design, target: ResolvedPart, opens?: Readonly<Record
       if (caught > Math.max(5, 0.002 * real.area)) say("warn", "undercut");
     }
   }
+  // A thread inside a moulded part holds the core that shapes it. An outside one comes free in a mould split along it.
+  const inside = once.some((step) => (step.kind === "thread" && step.op === "cut")
+    || (step.kind === "part" && step.op === "cut" && design.parts.find((other) => other.id === step.source)?.steps.some((inner) => inner.kind === "thread" && inner.op === "add")));
+  if (part.making === "moulded" && inside) say("warn", "threadMould");
   if (part.making === "moulded" && !out.some((item) => item.level === "fail")) say("warn", "draft");
   // Without the finished shape only the sizes of the steps were looked at, and that is all that is said.
   if (!out.length) out.push({ id: "fine", level: "ok", part: target.id, text: msg(real ? "build.make.fine" : "build.make.fineSizes", { part: named, how: msg(`build.making.${part.making}`) }) });
@@ -714,7 +780,11 @@ export function testMaking(design: Design, resolved: Resolved, opens?: Readonly<
   // Which looks were taken at the finished shapes, and which were not: said every time, so that a pass claims no more than was looked at.
   const read = (part: ResolvedPart) => facts?.[part.id]?.making === part.part.making;
   const looks = visible.every(read) ? [...new Set(visible.map((part) => part.part.making))].map((making) => msg(`build.make.note.looked.${making === "printed" || making === "cut" || making === "moulded" ? making : "other"}`)) : [msg("build.make.note.notLooked")];
-  if (visible.every(read) && visible.some((part) => part.part.making !== "moulded" && roughOf(part)?.faces)) looks.push(msg("build.make.note.thread"));
+  if (visible.every(read) && visible.some((part) => part.part.making !== "moulded" && roughOf(part, resolved)?.faces)) looks.push(msg("build.make.note.thread"));
+  // How a thread is taken to be made, said for each way of making that has one: its turns are judged by that, and not as walls.
+  for (const [making, key] of [["cut", "threadCut"], ["printed", "threadPrinted"], ["moulded", "threadMould"]] as const) {
+    if (visible.some((part) => part.part.making === making && roughOf(part, resolved)?.threads)) looks.push(msg(`build.make.note.${key}`, { least: { mm: FINE_THREAD } }));
+  }
   // The two rules of thumb the reading goes by are said too, so that nobody takes them for more than they are.
   if (visible.every(read) && visible.some((part) => part.part.making === "printed")) looks.push(msg("build.make.note.ledge"));
   if (visible.every(read) && visible.some((part) => facts?.[part.id]?.sampled)) looks.push(msg("build.make.note.sampled"));

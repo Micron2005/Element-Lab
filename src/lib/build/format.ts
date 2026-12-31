@@ -19,6 +19,9 @@ export const showLength = (mm: number, unit: Unit, locale: string): string => {
 
 const isLength = (value: object): value is Length => "mm" in value;
 
+/** Texts under this key are single words for the inside of a sentence. */
+const WORD = "build.word.";
+
 /** Turns a message into words, with lengths in the design's unit. */
 export function makeSay(t: Translate, locale: string, unit: Unit): (message: Msg) => string {
   const say = (message: Msg): string => {
@@ -27,7 +30,8 @@ export function makeSay(t: Translate, locale: string, unit: Unit): (message: Msg
       vars[key] = typeof value === "number" ? nice(value, locale) : typeof value === "string" ? value : isLength(value) ? showLength(value.mm, unit, locale) : say(value);
     }
     const text = t(message.key, vars);
-    return text.charAt(0).toLocaleUpperCase(locale) + text.slice(1);
+    // A text starts with a capital letter. A single word that is put inside a sentence ("build.word.") keeps its small one.
+    return message.key.startsWith(WORD) ? text : text.charAt(0).toLocaleUpperCase(locale) + text.slice(1);
   };
   return say;
 }

@@ -22,6 +22,7 @@ import { runTest } from "@/lib/build/tests";
 import type { Design, Msg, QuickKind, SavedMix, TestId, Vec } from "@/lib/build/types";
 import { download, fileName } from "@/lib/download";
 import { decodeShare, encodeShare, MAX_ENCODED_LENGTH, readShareHash, type SharePayload } from "@/lib/share";
+import { stuffIn } from "@/lib/strong/judge";
 import { takeOver } from "@/lib/handover";
 import { insideOf, replaced } from "@/lib/replaced";
 import { useT } from "../LocaleProvider";
@@ -310,6 +311,7 @@ export default function BuildDesk() {
     return out;
   }, [shapes, design, resolved]);
   const volumes = useMemo(() => new Map((shapes?.parts ?? []).flatMap((part) => (part.volume === undefined ? [] : [[part.id, part.volume] as const]))), [shapes]);
+  const areas = useMemo(() => new Map((shapes?.parts ?? []).flatMap((part) => (part.volume === undefined || !part.facts ? [] : [[part.id, part.facts.area] as const]))), [shapes]);
   const sceneParts = useMemo<ScenePart[]>(() => (shapes?.parts ?? []).flatMap((shape) => {
     const part = resolved.byId.get(shape.id);
     if (!part || !shape.mesh.triangles.length) return [];
@@ -352,10 +354,10 @@ export default function BuildDesk() {
       const volume = volumes.get(part.id);
       if (part.hidden) continue;
       if (!density || volume === undefined) return null;
-      grams += (volume / 1000) * density;
+      grams += (stuffIn(part, volume, areas.get(part.id)) / 1000) * density;
     }
     return grams;
-  }, [design, volumes]);
+  }, [design, volumes, areas]);
 
   async function downloadWhole() {
     try {
@@ -486,7 +488,7 @@ export default function BuildDesk() {
               {total !== null && design.parts.length > 1 && <p className="build-hint">{t("build.part.weight")}: {say(total >= 1000 ? { key: "build.unit.kg", vars: { n: total / 1000 } } : { key: "build.unit.g", vars: { n: total } })}</p>}
             </div>
             <div className="build-side">
-            <SizesPanel design={design} resolved={resolved} errors={errors} chosen={current} onChoose={setChosen} edit={edit} say={say} volumes={volumes} />
+            <SizesPanel design={design} resolved={resolved} errors={errors} chosen={current} onChoose={setChosen} edit={edit} say={say} volumes={volumes} areas={areas} />
             <StepsPanel design={design} resolved={resolved} errors={errors} chosen={current} onChoose={setChosen} edit={edit} say={say} />
             </div>
           </div>

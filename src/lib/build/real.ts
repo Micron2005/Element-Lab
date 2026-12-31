@@ -59,6 +59,12 @@ const LOOKS_DOWN = 0.75;
 const REACH = 3;
 /** This share of a narrow strip's rim has to be held up from below: one long side of it is about half. */
 const HELD = 0.3;
+/**
+ * Held up along nearly all of both its long sides, what looks down is an arch or a short bridge and may be this wide, mm: the top of a round
+ * hole lying down, up to about 10 mm across, whose part that looks down is two thirds of its width. Wider than that the top sags without
+ * support. Its two ends need no holding: a hole through a thin wall prints like one through a thick wall.
+ */
+const ARCH = { wide: 7.5, held: 0.8 };
 /** Two faces that meet at less than about 75° of air between them make a groove: a pointed cutter makes that, a thread's root for one. */
 const GROOVE = Math.cos((105 * Math.PI) / 180);
 /** An edge between faces that turn by more than this is sharp. */
@@ -163,9 +169,14 @@ function printedOn(at: Vec[], tris: Tri[], faces: Map<number, Tri>, up: number, 
   for (const { t, long, held } of rims) { patch(t).rim += long; if (held) patch(t).held += long; }
   let hangs = 0;
   // A narrow strip prints in the air by itself when it is held up along a good part of its rim: the flank of a thread, the top of a small hole
-  // lying down. A patch is as wide as twice its area over its rim, which for a long strip is its own width. The underside of a thin arm or of a
+  // lying down. Held up on both sides it may be wider (`ARCH`). A patch is as wide as twice its area over its rim, which for a long strip is its own width. The underside of a thin arm or of a
   // wire in the air is narrow too, but held up along none of it.
-  for (const { area, rim, held } of patches.values()) if ((2 * area) / Math.max(rim, 1e-9) > REACH || held < HELD * rim) hangs += area;
+  for (const { area, rim, held } of patches.values()) {
+    // An arch is measured as the strip it is: the short side of the oblong with this area and this rim.
+    const across = rim * rim >= 16 * area ? rim / 4 - Math.sqrt((rim * rim) / 16 - area) : Math.sqrt(area);
+    const narrow = held >= ARCH.held * (rim - 2 * across) ? across <= ARCH.wide : (2 * area) / Math.max(rim, 1e-9) <= REACH;
+    if (!narrow || held < HELD * rim) hangs += area;
+  }
   return { foot, hangs, box: [0, 1, 2].reduce((all, i) => (i === up ? all : all * (high[i] - low[i])), 1) };
 }
 
@@ -219,7 +230,11 @@ function thinnest(at: Vec[], tris: Tri[], rough?: Rough): ShapeFacts["thin"] {
     for (const corner of [null, tri.a, tri.b, tri.c]) {
       const from = corner === null ? tri.mid : [0, 1, 2].map((i) => (tri.mid[i] + at[corner][i]) / 2) as Vec;
       const far = meets(at, behind, from, back, 1e-5, best?.mm ?? THIN_LOOK);
-      if (far < (best?.mm ?? THIN_LOOK)) best = { mm: far, at: [0, 1, 2].map((i) => from[i] + (back[i] * far) / 2) as Vec };
+      if (far >= (best?.mm ?? THIN_LOOK)) continue;
+      const [half, to] = [0.5, 1].map((part) => [0, 1, 2].map((i) => from[i] + back[i] * far * part) as Vec);
+      // A turn of a thread, and the feather edge where the turns run out at a face, are no walls.
+      if (rough?.turns?.(from, to)) continue;
+      best = { mm: far, at: half };
     }
   }
   return best;
@@ -275,9 +290,11 @@ function sights(at: Vec[], tris: Tri[], most: number, seen: (tri: Tri, each: num
   }
 }
 
-function heldBy(at: Vec[], tris: Tri[]): Vec {
+function heldBy(at: Vec[], tris: Tri[], rough?: Rough): Vec {
   const caught: Vec = [0, 0, 0];
   sights(at, tris, looks(tris.length, 1500), (tri, each, blocked) => {
+    // The turns of a thread hold on to whatever shapes them. That is told of the thread, with what it needs, and not counted here.
+    if (rough?.threads?.(tri.mid)) return;
     for (let axis = 0; axis < 3; axis += 1) {
       // A side wall slides out along the pull. Any other face has to see daylight on its own side.
       if (Math.abs(tri.n[axis]) >= 0.05 && blocked(axis, Math.sign(tri.n[axis]))) caught[axis] += tri.area * each;
@@ -287,9 +304,11 @@ function heldBy(at: Vec[], tris: Tri[]): Vec {
 }
 
 /** A cutter works with its end or with its side: a face is reached when a straight line leads away from it that does not lean back into it. */
-function notReached(at: Vec[], tris: Tri[]): number {
+function notReached(at: Vec[], tris: Tri[], rough?: Rough): number {
   let area = 0;
   sights(at, tris, looks(tris.length, 1000), (tri, each, blocked) => {
+    // The turns of a thread are cut by a tap or a die that follows them, and by no straight cutter.
+    if (rough?.threads?.(tri.mid)) return;
     for (let axis = 0; axis < 3; axis += 1) for (const sign of [1, -1]) if (tri.n[axis] * sign > -0.05 && !blocked(axis, sign)) return;
     area += tri.area * each;
   });
@@ -298,9 +317,11 @@ function notReached(at: Vec[], tris: Tri[]): number {
 
 /**
  * Places that are not read. `faces`: where the surface is too coarsely drawn to be read face by face, a thread for one: what hangs and what is a
- * corner is not asked there. `walls`: where thin is no fault, the strokes of letters for one: they are no walls.
+ * corner is not asked there. `walls`: where thin is no fault, the strokes of letters for one: they are no walls. `threads`: between the root
+ * and the crest of a thread: its faces are neither reached by a straight cutter nor let go by a mould in two halves, for a thread is made in
+ * its own way. `turns`: whether what is measured between two spots is a turn of a thread, or the edge where its turns run out, and no wall.
  */
-export interface Rough { faces?: (at: Vec) => boolean; walls?: (at: Vec) => boolean }
+export interface Rough { faces?: (at: Vec) => boolean; walls?: (at: Vec) => boolean; threads?: (at: Vec) => boolean; turns?: (from: Vec, to: Vec) => boolean }
 
 function read(at: Vec[], tris: Tri[], making: string, rough?: Rough): ShapeFacts {
   const faces = making === "printed" ? facesByEdge(at, tris) : null;
@@ -311,8 +332,8 @@ function read(at: Vec[], tris: Tri[], making: string, rough?: Rough): ShapeFacts
     ...lumps(at, tris),
     thin: thinnest(at, tris, rough),
     ...(faces ? { printed: [printedOn(at, tris, faces, 0, rough), printedOn(at, tris, faces, 1, rough), printedOn(at, tris, faces, 2, rough)] as [Printed, Printed, Printed] } : {}),
-    ...(making === "cut" ? { corners: sharpInside(at, tris, rough), unreached: notReached(at, tris) } : {}),
-    ...(making === "moulded" ? { undercut: heldBy(at, tris) } : {}),
+    ...(making === "cut" ? { corners: sharpInside(at, tris, rough), unreached: notReached(at, tris, rough) } : {}),
+    ...(making === "moulded" ? { undercut: heldBy(at, tris, rough) } : {}),
   };
 }
 
@@ -367,7 +388,7 @@ export function factsOfDesign(k: Kernel, resolved: Resolved, built: ReadonlyMap<
   const facts: Record<string, ShapeFacts> = {};
   for (const part of resolved.parts) {
     const shape = built.get(part.id)?.shape;
-    if (shape && !shape.isEmpty()) facts[part.id] = factsOfShape(shape, part.part.making, roughOf(part));
+    if (shape && !shape.isEmpty()) facts[part.id] = factsOfShape(shape, part.part.making, roughOf(part, resolved));
   }
   return facts;
 }

@@ -42,12 +42,27 @@ export function stuffOf(stock: Stock, part: Pick<Part, "grain">, lasting: boolea
   return { stuff: grained(AXES[part.grain], E, E * (grade.stiffAcross ?? 0.05), E * WOOD_SLIP[0], E * WOOD_SLIP[1], [THINS.wood, 0.4]), known };
 }
 
+/** How far in the stress counts, mm: the material's own measure of how sharp a corner it can feel. Metal gives before it cracks: no such depth. */
+export const deepOf = (stock: Pick<Stock, "family" | "known">): number =>
+  stock.family === "metal" ? Infinity : stock.family === "wood" ? 1 : stock.family === "rubbery" ? 1 : DEEP[stock.known ?? ""] ?? 0.3;
+
+/**
+ * The one rule for an inside corner, for the formulas and for the solver alike: how much more than the plain bending stress beside it counts
+ * there. Roark's fit for the inside corner of a bent L, 0.907 (r / t)^(-1/3), with a corner never counted as sharper than the material can
+ * feel (`deep`): acrylic 0.1 mm, so a sharp corner in it counts 3.3 times in 5 mm; PLA 1.2 mm, half the length Ahmed and Susmel (2018)
+ * measured on notched printed PLA, so 1.5 times. Metal bends there before it cracks, and takes no such factor.
+ */
+export function notchFactor(deep: number, radius: number, thick: number): number {
+  if (!Number.isFinite(deep) || !(thick > 0)) return 1;
+  return Math.max(1, 0.907 * (Math.max(radius, deep, 1e-6) / thick) ** -0.333);
+}
+
 export function limitsOf(stock: Stock, part: Pick<Part, "making" | "up" | "grain">, lasting: boolean): Limits {
   const { family, grade } = stock;
   const kept = lasting ? stock.longTerm ?? 1 : 1;
   const along = grade.along * kept;
   const across = grade.across * kept;
-  const deep = family === "metal" ? Infinity : family === "wood" ? 1 : family === "rubbery" ? 1 : DEEP[stock.known ?? ""] ?? 0.3;
+  const deep = deepOf(stock);
   const one = (s: ArrayLike<number>, at: number): Vec => [s[at], s[at + 1], s[at + 2]];
   if (family === "wood") {
     const g = AXES[part.grain];

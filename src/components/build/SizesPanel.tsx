@@ -19,7 +19,7 @@ import { useT } from "../LocaleProvider";
 import TriedPanel from "./TriedPanel";
 import Structure3D from "../Structure3D";
 import { Choice, NumberField, SizeField, Tick } from "./fields";
-import { INFILL } from "@/lib/strong/judge";
+import { INFILL, stuffIn } from "@/lib/strong/judge";
 import OutlineEditor from "./OutlineEditor";
 import type { Chosen, Edit } from "./StepsPanel";
 
@@ -33,6 +33,8 @@ interface Props {
   say: (message: Msg) => string;
   /** mm³ by part id, from the shape builder. */
   volumes: ReadonlyMap<string, number>;
+  /** The surface of each part, mm², where it is known: a print with a hollow infill is weighed with it. */
+  areas?: ReadonlyMap<string, number>;
 }
 
 const patchStep = (design: Design, id: string, change: (step: Step) => Step): Design =>
@@ -177,7 +179,7 @@ function Placing({ design, resolved, say, at, turn, onAt, onTurn, open }: {
   );
 }
 
-function PartSettings({ design, resolved, chosen, onChoose, edit, say, volumes, part }: Props & { part: Part }) {
+function PartSettings({ design, resolved, chosen, onChoose, edit, say, volumes, areas, part }: Props & { part: Part }) {
   const { locale, t } = useT();
   const [inside, setInside] = useState(false);
   const patch = (change: Partial<Part>, tag?: string) => edit((now) => patchPart(now, part.id, change), tag);
@@ -190,7 +192,9 @@ function PartSettings({ design, resolved, chosen, onChoose, edit, say, volumes, 
   const seatedOn = part.seat && design.parts.find((item) => item.id === part.seat!.on);
   const others = design.parts.filter((item) => item.id !== part.id && item.id !== part.seat?.on && item.seat?.on !== part.id);
   const volume = volumes.get(part.id);
-  const grams = volume !== undefined && stock?.density ? (volume / 1000) * stock.density : null;
+  // A print with a hollow infill weighs, and costs, its skin and the filled share of its inside: the sum the strength test uses.
+  const hollow = part.making === "printed" && part.hollowInfill && areas?.get(part.id) !== undefined;
+  const grams = volume !== undefined && stock?.density ? (stuffIn(part, volume, areas?.get(part.id)) / 1000) * stock.density : null;
   const choose = (material: string) => {
     const ways = makingsOf(material);
     patch({ material, making: ways.includes(part.making) ? part.making : ways[0] ?? part.making });
@@ -263,7 +267,7 @@ function PartSettings({ design, resolved, chosen, onChoose, edit, say, volumes, 
       )}
 
       <dl className="build-facts">
-        <div><dt>{t("build.part.weight")}</dt><dd>{grams !== null ? say(grams >= 1000 ? msg("build.unit.kg", { n: grams / 1000 }) : msg("build.unit.g", { n: grams })) : stock && stock.density === null ? t("build.part.weight.unknown") : "…"}</dd></div>
+        <div><dt>{t("build.part.weight")}</dt><dd>{grams !== null ? say(grams >= 1000 ? msg("build.unit.kg", { n: grams / 1000 }) : msg("build.unit.g", { n: grams })) : stock && stock.density === null ? t("build.part.weight.unknown") : "…"}{grams !== null && hollow ? ` ${t("build.part.weight.hollow", { percent: part.infill ?? INFILL.pct })}` : ""}</dd></div>
         <div><dt>{t("build.part.volume")}</dt><dd>{volume === undefined ? "…" : say(msg("build.unit.cm3", { n: volume / 1000 }))}</dd></div>
         {grams !== null && stock?.costPerKg ? <div><dt>{t("build.part.cost")}</dt><dd>{t("build.unit.usd", { n: nice((grams / 1000) * stock.costPerKg, locale) })}</dd></div> : null}
       </dl>

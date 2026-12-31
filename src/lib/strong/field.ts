@@ -1,7 +1,7 @@
 import type { MeshData } from "../build/shape";
 import type { Vec } from "../build/types";
 import { cutUp, trianglesOf, type Fine, type Grid, type Hollow, type Triangles } from "./grid";
-import type { Limits, Way } from "./limits";
+import { notchFactor, type Limits, type Way } from "./limits";
 import { cross, dot, pickSkin, reach, type Region } from "./places";
 import { solver } from "./sparse";
 import { assemble, findBrick, hold, movedAt, pushOn, skinOf, steepness, stressOf, stretch, stretchAt, weigh, type Skin, type Solid, type Stretch, type Stuff } from "./solid";
@@ -26,6 +26,8 @@ export interface Job {
   twist?: boolean;
   /** Limits, to know where to look closer. */
   limits: Limits;
+  /** Inside corners that the shape itself names: the line along the root of each, and its rounding in mm. Sharp ones are found on the skin. */
+  notches?: Notch[];
   /** Points allowed in the finest go. */
   most?: number;
 }
@@ -44,7 +46,7 @@ export interface Field {
   held: Uint8Array;
   pushed: Uint8Array;
 }
-export interface Spot { at: Vec; out: Vec; thick: number; load: number[]; own: number[]; loadIn: number[]; ownIn: number[]; /** How far in, as a share of the thickness. */ deep: number; /** Half way through. */ loadMid: number[]; ownMid: number[] }
+export interface Spot { at: Vec; out: Vec; thick: number; load: number[]; own: number[]; loadIn: number[]; ownIn: number[]; /** How far in, as a share of the thickness. */ deep: number; /** Half way through. */ loadMid: number[]; ownMid: number[]; /** An inside corner judged by rule: the plain stress beside it, raised this many times. */ notch?: number }
 export interface Answer {
   field: Field;
   /** Places that may be weakest. */
@@ -263,7 +265,10 @@ export function run(job: Job, told: (share: number) => void = () => {}, quick = 
   const allowed = quick ? 3500 : job.most ?? 11_000;
   let near: { at: Vec; size: Vec }[] = [];
   let before: { push: boolean; v: number } | null = null;
+  let beforeAll: { push: boolean; v: number } | null = null;
   let change = 1;
+  /** How far the answer that is told still moved: `change`, unless a corner judged by rule is the weakest place. */
+  let moved = 1;
   let last: { setup: Setup; load: Float64Array; own: Float64Array; a: Stretch; b: Stretch; spots: Spot[] } | null = null;
   const skins: KeptSkin = {};
   for (let go = 0; go < (quick ? 2 : 4); go += 1) {
@@ -286,7 +291,10 @@ export function run(job: Job, told: (share: number) => void = () => {}, quick = 
     const own = job.density > 0 ? solve.solve(setup.own, lightly(setup, alone)).x : new Float64Array(solid.count * 3);
     done(0.85);
     const b = stretch(solid, own);
-    const spots = worstSpots(job, tri, setup, a, b, places, alone);
+    const every = worstSpots(job, tri, setup, a, b, places, alone);
+    // Where the bricks are made finer, and when that may stop, is settled by what the bricks themselves read: a corner judged by rule
+    // settles at once and would end the finer looks before a rounding beside it is seen properly.
+    const spots = every.filter((spot) => !spot.notch);
     const topAt = (f: number) => spots.reduce((top, spot) => Math.max(top, usedAt(job.limits, spot, f).used), 0);
     const breaks = most(topAt);
     const at = judgedAt(breaks);
@@ -294,8 +302,15 @@ export function run(job: Job, told: (share: number) => void = () => {}, quick = 
     const now = breaks > 0 && Number.isFinite(breaks) ? { push: true, v: 1 / breaks } : { push: false, v: Math.max(topAt(at), 1e-30) };
     change = before && before.push === now.push ? Math.abs(now.v / before.v - 1) : 1;
     before = now;
+    // The same with the corners judged by rule: where one of them is the weakest place, this is how far the answer moved.
+    const allAt = (f: number) => every.reduce((top, spot) => Math.max(top, usedAt(job.limits, spot, f).used), 0);
+    const breaksAll = most(allAt);
+    const nowAll = breaksAll > 0 && Number.isFinite(breaksAll) ? { push: true, v: 1 / breaksAll } : { push: false, v: Math.max(allAt(judgedAt(breaksAll)), 1e-30) };
+    const changeAll = beforeAll && beforeAll.push === nowAll.push ? Math.abs(nowAll.v / beforeAll.v - 1) : 1;
+    beforeAll = nowAll;
+    moved = nowAll.v > now.v * (1 + 1e-9) ? Math.min(change, changeAll) : change;
     const top = Math.max(topAt(at), 1e-30);
-    last = { setup, load: load.x, own, a, b, spots };
+    last = { setup, load: load.x, own, a, b, spots: every };
     told((go + 1) / 4);
     if (go > 0 && (change < 0.03 || solid.count > allowed * 0.8)) break;
     // Smaller bricks round the places that matter most.
@@ -323,7 +338,7 @@ export function run(job: Job, told: (share: number) => void = () => {}, quick = 
   for (const p of some(pushed, 200)) far = Math.max(far, Math.min(...some(held, 200).map((q) => Math.hypot(...p.at.map((v, i) => v - q.at[i])))));
   return {
     field: picture(tri, solid, setup, job, load, own, a, b, size),
-    spots, loadMove: mean(load), ownMove: mean(own), reach: far, bricks: setup.grid.bricks.length, points: solid.count, change: Math.min(1, change), volume: tri.volume,
+    spots, loadMove: mean(load), ownMove: mean(own), reach: far, bricks: setup.grid.bricks.length, points: solid.count, change: Math.min(1, moved), volume: tri.volume,
     // What the twist does is its turning times the force, so this is how far it turns.
     turns: job.twist ? setup.force.reduce((sum, f, i) => sum + f * load[i], 0) : 0,
     pushedArea: pushed.reduce((sum, q) => sum + q.area, 0), heldArea: held.reduce((sum, q) => sum + q.area, 0),
@@ -351,6 +366,58 @@ function skinStress(job: Job, { solid, skin, held, pushed }: Setup, a: Stretch):
     return found ? [{ q, found, load: stressOf(solid.stuff, stretchAt(a, found)) }] : [];
   });
 }
+
+/** The root of an inside corner: a line, and how far it is rounded. */
+export interface Notch { from: Vec; to: Vec; radius: number }
+
+const SHARP = new WeakMap<Triangles, Notch[]>();
+/**
+ * The sharp inside corners of a skin: edges where two faces meet at more than 40 degrees with the part on the outside of the bend, as in
+ * the corner of an L or the floor of a pocket. A rounding drawn with flats turns less at each of its edges and is none.
+ */
+export function sharpInside(tri: Triangles): Notch[] {
+  const known = SHARP.get(tri);
+  if (known) return known;
+  const c = tri.corners;
+  const size = Math.max(...tri.high.map((v, i) => v - tri.low[i])) || 1;
+  const name = (p: number) => `${Math.round((c[p] / size) * 1e5)},${Math.round((c[p + 1] / size) * 1e5)},${Math.round((c[p + 2] / size) * 1e5)}`;
+  const normals: Vec[] = [];
+  const edges = new Map<string, { t: number; a: number; b: number; other: number }[]>();
+  for (let t = 0; t < tri.count; t += 1) {
+    const [p, q, r] = [t * 9, t * 9 + 3, t * 9 + 6];
+    const n = cross([c[q] - c[p], c[q + 1] - c[p + 1], c[q + 2] - c[p + 2]], [c[r] - c[p], c[r + 1] - c[p + 1], c[r + 2] - c[p + 2]]);
+    const l = Math.hypot(...n) || 1;
+    normals.push(n.map((v) => v / l) as Vec);
+    const names = [name(p), name(q), name(r)];
+    for (const [i, j, k] of [[0, 1, 2], [1, 2, 0], [2, 0, 1]]) {
+      const key = names[i] < names[j] ? `${names[i]}|${names[j]}` : `${names[j]}|${names[i]}`;
+      const list = edges.get(key);
+      const item = { t, a: t * 9 + i * 3, b: t * 9 + j * 3, other: t * 9 + k * 3 };
+      if (list) list.push(item); else edges.set(key, [item]);
+    }
+  }
+  const out: Notch[] = [];
+  for (const list of edges.values()) {
+    if (list.length !== 2) continue;
+    const [one, two] = list;
+    const [n1, n2] = [normals[one.t], normals[two.t]];
+    if (dot(n1, n2) > 0.766) continue;
+    // The far corner of the second face lies on the outer side of the first: the two fold towards each other.
+    const rise = (c[two.other] - c[one.a]) * n1[0] + (c[two.other + 1] - c[one.a + 1]) * n1[1] + (c[two.other + 2] - c[one.a + 2]) * n1[2];
+    if (rise > 1e-7 * size) out.push({ from: [c[one.a], c[one.a + 1], c[one.a + 2]], to: [c[one.b], c[one.b + 1], c[one.b + 2]], radius: 0 });
+  }
+  SHARP.set(tri, out);
+  return out;
+}
+/** From a spot to the nearest point of a line between two ends. */
+function toLine(at: Vec, { from, to }: Notch): { gap: number; at: Vec } {
+  const e: Vec = [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
+  const k = Math.max(0, Math.min(1, ((at[0] - from[0]) * e[0] + (at[1] - from[1]) * e[1] + (at[2] - from[2]) * e[2]) / Math.max(1e-30, dot(e, e))));
+  const near: Vec = [from[0] + k * e[0], from[1] + k * e[1], from[2] + k * e[2]];
+  return { gap: far(at, near), at: near };
+}
+/** How many of the most used places are tried as the plain stress beside an inside corner, and how many corners are kept. */
+const NOTCHES = { tried: 600, sums: 3e6, measured: 1500, kept: 3 };
 
 /** How many places are looked at closely: the weakest at the push that breaks the part, and the weakest under its own weight alone. */
 const LOOKED = { breaking: 24, own: 6 };
@@ -394,7 +461,7 @@ function worstSpots(job: Job, tri: Triangles, { solid, held, pushed }: Setup, a:
   if (job.density > 0 && at > 0) keep(ranked(0), 0, kept.length + LOOKED.own);
   if (!kept.length && first) kept.push({ place: first, at });
   const stressAt = (at: Vec, from: number[], own: number[]): [number[], number[]] => { const found = findBrick(solid, at, [0, 0, 0]); return found ? [stressOf(solid.stuff, stretchAt(a, found)), stressOf(solid.stuff, stretchAt(b, found))] : [from, own]; };
-  return kept.map(({ place: { q, load, own }, at: judged }) => {
+  const spots: Spot[] = kept.map(({ place: { q, load, own }, at: judged }) => {
     const step = 1e-4 * wide;
     const inwards = q.out.map((v) => -v) as Vec;
     const from = q.at.map((v, i) => v + inwards[i] * step) as Vec;
@@ -416,7 +483,40 @@ function worstSpots(job: Job, tri: Triangles, { solid, held, pushed }: Setup, a:
     const plain = looked[0];
     const best = looked.reduce((m, n) => (usedAt(job.limits, n, judged).used < usedAt(job.limits, m, judged).used ? n : m));
     return { ...best, thick: plain.thick, loadMid: plain.loadMid, ownMid: plain.ownMid };
-  }).sort((p, q) => usedAt(job.limits, q, at).used - usedAt(job.limits, p, at).used);
+  });
+  // Bricks cannot show how much a sharp inside corner raises the stress: what they read there depends on their size, and a sharp corner
+  // came out milder than a rounded one. So a corner is judged by rule instead: the plain stress beside it, about one thickness away, times
+  // the same factor the formulas use. Whichever of the two is worse counts. Metal bends there before it cracks and has no such factor.
+  const corners = Number.isFinite(job.limits.deep) ? [...(job.notches ?? []), ...sharpInside(tri)] : [];
+  if (corners.length && first) {
+    // Nothing of the part is thinner than its thinnest kept spot by much: places nearer to a corner than that need no measuring.
+    const thin = Math.min(...spots.map((spot) => spot.thick)) * 0.5;
+    const least = usedBy(first, at) / 8;
+    // The most used places first, so the first found beside a corner is the worst there. With very many corners, as on a thread, fewer are tried.
+    const most = Math.max(NOTCHES.tried, Math.floor(NOTCHES.sums / corners.length));
+    let [tried, measured, added] = [0, 0, 0];
+    for (const place of ranked(at)) {
+      if ((tried += 1) > most || measured >= NOTCHES.measured || added >= NOTCHES.kept || !(usedBy(place, at) > least)) break;
+      let near: { gap: number; at: Vec; radius: number } | null = null;
+      for (const corner of corners) { const found = toLine(place.q.at, corner); if (!near || found.gap - corner.radius < near.gap - near.radius) near = { ...found, radius: corner.radius }; }
+      if (!near || near.gap - near.radius > 1.5 * wide || near.gap - near.radius < 0.75 * thin) continue;
+      if (beside.some((other) => far(other.at, place.q.at) < clear)) continue;
+      const inwards = place.q.out.map((v) => -v) as Vec;
+      measured += 1;
+      const thick = Math.min(wide, reach(tri, place.q.at.map((v, i) => v + inwards[i] * 1e-4 * wide) as Vec, inwards) + 1e-4 * wide);
+      const gap = near.gap - near.radius;
+      if (gap < 0.75 * thick || gap > 1.5 * thick) continue;
+      const raise = notchFactor(job.limits.deep, near.radius, thick);
+      const root = near.at;
+      if (!(raise > 1.001) || spots.some((spot) => spot.notch && far(spot.at, root) <= wide * 0.02)) continue;
+      const times = (list: number[]) => list.map((v) => v * raise);
+      const [load, own] = [times(place.load), times(place.own)];
+      const [loadMid, ownMid] = stressAt(place.q.at.map((v, i) => v + (inwards[i] * thick) / 2) as Vec, place.load, place.own).map(times);
+      spots.push({ at: root, out: place.q.out, thick, load, own, deep: 0, loadIn: load, ownIn: own, loadMid, ownMid, notch: raise });
+      added += 1;
+    }
+  }
+  return spots.sort((p, q) => usedAt(job.limits, q, at).used - usedAt(job.limits, p, at).used);
 }
 
 /** The skin cut into small enough triangles to show how the stress runs over it, still without any stress. */

@@ -1,4 +1,4 @@
-import { stockOf, type Stock } from "./mixes";
+import { layerPercent, stockOf, type Stock } from "./mixes";
 import type { Family } from "./materials";
 import { cannotJudge, unknown } from "./pressure";
 import { applyPose, applyRotation, compose, invert, isSound, SAME_MM, type Resolved, type ResolvedPart, type ResolvedStep } from "./resolve";
@@ -7,6 +7,7 @@ import { bendsOff, between, givesWay } from "./tried";
 import { apart, piecesReport, strongReport, troubleReport, type Solved } from "../strong/report";
 import type { ShapeFacts } from "./real";
 import { forceOf, type Asked } from "../strong/judge";
+import { deepOf, notchFactor } from "../strong/limits";
 import { axisOf, dot, holdAlong } from "./strength";
 import { msg, type Design, type Finding, type Msg, type TestReport, type Vec } from "./types";
 
@@ -60,7 +61,7 @@ const FOR_SOLVER: readonly string[] = ["build.load.tilted", "build.load.stubby",
 /** True when the page shows the solver's answer for this design and not the formula's: `report` is what the formulas alone say of it. */
 export const forSolver = (report: TestReport): boolean => FOR_SOLVER.includes(report.headline.key);
 
-/** Roark-style stress raiser for the inside corner of an L in bending. */
+/** Roark-style stress raiser for the inside corner of an L in bending. The app itself judges corners with `notchFactor`, which knows the material. */
 export const cornerFactor = (radius: number, thick: number): number => Math.max(1, 0.907 * (Math.max(radius, 0.1) / thick) ** -0.333);
 
 interface Beam {
@@ -166,7 +167,10 @@ function byFormula(design: Design, resolved: Resolved): LoadReport {
   const stock = stockOf(design, target.part);
   const why = cannotJudge(stock, target, settings.staysOn);
   if (why) return { ...unknown(why.key, why.vars, target.id), target };
-  const plain = (settings.held === "one" || settings.held === "both") && (settings.where === "tip" || settings.where === "spread") && (settings.way ?? "bottom") === "bottom";
+  // A bracket screwed on through the holes in its back is the same bracket hung on a wall by its back: one answer for both choices.
+  const first = target.steps[0];
+  const byBack = settings.held === "holes" && first.kind === "bracket" && first.v.screw > 0 && target.steps.length === 1;
+  const plain = (settings.held === "one" || settings.held === "both" || byBack) && (settings.where === "tip" || settings.where === "spread") && (settings.way ?? "bottom") === "bottom";
   if (!plain || !TESTABLE.includes(target.steps[0].kind)) return { ...unknown("build.load.otherShape", { part: named }, target.id), target };
   return target.steps[0].kind === "bracket" ? bracket(design, target, stock!, named) : beam(design, target, stock!, named);
 }
@@ -214,7 +218,7 @@ function finish(design: Design, target: ResolvedPart, stock: Stock, named: Msg, 
     notes.push(msg("build.load.note.realLimits", { safe: safeKg, holds: byMargin }));
   } else if (lowest === "sag" && breaks) notes.push(msg("build.load.note.sagLimits", { safe: safeKg, holds: holdsKg }));
   if (stock.grade.stiffnessGPa === null) findings.push({ id: "droop-unknown", level: "unknown", text: msg("build.load.droopUnknown", { material: stock.name }), part: target.id });
-  if (worst.weak && !passes) notes.push(msg(stock.family === "wood" ? "build.load.note.grain" : "build.pressure.note.layers"));
+  if (worst.weak && !passes) notes.push(stock.family === "wood" ? msg("build.load.note.grain") : msg("build.pressure.note.layers", { percent: layerPercent(stock) }));
   if (staysOn && stock.longTermGuess) notes.push(msg("build.note.lastingGuess"));
   if (stock.grade.acrossGuess && worst.weak) notes.push(msg("build.note.layerGuess"));
   if (target.part.making === "moulded") notes.push(msg("build.note.moulded"));
@@ -226,7 +230,7 @@ function finish(design: Design, target: ResolvedPart, stock: Stock, named: Msg, 
     ...(verdict === "pass" ? {} : { blame: verdict === "fail" ? "design" as const : "limit" as const }),
     headline: breaks ? msg(`build.load.fail.${breaks.id}`, { part: named, kg, safe: safeKg, limit: limit("breaks") })
       : tooReal ? msg("build.load.fail.real", { part: named, kg, real: realKg, safe: safeKg, limit: limit("real") })
-      : !passes && worst.id === "droop" && none ? msg("build.load.fail.droopOwn", { part: named, droop: { mm: droop?.value ?? 0 } })
+      : !passes && worst.id === "droop" && none ? msg("build.load.fail.droopOwn", { part: named, droop: { mm: own.find((check) => check.id === "droop")?.value ?? droop?.value ?? 0 } })
       : !passes ? msg(`build.load.fail.${worst.id}`, { part: named, kg, safe: safeKg, droop: { mm: droop?.value ?? 0 } })
       : verdict === "unknown" ? msg("build.load.halfKnown", { kg, material: stock.name }) : msg("build.load.pass", { part: named, kg, droop: { mm: droop!.value } }),
     findings: findings.sort((a, b) => (b.used ?? 0) - (a.used ?? 0)),
@@ -336,7 +340,8 @@ function bracket(design: Design, target: ResolvedPart, stock: Stock, named: Msg)
     const force = load * GRAVITY;
     const moment = (where === "tip" ? force * reach : (force * reach) / 2) + (own * reach) / 2;
     const section = secondMoment(b) / (t / 2);
-    const raise = stock.family === "metal" ? 1 : cornerFactor(corner, t);
+    // The same rule the solver uses for an inside corner, so that both ways judge one corner alike.
+    const raise = notchFactor(deepOf(stock), corner, t);
     const at = (p: Vec) => worldOf(target, step, p);
     const checks: LoadCheck[] = [{
       id: "corner", value: (raise * moment) / section, limit: hold.mpa, used: (raise * moment * margin) / section / hold.mpa, weak: hold.weak, place: at([t, 0, t]),
@@ -365,5 +370,7 @@ function bracket(design: Design, target: ResolvedPart, stock: Stock, named: Msg)
     }
     return checks;
   };
-  return finish(design, target, stock, named, checksAt, [msg("build.load.note.screws")]);
+  // A bracket too short for its second screw hangs by one: it is counted as not swinging round it, and the page says so (B11).
+  const alone = screw > 0 && (([top, low]) => top - low <= screw * 1.5)(screwHeights(step.v));
+  return finish(design, target, stock, named, checksAt, [msg("build.load.note.screws"), ...(alone ? [msg("build.strong.note.single")] : [])]);
 }

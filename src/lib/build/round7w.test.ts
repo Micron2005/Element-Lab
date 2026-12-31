@@ -190,9 +190,11 @@ describe("a headline put together from two texts stays short enough to read (W11
   it("the solver: every breaking headline with every limit, in kg and in N·m", () => {
     const fails = failsOf(strongEn, "build.strong.fail.");
     expect(fails.length).toBeGreaterThanOrEqual(8);
-    for (const amount of [kg, nm]) for (const fail of fails) for (const limit of behind(fail)) {
+    // The word for how far it moves is put in by the report: "sags" when pushed down, "gives" any other way (B9-12).
+    const worded = [{ gives: msg("build.word.sags"), yields: msg("build.word.sags") }, { gives: msg("build.word.givesBy"), yields: msg("build.word.gives") }];
+    for (const amount of [kg, nm]) for (const fail of fails) for (const limit of behind(fail)) for (const words of worded) {
       const a = amount(12_345.6);
-      const headline = msg(fail, { part, load: a, real: a, safe: a, limit: msg(`build.strong.limit.${limit}`, { holds: a, safe: a, load: a }) });
+      const headline = msg(fail, { part, load: a, real: a, safe: a, ...words, limit: msg(`build.strong.limit.${limit}`, { holds: a, safe: a, load: a, ...words }) });
       for (const size of length(headline)) expect(size, `${fail} + ${limit}`).toBeLessThanOrEqual(220);
     }
   });

@@ -1,5 +1,5 @@
 import { attackOn, GLUE_TESTED, GLUES, type Attack } from "./materials";
-import { fluidById, stockOf, type Fluid, type Stock } from "./mixes";
+import { fluidById, layerPercent, stockOf, type Fluid, type Stock } from "./mixes";
 import { SAME_MM, type Resolved, type ResolvedPart } from "./resolve";
 import { between, givesWay } from "./tried";
 import { axisOf, holdAcrossPlane, holdAlong } from "./strength";
@@ -208,7 +208,7 @@ export function testPressure(design: Design, resolved: Resolved): PressureReport
   const verdict = !passes || ruined ? "fail" : doubt ? "unknown" : "pass";
   const printed = involved.some((target) => target.part.making === "printed");
   const notes: Msg[] = [msg("build.pressure.note.estimate")];
-  if (worst.weak && !passes) notes.push(msg("build.pressure.note.layers"));
+  if (worst.weak && !passes) notes.push(msg("build.pressure.note.layers", { percent: layerPercent(stocks.get(worst.part.id)!) }));
   if (real) notes.push(msg("build.pressure.note.realLimits", { safe: safeBar, holds: byMargin }));
   if (printed) notes.push(msg("build.pressure.note.seep"));
   if (vessel.nozzle) notes.push(msg("build.pressure.note.plugged"));

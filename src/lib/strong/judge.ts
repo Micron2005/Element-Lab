@@ -2,12 +2,12 @@ import { stockOf, type Stock } from "../build/mixes";
 import { piecesOfMesh, type Lump } from "../build/real";
 import { applyRotation, invert, type ResolvedPart } from "../build/resolve";
 import { screwHeights, type MeshData } from "../build/shape";
-import type { Design, Side, Vec } from "../build/types";
-import { buckles } from "./bend";
-import { CannotRun, fineSkin, run, setUp, sizeFor, type Answer, type Job } from "./field";
-import { trianglesOf } from "./grid";
+import type { Design, Part, Side, Vec } from "../build/types";
+import { bendsEasyWay, bucklesAt } from "./bend";
+import { CannotRun, fineSkin, run, setUp, sizeFor, type Answer, type Job, type Notch } from "./field";
+import { facing, trianglesOf, type Triangles } from "./grid";
 import { LASTING_STIFFNESS, limitsOf, stuffOf, type Way } from "./limits";
-import type { Bore, Region } from "./places";
+import { toTriangle, type Bore, type Region } from "./places";
 import { bendFar, pullAt, tpu, type Bent } from "./soft";
 import { solver } from "./sparse";
 
@@ -16,6 +16,18 @@ const AXES = { x: 0, y: 1, z: 2 } as const;
 export const TOWARD: Record<Side, Vec> = { bottom: [0, 0, -1], top: [0, 0, 1], left: [-1, 0, 0], right: [1, 0, 0], front: [0, -1, 0], back: [0, 1, 0] };
 /** What people print with when they do not say: a fifth filled, and two lines of wall. */
 export const INFILL = { pct: 20, walls: 0.9 };
+
+/**
+ * How much material is in a part, mm³. A print with a hollow infill is its full skin plus the filled share of what lies inside, which is how
+ * the solver weighs it (`cutUp` in grid.ts). The skin is taken as its thickness times the part's surface: exact for a flat sheet, a little
+ * too much at edges and corners (about 5 % of the skin for a plate ten times as thick as its skin). Without a surface the part counts as solid.
+ */
+export function stuffIn(part: Pick<Part, "making" | "hollowInfill" | "infill" | "walls">, volume: number, area: number | undefined): number {
+  if (part.making !== "printed" || !part.hollowInfill || area === undefined) return volume;
+  const filled = Math.min(1, Math.max(0, (part.infill ?? INFILL.pct) / 100));
+  const skin = Math.min(volume, area * (part.walls ?? INFILL.walls));
+  return skin + filled * (volume - skin);
+}
 
 export type Load = Design["tests"]["load"];
 /** The push in N, or the twist in N·mm. */
@@ -45,6 +57,14 @@ export function boresOf(target: ResolvedPart): Bore[] {
   });
 }
 
+/** The root of a bracket's rounded inside corner, in the part's own directions. */
+function bracketCorner(step: ResolvedPart["steps"][number]): Notch {
+  const { thick: t, corner: c, width } = step.v;
+  const in45 = t + c * (1 - Math.SQRT1_2);
+  const at = (y: number): Vec => applyRotation(step.pose.r, [in45, y, in45]).map((v, i) => v + step.pose.t[i]) as Vec;
+  return { from: at(-width / 2), to: at(width / 2), radius: c };
+}
+
 /** The way along a wall that leads away from the edge a push tips a back over. Null for a push straight at the wall or away from it, and for a twist. */
 function awayFrom(wall: Vec, pushed: Vec | null): Vec | null {
   if (!pushed) return null;
@@ -52,6 +72,63 @@ function awayFrom(wall: Vec, pushed: Vec | null): Vec | null {
   const along = pushed.map((v, i) => v - into * wall[i]);
   const l = Math.hypot(...along);
   return l < 0.3 ? null : along.map((v) => -v / l) as Vec;
+}
+
+/**
+ * The side of a part that lies against what it is screwed to, when it is held by its holes: the one flat outer face that the holes open on.
+ * A bracket, a hook with a stem and a foot with a boss have one. A flat plate with holes right through has two, and holes that point
+ * different ways may have several: then the face most of the holes open on is taken, or the back the shape names (`prefer`), and failing
+ * both, none: the part counts as held at its holes alone. Returns the way out of that face, and the holes that open on it.
+ */
+export function backOf(tri: Triangles, bores: readonly Bore[], prefer: Vec | null = null): { toward: Vec; bores: Bore[] } | null {
+  const size = Math.max(...tri.high.map((v, i) => v - tri.low[i]));
+  const ways: Vec[] = [];
+  for (const bore of bores) {
+    const line = bore.to.map((v, i) => v - bore.from[i]);
+    const l = Math.hypot(...line);
+    if (!(l > 0)) continue;
+    for (const sign of [1, -1]) {
+      const d = line.map((v) => (sign * v) / l + 0) as Vec;
+      if (!ways.some((w) => w[0] * d[0] + w[1] * d[1] + w[2] * d[2] > 0.999)) ways.push(d);
+    }
+  }
+  const c = tri.corners;
+  const found: { toward: Vec; bores: Bore[] }[] = [];
+  for (const d of ways) {
+    let side = -Infinity;
+    for (let i = 0; i < c.length; i += 3) side = Math.max(side, c[i] * d[0] + c[i + 1] * d[1] + c[i + 2] * d[2]);
+    // The flat of the outer face on this side.
+    const flat: number[] = [];
+    let area = 0;
+    for (let t = 0; t < tri.count; t += 1) {
+      const n = facing(c, t);
+      const l = Math.hypot(...n);
+      if (!(l > 0) || (n[0] * d[0] + n[1] * d[1] + n[2] * d[2]) / l < 0.999) continue;
+      if ([0, 3, 6].some((o) => side - (c[t * 9 + o] * d[0] + c[t * 9 + o + 1] * d[1] + c[t * 9 + o + 2] * d[2]) > 0.002 * size)) continue;
+      flat.push(t);
+      area += l / 2;
+    }
+    const opens = bores.filter((bore) => {
+      const line = bore.to.map((v, i) => v - bore.from[i]);
+      const l = Math.hypot(...line);
+      if (!(l > 0) || Math.abs(line[0] * d[0] + line[1] * d[1] + line[2] * d[2]) / l < 0.999) return false;
+      // Where its middle line meets the face. The rim of the hole lies a hole's half width from there, or a little more with a sunk head.
+      const up = side - (bore.from[0] * d[0] + bore.from[1] * d[1] + bore.from[2] * d[2]);
+      const along = (line[0] * d[0] + line[1] * d[1] + line[2] * d[2]) / l;
+      const far = up / along;
+      if (far < -0.002 * size || far > l + 0.002 * size) return false;
+      const at = bore.from.map((v, i) => v + (line[i] / l) * far) as Vec;
+      return flat.some((t) => { const gap = toTriangle(c, t, at); return gap > 0.5 * bore.r && gap < 2.5 * bore.r; });
+    });
+    // Something to lean on: more face than holes.
+    if (opens.length && area > 4 * opens.reduce((sum, bore) => sum + Math.PI * bore.r * bore.r, 0)) found.push({ toward: d, bores: opens });
+  }
+  if (found.length < 2) return found[0] ?? null;
+  // More than one such face: the one most of the holes open on, or the back the shape itself names. Else none.
+  const most = Math.max(...found.map((item) => item.bores.length));
+  const best = found.filter((item) => item.bores.length === most);
+  if (best.length === 1) return best[0];
+  return (prefer && found.find((item) => item.toward[0] * prefer[0] + item.toward[1] * prefer[1] + item.toward[2] * prefer[2] > 0.999)) || null;
 }
 
 /**
@@ -68,7 +145,7 @@ function pulling(bores: Bore[], far: Vec | null): Bore[] {
 }
 
 /** Everything a judgement needs, in the part's own directions. */
-export interface Asked { target: ResolvedPart; long: number; job: Job; stock: Stock; force: number; known: boolean; soft: boolean; lasting: boolean; /** Lies loose on two supports. */ rests: boolean; /** The part's pieces, the largest first, when it is in more than one that do not touch. */ pieces?: Lump[]; /** Hangs on a screw and leans on a wall that only pushes back. */ leans?: boolean }
+export interface Asked { target: ResolvedPart; long: number; job: Job; stock: Stock; force: number; known: boolean; soft: boolean; lasting: boolean; /** Lies loose on two supports. */ rests: boolean; /** The part's pieces, the largest first, when it is in more than one that do not touch. */ pieces?: Lump[]; /** Hangs on a screw and leans on a wall that only pushes back. */ leans?: boolean; /** Held at its holes alone, with nothing behind it. */ bare?: boolean; /** One hole alone holds it: counted as not swinging round it. */ single?: boolean }
 
 /** Turns the settings on the page into what the sums need. Null when the part has no material to judge. */
 export function askFor(design: Design, target: ResolvedPart, mesh: MeshData): Asked | null {
@@ -97,6 +174,8 @@ export function askFor(design: Design, target: ResolvedPart, mesh: MeshData): As
   const pushed = way === "in" || way === "out" || way === "twist" ? null : inPart(TOWARD[way]);
   let rests = false;
   let hold: Region[];
+  /** How many holes hold it, when holes do. */
+  let screws = 0;
   switch (load.held) {
     case "one": case "both":
       // Something with a back hangs on a screw and leans on the wall. The wall only pushes back, where the back presses on it. Held as if
@@ -104,7 +183,9 @@ export function askFor(design: Design, target: ResolvedPart, mesh: MeshData): As
       // however that is done. Only a push that does not tip it is held by the whole back.
       if (bracket && wall) {
         const far = awayFrom(wall, pushed);
-        hold = bracket.v.screw > 0 ? [{ kind: "bores", bores: pulling(boresOf({ ...target, steps: [bracket] }), far), grip: true }, { kind: "leans", toward: wall }]
+        const own = boresOf({ ...target, steps: [bracket] });
+        screws = own.length;
+        hold = bracket.v.screw > 0 ? [{ kind: "bores", bores: pulling(own, far), grip: true }, { kind: "leans", toward: wall }]
           : far ? [{ kind: "heel", toward: wall, down: far, grip: true }, { kind: "leans", toward: wall }] : [{ kind: "end", toward: wall }];
         break;
       }
@@ -112,7 +193,17 @@ export function askFor(design: Design, target: ResolvedPart, mesh: MeshData): As
       rests = Math.abs(down[long]) < 0.5;
       hold = rests ? [{ kind: "rest", toward: back, down }, { kind: "rest", toward: line, down }] : [{ kind: "end", toward: back }];
       break;
-    case "holes": hold = bores.length ? [{ kind: "bores", bores }] : []; break;
+    case "holes": {
+      // Screwed on through holes in a flat back, a part has that back against the wall, like a bracket hung by its back: the wall pushes
+      // back where the back presses on it, and the screws keep it there. With no such back, it is held at its holes with nothing behind.
+      const back = bores.length ? backOf(tri, bores, wall) : null;
+      screws = bores.length;
+      if (back) {
+        const others = bores.filter((bore) => !back.bores.includes(bore));
+        hold = [{ kind: "bores", bores: pulling(back.bores, awayFrom(back.toward, pushed)), grip: true }, { kind: "leans", toward: back.toward }, ...(others.length ? [{ kind: "bores" as const, bores: others }] : [])];
+      } else hold = bores.length ? [{ kind: "bores", bores }] : [];
+      break;
+    }
     case "picked": hold = picked(load.heldAt); break;
     default: hold = side(load.held);
   }
@@ -134,10 +225,14 @@ export function askFor(design: Design, target: ResolvedPart, mesh: MeshData): As
   return {
     target, long: size[long], stock, force: forceOf(load), known, soft: stock.known === "tpu", lasting, rests,
     ...(hold.some((region) => region.kind === "leans") ? { leans: true } : {}),
+    ...(load.held === "holes" && hold.length && !hold.some((region) => region.kind === "leans") ? { bare: true } : {}),
+    ...(screws === 1 ? { single: true } : {}),
     ...(pieces.length > 1 ? { pieces } : {}),
     job: {
       mesh, stuff, density: stock.density ?? 0, down, hold, push, rests, limits: limitsOf(stock, target.part, lasting),
       way: pushed, pull: way === "out", twist: way === "twist",
+      // A bracket's rounded inside corner is drawn with flats, which the skin alone does not show as a corner: the shape names it.
+      ...(bracket && bracket.v.corner > 0 ? { notches: [bracketCorner(bracket)] } : {}),
       // Half the square of how full it is: fits strips of PLA pulled at 10 to 90 % filled (Ahmed and Susmel, 2018).
       ...(printedHollow && filled < 0.999 ? { hollow: { skin: target.part.walls ?? INFILL.walls, stiff: Math.max(0.002, filled ** 2 / 2), heavy: filled } } : {}),
     },
@@ -158,6 +253,11 @@ export interface Strong extends Answer {
   bent?: { moves: Float32Array; used: Float32Array; steps: SoftStep[]; stopped: "wild" | "late" | "slow" | "torn" | null };
   /** The push that makes it give way sideways, N or N·mm. Infinity: none does. */
   sideways: number;
+  /**
+   * The sums for giving way sideways did not settle. `sideways` is then Infinity where they ran wild, or the last number they gave, which
+   * may still be too high. Near the push asked for, the check counts as not made.
+   */
+  sidewaysUnsure?: boolean;
   ms: number;
 }
 
@@ -173,14 +273,22 @@ export function judge(asked: Asked, told: (share: number) => void = () => {}, qu
   told(0.85);
   // Only thin things give way sideways, and they show it with coarse bricks too.
   const tri = trianglesOf(job.mesh);
+  // What is bent the easy way has nowhere to fall over to: a strip lying flat on two supports sags, and that is all it does.
+  if (bendsEasyWay(tri, job.way)) {
+    told(1);
+    return { ...answer, part: target.id, force: asked.force, sideways: Infinity, ms: performance.now() - start };
+  }
   const setup = setUp(job, tri, { size: sizeFor(tri, 160) });
   const solve = solver(setup.solid.stiff, setup.solid.ways);
   told(0.875);
-  const moved = solve.solve(setup.force).x;
+  const first = solve.solve(setup.force);
   told(0.9);
-  const sideways = buckles(setup.solid, moved, solve, 9, (share) => told(0.9 + 0.1 * share));
+  const { times: sideways, settled } = bucklesAt(setup.solid, first.x, solve, 9, (share) => told(0.9 + 0.1 * share));
   told(1);
-  return { ...answer, part: target.id, force: asked.force, sideways, ms: performance.now() - start };
+  // With coarse bricks a very long, very thin part may not come to rest at all: what follows from such a sum is no answer, and no number
+  // is kept. Sums that came to rest but were still moving at the last round keep their number, marked: far above the push it does no harm.
+  const wild = !(first.left < 0.03) || Number.isNaN(sideways) || !(sideways > 0);
+  return { ...answer, part: target.id, force: asked.force, sideways: wild ? Infinity : sideways, ...(wild || !settled ? { sidewaysUnsure: true } : {}), ms: performance.now() - start };
 }
 
 /** The longest a reader waits for what happens beyond the push asked about. */

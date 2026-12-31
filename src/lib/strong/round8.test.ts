@@ -230,7 +230,7 @@ describe("a rubbery part gets an answer inside the stated wait at any load, with
     say(report);
     expect(report.verdict).toBe("unknown");
     expect(report.headline.key).toBe("build.strong.slow");
-    expect(tr("en", "build.strong.slow", { part: "P", load: "2 kg", reached: "1 kg", droop: "3 mm" })).toBe("P could not be followed as far as 2 kg in the half minute this test takes. Up to 1 kg it holds and gives by 3 mm.");
+    expect(tr("en", "build.strong.slow", { part: "P", load: "2 kg", reached: "1 kg", droop: "3 mm", gives: tr("en", "build.word.givesBy") })).toBe("P could not be followed as far as 2 kg in the half minute this test takes. Up to 1 kg it holds and gives by 3 mm.");
     // Torn at half the pull: it fails as torn, and is not said to have run away.
     const torn = { ...strong, bent: { ...strong.bent!, steps: strong.bent!.steps.filter((item) => item.force < 2 * 9.81 * 0.9).map((item) => ({ ...item, used: 1.2 })), stopped: "torn" as const } };
     const told = strongReport(design, asked, torn);
