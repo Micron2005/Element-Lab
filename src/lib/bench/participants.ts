@@ -1,6 +1,6 @@
 import { WATER_REACTIVE_METAL_IDS } from "./elementIngredients";
 import { benchById } from "./library";
-import { ACID_METALS } from "./reactions";
+import { ACID_METALS, amineTargets, glutaraldehydeTargets, LATEX_ALCOHOLS } from "./reactions";
 import { clashes } from "./violent";
 import type { Experiment } from "./types";
 
@@ -54,10 +54,10 @@ export function eventParticipantIds(
       add("dopamine", "mfp5", "fecl3");
       break;
     case "genipin-amine":
-      add("genipin", "chitosan", "gelatin", "collagen", "casein");
+      add("genipin", ...amineTargets);
       break;
     case "glutaraldehyde-amine":
-      add("glutaraldehyde", "chitosan", "gelatin", "collagen", "casein", "mfp5", "dopamine", "keratin");
+      add("glutaraldehyde", ...glutaraldehydeTargets);
       break;
     case "chitosan-solubility":
       add("chitosan", "alginate", "water", "acetic-acid", "sodium-citrate");
@@ -75,7 +75,7 @@ export function eventParticipantIds(
       add("pu", "water");
       break;
     case "latex-cure":
-      add("latex", "sulfur", "zno", "cacl2", "caco3", "acetic-acid", "formic-acid", "citric-acid");
+      add("latex", "sulfur", "zno", "cacl2", "caco3", "acetic-acid", "formic-acid", "citric-acid", ...LATEX_ALCOHOLS);
       break;
     case "protease-digestion":
       add("trypsin", "papain", "proteinase-k");

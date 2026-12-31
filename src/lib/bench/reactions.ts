@@ -283,7 +283,14 @@ const rule = (
   value: Reaction,
 ): Reaction => value;
 
-const amineTargets = ["chitosan", "gelatin", "collagen", "casein"];
+/**
+ * Chains with few amine groups, which genipin and glutaraldehyde link all the same, only lightly. Silk fibroin has about
+ * 3 lysines in a thousand residues where gelatin has about 30, but its chains are long enough to tie into a net.
+ */
+export const FEW_AMINES = ["silk-fibroin"];
+/** How much such links count for beside those of a chain rich in amines. An estimate: twice the share of lysines, for the long chains. */
+export const FEW_AMINES_SHARE = 0.2;
+export const amineTargets = ["chitosan", "gelatin", "collagen", "casein", ...FEW_AMINES];
 const proteinTargets = [
   "gelatin",
   "casein",
@@ -293,7 +300,7 @@ const proteinTargets = [
   "silk-fibroin",
   "keratin",
 ];
-const glutaraldehydeTargets = [
+export const glutaraldehydeTargets = [
   "chitosan",
   "gelatin",
   "collagen",
@@ -301,10 +308,31 @@ const glutaraldehydeTargets = [
   "mfp5",
   "dopamine",
   "keratin",
+  ...FEW_AMINES,
 ];
+/** The share of full linking that these chains can reach: 1 unless some of them have few amine groups. */
+function amineShare(ctx: ReactionContext, chains: readonly string[]): { factor: number; reasons: string[] } {
+  const all = chains.reduce((sum, id) => sum + ctx.amount(id), 0);
+  const few = FEW_AMINES.reduce((sum, id) => sum + ctx.amount(id), 0);
+  if (all <= 0 || few <= 0) return { factor: 1, reasons: [] };
+  return { factor: (all - few + few * FEW_AMINES_SHARE) / all, reasons: [tr("en", "bench.reaction.reason.fewAmines")] };
+}
 const catecholTargets = ["silk-fibroin", "mfp5", "gelatin", "dopamine"];
 const fillerIds = ["graphene", "cnt", "silica", "cnf", "graphene-oxide", "gold-np", "silver-np"];
 const acidIds = ["acetic-acid", "formic-acid", "citric-acid"];
+/** Alcohols that mix with water. They take the water from the skin of protein that keeps each droplet of rubber apart. */
+export const LATEX_ALCOHOLS: readonly string[] = ["ethanol", "methanol", "hfip"];
+/** Latex as it is sold is about 60 parts of rubber in 40 of water. */
+const LATEX_WATER = 0.4;
+/**
+ * How far alcohol clumps the latex, 0 to 1. What counts is how much of the liquid around the droplets is alcohol:
+ * nothing happens below about a third, and with half it is all one lump.
+ */
+export function latexAlcohol(ctx: Pick<ReactionContext, "amount" | "waterPct">): number {
+  const alcohol = LATEX_ALCOHOLS.reduce((sum, id) => sum + ctx.amount(id), 0);
+  const liquid = alcohol + ctx.waterPct + LATEX_WATER * ctx.amount("latex");
+  return liquid > 0 ? clamp01((alcohol / liquid - 0.3) / 0.2) : 0;
+}
 
 function enzymeFit(
   ctx: ReactionContext,
@@ -593,13 +621,14 @@ export const REACTIONS: Reaction[] = [
       const temp = ctx.experiment.conditions.tempC;
       const factor = windowActivity(temp, 20, 45, 5);
       const amount = enough(ctx, ["genipin"], amineTargets, 0.005);
+      const share = amineShare(ctx, amineTargets);
       return {
-        activity: factor * amount.factor,
+        activity: factor * amount.factor * share.factor,
         reasons: factor === 0
           ? [tr("en", "bench.reaction.reason.genipinRange")]
           : factor < 1
-            ? [tr("en", "bench.reaction.reason.genipinTempEdge", { temperature: temp }), ...amount.reasons]
-            : amount.reasons,
+            ? [tr("en", "bench.reaction.reason.genipinTempEdge", { temperature: temp }), ...amount.reasons, ...share.reasons]
+            : [...amount.reasons, ...share.reasons],
       };
     },
     network: 0.45,
@@ -614,7 +643,8 @@ export const REACTIONS: Reaction[] = [
       present.has("glutaraldehyde") && hasAny(present, glutaraldehydeTargets),
     fit: (ctx) => {
       const amount = enough(ctx, ["glutaraldehyde"], glutaraldehydeTargets, 0.005);
-      return { activity: amount.factor, reasons: amount.reasons };
+      const share = amineShare(ctx, glutaraldehydeTargets);
+      return { activity: amount.factor * share.factor, reasons: [...amount.reasons, ...share.reasons] };
     },
     network: 0.6,
     setSeconds: 300,
@@ -751,7 +781,8 @@ export const REACTIONS: Reaction[] = [
     },
     network: 0.5,
     setSeconds: 600,
-    effects: { wetToxicity: 3 },
+    // Curing gives off carbon dioxide and nothing worse than the glue itself: its own hazard level stands.
+    effects: {},
     mechanism: "Atmospheric moisture reacts with the prepolymer and builds a urethane network.",
   }),
   rule({
@@ -767,6 +798,8 @@ export const REACTIONS: Reaction[] = [
       if (ctx.effectivePH < 5 || acidBath || ctx.present.has("cacl2") || chalkDissolved(ctx.experiment) > 0.02) {
         return { activity: 1, reasons: [tr("en", "bench.reaction.reason.latexCoagulation")] };
       }
+      const byAlcohol = forming === "extrude-bath" && LATEX_ALCOHOLS.includes(bathId ?? "") ? 1 : latexAlcohol(ctx);
+      if (byAlcohol > 0) return { activity: byAlcohol, reasons: [tr("en", "bench.reaction.reason.latexAlcohol")] };
       if (ctx.present.has("sulfur")) {
         return {
           activity: 0,

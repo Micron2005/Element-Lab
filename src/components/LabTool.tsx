@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { ASSISTANT_ENABLED } from "@/lib/features";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { analyze, cureLabel, fmtTime, hazardWord, PRESETS, waterLabel, type Part } from "@/lib/formula";
+import { analyze, cureLabel, fmtTime, hazardWord, LAB_CONDITIONS, labBenchLink, PRESETS, waterLabel, type Part } from "@/lib/formula";
 import { INGREDIENTS, localizeIngredient, type Ingredient, type Role } from "@/lib/ingredients";
 import { strandForLoad } from "@/lib/physics";
 import { PageIntro, Panel } from "./shared";
@@ -86,7 +86,9 @@ export default function LabTool() {
   const savedUndo = stillFits(undoKept, saved);
   const [shareUndo, setShareUndo] = useState<{ parts: Part[]; selectedPreset: string } | null>(null);
   const [loadInputs, setLoadInputs] = useState({ massKg: 70, strands: 1, dynamicFactor: 2, safetyFactor: 3 });
+  // Every number below is the Bench's answer for this mix at LAB_CONDITIONS.
   const result = useMemo(() => analyze(parts, locale), [parts, locale]);
+  const benchLink = useMemo(() => labBenchLink(parts), [parts]);
   const total = parts.reduce((sum, part) => sum + part.pct, 0);
 
   // The page stays here behind the others. What is on it is only read once, or a full device would put something old in its place.
@@ -256,7 +258,12 @@ export default function LabTool() {
     // The line with "Undo" names what was deleted.
     setMessage(undo ? null : { key: "lab.ui.message.deleted" });
   };
-  const load = strandForLoad({ ...loadInputs, tensileMPa: result.tensileMPa });
+  // What is not a solid holds no load at all.
+  const strengthMPa = result.solid ? result.tensileMPa : 0;
+  const load = strandForLoad({ ...loadInputs, tensileMPa: strengthMPa });
+  // The same digits as the Bench shows.
+  const few = (value: number) => (value >= 100 ? fixed(value, 0, locale) : value >= 1 || value === 0 ? fixed(value, 1, locale) : plain(Number(value.toPrecision(2)), locale));
+  const ifSolid = (value: string, unit: string) => (result.solid ? <>{value} <span className="metric-label">{unit}</span></> : <span className="metric-label">{t("bench.notSolid")}</span>);
   const sortedChecks = [...result.checks].sort((a, b) => ({ bad: 0, warn: 1, good: 2 }[a.level] - { bad: 0, warn: 1, good: 2 }[b.level]));
 
   function undoSharedFormula() {
@@ -356,16 +363,23 @@ export default function LabTool() {
         </div>
         {total <= 0 ? <div className="stack"><Panel title={t("lab.ui.liveEstimate")}><p className="small muted">{t("lab.emptyMix")}</p></Panel></div> : <div className="stack">
           <Panel title={t("lab.ui.liveEstimate")} subtitle={t("lab.ui.roughModel")}>
+            <p className="small muted">{t("lab.ui.conditions", { degrees: plain(LAB_CONDITIONS.tempC, locale), minutes: plain(LAB_CONDITIONS.cureMinutes, locale) })}</p>
+            {benchLink
+              ? <p><Link href={benchLink} className="button button-secondary button-small">{t("lab.ui.testOnBench")}</Link></p>
+              : <p className="small muted">{t("lab.ui.testOnBenchLong", { forming: t("bench.model.compare.forming.extrudeAir") })}</p>}
+            <p className="small"><strong>{result.productLabel}.</strong> {result.summary}</p>
             <div className="metric-grid">
-              <div className="metric-card"><span className="metric-label">{t("lab.ui.strength")}</span><p className="metric-value">{fixed(result.tensileMPa, 0, locale)} <span className="metric-label">MPa</span></p></div>
-              <div className="metric-card"><span className="metric-label">{t("lab.ui.stretch")}</span><p className="metric-value">{fixed(result.elongationPct, 0, locale)} <span className="metric-label">%</span></p></div>
-              <div className="metric-card"><span className="metric-label">{t("lab.ui.toughness")}</span><p className="metric-value">{fixed(result.toughnessMJm3, 1, locale)} <span className="metric-label">MJ/m³</span></p></div>
-              <div className="metric-card"><span className="metric-label">{t("lab.ui.setTime")}</span><p className="metric-value">{fmtTime(result.cureSeconds, locale)}</p></div>
+              <div className="metric-card"><span className="metric-label">{t("lab.ui.strength")}</span><p className="metric-value">{ifSolid(few(result.tensileMPa), "MPa")}</p></div>
+              <div className="metric-card"><span className="metric-label">{t("lab.ui.stretch")}</span><p className="metric-value">{ifSolid(fixed(result.elongationPct, 0, locale), "%")}</p></div>
+              <div className="metric-card"><span className="metric-label">{t("lab.ui.toughness")}</span><p className="metric-value">{ifSolid(plain(Number(result.toughnessMJm3.toPrecision(2)), locale), "MJ/m³")}</p></div>
+              <div className="metric-card"><span className="metric-label">{t("lab.ui.setTime")}</span><p className="metric-value">{result.cureSeconds > 0 ? fmtTime(result.cureSeconds, locale) : <span className="metric-label">{t("bench.notSet")}</span>}</p></div>
             </div>
-            <div className="stickiness"><span className="metric-label">{t("lab.ui.stickiness")}</span><div className="stick-bar" role="meter" aria-label={t("lab.ui.stickiness")} aria-valuemin={0} aria-valuemax={10} aria-valuenow={result.tack}><span style={{ width: `${Math.max(0, Math.min(100, result.tack * 10))}%` }} /></div><strong className="small">{fixed(result.tack, 1, locale)}/10</strong></div>
+            {result.solid
+              ? <div className="stickiness"><span className="metric-label">{t("lab.ui.stickiness")}</span><div className="stick-bar" role="meter" aria-label={t("lab.ui.stickiness")} aria-valuemin={0} aria-valuemax={10} aria-valuenow={result.tack}><span style={{ width: `${Math.max(0, Math.min(100, result.tack * 10))}%` }} /></div><strong className="small">{fixed(result.tack, 1, locale)}/10</strong></div>
+              : <div className="stickiness"><span className="metric-label">{t("lab.ui.stickiness")}</span><strong className="small">{t("bench.notSolid")}</strong></div>}
             <div className="divider" />
             <p className="section-label">{t("lab.ui.howItSets")}</p>
-            <ul className="plain-list">{result.cure.map((mechanism) => <li key={mechanism}><span className="check-icon good">↗</span>{cureLabel(mechanism, locale)}</li>)}</ul>
+            <ul className="plain-list">{result.cure.length ? result.cure.map((mechanism) => <li key={mechanism}><span className="check-icon good">↗</span>{cureLabel(mechanism, locale)}</li>) : <li>{cureLabel("none", locale)}</li>}</ul>
             <div className="info-grid">
               <div className="info-item"><span className="metric-label">{t("lab.ui.toxicityMixing")}</span><strong className={result.wetToxicity >= 2 ? "bad" : result.wetToxicity === 1 ? "warn" : "good"}>{hazardWord(result.wetToxicity, locale)}</strong></div>
               <div className="info-item"><span className="metric-label">{t("lab.ui.toxicityCured")}</span><strong className={result.curedToxicity >= 2 ? "bad" : result.curedToxicity === 1 ? "warn" : "good"}>{hazardWord(result.curedToxicity, locale)}</strong></div>
@@ -378,7 +392,7 @@ export default function LabTool() {
             </div>
           </Panel>
           <Panel title={t("lab.ui.strengthContext")} subtitle={t("lab.ui.strengthContextNote")}>
-            {[[t("lab.ui.yourMix"), Math.round(result.tensileMPa)], [t("lab.ui.humanHair"), 200], [t("lab.ui.nylonFiber"), 900], [t("lab.ui.steelWire"), 1000], [t("lab.ui.spiderSilk"), 1100], ["Kevlar", 3600]].map(([name, value], index) => (
+            {[[t("lab.ui.yourMix"), Math.round(strengthMPa)], [t("lab.ui.humanHair"), 200], [t("lab.ui.nylonFiber"), 900], [t("lab.ui.steelWire"), 1000], [t("lab.ui.spiderSilk"), 1100], ["Kevlar", 3600]].map(([name, value], index) => (
               <div className="strength-row" key={name}><span>{name}</span><div className="bar-track"><div className="bar-fill" style={{ width: `${Math.min(100, Number(value) / 36)}%`, opacity: index === 0 ? 1 : 0.45 }} /></div><span>{value} MPa</span></div>
             ))}
           </Panel>
@@ -397,7 +411,7 @@ export default function LabTool() {
                 [t("lab.ui.safetyFactor"), "safetyFactor", "×", 1, 10],
               ] as const).map(([label, key, unit, min, max]) => <div key={key}><label className="field-label" htmlFor={`load-${key}`}>{label} ({unit === "count" ? t("lab.ui.count") : unit})</label><NumberBox className="input" id={`load-${key}`} min={min} max={max} step={key === "strands" ? 1 : 0.1} value={loadInputs[key]} onChange={(value) => setLoadInputs((current) => ({ ...current, [key]: value }))} /></div>)}
             </div>
-            <div className="load-output"><span className="metric-label">{t("lab.ui.requiredDiameter")}</span><strong>{Number.isFinite(load.diameterMm) ? fixed(load.diameterMm, 2, locale) : "∞"} mm</strong><p className="small muted">{t("lab.ui.diameterCompare")}</p>{result.wetMPa !== undefined && <p className="small warn">{t("lab.ui.loadDried", { strength: plain(result.wetMPa, locale) })}</p>}</div>
+            <div className="load-output"><span className="metric-label">{t("lab.ui.requiredDiameter")}</span><strong>{Number.isFinite(load.diameterMm) ? fixed(load.diameterMm, 2, locale) : "∞"} mm</strong><p className="small muted">{t("lab.ui.diameterCompare")}</p></div>
             {ASSISTANT_ENABLED && <Link href="/assistant" className="button button-primary" style={{ marginTop: 13, width: "100%" }}>{t("lab.ui.askAssistant")}</Link>}
           </Panel>
         </div>}

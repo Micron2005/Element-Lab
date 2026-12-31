@@ -36,13 +36,6 @@ export interface Ingredient {
   tack: number;
   density: number;
   cure: CureMechanism[];
-  /**
-   * The liquids to name when it lies undissolved. Whether it does is not decided from this list:
-   * that is the Bench's rule (`undissolved`), and a test holds the two together.
-   */
-  dissolvesIn?: string[];
-  /** Polymers this crosslinker reacts with. */
-  crosslinks?: string[];
   /** 0 safe, 1 mild, 2 harmful, 3 toxic. */
   toxicity: Hazard;
   skin: Hazard;
@@ -92,7 +85,6 @@ export const INGREDIENTS: Ingredient[] = [
     tack: 1,
     density: 1.3,
     cure: ["shear", "evaporation"],
-    dissolvesIn: ["water", "acetic-acid", "hfip", "formic-acid"],
     toxicity: 0,
     skin: 0,
     edible: true,
@@ -114,7 +106,6 @@ export const INGREDIENTS: Ingredient[] = [
     tack: 1,
     density: 1.35,
     cure: ["shear", "evaporation"],
-    dissolvesIn: ["water", "acetic-acid", "hfip", "formic-acid"],
     toxicity: 0,
     skin: 0,
     edible: true,
@@ -136,7 +127,6 @@ export const INGREDIENTS: Ingredient[] = [
     tack: 3,
     density: 1.19,
     cure: ["evaporation"],
-    dissolvesIn: ["water", "acetic-acid"],
     toxicity: 0,
     skin: 0,
     edible: false,
@@ -157,7 +147,6 @@ export const INGREDIENTS: Ingredient[] = [
     tack: 2,
     density: 1.6,
     cure: ["ionic-bath"],
-    dissolvesIn: ["water", "acetic-acid"],
     toxicity: 0,
     skin: 0,
     edible: true,
@@ -179,7 +168,6 @@ export const INGREDIENTS: Ingredient[] = [
     tack: 4,
     density: 1.35,
     cure: ["cooling", "evaporation"],
-    dissolvesIn: ["water", "acetic-acid"],
     toxicity: 0,
     skin: 0,
     edible: true,
@@ -200,7 +188,6 @@ export const INGREDIENTS: Ingredient[] = [
     tack: 3,
     density: 1.4,
     cure: ["ionic-bath", "evaporation"],
-    dissolvesIn: ["acetic-acid", "formic-acid"],
     toxicity: 0,
     skin: 0,
     edible: true,
@@ -262,7 +249,6 @@ export const INGREDIENTS: Ingredient[] = [
     tack: 0,
     density: 1.14,
     cure: ["cooling", "evaporation"],
-    dissolvesIn: ["formic-acid", "hfip"],
     toxicity: 0,
     skin: 0,
     edible: false,
@@ -282,7 +268,6 @@ export const INGREDIENTS: Ingredient[] = [
     tack: 8,
     density: 1.26,
     cure: ["covalent"],
-    crosslinks: ["silk-fibroin", "spider-silk", "chitosan", "gelatin"],
     toxicity: 1,
     skin: 1,
     edible: false,
@@ -343,7 +328,6 @@ export const INGREDIENTS: Ingredient[] = [
     tack: 0,
     density: 2.15,
     cure: ["ionic-bath"],
-    crosslinks: ["alginate"],
     toxicity: 1,
     skin: 1,
     edible: true,
@@ -362,7 +346,6 @@ export const INGREDIENTS: Ingredient[] = [
     tack: 0,
     density: 1.73,
     cure: ["covalent"],
-    crosslinks: ["pva"],
     toxicity: 2,
     skin: 1,
     edible: false,
@@ -381,7 +364,6 @@ export const INGREDIENTS: Ingredient[] = [
     tack: 0,
     density: 1.3,
     cure: ["covalent"],
-    crosslinks: ["chitosan", "gelatin", "silk-fibroin", "spider-silk"],
     toxicity: 1,
     skin: 1,
     edible: true,
@@ -400,7 +382,6 @@ export const INGREDIENTS: Ingredient[] = [
     tack: 0,
     density: 1.06,
     cure: ["covalent"],
-    crosslinks: ["chitosan", "gelatin", "silk-fibroin", "spider-silk", "pva"],
     toxicity: 3,
     skin: 3,
     edible: false,

@@ -155,6 +155,10 @@ export interface RunResult {
   edible: boolean;
   water: WaterBehavior;
   dissolveTime: string;
+  /** How much of the mix stays when its liquid has gone, in parts of 100. */
+  solidsPct?: number;
+  /** Set where the numbers are for the piece after its liquid has gone. */
+  dried?: boolean;
   /** The chain formers that lie undissolved in the mix, each with why. The Lab reads this, so the two pages say the same. */
   undissolved?: { id: string; why: WhyUndissolved }[];
   biodegradable: boolean;

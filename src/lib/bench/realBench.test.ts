@@ -101,8 +101,10 @@ describe("shooting", () => {
   it("does not care which side of a two-part shot is called A", () => {
     const a = exp([["alginate", 4], ["water", 96]]), b = exp([["cacl2", 2], ["water", 98]]);
     const [one, other] = [combineAtTip(a, b.parts, { ratioA: 1, ratioB: 1 }), combineAtTip(b, a.parts, { ratioA: 1, ratioB: 1 })].map((mix) => simulate(mix));
-    expect(one.product).toBe("gel");
-    expect(other.product).toBe("gel");
+    // Y9: a thin strand of gel left an hour in room air has dried, so it is a solid by then. Before, this expected "gel".
+    expect(one.product).toBe("solid");
+    expect(other.product).toBe("solid");
+    expect(one.setSeconds).toBeLessThanOrEqual(10);
     expect(other.tensileMPa).toBe(one.tensileMPa);
   });
 });

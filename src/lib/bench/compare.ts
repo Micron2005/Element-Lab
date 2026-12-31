@@ -4,6 +4,7 @@ import { effectivePH, hasWater } from "./conditions";
 import { localizeBenchIngredient, benchById } from "./library";
 import { eventParticipantIds } from "./participants";
 import { localizeReactionEvent } from "./reactions";
+import { isNotSolid } from "./simulate";
 import { BENCH_REACTION_STATUS_LABEL_KEYS } from "./displayLabels";
 import type { BenchIngredient, EventStatus, Experiment, Forming, Product, RunResult } from "./types";
 
@@ -44,16 +45,7 @@ const FORMING_KEYS: Record<Forming, MessageKey> = {
   "heat-cure": "bench.model.compare.forming.heatCure",
 };
 
-const NON_SOLID_PRODUCTS: RunResult["product"][] = [
-  "solution",
-  "nothing",
-  "clumps",
-  "dangerous",
-];
-
-export function isNotSolid(product: RunResult["product"]): boolean {
-  return NON_SOLID_PRODUCTS.includes(product);
-}
+export { isNotSolid };
 
 export function reactionStatusLabel(
   status: EventStatus | "absent",

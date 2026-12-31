@@ -61,11 +61,11 @@ describe("arsenic in the heat", () => {
 
 describe("chitosan and formic acid", () => {
   it("dissolves in it, on the Lab page and on the Bench", () => {
-    expect(analyze([{ id: "chitosan", pct: 3 }, { id: "formic-acid", pct: 2 }, { id: "water", pct: 95 }]).checks.map(({ text }) => text).join(" ")).not.toMatch(/won't dissolve/);
+    expect(analyze([{ id: "chitosan", pct: 3 }, { id: "formic-acid", pct: 2 }, { id: "water", pct: 95 }]).checks.map(({ text }) => text).join(" ")).not.toMatch(/does not dissolve/);
     expect(simulate(mix({ chitosan: 5, "formic-acid": 95 }, { forming: "cast-film" })).product).toBe("film");
   });
   it("does not dissolve in plain water", () => {
-    expect(analyze([{ id: "chitosan", pct: 3 }, { id: "water", pct: 97 }]).checks.map(({ text }) => text).join(" ")).toMatch(/won't dissolve/);
+    expect(analyze([{ id: "chitosan", pct: 3 }, { id: "water", pct: 97 }]).checks.map(({ text }) => text).join(" ")).toMatch(/does not dissolve/);
   });
 });
 

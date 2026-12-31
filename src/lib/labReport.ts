@@ -1,7 +1,7 @@
 import { hasWater } from "./bench/conditions";
 import { fmtCrossSection, fmtOneIn, measuredHalfLife } from "./nuclearFusion";
 import { analyzeNucleus } from "./nuclear";
-import { cureLabel, fmtTime, hazardWord, waterLabel, type Part as FormulaPart, type FormulaResult } from "./formula";
+import { cureLabel, fmtTime, hazardWord, LAB_CONDITIONS, waterLabel, type Part as FormulaPart, type FormulaResult } from "./formula";
 import { byId, localizeIngredient, type Role } from "./ingredients";
 import { allBenchIngredients, localizeBenchIngredient } from "./bench/library";
 import { CATEGORY_LABEL_KEYS } from "./bench/displayLabels";
@@ -334,6 +334,9 @@ export function formulaReport(
   locale: Locale = DEFAULT_LOCALE,
 ): LabReportDoc {
   extra = { ...extra, locale };
+  // The same digits, and the same words for what is not a solid, as the Bench's own report.
+  const small = (value: number) => (value >= 1 || value === 0 ? fixed(value, 2, locale) : plain(Number(value.toPrecision(2)), locale));
+  const ifSolid = (value: string) => (result.solid ? value : tr(locale, "bench.notSolid"));
   const sections: ReportSection[] = [
     {
       heading: tr(locale, "report.materials"),
@@ -348,13 +351,15 @@ export function formulaReport(
     },
     {
       heading: tr(locale, "report.results"),
+      // The numbers are the Bench's for this mix at the Lab's conditions, so the report says which those are.
+      paragraph: `${result.productLabel}. ${result.summary} ${tr(locale, "lab.ui.conditions", { degrees: plain(LAB_CONDITIONS.tempC, locale), minutes: plain(LAB_CONDITIONS.cureMinutes, locale) })}`,
       rows: [
         [tr(locale, "report.solids"), `${fixed(result.solidsPct, 1, locale)}%`],
-        [tr(locale, "report.strength"), `${fixed(result.tensileMPa, 2, locale)} MPa`],
-        [tr(locale, "report.stretch"), `${fixed(result.elongationPct, 1, locale)}%`],
-        [tr(locale, "report.toughness"), `${fixed(result.toughnessMJm3, 2, locale)} MJ/m³`],
-        [tr(locale, "report.stickiness"), `${fixed(result.tack, 1, locale)}/10`],
-        [tr(locale, "report.setTime"), fmtTime(result.cureSeconds, locale)],
+        [tr(locale, "report.strength"), ifSolid(`${small(result.tensileMPa)} MPa`)],
+        [tr(locale, "report.stretch"), ifSolid(`${fixed(result.elongationPct, 1, locale)}%`)],
+        [tr(locale, "report.toughness"), ifSolid(`${small(result.toughnessMJm3)} MJ/m³`)],
+        [tr(locale, "report.stickiness"), ifSolid(`${fixed(result.tack, 1, locale)}/10`)],
+        [tr(locale, "report.setTime"), result.cureSeconds > 0 ? fmtTime(result.cureSeconds, locale) : tr(locale, "bench.notSet")],
         [tr(locale, "report.densityCured"), `${fixed(result.densityCured, 2, locale)} g/cm³`],
         [tr(locale, "report.costKg"), `$${fixed(result.costPerKg, 2, locale)}`],
         [tr(locale, "report.howDissolves"), `${waterLabel(result.water, locale)}; ${result.dissolveTime}`],

@@ -11,7 +11,10 @@ describe("analyze", () => {
 
   it("estimates silk adhesive strength and flags that it is not edible", () => {
     const result = analyze(PRESETS.find((preset) => preset.name.startsWith("Silk adhesive"))!.parts);
-    expect(result.tensileMPa).toBeGreaterThan(500);
+    // Y9: the number is the Bench's for a strand made by people and not drawn out: far below the 1,000 MPa of a spider's own thread.
+    // Before, this expected more than 500, the Lab's own figure for natural silk.
+    expect(result.tensileMPa).toBeGreaterThan(50);
+    expect(result.tensileMPa).toBeLessThan(300);
     expect(result.checks.some((check) => check.level === "bad")).toBe(false);
     expect(result.edible).toBe(false);
   });
@@ -29,7 +32,9 @@ describe("analyze", () => {
 
   it("flags nylon polymer mixed with water as a bad solvent match", () => {
     const result = analyze([{ id: "nylon66", pct: 20 }, { id: "water", pct: 80 }]);
-    expect(result.checks.some((check) => check.level === "bad" && /won.t dissolve/i.test(check.text))).toBe(true);
+    // Y9: the line is the Bench's, in its words and at its level. That nothing was made shows in "not a solid".
+    expect(result.checks.some((check) => check.level === "warn" && /does not dissolve in this liquid/i.test(check.text))).toBe(true);
+    expect(result.solid).toBe(false);
   });
 
   it("flags an empty formula as missing structural polymer", () => {
@@ -42,18 +47,24 @@ describe("analyze", () => {
   it("what does not dissolve holds nothing, and melted nylon still does", () => {
     expect(analyze([{ id: "nylon66", pct: 15 }, { id: "water", pct: 85 }]).tensileMPa).toBe(0);
     expect(analyze([{ id: "nylon66", pct: 15 }, { id: "formic-acid", pct: 85 }]).tensileMPa).toBeGreaterThan(50);
-    expect(analyze([{ id: "nylon66", pct: 100 }]).tensileMPa).toBeGreaterThan(50);
+    // Y9: dry nylon in room air is powder, as on the Bench there. Melting it is "Heat cure" on the Bench, and the line says so.
+    expect(analyze([{ id: "nylon66", pct: 100 }]).solid).toBe(false);
+    expect(analyze([{ id: "nylon66", pct: 100 }]).checks.map(({ text }) => text).join(" ")).toMatch(/Or melt it dry: choose “Heat cure”/);
   });
 
   it("alginate sets at once only with calcium, and water alone never sets", () => {
-    expect(analyze([{ id: "alginate", pct: 3 }, { id: "water", pct: 97 }]).cureSeconds).toBe(120);
-    expect(analyze([{ id: "alginate", pct: 3 }, { id: "cacl2", pct: 0.1 }, { id: "water", pct: 96.9 }]).cureSeconds).toBe(1);
+    // Y9: the times are the Bench's: a minute for a strand to dry, less than that where calcium gels it first. Before, the Lab had 120 s and 1 s of its own.
+    expect(analyze([{ id: "alginate", pct: 3 }, { id: "water", pct: 97 }]).cureSeconds).toBe(60);
+    expect(analyze([{ id: "alginate", pct: 3 }, { id: "cacl2", pct: 0.1 }, { id: "water", pct: 96.9 }]).cureSeconds).toBeLessThan(60);
+    expect(analyze([{ id: "alginate", pct: 3 }, { id: "cacl2", pct: 0.1 }, { id: "water", pct: 96.9 }]).cure).toContain("ionic-bath");
     expect(analyze([{ id: "water", pct: 100 }])).toMatchObject({ cureSeconds: 0, cure: [] });
   });
 
   it("a trace of linker changes next to nothing", () => {
     const stretch = (pct: number) => analyze([{ id: "chitosan", pct: 5 }, { id: "acetic-acid", pct: 95 - pct }, ...(pct ? [{ id: "genipin", pct }] : [])]).elongationPct;
     expect(stretch(0.00001) / stretch(0)).toBeCloseTo(1, 3);
-    expect(stretch(0.1) / stretch(0)).toBeCloseTo(0.75, 2);
+    // Y9: how much a tenth of a part of linker takes off the stretch is the Bench's figure now (0.82; the Lab's own was 0.75).
+    expect(stretch(0.1) / stretch(0)).toBeGreaterThan(0.7);
+    expect(stretch(0.1) / stretch(0)).toBeLessThan(0.9);
   });
 });

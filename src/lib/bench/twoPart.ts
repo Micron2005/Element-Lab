@@ -127,12 +127,16 @@ function hasFastNetworkFormation(result: RunResult): boolean {
   });
 }
 
+/** No strand dries faster than this, in seconds: what sets sooner was set by a reaction. */
+const STRAND_DRIES_FASTEST_S = 20;
 export function tipOutcome(
   result: RunResult,
   locale: Locale = DEFAULT_LOCALE,
 ): string {
+  // A strand that set within seconds gelled at the tip, though by the end of the cure time it has dried to a solid.
+  const gelledFirst = result.product === "solid" && result.setSeconds < STRAND_DRIES_FASTEST_S;
   if (
-    (result.product === "gel" || result.product === "solution" || result.product === "nothing") &&
+    (result.product === "gel" || result.product === "solution" || result.product === "nothing" || gelledFirst) &&
     result.setSeconds > 0 &&
     hasFastNetworkFormation(result)
   ) {
