@@ -55,7 +55,8 @@ describe("what a real bench would say", () => {
     expect(thick.tensileMPa / thin.tensileMPa).toBeCloseTo(4, 1);
   });
   it("gives a dry film the same strength however thin the solution was", () => {
-    const strengths = [2, 10, 50].map((pct) => run([["pva", pct], ["water", 100 - pct]], film).tensileMPa);
+    // C11-5: up to 30 parts, the most water takes of PVA (it was 50, a paste).
+    const strengths = [2, 10, 30].map((pct) => run([["pva", pct], ["water", 100 - pct]], film).tensileMPa);
     expect(new Set(strengths).size).toBe(1);
     // A thread from twice as much silk is thicker, not stronger: it holds twice as much.
     const holds = [10, 20].map((pct) => { const e = exp([["spider-silk", pct], ["water", 100 - pct]], { forming: "extrude-bath", bathId: "ethanol" }); return shootTest(e, simulate(e), DEFAULT_SHOT).holdsKg ?? 0; });

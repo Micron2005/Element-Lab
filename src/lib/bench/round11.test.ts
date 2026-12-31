@@ -1,3 +1,4 @@
+import { isNetworkFormer } from "./participants";
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import { DEFAULT_CONDITIONS } from "./conditions";
@@ -32,7 +33,8 @@ afterEach(() => setCustomIngredients([]));
 
 describe("C9-1: a second phase that does not mix gives weak spots, never free toughness", () => {
   const bath = { forming: "extrude-bath" as const, bathId: "ethanol", cureMinutes: 10 };
-  const silk = (pib: number, locale: Locale = "en") => at({ "spider-silk": 40, water: 60 - pib, pib }, bath, locale);
+  // C11-5: 30 parts of silk where there were 40, so that the dope stays under what water takes (50 in 100 of silk and water) with 30 parts of the water swapped for polyisobutylene.
+  const silk = (pib: number, locale: Locale = "en") => at({ "spider-silk": 30, water: 70 - pib, pib }, bath, locale);
   it("makes the silk fibre weaker and no stretchier with every part of polyisobutylene", () => {
     const plain = silk(0);
     expect(plain.tensileMPa).toBe(481);
@@ -85,8 +87,10 @@ describe("C9-1: a second phase that does not mix gives weak spots, never free to
       expect(best.result.tensileMPa).toBeGreaterThanOrEqual(200);
       expect(best.result.elongationPct).toBeGreaterThanOrEqual(20);
       expect(notUsable(goal, best.result)).toEqual([]);
-      // It gets its stretch from a softener, and the list of reasons says what the softener does.
-      expect(best.why.join(" ")).toMatch(/softens the piece/);
+      // It gets its stretch from a softener, and the list of reasons says what the softener does; or (C11-7: the search
+      // now finds this too) from a stretchier polymer spun in with the silk, which the blend rule of C10-1 weighs.
+      const blended = best.experiment.parts.filter(({ id }) => isNetworkFormer(id)).length > 1;
+      if (!blended) expect(best.why.join(" ")).toMatch(/softens the piece/);
       // Every answer with polyisobutylene in a stiff fibre carries the warning.
       for (const { experiment, result } of found) {
         if (result.product === "fiber" && experiment.parts.some(({ id }) => id === "pib")) expect(texts(result).join(" ")).toMatch(/does not mix/);

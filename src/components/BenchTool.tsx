@@ -34,7 +34,7 @@ import {
 import { findBestMixesAsync, notUsable } from "@/lib/bench/optimize";
 import { benchPresets, localizeBenchPreset } from "@/lib/bench/presets";
 import { localizeReaction, localizeReactionEvent, REACTIONS } from "@/lib/bench/reactions";
-import { simulate } from "@/lib/bench/simulate";
+import { bathHazard, simulate } from "@/lib/bench/simulate";
 import { fixed, plain, tr, trText, type Locale } from "@/lib/i18n";
 import { buildMixScene } from "@/lib/bench/scene";
 import CustomIngredientForm from "./CustomIngredientForm";
@@ -1281,13 +1281,28 @@ export default function BenchTool() {
                 <option value="">{t("bench.chooseBath")}</option>
                 {allBenchIngredients()
                   .filter((ingredient) => canBeBath(ingredient.id))
-                  .map((ingredient) => (
-                    <option value={ingredient.id} key={ingredient.id}>
-                      {localizeBenchIngredient(ingredient, locale).name}
-                    </option>
-                  ))}
+                  .map((ingredient) => {
+                    // C11-1: each bath shows its own hazard in the list, so a toxic or corrosive one is not picked blind.
+                    const risk = bathHazard(ingredient.id);
+                    const worst = Math.max(risk.toxicity, risk.skin) as 0 | 1 | 2 | 3;
+                    const name = localizeBenchIngredient(ingredient, locale).name;
+                    return (
+                      <option value={ingredient.id} key={ingredient.id}>
+                        {worst > 0 ? t("bench.bathOption", { bath: name, hazard: hazardWord(worst, locale) }) : name}
+                      </option>
+                    );
+                  })}
               </select>
             </label>
+          )}
+          {experiment.conditions.forming === "extrude-bath" && experiment.conditions.bathId && benchById[experiment.conditions.bathId] && canBeBath(experiment.conditions.bathId) && (
+            <p className="bench-condition-note">
+              {t("bench.bathHazardNote", {
+                bath: localizeBenchIngredient(benchById[experiment.conditions.bathId], locale).name,
+                toxicity: hazardWord(bathHazard(experiment.conditions.bathId).toxicity, locale).toLowerCase(),
+                skin: hazardWord(bathHazard(experiment.conditions.bathId).skin, locale).toLowerCase(),
+              })}
+            </p>
           )}
         </div>
         <div className="bench-condition-chips">

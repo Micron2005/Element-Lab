@@ -277,8 +277,8 @@ export const QUEST_TEXT_ES: Record<BuiltinQuestId, QuestTextOverlay> = {
     hint: "La seda puede formar regiones de láminas beta más resistentes; un poco de plastificante puede aumentar la elasticidad.",
     // EN learn: "Fiber strength and stretch are separate properties, and changing one can trade off against the other."
     learn: "La resistencia y la elasticidad de una fibra son propiedades distintas; mejorar una puede reducir la otra.",
-    // EN starGoals: ["The product is a fiber.","Tensile strength is at least 300 MPa.","Elongation is at least 15%."]
-    starGoals: ["El producto es una fibra.", "La resistencia a la tracción es de al menos 300 MPa.", "La elongación es de al menos 15%."],
+    // EN starGoals: ["The product is a fiber.","Tensile strength is at least 300 MPa.","Elongation is at least 15%, made with nothing toxic or corrosive (hazard 2 or lower while mixing and on skin; the bath counts)."]
+    starGoals: ["El producto es una fibra.", "La resistencia a la tracción es de al menos 300 MPa.", "La elongación es de al menos 15%, hecha sin nada tóxico ni corrosivo (peligro 2 o menos al mezclar y en la piel; el baño cuenta)."],
   },
   "mix-enzyme-helper": {
     // EN title: "Enzyme helper"

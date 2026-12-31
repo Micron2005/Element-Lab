@@ -12,7 +12,8 @@ import {
   simulate,
   SOFTENERS,
 } from "./simulate";
-import { localizeReactionEvent } from "./reactions";
+import { localizeReactionEvent, REACTIONS } from "./reactions";
+import { DOPE_RANGE } from "./solvents";
 import { BENCH_REACTION_STATUS_LABEL_KEYS } from "./displayLabels";
 import type {
   Atmosphere,
@@ -71,6 +72,85 @@ function normalizeParts(parts: Part[]): Part[] {
   return normalized;
 }
 
+/** The liquids the search gives a chain former. Collagen needs sour water: the dilute acetic acid, not plain water. */
+const searchSolvents = (id: string): string[] => (id === "collagen" ? matchingSolventIds(id, 4).filter((liquid) => liquid !== "water") : matchingSolventIds(id, 6));
+
+/**
+ * C11-5: the search makes no dope thicker than its liquid takes. Where a chain former is above its ceiling (see
+ * DOPE_RANGE), the surplus becomes more of its liquid: the same mix, thinned until it can be poured.
+ */
+function withinCeiling(parts: Part[]): Part[] {
+  const next = parts.map((part) => ({ ...part }));
+  const liquidsOf = (id: string) => next.filter((other) => other.id !== id && searchSolvents(id).includes(other.id));
+  const load = () => next.reduce((sum, part) => {
+    const liquid = liquidsOf(part.id).reduce((all, other) => all + other.pct, 0);
+    return DOPE_RANGE[part.id] && liquid > 0 ? sum + (100 * part.pct) / (part.pct + liquid) / DOPE_RANGE[part.id].ceiling : sum;
+  }, 0);
+  // The chain formers share what the liquid takes (see dopeLoad in the model): thin them all in step until they fit.
+  for (let round = 0; round < 6 && load() > 0.97; round += 1) {
+    const keep = 0.95 / load();
+    for (const part of next) {
+      const liquids = liquidsOf(part.id);
+      if (!DOPE_RANGE[part.id] || !liquids.length) continue;
+      const main = liquids.reduce((best, other) => (other.pct > best.pct ? other : best), liquids[0]);
+      main.pct += part.pct * (1 - keep);
+      part.pct *= keep;
+    }
+  }
+  return next;
+}
+
+/**
+ * C11-7: what a person at the bench would try first. Every chain former the search may use is tried once alone in
+ * its liquid, in its usual strength, and once with each other ingredient that makes one of the model's linking
+ * reactions possible with it (calcium with alginate, borax with PVA, an enzyme with its protein), in the ways of
+ * making that fit the piece asked for. Random draws from sixty ingredients rarely put such a pair in one pot.
+ * The same mixes for the same search, every time; they do not count against the budget.
+ */
+function firstTries(goal: Goal, pool: string[], maxIngredients: number, locked: Partial<Conditions> | undefined): Experiment[] {
+  const seeds: Experiment[] = [];
+  const stub = (ids: string[]): Experiment => ({ parts: ids.map((id) => ({ id, pct: 100 / ids.length })), conditions: DEFAULT_CONDITIONS });
+  // Only reactions that link or set something: a filler strengthens every polymer, and is no pair to try first.
+  const possible = (ids: string[]) => new Set(REACTIONS.filter((reaction) => reaction.network > 0 && reaction.needs(stub(ids), new Set(ids))).map((reaction) => reaction.id));
+  const ways: Forming[] = goal.product === "film" ? ["cast-film"] : goal.product === "fiber" ? ["extrude-air"] : goal.product === "gel" ? ["beaker"] : ["beaker", "cast-film", "extrude-air"];
+  const formings = [...new Set(ways.map((forming) => applyLockedConditions({ ...DEFAULT_CONDITIONS, forming }, locked).forming))].filter((forming) => forming !== "extrude-bath");
+  for (const forming of formings) {
+    const conditions = applyLockedConditions({ ...DEFAULT_CONDITIONS, forming, cureMinutes: forming === "cast-film" ? 1440 : DEFAULT_CONDITIONS.cureMinutes, bathId: undefined }, locked);
+    for (const former of pool.filter(isNetworkFormer)) {
+      const needsLiquid = requiresSolutionSolvent(former, forming);
+      const liquid = searchSolvents(former).find((id) => pool.includes(id));
+      if (needsLiquid && !liquid) continue;
+      const base = [former, ...(needsLiquid && liquid ? [liquid] : [])];
+      const share = DOPE_RANGE[former] ? (DOPE_RANGE[former].usual[0] + DOPE_RANGE[former].usual[1]) / 2 : 10;
+      const mixOf = (partner?: string, amount = 0): Experiment => ({
+        parts: normalizeParts(base.length > 1
+          ? [{ id: former, pct: share }, ...(partner ? [{ id: partner, pct: amount }] : []), { id: base[1], pct: 100 - share - amount }]
+          : [{ id: former, pct: 100 - amount }, ...(partner ? [{ id: partner, pct: amount }] : [])]),
+        conditions: { ...conditions },
+      });
+      if (seeds.length < FIRST_TRIES_MOST) seeds.push(mixOf());
+      if (base.length + 1 > maxIngredients) continue;
+      const alone = possible(base);
+      for (const partner of pool) {
+        if (base.includes(partner) || isNetworkFormer(partner) || seeds.length >= FIRST_TRIES_MOST) continue;
+        const withoutFormer = possible([partner, ...base.slice(1)]);
+        if (![...possible([...base, partner])].some((id) => !alone.has(id) && !withoutFormer.has(id))) continue;
+        for (const amount of [0.5, 2]) seeds.push(mixOf(partner, amount));
+      }
+    }
+  }
+  return seeds;
+}
+
+/** How many of the best mixes so far a new start is drawn from. */
+const RESTART_FROM_BEST = 12;
+
+/** The most mixes tried first, before the random search. */
+const FIRST_TRIES_MOST = 400;
+
+/** The least a fine step must gain to be kept in the last polish: more than the few millionths the price weighs. */
+const POLISH_GAIN = 0.002;
+
 function applyLockedConditions(
   conditions: Conditions,
   locked: Partial<Conditions> | undefined,
@@ -89,12 +169,12 @@ function randomExperiment(
     (id) =>
       isNetworkFormer(id) &&
       (!requiresSolutionSolvent(id, "cast-film") ||
-        matchingSolventIds(id, 6).some((solvent) => pool.includes(solvent))),
+        searchSolvents(id).some((solvent) => pool.includes(solvent))),
   );
   const networkFormer = formers.length
     ? pick(formers, random)
     : pool.find(isNetworkFormer) ?? pool[0];
-  const matchingSolvents = matchingSolventIds(networkFormer, 6).filter((id) =>
+  const matchingSolvents = searchSolvents(networkFormer).filter((id) =>
     pool.includes(id),
   );
   const solventRequired = requiresSolutionSolvent(networkFormer, "cast-film");
@@ -127,10 +207,10 @@ function randomExperiment(
     ...part,
     pct: (part.pct / remainingWeight) * remainingPct,
   }));
-  const parts = normalizeParts([
+  const parts = normalizeParts(withinCeiling([
     ...(fixedSolvent ? [fixedSolvent] : []),
     ...remainingParts,
-  ]);
+  ]));
   const conditions = applyLockedConditions(
     {
       ...DEFAULT_CONDITIONS,
@@ -216,7 +296,7 @@ function mutateExperiment(
   if (!parts.length && pool.length) parts.push({ id: pick(pool, random), pct: 100 });
   conditions = applyLockedConditions(conditions, locked);
   if (conditions.forming !== "extrude-bath") conditions = { ...conditions, bathId: undefined };
-  return { parts: normalizeParts(parts), conditions };
+  return { parts: normalizeParts(withinCeiling(parts)), conditions };
 }
 
 function participatingIngredientIds(
@@ -239,7 +319,7 @@ function requiredSolventIds(experiment: Experiment, result: Candidate["result"])
   const networkFormers = experiment.parts.filter((part) => isNetworkFormer(part.id));
   for (const former of networkFormers) {
     if (!requiresSolutionSolvent(former.id, experiment.conditions.forming)) continue;
-    const matchingIds = matchingSolventIds(former.id, result.effectivePH);
+    const matchingIds = matchingSolventIds(former.id, result.effectivePH, experiment.conditions.tempC);
     const matchingParts = experiment.parts.filter((part) => matchingIds.includes(part.id));
     if (matchingParts.reduce((sum, part) => sum + part.pct, 0) >= 30) {
       for (const part of matchingParts) solvents.add(part.id);
@@ -248,7 +328,7 @@ function requiredSolventIds(experiment: Experiment, result: Candidate["result"])
   return solvents;
 }
 
-function scoreCandidate(
+export function scoreCandidate(
   goal: Goal,
   candidate: Candidate["result"],
   experiment: Experiment,
@@ -288,6 +368,8 @@ function scoreCandidate(
   // C10-10: grains that lie undissolved in the piece are dead weight, and worse: they are flaws. A mix with them
   // ranks below the same piece without them.
   score += 0.3 * (candidate.undissolved?.length ?? 0);
+  // C11-7: the same for what does not mix with the piece and lies in it as weak spots: never above the clean recipe.
+  score += 0.3 * (candidate.apart?.length ?? 0);
   score += Math.max(0, experiment.parts.length - 3) * 0.05;
   // Nobody adds what eats the protein that has to hold it together.
   if (candidate.events.some((event) => event.id === "protease-digestion")) score += 0.5;
@@ -327,7 +409,8 @@ export type NotUsable = "bad" | "wet" | "unfinished" | "noPiece";
  */
 export function notUsable(goal: Goal, result: Candidate["result"]): NotUsable[] {
   const why: NotUsable[] = [];
-  if (result.warnings.some((warning) => warning.level === "bad")) why.push("bad");
+  // C11-4: a red line that only names the usual care (alcohol at room temperature: no flames near) does not rule a mix out.
+  if (result.warnings.some((warning) => warning.level === "bad" && !warning.caution)) why.push("bad");
   if (isNotSolid(result.product) && goal.product !== result.product) why.push("noPiece");
   if (result.stillWet) why.push("wet");
   if (result.partCured || result.events.some((event) => event.progress !== undefined && event.progress < 1)) why.push("unfinished");
@@ -411,7 +494,7 @@ function explainCandidate(
     const name = ingredient ? localizeBenchIngredient(ingredient, locale).name : part.id;
     if (solvents.has(part.id)) {
       const formers = experiment.parts
-        .filter((candidate) => isNetworkFormer(candidate.id) && matchingSolventIds(candidate.id, result.effectivePH).includes(part.id))
+        .filter((candidate) => isNetworkFormer(candidate.id) && matchingSolventIds(candidate.id, result.effectivePH, experiment.conditions.tempC).includes(part.id))
         .map((candidate) => {
           const former = benchById[candidate.id];
           return former ? localizeBenchIngredient(former, locale).name : candidate.id;
@@ -481,8 +564,8 @@ function createSearch(goal: Goal, options: FindOptions, locale: Locale): SearchS
   let currentScore = Number.POSITIVE_INFINITY;
   const restartEvery = Math.max(16, Math.floor(Math.sqrt(round) * 2));
 
-  /** Runs one mix and keeps it if it is the best yet of its ingredients. */
-  const consider = (trial: Experiment): number => {
+  /** Runs one mix and keeps it if it is the best yet of its ingredients, by more than `gain` where one is asked for. */
+  const consider = (trial: Experiment, gain = 0): number => {
     const result = simulate(trial, locale);
     const score = scoreCandidate(goal, result, trial);
     const candidate: Candidate = {
@@ -507,7 +590,7 @@ function createSearch(goal: Goal, options: FindOptions, locale: Locale): SearchS
     // A mix that reaches every target is kept ahead of one of the same ingredients that misses any, whatever the
     // scores: the bonus for going over one target must not buy a miss on another (296 MPa where 300 was asked).
     const better = !previous || Number(reaches(goal, result)) - Number(reaches(goal, previous.result)) > 0 ||
-      (reaches(goal, result) === reaches(goal, previous.result) && score < previous.score);
+      (reaches(goal, result) === reaches(goal, previous.result) && score < previous.score - gain);
     if (plausibleDefault && better) {
       archive.set(signature, candidate);
     }
@@ -533,13 +616,75 @@ function createSearch(goal: Goal, options: FindOptions, locale: Locale): SearchS
       for (const id of softeners) {
         for (const share of [0.1, 0.16, 0.2, 0.25, 0.3]) {
           const pct = Math.round((share / (1 - share)) * formers * 100) / 100;
-          consider({ parts: normalizeParts([...rest.map((part) => ({ ...part })), { id, pct }]), conditions: { ...item.experiment.conditions } });
+          consider({ parts: normalizeParts(withinCeiling([...rest.map((part) => ({ ...part })), { id, pct }])), conditions: { ...item.experiment.conditions } });
         }
       }
     }
   };
 
+  /** The archive in the order the answers are shown: usable first, then what reaches every target, then by score. */
+  const ranked = () => [...archive.values()]
+    // C9-4: what nobody would keep (a danger warning, still wet, not finished, no piece) comes after every clean answer, whatever its score.
+    // Then every mix that reaches all the targets comes before one that misses any.
+    .sort((left, right) => Math.sign(notUsable(goal, left.result).length) - Math.sign(notUsable(goal, right.result).length) ||
+      Number(reaches(goal, right.result)) - Number(reaches(goal, left.result)) ||
+      left.score - right.score || ingredientSet(left.experiment).localeCompare(ingredientSet(right.experiment)));
+  /**
+   * C11-7: a last polish of the best few. Each amount is moved in fine steps, up and down, the others keeping their
+   * ratios, and a change is kept where the mix does better. Random steps of 5 to 20 parts stop short of an answer
+   * that lies a few parts away (500 % of stretch where the search stood at 440 %).
+   */
+  const polish = () => {
+    for (const item of ranked().slice(0, 5)) {
+      let best = item.experiment;
+      const signature = ingredientSet(best);
+      for (let pass = 0; pass < 4; pass += 1) {
+        let moved = false;
+        for (let index = 0; index < best.parts.length; index += 1) {
+          for (const factor of [0.5, 0.7, 0.85, 0.93, 1.07, 1.15, 1.3, 1.5, 2]) {
+            const trial: Experiment = { parts: normalizeParts(withinCeiling(best.parts.map((part, at) => ({ ...part, pct: at === index ? part.pct * factor : part.pct })))), conditions: { ...best.conditions } };
+            if (trial.parts.some((part) => part.pct <= 0)) continue;
+            // Kept where it now reaches every target, or comes closer to one by more than a hair: a mix is not
+            // thinned to nothing to save a cent.
+            consider(trial, POLISH_GAIN);
+            if (archive.get(signature)?.experiment === trial) { best = trial; moved = true; }
+          }
+        }
+        if (!moved) break;
+      }
+      // Then the wait and the temperature, one at a time, where the person has not fixed them.
+      const others: Partial<Conditions>[] = [
+        ...(locked?.cureMinutes === undefined ? CURE_MINUTES.map((cureMinutes) => ({ cureMinutes })) : []),
+        ...(locked?.tempC === undefined ? TEMPERATURES.map((tempC) => ({ tempC })) : []),
+      ];
+      for (const change of others) {
+        const trial: Experiment = { parts: best.parts.map((part) => ({ ...part })), conditions: { ...best.conditions, ...change } };
+        consider(trial, POLISH_GAIN);
+        if (archive.get(signature)?.experiment === trial) best = trial;
+      }
+    }
+  };
+  let seeded = false;
+  let polishedAt = 0;
+  /**
+   * The best mix so far of each kind, a kind being the chain formers in it: the best silk mix, the best PVA mix, the
+   * best of silk with PVA. So a new start does not always go to the one family that scores best today.
+   */
+  const bestOfEachKind = (): Candidate[] => {
+    const kinds = new Map<string, Candidate>();
+    for (const item of archive.values()) {
+      const kind = item.experiment.parts.map((part) => part.id).filter(isNetworkFormer).sort().join("+");
+      const held = kinds.get(kind);
+      if (!held || item.score < held.score) kinds.set(kind, item);
+    }
+    return [...kinds.values()].sort((left, right) => left.score - right.score).slice(0, RESTART_FROM_BEST);
+  };
+
   const step = (limit: number) => {
+    if (!seeded) {
+      seeded = true;
+      for (const seed of firstTries(goal, pool, maxIngredients, locked)) consider(seed);
+    }
     const stopAt = Math.min(budget, evaluations + Math.max(1, limit));
     while (evaluations < stopAt && pool.length > 0) {
       const restart =
@@ -549,9 +694,15 @@ function createSearch(goal: Goal, options: FindOptions, locale: Locale): SearchS
         random() < 0.06;
       let trial: Experiment;
       if (restart || !current) {
+        // C11-7: every other new start is from one of the best mixes found so far (the first tries among them), so
+        // that what already comes close is worked on, and not only what a random draw happens to hit.
+        const kept = nextPresetSeed >= presetSeeds.length && archive.size > 0 && random() < 0.5 ? bestOfEachKind() : [];
+        const again = kept.length ? pick(kept, random).experiment : undefined;
         trial = nextPresetSeed < presetSeeds.length
           ? presetSeeds[nextPresetSeed++]
-          : randomExperiment(pool, maxIngredients, locked, random);
+          : again
+            ? { parts: again.parts.map((part) => ({ ...part })), conditions: { ...again.conditions } }
+            : randomExperiment(pool, maxIngredients, locked, random);
       } else {
         trial = mutateExperiment(current, pool, maxIngredients, locked, random);
       }
@@ -565,6 +716,10 @@ function createSearch(goal: Goal, options: FindOptions, locale: Locale): SearchS
     }
     const reached = () => [...archive.values()].some((item) => reaches(goal, item.result));
     if (evaluations >= budget && !reached()) trySofteners();
+    if (evaluations >= budget && budget !== polishedAt) {
+      polishedAt = budget;
+      polish();
+    }
     if (evaluations >= budget && budget < most && !reached()) {
       budget += round;
       random = mulberry32((options.seed ?? 1) + budget);
@@ -576,14 +731,7 @@ function createSearch(goal: Goal, options: FindOptions, locale: Locale): SearchS
     step,
     done: () => evaluations,
     total: () => (pool.length ? budget : 0),
-    candidates: () =>
-      [...archive.values()]
-        // C9-4: what nobody would keep (a danger warning, still wet, not finished, no piece) comes after every clean answer, whatever its score.
-        // Then every mix that reaches all the targets comes before one that misses any.
-        .sort((left, right) => Math.sign(notUsable(goal, left.result).length) - Math.sign(notUsable(goal, right.result).length) ||
-          Number(reaches(goal, right.result)) - Number(reaches(goal, left.result)) ||
-          left.score - right.score || ingredientSet(left.experiment).localeCompare(ingredientSet(right.experiment)))
-        .slice(0, 5),
+    candidates: () => ranked().slice(0, 5),
   };
 }
 

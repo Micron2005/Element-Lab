@@ -251,7 +251,8 @@ export interface HeatEvent {
 type ThermalEntry = Omit<HeatEvent, "reversible"> & { text: MessageKey; reversible?: boolean };
 
 const THERMAL: Record<string, ThermalEntry[]> = {
-  pva: [{ tempC: 200, kind: "decompose", text: "bench.model.material.thermal.pva" }],
+  // C11-12: dry PVA turns from glassy to rubbery at about 85 °C (its glass transition; Polymer Handbook, from memory).
+  pva: [{ tempC: 85, kind: "soften", reversible: true, text: "bench.model.material.thermal.pvaSoftens" }, { tempC: 200, kind: "decompose", text: "bench.model.material.thermal.pva" }],
   alginate: [{ tempC: 200, kind: "decompose", text: "bench.model.material.thermal.alginate" }],
   "hyaluronic-acid": [{ tempC: 200, kind: "decompose", text: "bench.model.material.thermal.hyaluronic" }],
   chitosan: [{ tempC: 250, kind: "decompose", text: "bench.model.material.thermal.chitosan" }],
@@ -930,6 +931,9 @@ function dissolveTestCore(
         .map(({ ingredient }) => ingredientName(ingredient, locale))
     : [];
   if (leftBehind.length) notes.push(tr(locale, "bench.model.material.leftBehind", { ingredients: leftBehind.join(", ") }));
+  // C11-11: the run says PVA is dissolved hot, and this test lets its dry film dissolve cold. Both hold for the grade
+  // the library has; the page says which that is.
+  if (verdict === "dissolves" && parts.some(({ ingredient }) => ingredient.id === "pva") && !active.has("borax-pva")) notes.push(tr(locale, "bench.model.material.pvaGrade"));
   // C10-18: the two sour and caustic liquids of this test are weak ones. Where they do not dissolve the piece, the page
   // says that a strong one may: nylon dissolves in the app's own formic acid, and wool in strong lye.
   if (verdict !== "dissolves" && (setup.liquid === "acidic" || setup.liquid === "alkaline")) notes.push(tr(locale, setup.liquid === "acidic" ? "bench.model.material.weakAcid" : "bench.model.material.weakLye"));

@@ -19,7 +19,9 @@ describe("what these really do", () => {
       expect(run.tensileMPa).toBeGreaterThan(least);
       expect(run.tensileMPa).toBeLessThan(most);
       expect(run.water).toBe("swells");
-      expect(run.warnings).toEqual([]);
+      // C11-8: graphene oxide now carries its line about weighing the dry powder. Nothing else is said.
+      expect(run.warnings.filter(({ text }) => !/weighing the dry powder/.test(text))).toEqual([]);
+      expect(run.warnings).toHaveLength(id === "graphene-oxide" ? 1 : 0);
     }
   });
   it("a silk film dissolves until its chains have folded into sheets", () => {
@@ -74,7 +76,9 @@ describe("heating and dissolving", () => {
     expect(heat(mix({ "hydrogen-peroxide": 100 }), 150).massLostPct).toBe(100);
   });
   it("a dry film has no water or acid left to boil off, a solution has", () => {
-    expect(heat(mix({ pva: 10, water: 90 }, film), 120)).toMatchObject({ verdict: "stable", massLostPct: 0 });
+    // C11-12: this read "stable" at 120 °C. A dry PVA film softens at about 85 °C; it still loses no weight.
+    expect(heat(mix({ pva: 10, water: 90 }, film), 80)).toMatchObject({ verdict: "stable", massLostPct: 0 });
+    expect(heat(mix({ pva: 10, water: 90 }, film), 120)).toMatchObject({ verdict: "softens", massLostPct: 0 });
     expect(heat(mix({ nylon66: 15, "formic-acid": 85 }, film), 150).notes).toEqual([]);
     expect(heat(mix({ pva: 10, water: 90 }), 120).massLostPct).toBe(90);
   });

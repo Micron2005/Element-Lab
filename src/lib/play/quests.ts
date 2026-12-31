@@ -261,6 +261,9 @@ export const MIX_THRESHOLDS = {
   fiberTensileMPa: 300,
   fiberElongationPct: 15,
   skinSafeHazard: 1,
+  // C11-1: the most hazard a fibre may have while it is made (mixing, bath and skin) to earn its last star: harmful
+  // at most. A thread set in methanol or lye is toxic or corrosive to make, whatever its strength.
+  fiberMakingHazard: 2,
 };
 
 function presetExperiment(id: string): Experiment {
@@ -454,16 +457,18 @@ const mixQuests: MixQuest[] = [
     starGoals: [
       "The product is a fiber.",
       `Tensile strength is at least ${MIX_THRESHOLDS.fiberTensileMPa} MPa.`,
-      `Elongation is at least ${MIX_THRESHOLDS.fiberElongationPct}%.`,
+      `Elongation is at least ${MIX_THRESHOLDS.fiberElongationPct}%, made with nothing toxic or corrosive (hazard ${MIX_THRESHOLDS.fiberMakingHazard} or lower while mixing and on skin; the bath counts).`,
     ],
     reference: {
       parts: [
-        { id: "spider-silk", pct: 55 },
-        { id: "water", pct: 33 },
+        // C11-5: 44 parts of silk in 45 of water (49 % of the two), where there were 55 in 33: above about half
+        // silk the dope is a paste that cannot be spun.
+        { id: "spider-silk", pct: 44 },
+        { id: "water", pct: 45 },
         { id: "ethanol", pct: 5 },
-        // C10-1: 7 parts of glycerol where there were 10. The softener carries no load, and that share of the
-        // strength is no longer hidden by a bound: with 10 the thread reads 294 MPa, under the 300 asked for.
-        { id: "glycerol", pct: 7 },
+        // C10-1: little glycerol. The softener carries no load, and that share of the strength is no longer
+        // hidden by a bound: with 10 parts the thread reads under the 300 MPa asked for.
+        { id: "glycerol", pct: 6 },
       ],
       conditions: { ...silkFiberConditions },
     },
@@ -480,6 +485,11 @@ const mixQuests: MixQuest[] = [
           stars: 2,
           feedback: [tr(locale, "play.grade.fiberStrength"), tr(locale, "play.grade.reachFiberStretch", { value: MIX_THRESHOLDS.fiberElongationPct })],
         };
+      }
+      // C11-1: a dangerous way of making it does not win, however good the thread.
+      const making = Math.max(result.wetToxicity, result.skin);
+      if (making > MIX_THRESHOLDS.fiberMakingHazard) {
+        return { stars: 2, feedback: [tr(locale, "play.grade.fiberStrength"), tr(locale, "play.grade.fiberStretches"), tr(locale, "play.grade.dangerousWay", { value: making, limit: MIX_THRESHOLDS.fiberMakingHazard })] };
       }
       return { stars: 3, feedback: [tr(locale, "play.grade.formedFiber"), tr(locale, "play.grade.fiberStrength"), tr(locale, "play.grade.fiberStretches")] };
     },

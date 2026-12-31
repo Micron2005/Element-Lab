@@ -1,9 +1,9 @@
-import { ALGINIC_PKA, chalkDissolved, CO2_HALF_TIME_MIN, effectivePH, gasState, hasWater, solventBoilingPointC, waterBoilingPointC } from "./conditions";
+import { ALGINIC_PKA, chalkDissolved, CO2_HALF_TIME_MIN, DEFAULT_CONDITIONS, effectivePH, gasState, hasWater, solventBoilingPointC, waterBoilingPointC } from "./conditions";
 import { CUSTOM_PREFIX } from "./custom";
 import { atomicNumber, elementFacts } from "../inside/elements";
 import { elementSymbolOf, isGasElement, WATER_REACTIVE_METAL_IDS } from "./elementIngredients";
-import { solutionSolvents, WATERY } from "./solvents";
-import { alginicAcidHere, BATH_KNOWN_FACTOR, bathVerdict, bathVerdicts } from "./bath";
+import { COLLAGEN_DISSOLVES_BELOW_PH, COLLAGEN_TO_GELATIN_C, DOPE_RANGE, solutionSolvents, WATERY } from "./solvents";
+import { alginicAcidHere, BATH_KNOWN_FACTOR, BATH_SOLID_PCT, bathKind, bathOfRun, bathParts, bathPH, bathVerdict, bathVerdicts } from "./bath";
 import { benchById, localizeBenchIngredient, missingFrom } from "./library";
 import { mixFrozen } from "./state";
 import { fmtTime } from "./time";
@@ -57,11 +57,14 @@ import {
   INSIDE_SET_SECONDS,
   catecholPHSlowdown,
   IRON_MEASURED_TO_PH,
+  gasFreed,
 } from "./reactions";
 import { clashes } from "./violent";
+import { fireRisks, mixingHeat, SCALDS_FROM_C } from "./heat";
 import { eventParticipantIds } from "./participants";
 import type {
   Experiment,
+  Hazard,
   Part,
   Product,
   ReactionEvent,
@@ -168,8 +171,10 @@ export const TOUGHEST_KNOWN_MJM3 = 350;
 /** The largest share of softener in the dry piece that the softener's law is taken to hold for. The model's own line. */
 export const SOFTENER_KNOWN_TO = 0.4;
 
-export function matchingSolventIds(id: string, ph = 7): string[] {
+export function matchingSolventIds(id: string, ph = 7, tempC = 25): string[] {
   if (id === "chitosan" && ph > 6.5) return [];
+  // C11-5: collagen dissolves in dilute acid, not in plain water. Heated in water it comes apart into gelatin, which dissolves.
+  if (id === "collagen" && ph > COLLAGEN_DISSOLVES_BELOW_PH && tempC < COLLAGEN_TO_GELATIN_C) return (solutionSolvents[id] ?? []).filter((liquid) => !WATERY.includes(liquid));
   // Strong lye cuts the sulfur bridges of hair and wool, and they dissolve.
   if (id === "keratin" && ph >= 12) return ["hfip", ...WATERY];
   return [...(solutionSolvents[id] ?? [])];
@@ -184,7 +189,7 @@ export function requiresSolutionSolvent(id: string, forming: Experiment["conditi
 }
 
 export function matchingSolventPct(experiment: Experiment, id: string, ph = 7): number {
-  const solvents = new Set(matchingSolventIds(id, ph));
+  const solvents = new Set(matchingSolventIds(id, ph, experiment.conditions.tempC));
   return experiment.parts.reduce(
     (total, part) => total + (solvents.has(part.id) ? Math.max(0, part.pct) : 0),
     0,
@@ -209,11 +214,29 @@ function settled(experiment: Experiment): Experiment {
   };
 }
 
+/**
+ * C11-5: how much of what their liquid can take the chain formers of a mix use up, 1 being all of it. Each counts
+ * with its share of itself and its liquid, against its own ceiling (see DOPE_RANGE), and the shares add up: 5 % of
+ * alginate (half of its 10) and 15 % of PVA (half of its 30) fill the liquid. The adding up is the model's own rule.
+ */
+export function dopeLoad(experiment: Experiment, ph = 7): number {
+  return experiment.parts.reduce((sum, part) => {
+    const range = DOPE_RANGE[part.id];
+    if (!range || part.pct <= 0) return sum;
+    const liquid = matchingSolventPct(experiment, part.id, ph);
+    return liquid > 0 ? sum + (100 * part.pct) / (part.pct + liquid) / range.ceiling : sum;
+  }, 0);
+}
+
 function whyUndissolved(experiment: Experiment, id: string, ph: number, alginateSet: boolean): WhyUndissolved | undefined {
   if (!["protein", "polymer"].includes(benchById[id].category) || !requiresSolutionSolvent(id, experiment.conditions.forming, experiment.conditions.tempC)) return undefined;
   // In a mix this sour alginate is alginic acid, which swells in water but does not dissolve. Iron or calcium that still sets it makes a gel of it all the same.
   const alginicAcid = id === "alginate" && ph < ALGINIC_PKA && !alginateSet;
-  if (!alginicAcid && matchingSolventPct(experiment, id, ph) >= SOLVENT_LEAST_PCT) return undefined;
+  const liquid = matchingSolventPct(experiment, id, ph);
+  if (!alginicAcid && liquid >= SOLVENT_LEAST_PCT) {
+    // C11-5: more chain former than the liquid takes: a stiff paste, not a solution.
+    return DOPE_RANGE[id] && dopeLoad(experiment, ph) > 1 + 1e-9 ? "tooThick" : undefined;
+  }
   // Its liquids without asking how sour the mix is: where there is enough of them, the sourness is what stops it.
   const liquids = solutionSolvents[id] ?? [];
   const there = experiment.parts.reduce((sum, part) => sum + (liquids.includes(part.id) ? part.pct : 0), 0);
@@ -592,6 +615,35 @@ function notModelledInteractions(
   return { notModelled: lone ? [] : lines, count: (lone ? 0 : unmodelledIds.length) + ownReacting.length };
 }
 
+/**
+ * C11-8: ingredients whose hazard is in weighing them out, whatever their share of the finished mix. Thinned in the
+ * pot they are bound or wet, but the dry powder or the neat liquid has to be handled first, so the hazard "while
+ * mixing" is at least their own level (up to 2, harmful) and a line says what the hazard is and what to do.
+ * - Carbon nanotubes: fibres fine enough to reach the deep lung; one kind (MWCNT-7) is classed as possibly
+ *   carcinogenic (IARC Monograph 111, 2017, group 2B), and the recommended limit in workplace air is 1 µg/m³ (NIOSH
+ *   Current Intelligence Bulletin 65, 2013).
+ * - Other nano-powders (graphene, graphene oxide, nano-silica, silver and gold nanoparticles): respirable dust;
+ *   weighed wet or as a dispersion (general nano-safety guidance, e.g. NIOSH 2009-125; from memory).
+ * - Enzymes: dust that sensitises the airways (H334, the classification of the proteases and most industrial enzymes).
+ * - Isocyanates: asthma from vapour or skin contact (H334, H317). A mix must name them on its label whatever the share
+ *   (CLP Annex II, EUH204), and a sensitiser of category 1 counts from 0.1 % (CLP table 3.4.6, the limit for EUH208).
+ * - Nickel: skin allergy (H317) and suspected of causing cancer by inhalation of its dust (H351).
+ * Other dusts of the library (zinc oxide, sulfur, iron and the other metal powders) count by their share, as before.
+ */
+/**
+ * C11-9: polymers that take up water from damp air and soften with it. A PVA or a gelatin film is roughly half as
+ * strong in very damp air (90 % humidity) as in room air and stretches several times as far; in dry air it is
+ * stiffer and breaks sooner (rough figures, from memory; no table at hand). The model gives the piece in room air.
+ */
+const SOFTENED_BY_DAMP_AIR = ["pva", "gelatin", "collagen", "alginate", "chitosan", "hyaluronic-acid", "casein", "whey-protein", "soy-protein"];
+/** C11-13: magnesium gives hydrogen slowly in cold water, steadily in hot water and fast in steam (school demonstration; from about 80 °C here). */
+const MAGNESIUM_GASSES_FROM_C = 80;
+export type WeighedKind = "fibres" | "nano" | "enzyme" | "isocyanate" | "nickel";
+const WEIGHED: Record<string, WeighedKind> = { cnt: "fibres", graphene: "nano", "graphene-oxide": "nano", silica: "nano", "silver-np": "nano", "gold-np": "nano", pu: "isocyanate", "element-ni": "nickel" };
+/** The share from which each counts, in parts of 100: any share, but 0.1 for an isocyanate (see WEIGHED). */
+export const WEIGHED_FROM_PCT: Record<WeighedKind, number> = { fibres: 0, nano: 0, enzyme: 0, isocyanate: 0.1, nickel: 0 };
+export const weighedKind = (id: string): WeighedKind | undefined => WEIGHED[id] ?? (benchById[id]?.category === "enzyme" ? "enzyme" : undefined);
+
 export const isRadioactive = (id: string): boolean => {
   const symbol = elementSymbolOf(id);
   return Boolean(symbol && symbol !== "Bi" && elementFacts(atomicNumber(symbol) as number, "en").radioactive);
@@ -675,6 +727,50 @@ function highestHazard(experiment: Experiment, field: "toxicity" | "skin", ph?: 
     return ingredient ? (Math.max(highest, hazardOf(part.id, stillActivePct(part.id, part.pct, field, ph), ingredient[field], field)) as 0 | 1 | 2 | 3) : highest;
   }, 0 as 0 | 1 | 2 | 3);
 }
+
+/**
+ * C11-1: the hazard of the bath a jet is pushed into, at the strength the model takes for it (a liquid as it stands,
+ * a solid as 5 parts in 100 of water): the same rules as for a pot of that liquid, so a lye bath reads like lye in a
+ * pot. Making a thread means handling the bath, so the result's "while mixing" and skin figures are never below these.
+ * `corrosive`: the pH rule (2 or below, 12.5 or above) says it burns.
+ */
+export function bathHazard(bathId: string): { toxicity: Hazard; skin: Hazard; ph: number | undefined; corrosive: boolean } {
+  const ph = bathKind(bathId) === "watery" ? bathPH(bathId) : undefined;
+  const mix: Experiment = { parts: bathParts(bathId), conditions: DEFAULT_CONDITIONS };
+  let toxicity = highestHazard(mix, "toxicity", ph);
+  let skin = highestHazard(mix, "skin", ph);
+  const corrosive = ph !== undefined && (ph <= 2 || ph >= 12.5);
+  if (corrosive) {
+    toxicity = Math.max(toxicity, 2) as Hazard;
+    skin = 3;
+  } else if (ph !== undefined && ph >= 11) skin = Math.max(skin, 2) as Hazard;
+  else if (ph !== undefined && ph <= 3) skin = Math.max(skin, 1) as Hazard;
+  return { toxicity, skin, ph, corrosive };
+}
+/**
+ * C11-1: what the bath leaves in a thread that is not rinsed, as a hazard of the finished piece. A bath liquid that
+ * evaporates leaves a little behind, as a solvent in the pot does (one level less). Something dissolved in the bath
+ * dries onto the thread: the model takes the thread to carry its own weight of bath liquid (an estimate), so 5 parts
+ * of bath salt end up beside the solids of the dope.
+ */
+export function bathResidueHazard(bathId: string, solidsPct: number): Hazard {
+  const ph = bathKind(bathId) === "watery" ? bathPH(bathId) : undefined;
+  return bathParts(bathId).reduce((highest, part) => {
+    const ingredient = benchById[part.id];
+    if (!ingredient || part.id === "water") return highest;
+    if (part.pct >= 100) return Math.max(highest, evaporates(part.id) || part.id === "acetic-acid" || part.id === "formic-acid" ? hazardOf(part.id, part.pct, ingredient.toxicity, "toxicity") - 1 : hazardOf(part.id, part.pct, ingredient.toxicity, "toxicity")) as Hazard;
+    const left = stillActivePct(part.id, part.pct, "toxicity", ph);
+    const share = (100 * left) / (part.pct + Math.max(solidsPct, 0.1));
+    return Math.max(highest, hazardOf(part.id, share, ingredient.toxicity, "toxicity")) as Hazard;
+  }, 0 as Hazard);
+}
+
+/**
+ * C11-3: from this share of the mix, an acid or lye that the pot neutralises still counts while it is made: the
+ * strength from which a solution of it is classed as corrosive to skin (CLP Annex VI: sodium hydroxide from 2 %,
+ * formic acid from 10 %).
+ */
+export const HANDLED_CORROSIVE_FROM_PCT: Record<string, number> = { "sodium-hydroxide": 2, "formic-acid": 10 };
 
 /** Links between chains that water does not undo. */
 const LINKS_FOR_GOOD = ["transglutaminase", "phenol-oxidase", "hrp-crosslinking", "genipin-amine", "glutaraldehyde-amine"];
@@ -767,6 +863,8 @@ function dryingSlowdown(conditions: Experiment["conditions"], watery: boolean): 
   const dry = warmth * 0.5;
   return Math.max(dry * HEAT_LIMIT, (dry / (1 - clamp(dryingHumidity(conditions), 0, 99.9) / 100)) * thin);
 }
+/** From half an atmosphere down the page says how a low pressure counts in the drying time. */
+const LOW_PRESSURE_NOTE_KPA = 50;
 /** Under pressure the vapour leaves more slowly, by the same law; the model stops at three times (300 kPa is its top). */
 const PRESSURE_SLOWS_AT_MOST = 3;
 /** The fastest a layer dries beside the same layer in bone-dry gas at room pressure: heat has to get in. An estimate. */
@@ -853,6 +951,8 @@ function timeNotes(experiment: Experiment, context: ReactionContext, evaluated: 
   const lines = [...keys].map((key) => tr(locale, key as Exclude<typeof key, "bench.model.timeNote.warmFirst">));
   // C10-12: the model has one temperature for the whole run, so a powder that needs warm water is taken as dissolved
   // warm first. The page says so where that is the case.
+  // C11-12: what a low pressure does to drying here, and what it does not.
+  if (dries && experiment.conditions.pressureKPa <= LOW_PRESSURE_NOTE_KPA) lines.push(tr(locale, "bench.model.timeNote.lowPressure"));
   const warm = WARM_FIRST.filter(({ id, fromC }) => experiment.conditions.tempC < fromC && experiment.parts.some((part) => part.id === id && part.pct > 0) && experiment.parts.some((part) => WATERY.includes(part.id) && part.pct > 0));
   if (warm.length) {
     lines.push(tr(locale, "bench.model.timeNote.warmFirst", {
@@ -1243,15 +1343,26 @@ function simulateAt(experiment: Experiment, locale: Locale, forcedCure?: number)
   const namesOf = (ids: string[]) => ids.map((id) => localizeBenchIngredient(benchById[id], locale).name).join(", ");
   if (missingSolvent) {
     // Where the right liquid is there and only too little of it, or the mix is too sour, the line below says that instead.
-    const noneFor = undissolved.filter(({ why }) => why === "noLiquid" || why === "notSour").map(({ id }) => id);
+    // Collagen in water that is not sour has its own line below.
+    const noneFor = undissolved.filter(({ id, why }) => why === "noLiquid" || (why === "notSour" && id !== "collagen")).map(({ id }) => id);
     if (noneFor.length) warnings.push({ level: "warn", text: liquidPct > 0 ? tr(locale, "bench.model.warning.notDissolved", { ingredient: namesOf(noneFor) }) : tr(locale, "bench.model.warning.dryPowder") });
   } else if (missingMass > 0) {
     warnings.push({ level: "warn", text: tr(locale, "bench.model.warning.powderInside", { ingredient: namesOf(undissolved.map(({ id }) => id)) }) });
   }
+  const dopeShare = (id: string) => (100 * partAmount(partsExperiment, id)) / (partAmount(partsExperiment, id) + matchingSolventPct(partsExperiment, id, ph));
+  const thick = undissolved.filter((one) => one.why === "tooThick").map((one) => one.id);
+  const thickTogether = thick.filter((id) => dopeShare(id) <= DOPE_RANGE[id].ceiling);
   for (const { id, why } of undissolved) {
     const vars = { ingredient: namesOf([id]), liquids: namesOf(liquidsToName(id)), percent: SOLVENT_LEAST_PCT, forming: tr(locale, "bench.model.compare.forming.heatCure"), degrees: NYLON_MELTS_C };
     // Chitosan in a mix that is not sour has its own line further down.
     if (why === "tooLittle") warnings.push({ level: "warn", text: tr(locale, "bench.model.warning.tooLittleLiquid", vars) });
+    else if (why === "tooThick") {
+      const range = DOPE_RANGE[id];
+      const share = dopeShare(id);
+      // One line for each that is too thick by itself, and one for those that are so only together.
+      if (share > range.ceiling) warnings.push({ level: "warn", text: tr(locale, "bench.model.warning.tooThick", { ingredient: vars.ingredient, percent: fixed(Number(share.toPrecision(2)), 0, locale), low: fixed(range.usual[0], range.usual[0] < 1 ? 1 : 0, locale), high: fixed(range.usual[1], 0, locale), ceiling: fixed(range.ceiling, 0, locale) }) });
+      else if (id === thickTogether[0]) warnings.push({ level: "warn", text: tr(locale, "bench.model.warning.tooThickTogether", { ingredient: namesOf(thick), percent: fixed(Math.round(dopeLoad(partsExperiment, ph) * 100), 0, locale) }) });
+    } else if (why === "notSour" && id === "collagen") warnings.push({ level: "warn", text: tr(locale, "bench.model.warning.collagenNotSour", { ph: fixed(COLLAGEN_DISSOLVES_BELOW_PH, 1, locale), degrees: COLLAGEN_TO_GELATIN_C }) });
     else if (why === "tooSour") warnings.push({ level: "warn", text: tr(locale, "bench.model.warning.tooSour", vars) });
     else if (why === "noLiquid") warnings.push({ level: "warn", text: tr(locale, requiresSolutionSolvent(id, "heat-cure") ? "bench.model.warning.dissolvesIn" : "bench.model.warning.dissolvesOrMelts", vars) });
   }
@@ -1556,7 +1667,10 @@ function simulateAt(experiment: Experiment, locale: Locale, forcedCure?: number)
     if (event.activity <= 0) continue;
     const chains = chainsOfRule[event.reaction.id]?.reduce((sum, id) => sum + partAmount(partsExperiment, id), 0) ?? networkFormerMass;
     for (const id of consumedByRule[event.reaction.id] ?? []) {
-      const held = Math.min(partAmount(partsExperiment, id), (HOLDS_AT_MOST[id] ?? HOLDS_OTHERWISE) * chains) * event.activity;
+      // C11-6: baking soda is used up by the acid it meets, not by chains.
+      const held = event.reaction.id === "bicarbonate-bubbles"
+        ? gasFreed({ amount: (part) => partAmount(partsExperiment, part) }).soda
+        : Math.min(partAmount(partsExperiment, id), (HOLDS_AT_MOST[id] ?? HOLDS_OTHERWISE) * chains) * event.activity;
       consumedSolids.set(id, Math.max(consumedSolids.get(id) ?? 0, held));
     }
   }
@@ -1575,7 +1689,7 @@ function simulateAt(experiment: Experiment, locale: Locale, forcedCure?: number)
   let tensile = tensileBase * solidsFraction * networkMassFraction;
   // In a wet gel or slime the salt is dissolved, not grains: the line is for the dry piece.
   if (looseLinker && dry && !isNotSolid(product)) {
-    warnings.push({ level: "warn", text: tr(locale, "bench.model.warning.looseLinker", { ingredient: named(looseLinker.id), held: fixed(consumedSolids.get(looseLinker.id) ?? 0, 2, locale), amount: fixed(partAmount(partsExperiment, looseLinker.id), 2, locale), percent: Math.round((1 - networkMassFraction) * 100) }) });
+    warnings.push({ level: "warn", text: tr(locale, looseLinker.id === "sodium-bicarbonate" ? "bench.model.warning.looseSoda" : "bench.model.warning.looseLinker", { ingredient: named(looseLinker.id), held: fixed(consumedSolids.get(looseLinker.id) ?? 0, 2, locale), amount: fixed(partAmount(partsExperiment, looseLinker.id), 2, locale), percent: Math.round((1 - networkMassFraction) * 100) }) });
   }
   if (carrier && apart.length && carrier.left < 0.995 && !isNotSolid(product)) {
     const names = (group: typeof reckoned) => group.flatMap((entry) => entry.phase.map((strand) => named(strand.id))).join(", ");
@@ -1852,11 +1966,37 @@ function simulateAt(experiment: Experiment, locale: Locale, forcedCure?: number)
     const ownToughness = ((own.tensileMPa ?? 0) * (own.elongationPct ?? 0) * workShare(own.tags.includes("elastomer"))) / 100;
     if (ownToughness > TOUGHEST_KNOWN_MJM3) outside.push(tr(locale, "bench.model.outside.ownBeyond", { ingredient: named(part.id), toughness: fixed(Number(ownToughness.toPrecision(3)), 0, locale), limit: TOUGHEST_KNOWN_MJM3 }));
   }
+  // C11-5: collagen cooked in water is gelatin. The model has no figure for how far that goes: it says so, and trusts the result less.
+  if (partAmount(partsExperiment, "collagen") > 0 && ph > COLLAGEN_DISSOLVES_BELOW_PH && conditions.tempC >= COLLAGEN_TO_GELATIN_C && inputParts.some((part) => WATERY.includes(part.id))) {
+    outside.push(tr(locale, "bench.model.outside.collagenGelatin", { temp: fixed(conditions.tempC, 0, locale) }));
+  }
   // C9-17: two of the model's laws are its own estimates, and the page says so where they are at work. They are
   // not gaps in what the model knows of this mix, so they cost no confidence.
   const estimates: string[] = [];
+  let wetHazardFloor = 0;
   if (!isNotSolid(product) && plasticizerFraction > 0) estimates.push(tr(locale, "bench.model.estimate.softener"));
   if (carrier && apart.length && carrier.left < 0.995 && !isNotSolid(product)) estimates.push(tr(locale, "bench.model.estimate.weakSpots"));
+  // C11-9: damp air softens a dry piece of a water-loving polymer, and the model does not reckon it.
+  const thirsty = dry && !isNotSolid(product) ? inputParts.filter((part) => part.pct > 0 && SOFTENED_BY_DAMP_AIR.includes(part.id) && !undissolved.some((one) => one.id === part.id)).map((part) => part.id) : [];
+  if (thirsty.length) estimates.push(tr(locale, "bench.model.estimate.dampAir", { names: namesOf(thirsty) }));
+  // C11-14: what a thread's strength and its cost leave out.
+  if (product === "fiber") estimates.push(tr(locale, conditions.forming === "extrude-bath" ? "bench.model.estimate.threadBath" : "bench.model.estimate.thread"));
+  if (product === "film" && conditions.forming === "cast-film") estimates.push(tr(locale, "bench.model.estimate.filmShrinks"));
+  // C11-5: the other end of the working range. A dope much thinner than threads are spun from tends to break into drops.
+  if (product === "fiber") {
+    for (const part of inputParts) {
+      const range = DOPE_RANGE[part.id];
+      if (!range || !(part.pct > 0) || undissolved.some((one) => one.id === part.id)) continue;
+      const share = dopeShare(part.id);
+      // Other chain formers in the same liquid thicken it too: only a dope that is thin as a whole is named.
+      if (share < range.usual[0] && dopeLoad(partsExperiment, ph) < range.usual[0] / range.ceiling) estimates.push(tr(locale, "bench.model.estimate.thinDope", { name: namesOf([part.id]), percent: fixed(Number(share.toPrecision(2)), Number.isInteger(Number(share.toPrecision(2))) ? 0 : 1, locale), low: fixed(range.usual[0], range.usual[0] < 1 ? 1 : 0, locale), high: fixed(range.usual[1], 0, locale) }));
+    }
+  }
+  // C11-13: magnesium takes hot water apart.
+  if (inputParts.some((part) => part.id === "element-mg" && part.pct >= 0.05) && context.waterPct >= 5 && conditions.tempC >= MAGNESIUM_GASSES_FROM_C) {
+    warnings.push({ level: "bad", text: tr(locale, "bench.model.warning.hotMagnesium", { name: namesOf(["element-mg"]), degrees: MAGNESIUM_GASSES_FROM_C }) });
+    wetHazardFloor = 2;
+  }
   const notModelled = product === "dangerous" ? unknownPairs : [...unknownPairs, ...outside, ...(frozenMix ? [] : [...estimates, ...timeNotes(partsExperiment, context, evaluated, madeByDrying, locale)])];
   // That a frozen mix does nothing is sure. What is not known, what it is once thawed, is said in the note.
   // Where heat takes the links apart again, the piece shown is not the piece made: trust it little.
@@ -1895,13 +2035,69 @@ function simulateAt(experiment: Experiment, locale: Locale, forcedCure?: number)
     return Math.max(highest, toxicity);
   }, 0);
   curedToxicity = Math.max(curedToxicity, networkFormerHazard) as RunResult["curedToxicity"];
-  let wetToxicity = highestHazard(partsExperiment, "toxicity", waterPH);
+  let wetToxicity = Math.max(highestHazard(partsExperiment, "toxicity", waterPH), wetHazardFloor) as ReturnType<typeof highestHazard>;
   let skin = highestHazard(partsExperiment, "skin", waterPH);
+  // C11-8: what is dangerous to weigh is dangerous at any share of the mix: see WEIGHED.
+  for (const part of inputParts) {
+    const ingredient = benchById[part.id];
+    const kind = weighedKind(part.id);
+    if (!kind || !(part.pct > 0) || part.pct < WEIGHED_FROM_PCT[kind]) continue;
+    wetToxicity = Math.max(wetToxicity, Math.min(ingredient.toxicity, 2)) as typeof wetToxicity;
+    if (kind === "isocyanate") skin = Math.max(skin, Math.min(ingredient.skin, 2)) as typeof skin;
+    // An enzyme that is a food has its own line from half a part (further down): one line, not two.
+    if (kind === "enzyme" && ingredient.edible && ingredient.toxicity >= 2 && part.pct >= 0.5) continue;
+    warnings.push({ level: "warn", text: tr(locale, `bench.model.warning.weighed.${kind}`, { name: localizeBenchIngredient(ingredient, locale).name }) });
+  }
+  // C11-1: making a thread means handling its bath. The bath counts in the hazard of making it and on skin, what it
+  // leaves in an unrinsed thread counts in the finished piece, and each gets a line that names the bath.
+  const bathId = bathOfRun(partsExperiment);
+  const bathRisk = bathId ? bathHazard(bathId) : undefined;
+  if (bathId && bathRisk) {
+    const bathName = localizeBenchIngredient(benchById[bathId], locale).name;
+    const left = bathResidueHazard(bathId, solidsPct);
+    wetToxicity = Math.max(wetToxicity, bathRisk.toxicity) as RunResult["wetToxicity"];
+    skin = Math.max(skin, bathRisk.skin) as RunResult["skin"];
+    curedToxicity = Math.max(curedToxicity, left) as RunResult["curedToxicity"];
+    const worst = Math.max(bathRisk.toxicity, bathRisk.skin);
+    if (bathId === "methanol") warnings.push({ level: "bad", text: tr(locale, "bench.model.warning.bath.methanol") });
+    else if (bathRisk.corrosive) warnings.push({ level: "bad", text: tr(locale, "bench.model.warning.bath.corrosive", { bath: bathName, ph: fixed(bathRisk.ph as number, 1, locale), strength: BATH_SOLID_PCT }) });
+    else if (worst >= 3 && bathKind(bathId) === "solvent") warnings.push({ level: "bad", text: tr(locale, "bench.model.warning.bath.neatSolvent", { bath: bathName }) });
+    else if (worst >= 3) warnings.push({ level: "bad", text: tr(locale, "bench.model.warning.bath.burns", { bath: bathName }) });
+    else if (worst >= 2) warnings.push({ level: "warn", text: tr(locale, "bench.model.warning.bath.harmful", { bath: bathName }) });
+    if (left >= 1 || worst >= 2) warnings.push({ level: "warn", text: tr(locale, "bench.model.warning.bath.rinse", { bath: bathName }) });
+    if (!benchById[bathId].edible && inputParts.every((part) => benchById[part.id].edible)) warnings.push({ level: "warn", text: tr(locale, "bench.model.warning.bath.notFood", { bath: bathName }) });
+  }
+  // C11-3: the heat of mixing. Lye dissolving, or lye meeting acid, can boil a pot whose finished mix is neutral and
+  // harmless: the hazard "while mixing" is the hazard of making it, so it counts here. See heat.ts for the figures.
+  const heat = mixingHeat(partsExperiment);
+  if (heat.level !== "none") {
+    const vars = { names: heat.sources.map((id) => localizeBenchIngredient(benchById[id], locale).name).join(", "), kj: fixed(Number(heat.kJ.toPrecision(2)), 0, locale), rise: fixed(Math.round(heat.riseK / 5) * 5, 0, locale), final: fixed(Math.round(heat.finalC / 5) * 5, 0, locale), scalds: SCALDS_FROM_C };
+    const level = heat.level === "warm" ? "warn" : "bad";
+    warnings.push({ level, text: tr(locale, `bench.model.warning.heat.${heat.level}`, vars) });
+    warnings.push({ level, text: tr(locale, heat.caustic ? "bench.model.warning.heat.howLye" : "bench.model.warning.heat.howSalt") });
+    const least = heat.level === "boils" ? 3 : heat.level === "scalds" ? 2 : 1;
+    wetToxicity = Math.max(wetToxicity, least) as RunResult["wetToxicity"];
+    skin = Math.max(skin, heat.level !== "warm" && heat.caustic ? 3 : least) as RunResult["skin"];
+  }
+  // C11-4: a liquid that burns, at or above its flash point. Heated, its vapour gathers and the heater lights it.
+  for (const risk of fireRisks(partsExperiment)) {
+    const vars = { name: localizeBenchIngredient(benchById[risk.id], locale).name, flash: fixed(Math.round(risk.flashC), 0, locale), temp: fixed(conditions.tempC, 0, locale) };
+    warnings.push({ level: "bad", text: tr(locale, risk.heated ? "bench.model.warning.fire.heated" : "bench.model.warning.fire.open", vars), ...(risk.heated ? {} : { caution: true as const }) });
+    wetToxicity = Math.max(wetToxicity, risk.heated ? 3 : 2) as RunResult["wetToxicity"];
+  }
   // Say why an acid or lye counts for less than its amount would.
   for (const part of inputParts) {
     const ingredient = benchById[part.id];
     const lower = (["toxicity", "skin"] as const).some((field) => hazardOf(part.id, stillActivePct(part.id, part.pct, field, waterPH), ingredient[field], field) < hazardOf(part.id, part.pct, ingredient[field], field));
-    if (lower) warnings.push({ level: "good", text: tr(locale, "bench.model.warning.neutralised", { name: localizeBenchIngredient(ingredient, locale).name, ph: fixed(ph, 1, locale) }) });
+    // C11-3: what is neutralised in the pot is still corrosive on the scale. From the strength at which the law
+    // calls the solution corrosive (CLP: sodium hydroxide from 2 %, formic acid from 10 %), making it counts as harmful to skin.
+    const corrosiveAsWeighed = lower && part.pct >= (HANDLED_CORROSIVE_FROM_PCT[part.id] ?? Infinity);
+    if (lower) warnings.push({ level: corrosiveAsWeighed || heat.level === "scalds" || heat.level === "boils" ? "warn" : "good", text: tr(locale, "bench.model.warning.neutralised", { name: localizeBenchIngredient(ingredient, locale).name, ph: fixed(ph, 1, locale) }) });
+    if (corrosiveAsWeighed) {
+      warnings.push({ level: "warn", text: tr(locale, "bench.model.warning.heat.handling", { name: localizeBenchIngredient(ingredient, locale).name }) });
+      wetToxicity = Math.max(wetToxicity, 1) as RunResult["wetToxicity"];
+      skin = Math.max(skin, 2) as RunResult["skin"];
+    }
     // C9-17: say why a thinned poison counts for less than its label.
     const steps = TOXIC_BY_STRENGTH[part.id];
     if (steps && part.pct >= 0.5 && hazardOf(part.id, part.pct, ingredient.toxicity, "toxicity") < ingredient.toxicity) {
@@ -1940,6 +2136,8 @@ function simulateAt(experiment: Experiment, locale: Locale, forcedCure?: number)
   let edible =
     inputParts.length > 0 &&
     inputParts.every((part) => benchById[part.id].edible) &&
+    // C11-1: a thread set in a bath that is not a food is not food.
+    (!bathId || benchById[bathId].edible) &&
     tooMuchToEat.length === 0 &&
     !activeEventIds.has("glutaraldehyde-amine") &&
     !activeEventIds.has("sodium-water") &&
@@ -2038,11 +2236,14 @@ function simulateAt(experiment: Experiment, locale: Locale, forcedCure?: number)
   // Grains or pieces that nothing here dissolves or melts are not clots made by a reaction.
   const driedDrops = product === "clumps" && !missingSolvent && strandDry && tooThinToSpin(partsExperiment, context);
   const loosePieces = product === "clumps" && (missingSolvent || driedDrops);
+  // C11-5: a dope that is too thick is not grains that nothing dissolves: its liquid does dissolve it, there is too little of it.
+  const paste = loosePieces && !driedDrops && undissolved.length > 0 && undissolved.every((one) => one.why === "tooThick");
   // C9-17: a gum that is a solid from the start neither dries nor cools: the summary must not say it does beside "nothing to set".
   const summary = tr(locale, uncured && nothingToSet ? "bench.model.summary.solidFromStart" : uncured ? "bench.model.summary.solidUncured" : stillCuring ? "bench.model.summary.solidStillCuring" : partCured ? "bench.model.summary.solidPartCured" : driedStrand ? "bench.model.summary.strandDried"
     : product === "solid" && conditions.forming !== "heat-cure" ? "bench.model.summary.solidCured"
     : meltingGel ? "bench.model.summary.gelMelts"
     : driedDrops ? "bench.model.summary.driedDrops"
+    : paste ? "bench.model.summary.paste"
     : loosePieces ? "bench.model.summary.loosePieces"
     : digested && product === "solution" ? "bench.model.summary.digested"
     : summaryKeys[product]);
@@ -2058,7 +2259,7 @@ function simulateAt(experiment: Experiment, locale: Locale, forcedCure?: number)
 
   const result: RunResult = {
     product,
-    productLabel: uncured ? tr(locale, "bench.model.product.solidUncured") : partCured ? tr(locale, "bench.model.product.solidPartCured") : meltingGel ? tr(locale, "bench.model.product.gelMelts") : loosePieces ? tr(locale, "bench.model.product.loosePieces") : productLabel(product, locale),
+    productLabel: uncured ? tr(locale, "bench.model.product.solidUncured") : partCured ? tr(locale, "bench.model.product.solidPartCured") : meltingGel ? tr(locale, "bench.model.product.gelMelts") : paste ? tr(locale, "bench.model.product.paste") : loosePieces ? tr(locale, "bench.model.product.loosePieces") : productLabel(product, locale),
     ...(uncured ? { uncured } : {}),
     ...(partCured ? { partCured } : {}),
     summary,
@@ -2082,6 +2283,7 @@ function simulateAt(experiment: Experiment, locale: Locale, forcedCure?: number)
     ...(stillWet ? { stillWet: drySeconds } : {}),
     ...(unfinished && product !== "dangerous" ? { waitingFor: unfinished.reaction.id } : {}),
     undissolved: undissolved.map(({ id, why }) => ({ id, why })),
+    ...(carrier && apart.length && carrier.left < 0.995 && !isNotSolid(product) ? { apart: apart.flatMap((entry) => entry.phase.map((strand) => strand.id)) } : {}),
     biodegradable,
     costPerKg: roundTo(costPerKg, 2),
     costBasis,

@@ -1,6 +1,7 @@
 import { analyzeNucleus } from "../nuclear";
 import { benchById, localizeBenchIngredient } from "../bench/library";
 import { DEFAULT_CONDITIONS } from "../bench/conditions";
+import { isNetworkFormer } from "../bench/participants";
 import type { Experiment, Hazard, Product, RunResult } from "../bench/types";
 import { localizeReaction, REACTIONS } from "../bench/reactions";
 import { KNOWN_MOLECULES, localizeMolecule } from "./molecule";
@@ -78,6 +79,14 @@ function ingredientLabel(id: string, fallback: string, locale: Locale): string {
   return key ? tr(locale, key) : fallback;
 }
 
+/**
+ * C11-10: the least of an ingredient that counts as "included" in a daily mix, in parts of 100. A chain former has to
+ * be a real part of the piece: 1 part. Everything else (a linker, a salt, an enzyme) counts from 0.1 part, about the
+ * smallest dose the app's own recipes use of an enzyme. Before, 0.01 part of chitosan made a "chitosan film".
+ */
+export const mustIncludeLeast = (id: string): number => (isNetworkFormer(id) ? 1 : 0.1);
+const fixedShare = (value: number, locale: Locale): string => value.toLocaleString(locale === "es" ? "es" : "en", { maximumFractionDigits: 1 });
+
 export function isNotSolid(product: Product): boolean {
   return NON_SOLID.has(product);
 }
@@ -116,6 +125,7 @@ function targetLines(t: QuestTemplate, locale: Locale = DEFAULT_LOCALE): string[
     })),
     ...(targets.mustInclude ?? []).map((id) => tr(locale, "play.template.include", {
       ingredient: ingredientLabel(id, ingredientName(id, locale), locale),
+      percent: fixedShare(mustIncludeLeast(id), locale),
     })),
   ];
 }
@@ -195,10 +205,14 @@ function mixChecks(targets: MixTargets, experiment: Experiment, result: RunResul
     }));
   }
   for (const id of targets.mustInclude ?? []) {
-    const included = experiment.parts.some((part) => part.id === id && part.pct > 0);
+    // C11-10: a trace is not "included": see mustIncludeLeast.
+    // Its share of the whole mix, whatever the amounts add up to.
+    const total = experiment.parts.reduce((sum, part) => sum + Math.max(0, part.pct), 0);
+    const share = total > 0 ? (100 * experiment.parts.reduce((sum, part) => sum + (part.id === id ? Math.max(0, part.pct) : 0), 0)) / total : 0;
+    const included = share >= mustIncludeLeast(id);
     add(included, tr(locale, "play.template.includedResult", {
       ingredient: ingredientLabel(id, ingredientName(id, locale), locale),
-      status: tr(locale, included ? "play.ui.status.included" : "play.ui.status.notIncluded"),
+      status: included ? tr(locale, "play.ui.status.included") : share > 0 ? tr(locale, "play.ui.status.traceOnly", { percent: fixedShare(mustIncludeLeast(id), locale) }) : tr(locale, "play.ui.status.notIncluded"),
     }));
   }
   return checks;

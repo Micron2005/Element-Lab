@@ -42,6 +42,30 @@ export function bathPH(bathId: string): number {
   return effectivePH({ parts, conditions: DEFAULT_CONDITIONS });
 }
 
+/** Baths that are liquids as they stand, though the library lists them with the acids. */
+const LIQUID_ACIDS: readonly string[] = ["acetic-acid", "formic-acid"];
+/**
+ * The bath as a mix (C11-1): a liquid as it stands, a solid as BATH_SOLID_PCT parts in water. The hazard of making a
+ * thread, the clash rules and the water-reactive rules all read the bath through this, so they see the same bath.
+ */
+export function bathParts(bathId: string): { id: string; pct: number }[] {
+  const ingredient = benchById[bathId];
+  if (!ingredient) return [];
+  if (bathId === "water" || ingredient.category === "solvent" || LIQUID_ACIDS.includes(bathId)) return [{ id: bathId, pct: 100 }];
+  return [{ id: bathId, pct: BATH_SOLID_PCT }, { id: "water", pct: 100 - BATH_SOLID_PCT }];
+}
+/** The bath a run pushes its jet into, if it does and the model knows it. */
+export function bathOfRun(experiment: Pick<Experiment, "conditions">): string | undefined {
+  const { forming, bathId } = experiment.conditions;
+  return forming === "extrude-bath" && bathId && benchById[bathId] ? bathId : undefined;
+}
+/** How much water the jet meets in its bath, in parts of 100 of the bath. The dilute acetic acid of the library is mostly water. */
+export function bathWaterPct(bathId: string | undefined): number {
+  if (!bathId) return 0;
+  if (bathId === "acetic-acid") return 100;
+  return bathParts(bathId).find((part) => part.id === "water")?.pct ?? 0;
+}
+
 /** Above this pH a bath is strong lye. */
 const STRONG_LYE_FROM_PH = 12;
 export type BathHow = "nonsolvent" | "base" | "curd" | "alginicAcid" | "saltOut" | "fibrils" | "folded";

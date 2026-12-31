@@ -302,8 +302,9 @@ describe("bench simulation", () => {
     const waterFilm = simulate(
       experiment(
         [
-          { id: "pva", pct: 40 },
-          { id: "water", pct: 60 },
+          // C11-5: 25 parts where there were 40: above 30 in 100 PVA is a paste that cannot be cast.
+          { id: "pva", pct: 25 },
+          { id: "water", pct: 75 },
         ],
         { forming: "cast-film", cureMinutes: 1440 },
       ),

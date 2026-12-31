@@ -146,13 +146,33 @@ export function carbonDioxideLost(experiment: Experiment, extraCations = 0): { a
  * same half-time as above. The trace of calcium this frees is not counted.
  */
 export const CHALK_AIR_PH = 8.3;
+/**
+ * C10-19: chalk stirred into plain water starts above that, not below. The little that dissolves makes the water
+ * alkaline at once, about pH 9.9 for calcite in water that has no carbon dioxide to trade (Stumm and Morgan, "Aquatic
+ * Chemistry", closed system at 25 °C; from memory), and the carbon dioxide of the air then brings it down to 8.3.
+ * Before, such water read pH 7.1 in the first minute and climbed. The trace is counted as the base it sets free, so
+ * water that anything else buffers hardly moves with it.
+ */
+export const CHALK_WATER_PH = 9.9;
+const CHALK_TRACE_EQ = 10 ** (CHALK_WATER_PH - 14);
 
 export function effectivePH(experiment: Experiment): number {
   if (!actsAsAcid(experiment)) return 7;
   const chalk = chalkDissolved(experiment);
   const chalkCations = 2 * CHALK_MOL_PER_PCT * amountOf(experiment, ["caco3"]) * chalk;
   let ph = carbonDioxideLost(experiment, chalkCations).ph;
-  if (hasWater(experiment) && amountOf(experiment, ["caco3"]) > 0 && chalk < 1 && ph < CHALK_AIR_PH) ph += (CHALK_AIR_PH - ph) * degassedShare(experiment);
+  if (hasWater(experiment) && amountOf(experiment, ["caco3"]) > 0 && chalk < 1 && ph < CHALK_AIR_PH) {
+    // Where no acid has eaten any of it, the water starts with the trace of chalk that dissolves by itself.
+    // Where an acid has eaten some, the carbon dioxide it set free holds the water down: pH 6.0 with as much of it as
+    // water keeps under one atmosphere, and two thirds of a unit higher for every ten times less (chalk, water and
+    // carbon dioxide in balance: hydrogen goes as the 2/3 power of the gas; Stumm and Morgan, from memory). With the
+    // air's own share that gives the 8.3 above, so a trace of acid and no acid at all meet without a step.
+    const made = CHALK_MOL_PER_PCT * amountOf(experiment, ["caco3"]) * chalk;
+    const start = chalk > 0
+      ? Math.max(ph, Math.min(CHALK_WATER_PH, CHALK_PH + (2 / 3) * Math.log10(CO2_SATURATION_MOL / Math.min(CO2_SATURATION_MOL, made))))
+      : Math.min(CHALK_WATER_PH, Math.max(ph, carbonDioxideLost(experiment, CHALK_TRACE_EQ).ph));
+    ph = start + (CHALK_AIR_PH - start) * degassedShare(experiment);
+  }
   // Chitosan that stays a powder does not count: only what dissolves takes up acid.
   if (ph > CHITOSAN_PH && amountOf(experiment, ["chitosan"]) > 0) {
     return Math.max(CHITOSAN_PH + 0.1, effectivePH({ ...experiment, parts: experiment.parts.filter(({ id }) => id !== "chitosan") }));
@@ -217,7 +237,8 @@ function balancePH(experiment: Experiment, extraCations = 0, co2Lost = 0): numbe
       cations: formulaUnits * (acidBase.cations ?? 0),
     }];
   });
-  if (species.length === 0) return 7;
+  // Plain water stays at 7 unless something has put a base into it (the trace of chalk, C10-19).
+  if (species.length === 0 && extraCations <= 0) return 7;
 
   const cations = species.reduce((total, item) => total + item.cations, extraCations);
   const chargeBalance = (ph: number) => {

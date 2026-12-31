@@ -15,9 +15,11 @@ export const benchPresets: BenchPreset[] = [
     name: "Baking soda + vinegar fizz",
     experiment: {
       parts: [
-        { id: "sodium-bicarbonate", pct: 10 },
-        { id: "acetic-acid", pct: 10 },
-        { id: "water", pct: 80 },
+        // C11-6: the acid sets the gas free, and the library's vinegar is a 2 % solution: 97 parts of it hold acid for
+        // about 2.7 parts of baking soda (0.032 mol), which gives ten times the gas the water keeps dissolved. It was
+        // 10 parts of soda and 10 of vinegar in 80 of water: acid for 0.3 parts of soda, hardly a bubble.
+        { id: "sodium-bicarbonate", pct: 3 },
+        { id: "acetic-acid", pct: 97 },
       ],
       conditions: {
         ...DEFAULT_CONDITIONS,
@@ -156,8 +158,10 @@ export const benchPresets: BenchPreset[] = [
     name: "Silk fiber (β-sheet bath)",
     experiment: {
       parts: [
-        { id: "spider-silk", pct: 55 },
-        { id: "water", pct: 40 },
+        // C11-5: 45 parts of silk in 50 of water, where there were 55 in 40: a spider's gland holds about half
+        // silk, and more than that is a paste nobody can push through a nozzle.
+        { id: "spider-silk", pct: 45 },
+        { id: "water", pct: 50 },
         { id: "ethanol", pct: 5 },
       ],
       conditions: {

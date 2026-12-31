@@ -706,7 +706,8 @@ describe("Y8: what lies undissolved is said the same on the Lab and on the Bench
   const lab = (parts: Record<string, number>, locale: Locale = "en") => analyze(listed(parts), locale);
   const lines = (parts: Record<string, number>, locale: Locale = "en") => lab(parts, locale).checks.map(({ text }) => text);
   // Y9: the Lab has no lines of its own for this any more. It shows the Bench's, word for word, so one pattern finds them on both pages.
-  const LINE = /does not dissolve in this liquid|does not dissolve here|Dry powder: nothing here dissolves|Too little liquid to dissolve|is too sour for|dissolves in: /;
+  // C11-5: two more lines say that something lies undissolved: a dope too thick to pour, and collagen in water that is not sour.
+  const LINE = /does not dissolve in this liquid|does not dissolve here|Dry powder: nothing here dissolves|Too little liquid to dissolve|is too sour for|dissolves in: |too thick to pour or spin|Collagen does not dissolve in plain water/;
   const labSays = (parts: Record<string, number>) => lines(parts).filter((text) => LINE.test(text));
   const benchSays = (parts: Record<string, number>) => said(mix(parts, LAB_CONDITIONS)).filter((text) => LINE.test(text));
   const lying = (parts: Record<string, number>) => simulate(mix(parts, LAB_CONDITIONS)).undissolved;
@@ -780,8 +781,13 @@ describe("Y8: what lies undissolved is said the same on the Lab and on the Bench
     expect(said(mix(thick), locale)).toContain(line);
     expect(lying(thick)).toEqual([{ id: "pva", why: "tooLittle" }]);
     expect(benchSays(thick)).toHaveLength(1);
-    expect(labSays({ pva: 60, water: 40 })).toEqual([]);
-    expect(benchSays({ pva: 60, water: 40 })).toEqual([]);
+    // C11-5: this read "60 parts of PVA in 40 of water: no line". That was the missing ceiling: such a mix is a paste.
+    // With liquid enough to pour (25 parts in 75) there is no line; at 60 in 40 there is one, the same on both pages.
+    expect(labSays({ pva: 25, water: 75 })).toEqual([]);
+    expect(benchSays({ pva: 25, water: 75 })).toEqual([]);
+    expect(lying({ pva: 60, water: 40 })).toEqual([{ id: "pva", why: "tooThick" }]);
+    expect(labSays({ pva: 60, water: 40 })).toHaveLength(1);
+    expect(labSays({ pva: 60, water: 40 })).toEqual(benchSays({ pva: 60, water: 40 }));
   });
   it.each(LOCALES)("keeps dry nylon as something that can be melted, and says where the Bench does that, in %s", (locale) => {
     const dry = { nylon66: 100 };

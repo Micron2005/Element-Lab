@@ -417,7 +417,8 @@ describe("C18b: silk in formic acid with alcohol is one thing in a pot", () => {
 describe("C18b: pushed into a bath, a mix is not called a plain solution without a word", () => {
   it("is the gel it is in a beaker when alginate has its calcium in the mix already", () => {
     // Before: "Solution or weak mixture" that "dissolves", though the same mix in a beaker was a gel that swells.
-    for (const parts of [{ alginate: 2, cacl2: 2, water: 96 }, { alginate: 10, fecl3: 5, water: 85 }] as Record<string, number>[]) {
+    // C11-5: 8 parts of alginate where there were 10: above 10 in 100 of alginate and water it is a paste.
+    for (const parts of [{ alginate: 2, cacl2: 2, water: 96 }, { alginate: 8, fecl3: 5, water: 87 }] as Record<string, number>[]) {
       const pot = at(parts);
       const bath = at(parts, { forming: "extrude-bath" });
       expect(pot.product).toBe("gel");

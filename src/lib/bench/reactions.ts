@@ -1,7 +1,8 @@
 import { linkerShare, SALT_PER_ALGINATE, SETS_FROM } from "./amounts";
-import { bathPH, bathVerdict, bathVerdicts, type BathVerdict } from "./bath";
+import { bathKind, bathOfRun, bathPH, bathVerdict, bathVerdicts, bathWaterPct, type BathVerdict } from "./bath";
 import { benchById, localizeBenchIngredient } from "./library";
 import { chalkDissolved, oxygenShare } from "./conditions";
+import { ACID_MOL_PER_GRAM } from "./heat";
 import { CUSTOM_PREFIX } from "./custom";
 import { WATER_REACTIVE_METAL_IDS } from "./elementIngredients";
 import { clashes } from "./violent";
@@ -132,6 +133,19 @@ export const CO2_HELD_PER_100_WATER = 0.145;
 export const THREAD_LEAST = 2;
 /** Carbon dioxide that the carbonates of this mix can give, in parts of 100: 44 g from 84 g of baking soda, or from 100 g of chalk. */
 export const gasFromCarbonates = (ctx: Pick<ReactionContext, "amount">): number => (ctx.amount("sodium-bicarbonate") * 44) / 84 + (ctx.amount("caco3") * 44) / 100;
+/**
+ * C11-6: the carbon dioxide a mix really sets free, in parts of 100: the smaller of what its carbonates can give and
+ * what its acid can free. One acid hydrogen frees one CO₂ from baking soda (NaHCO₃ + H⁺ → Na⁺ + H₂O + CO₂), two free
+ * one from chalk (CaCO₃ + 2 H⁺). Citric acid counts with its three, as in the textbook equation for a bath bomb;
+ * the library's acetic acid is a 2 % solution. Lye in the pot takes the acid first, and baking soda, which dissolves,
+ * meets the acid before chalk does. `soda` and `chalk` are the parts of each that reacted.
+ */
+export function gasFreed(ctx: Pick<ReactionContext, "amount">): { gas: number; soda: number; chalk: number } {
+  const acid = Math.max(0, Object.entries(ACID_MOL_PER_GRAM).reduce((sum, [id, mol]) => sum + ctx.amount(id) * mol, 0) - ctx.amount("sodium-hydroxide") / 40.0);
+  const soda = Math.min(ctx.amount("sodium-bicarbonate") / 84.01, acid);
+  const chalk = Math.min(ctx.amount("caco3") / 100.09, (acid - soda) / 2);
+  return { gas: 44.01 * (soda + chalk), soda: soda * 84.01, chalk: chalk * 100.09 };
+}
 /** Parts of sulfur to a hundred of rubber below which there are too few links to count. The recipes that use least take about a third of a part. */
 export const SULFUR_LEAST = 0.25;
 /** Parts of sulfur to a hundred of rubber from which the rubber is fully linked. Ordinary recipes take 2 to 3.5, and those that save sulfur 1 to 1.7. */
@@ -238,9 +252,13 @@ export function shortOfSulfur(ctx: Rubber): boolean {
 /** Metals that weak acid eats at once, giving hydrogen. */
 export const ACID_METALS: readonly string[] = ["iron-powder", "element-zn", "element-mg", "element-mn"];
 /** The metals in this mix that dissolve and give off hydrogen. Aluminium has a skin that only strong base opens. */
-export function gassingMetals(ctx: Pick<ReactionContext, "present" | "effectivePH" | "waterPct">): string[] {
-  const wetAcid = hasAny(ctx.present, acidIds) && ctx.effectivePH < 6.5 && (ctx.waterPct >= 1 || ctx.present.has("formic-acid"));
-  const strongBase = ctx.effectivePH > 12 && ctx.waterPct >= 1;
+export function gassingMetals(ctx: Pick<ReactionContext, "present" | "effectivePH" | "waterPct"> & Partial<Pick<ReactionContext, "experiment">>): string[] {
+  // C11-2: a jet pushed into a sour bath, or into lye, meets that liquid: the pH of the bath counts as that of a pot does.
+  const bath = ctx.experiment ? bathOfRun(ctx.experiment) : undefined;
+  const sourBath = Boolean(bath) && (bath === "formic-acid" || (bathKind(bath as string) === "watery" && bathPH(bath as string) < 6.5));
+  const lyeBath = Boolean(bath) && bathKind(bath as string) === "watery" && bathPH(bath as string) > 12;
+  const wetAcid = sourBath || (hasAny(ctx.present, acidIds) && ctx.effectivePH < 6.5 && (ctx.waterPct >= 1 || ctx.present.has("formic-acid")));
+  const strongBase = lyeBath || (ctx.effectivePH > 12 && ctx.waterPct >= 1);
   return [...(wetAcid ? ACID_METALS.filter((id) => ctx.present.has(id)) : []), ...(strongBase && ctx.present.has("element-al") ? ["element-al"] : [])];
 }
 
@@ -1318,12 +1336,14 @@ export const REACTIONS: Reaction[] = [
   rule({
     id: "sodium-water",
     name: "Reactive metal and water",
-    needs: (_exp, present) =>
+    // C11-2: a bath that holds water counts as water in the pot does: the jet goes straight into it.
+    needs: (exp, present) =>
       hasAny(present, WATER_REACTIVE_METAL_IDS) &&
-      hasAny(present, ["water", "acetic-acid", "formic-acid", "citric-acid"]),
+      (hasAny(present, ["water", "acetic-acid", "formic-acid", "citric-acid"]) || bathWaterPct(bathOfRun(exp)) > 0),
     fit: (ctx) => {
       const metal = WATER_REACTIVE_METAL_IDS.reduce((sum, id) => sum + ctx.amount(id), 0);
       if (metal < 0.05) return { activity: 0, reasons: [tr("en", "bench.reaction.reason.metalTrace")] };
+      if (bathWaterPct(bathOf(ctx)) > 0) return { activity: 1, reasons: [tr("en", "bench.reaction.reason.sodiumBath", { bath: ctx.ingredient(bathOf(ctx) as string)?.name ?? "" })] };
       // Vinegar and formic acid are liquids. Dry citric acid needs water before anything happens.
       if (ctx.waterPct < 0.05 && !ctx.present.has("formic-acid") && !ctx.present.has("acetic-acid")) return { activity: 0, reasons: [tr("en", "bench.reaction.reason.noWater")] };
       return { activity: 1, reasons: [tr("en", "bench.reaction.reason.sodiumDanger")] };
@@ -1383,7 +1403,11 @@ export const REACTIONS: Reaction[] = [
       if (ctx.waterPct < 1 && !ctx.present.has("formic-acid")) return { activity: 0, reasons: [tr("en", "bench.reaction.reason.noWater")] };
       if (!ctx.present.has("sodium-bicarbonate") && chalkDissolved(ctx.experiment) === 0) return { activity: 0, reasons: [tr("en", "bench.reaction.reason.chalkNoAcid")] };
       // The water keeps a little gas dissolved: see CO2_HELD_PER_100_WATER.
-      if (gasFromCarbonates(ctx) < (CO2_HELD_PER_100_WATER * ctx.waterPct) / 100) return { activity: 0, reasons: [tr("en", "bench.reaction.reason.fizzTooLittle")] };
+      const held = (CO2_HELD_PER_100_WATER * ctx.waterPct) / 100;
+      if (gasFromCarbonates(ctx) < held) return { activity: 0, reasons: [tr("en", "bench.reaction.reason.fizzTooLittle")] };
+      // C11-6: the gas is set free by the acid, so a trace of acid on a heap of baking soda makes no bubble either.
+      const { gas } = gasFreed(ctx);
+      if (gas < held) return { activity: 0, reasons: [tr("en", "bench.reaction.reason.fizzAcidShort", { percent: Math.round((100 * gas) / held) })] };
       return { activity: 1, reasons: [tr("en", "bench.reaction.reason.carbonDioxideDefects")] };
     },
     network: 0,
@@ -1423,7 +1447,7 @@ export const REACTIONS: Reaction[] = [
         [...present].some((id) =>
           ["protein", "polymer"].includes(benchById[id]?.category ?? ""),
         )) ||
-      (hasAny(present, ACID_METALS) && hasAny(present, acidIds)) ||
+      (hasAny(present, ACID_METALS) && (hasAny(present, acidIds) || present.has("fecl3"))) ||
       (present.has("element-al") && present.has("sodium-hydroxide")),
     fit: (ctx) => {
       if (gassingMetals(ctx).length) return { activity: 1, reasons: [tr("en", "bench.reaction.reason.metalHydrogen")] };
@@ -1463,6 +1487,8 @@ const TEMPLATED_REASONS = [
   "bench.reaction.reason.chitosanBaseBath",
   "bench.reaction.reason.chitosanNoBase",
   "bench.reaction.reason.curdInBath",
+  "bench.reaction.reason.sodiumBath",
+  "bench.reaction.reason.fizzAcidShort",
   "bench.reaction.reason.fillerGain",
   "bench.reaction.reason.fillerNoGain",
   "bench.reaction.reason.fillerClumps",

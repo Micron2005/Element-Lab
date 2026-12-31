@@ -39,7 +39,9 @@ function seeded(seed: number): () => number {
 
 describe("C10-1: a blend of polymers that mix is never stronger than its parts, weighed", () => {
   const bath = { forming: "extrude-bath" as const, bathId: "ethanol", mixRpm: 900, mixMinutes: 3, cureMinutes: 10 };
-  const thread = (parts: Record<string, number>) => at({ ...parts, water: 95 - Object.values(parts).reduce((sum, pct) => sum + pct, 0), ethanol: 5 }, bath);
+  // C11-5: the same polymers in the same ratios, from a dope thin enough to spin: 20 parts of polymer for the 55 written here (PVA takes no more than 30 in 100). A dry thread does not know how thin its dope was.
+  const THIN = 20 / 55;
+  const thread = (parts: Record<string, number>) => at({ ...Object.fromEntries(Object.entries(parts).map(([id, pct]) => [id, Math.round(pct * THIN * 1000) / 1000])), water: 95 - Math.round(Object.values(parts).reduce((sum, pct) => sum + pct, 0) * THIN * 1000) / 1000, ethanol: 5 }, bath);
 
   it("shows the weaker polymer in a silk thread: the strength falls with every part of silk taken out", () => {
     // Before: 481 MPa with 25 parts of silk and 30 of PVA, 300 MPa at 63 % stretch with 10 parts of silk, and 481 MPa
@@ -72,8 +74,9 @@ describe("C10-1: a blend of polymers that mix is never stronger than its parts, 
     expect(both.tensileMPa).toBeLessThanOrEqual(((gelatin.tensileMPa + pva.tensileMPa) / 2) * 1.01);
     expect(both.tensileMPa).toBeLessThan(gelatin.tensileMPa);
     const day = { forming: "cast-film" as const, cureMinutes: 1440 };
-    const collagen = at({ collagen: 5, glutaraldehyde: 0.1, water: 94.9 }, day);
-    const half = at({ collagen: 2.5, gelatin: 2.5, glutaraldehyde: 0.1, water: 94.9 }, day);
+    // C11-5: collagen in the dilute acid it dissolves in (it was plain water, where it only swells).
+    const collagen = at({ collagen: 5, glutaraldehyde: 0.1, "acetic-acid": 94.9 }, day);
+    const half = at({ collagen: 2.5, gelatin: 2.5, glutaraldehyde: 0.1, "acetic-acid": 94.9 }, day);
     // Before: 125 MPa for both.
     expect(half.tensileMPa).toBeLessThan(collagen.tensileMPa);
     // Borate ties only the PVA: half PVA linked in full and half gelatin is no stronger than the two halves.
@@ -87,24 +90,26 @@ describe("C10-1: a blend of polymers that mix is never stronger than its parts, 
   });
 
   it("holds for random blends of two and three polymers: strength at most the weight average, toughness at most the best parent", () => {
-    const setups: { pool: string[]; conditions: Partial<Conditions>; extra: Record<string, number> }[] = [
-      { pool: ["spider-silk", "silk-fibroin", "pva", "gelatin", "alginate", "whey-protein", "hyaluronic-acid"], conditions: { ...bath, tempC: 40 }, extra: {} },
-      { pool: ["pva", "gelatin", "alginate", "whey-protein", "hyaluronic-acid", "silk-fibroin", "casein"], conditions: { forming: "cast-film", cureMinutes: 1440 }, extra: {} },
-      { pool: ["pva", "gelatin", "whey-protein", "casein", "silk-fibroin"], conditions: { forming: "cast-film", cureMinutes: 5760 }, extra: { genipin: 0.2 } },
-      { pool: ["pva", "gelatin", "collagen", "whey-protein"], conditions: { forming: "cast-film", cureMinutes: 1440 }, extra: { glutaraldehyde: 0.1 } },
+    // C11-5: each pool is mixed no thicker than its liquid takes of every polymer in it, alone (hyaluronic acid: 5 in
+    // 100; collagen: 6 in 100, and in the dilute acid it dissolves in). Before, the totals ran from 8 to 20 parts in water for all.
+    const setups: { pool: string[]; conditions: Partial<Conditions>; extra: Record<string, number>; total: [number, number]; liquid: string }[] = [
+      { pool: ["spider-silk", "silk-fibroin", "pva", "gelatin", "alginate", "whey-protein", "hyaluronic-acid"], conditions: { ...bath, tempC: 40 }, extra: {}, total: [2, 4], liquid: "water" },
+      { pool: ["pva", "gelatin", "alginate", "whey-protein", "hyaluronic-acid", "silk-fibroin", "casein"], conditions: { forming: "cast-film", cureMinutes: 1440 }, extra: {}, total: [2, 4], liquid: "water" },
+      { pool: ["pva", "gelatin", "whey-protein", "casein", "silk-fibroin"], conditions: { forming: "cast-film", cureMinutes: 5760 }, extra: { genipin: 0.2 }, total: [8, 20], liquid: "water" },
+      { pool: ["pva", "gelatin", "collagen", "whey-protein"], conditions: { forming: "cast-film", cureMinutes: 1440 }, extra: { glutaraldehyde: 0.1 }, total: [2, 5], liquid: "acetic-acid" },
     ];
     const random = seeded(12);
     let pieces = 0;
     for (let round = 0; round < 240; round += 1) {
       const setup = setups[round % setups.length];
       const ids = [...setup.pool].sort(() => random() - 0.5).slice(0, random() < 0.5 ? 2 : 3);
-      const total = 8 + Math.round(random() * 12);
+      const total = setup.total[0] + Math.round(random() * (setup.total[1] - setup.total[0]));
       const weights = ids.map(() => 0.1 + random());
       const sum = weights.reduce((all, weight) => all + weight, 0);
       const amounts = weights.map((weight) => Math.round((total * weight * 100) / sum) / 100);
       const polymer = amounts.reduce((all, amount) => all + amount, 0);
       const extra = Object.values(setup.extra).reduce((all, amount) => all + amount, 0);
-      const run = (parts: Record<string, number>) => at({ ...parts, ...setup.extra, water: 100 - polymer - extra }, setup.conditions);
+      const run = (parts: Record<string, number>) => at({ ...parts, ...setup.extra, [setup.liquid]: 100 - polymer - extra }, setup.conditions);
       const blend = run(Object.fromEntries(ids.map((id, index) => [id, amounts[index]])));
       if (!PIECES.includes(blend.product)) continue;
       pieces += 1;
@@ -335,7 +340,9 @@ describe("C10-3: cost is per kg of the finished piece once it is dried or cured"
     expect(MIX_THRESHOLDS.filmCostPerKg).toBeGreaterThanOrEqual(3);
     // Before: three stars at 30 parts of PVA and two at 40, for the same film.
     expect(stars("mix-vanishing-film", mix({ pva: 5, water: 95 }, film))).toBe(3);
-    expect(stars("mix-vanishing-film", mix({ pva: 40, water: 60 }, film))).toBe(3);
+    // C11-5: 28 parts where there were 40: above 30 in 100 PVA is a paste that cannot be cast.
+    expect(stars("mix-vanishing-film", mix({ pva: 28, water: 72 }, film))).toBe(3);
+    expect(stars("mix-vanishing-film", mix({ pva: 40, water: 60 }, film))).toBe(0);
     // Before: three stars for alginate at $15 a kg, because 96 parts of the mix were water.
     const alginate = mix({ alginate: 4, water: 96 }, film);
     expect(simulate(alginate, "en").costPerKg).toBe(15);
@@ -476,7 +483,10 @@ describe("C10-7: carbonic acid leaves as gas", () => {
     expect(CHALK_AIR_PH).toBe(8.3);
     for (const locale of LOCALES) {
       const early = at({ caco3: 2, water: 98 }, { cureMinutes: 30 }, locale);
-      expect(early.effectivePH).toBeLessThan(8.3);
+      // C10-19: this asked for a pH below 8.3 on the way (7.1 in the first minute, climbing). Chalk water starts
+      // near 9.9 and comes down as the air's carbon dioxide gets in: the end and the line are the same.
+      expect(early.effectivePH).toBeGreaterThan(8.3);
+      expect(early.effectivePH).toBeLessThan(9.9);
       expect(early.notModelled.join(" ")).toContain(tr(locale, key("bench.model.timeNote.phMoving"), { ph: "", end: "", minutes: 60 }).slice(-20));
       expect(early.notModelled.join(" ")).not.toMatch(BROKEN);
       expect(at({ caco3: 2, water: 98 }, { cureMinutes: 5760 }, locale).notModelled.join(" ")).not.toContain(tr(locale, key("bench.model.timeNote.phMoving"), { ph: "", end: "", minutes: 60 }).slice(-20));
