@@ -74,8 +74,9 @@ describe("a report that is kept", () => {
     expect(cleanReport(fine)!.verdict).toBe("unknown");
     fine.sections[2].findings.pop();
     expect(cleanReport({ sections: fine.sections })!.verdict).toBe("pass");
-    // A group that is not there is an empty one.
-    expect(cleanReport({ sections: [] })).toEqual({ verdict: "pass", sections: [{ id: "body", findings: [] }, { id: "circuit", findings: [] }, { id: "together", findings: [] }] });
+    // A report that shows nothing has not found that it works: it is not a report.
+    expect(cleanReport({ sections: [] })).toBeNull();
+    expect(cleanReport({ verdict: "pass", sections: [{ id: "body", findings: [] }] })).toBeNull();
   });
 
   it("is not shown at all when anything in it cannot be read, and never throws", () => {

@@ -81,12 +81,23 @@ describe("whether the electronics go into the body", () => {
   });
 
   it("warns when it all goes in but leaves no room for wires", async () => {
-    const [design, made] = [boxed(75, 60, 24), circuit()];
+    const [design, made] = [boxed(74, 59, 35), circuit()];
     const report = await testProject(joined(design, made, true), design, made, tools);
-    // Inside 71 x 56 x 22: both go in, and together they take 89% of it.
+    // Inside 70 x 55 x 33: the battery lies on the board (15 + 17.5 = 32.5 mm high), and together they take 61% of it.
     const room = find(report, "room")!;
     expect(room).toMatchObject({ level: "warn", blame: "body", text: { key: "project.room.tight" } });
+    expect(figureOf(room, "n.used")).toBeCloseTo((100 * (68.6 * 53.4 * 15 + 48.5 * 26.5 * 17.5)) / (70 * 55 * 33), 6);
+  });
+
+  it("fails when each goes in by itself but the two do not go in together", async () => {
+    const [design, made] = [boxed(75, 60, 24), circuit()];
+    const report = await testProject(joined(design, made, true), design, made, tools);
+    // Inside 71 x 56 x 22. Stacked they are 32.5 mm high. Side by side, the 68.6 mm board leaves 2.4 mm one way and 2.6 mm the other, and the battery is 17.5 mm at its thinnest.
+    // This used to read "they go in, but it is tight" from the volumes alone: 89%.
+    const room = find(report, "room")!;
+    expect(room).toMatchObject({ level: "fail", blame: "body", open: "build", text: { key: "project.room.notTogether", vars: { count: 2 } } });
     expect(figureOf(room, "n.used")).toBeCloseTo((100 * (68.6 * 53.4 * 15 + 48.5 * 26.5 * 17.5)) / (71 * 56 * 22), 6);
+    expect(report.verdict).toBe("fail");
   });
 
   it("fails, blaming the joining, when the part they sit in has no room inside", async () => {
@@ -98,7 +109,7 @@ describe("whether the electronics go into the body", () => {
 });
 
 describe("power and warmth", () => {
-  it("takes the hours from the battery test and the watts from the circuit as it ran", async () => {
+  it("takes the hours from the current the battery really gave, and the watts from the circuit as it ran", async () => {
     const [design, made] = [boxed(100, 70, 45, true), circuit()];
     const battery: CircuitReport = { ...passing, numbers: [{ label: { key: "circuit.battery.on" }, value: { key: "circuit.amount", vars: { n: { n: 0.2, u: "A" } } } }, { label: { key: "circuit.battery.hours" }, value: { key: "circuit.amount", vars: { n: { n: 2.5, u: "h" } } } }] };
     const followed: { watts?: number; heat?: number; amps?: number } = {};
@@ -109,7 +120,12 @@ describe("power and warmth", () => {
     });
     const power = find(report, "power")!;
     expect(power).toMatchObject({ level: "ok", text: { key: "project.power.battery" } });
-    expect(figureOf(power, "n.hours")).toBe(2.5);
+    // A 9 V block holds 0.6 Ah at a trickle and less the harder it is drawn on: 0.6 / (1 + amps / 0.12). The battery test was made to say 2.5 h here, and that is not what is shown.
+    const holds = 0.6 / (1 + followed.amps! / 0.12);
+    expect(figureOf(power, "n.amps")).toBe(followed.amps);
+    expect(figureOf(power, "n.store")).toBeCloseTo(holds, 9);
+    expect(figureOf(power, "n.hours")).toBeCloseTo(holds / followed.amps!, 9);
+    expect(power.notes!.find((note) => note.key === "project.power.note.alone")!.vars).toEqual({ hours: { n: 2.5, u: "h" } });
     // What the battery gives is volts times amps out of it, on average over the time it was followed: a 9 V battery running a small motor and a board.
     expect(followed.watts!).toBeGreaterThan(0.3);
     expect(followed.watts!).toBeLessThan(10 * followed.amps!);

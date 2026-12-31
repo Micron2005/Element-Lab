@@ -20,6 +20,10 @@ const round = (long: number, across: number): Outline => ({ shape: "round", size
 export const BREADBOARD_HALF: Typical = { grams: 40, outline: block(82, 55, 10) };
 const AA = { grams: 23, long: 50.5, across: 14.5 };
 const CELL_18650 = { grams: 47, ah: 3.4, long: 65, across: 18.4 };
+/** A round 18650 weighs about the same whether it holds 2 Ah or 3.4 Ah. Below that it is a flat pouch cell, at about 23 g for each ampere-hour. */
+const POUCH = { gramsPerAh: 23, from: 2, least: 3 };
+/** One lithium cell that holds this much, in grams. */
+export const lithiumCellGrams = (ah: number): number => (ah >= POUCH.from ? CELL_18650.grams : Math.max(POUCH.least, ah * POUCH.gramsPerAh));
 
 /** Grams of the kinds that are not listed one by one: by what they look like. */
 const BY_GROUP: Record<string, number> = { basic: 0.5, light: 0.3, switch: 2, move: 10, drive: 4, chip: 1, sense: 3, module: 8 };
@@ -51,11 +55,12 @@ export function typicalOf(circuit: Circuit, part: CircuitPart, group?: string): 
       return cells === 1 ? { grams: AA.grams + 4, outline: round(AA.long, AA.across) } : { grams: cells * AA.grams + 4 + 2 * cells, outline: block(AA.long + 7, cells * (AA.across + 1.3), AA.across + 1.5) };
     }
     case "lithium": {
-      // Cells in a row for the volts, and as many rows as its ampere-hours ask for. A small one weighs less than a whole 18650.
+      // Cells in a row for the volts, and as many rows as its ampere-hours ask for. Each row shares the ampere-hours.
       const ah = part.values.ah || CELL_18650.ah;
-      const cells = Math.max(1, Math.round(Number(part.options.cells) || 1)) * Math.max(1, Math.ceil(ah / CELL_18650.ah - 1e-9));
-      const share = ah < CELL_18650.ah ? Math.max(0.2, ah / CELL_18650.ah) : 1;
-      return cells === 1 ? { grams: CELL_18650.grams * share, outline: round(CELL_18650.long, CELL_18650.across) } : { grams: cells * CELL_18650.grams * share, outline: block(CELL_18650.long, cells * CELL_18650.across, CELL_18650.across) };
+      const rows = Math.max(1, Math.ceil(ah / CELL_18650.ah - 1e-9));
+      const cells = Math.max(1, Math.round(Number(part.options.cells) || 1)) * rows;
+      const each = lithiumCellGrams(ah / rows);
+      return cells === 1 ? { grams: each, outline: round(CELL_18650.long, CELL_18650.across) } : { grams: cells * each, outline: block(CELL_18650.long, cells * CELL_18650.across, CELL_18650.across) };
     }
   }
   const grams = GRAMS[part.kind] ?? (group ? BY_GROUP[group] : undefined);

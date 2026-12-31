@@ -60,7 +60,9 @@ describe("the examples", () => {
    * Soap dispenser: PASS, with things to watch.
    * The bottle (239 mL, 0.1 bar asked, good for 0.29 bar) holds, and a 2 mm way out lets 12.5 mL a second through.
    * The program opens the 12 V solenoid for 400 ms at each press; it is pulled in for 0.38 s of that, so about 4.7 mL come out, 50 times from one filling.
-   * Nothing burns, the 3-cell battery lasts about 42 h switched on, the board and the battery take 44% of the housing, and 1.4 W shut inside warms it to about 31 °C against 68 °C for PETG.
+   * Nothing burns. The 3-cell battery of 2 Ah holds 1.9 Ah; used once every 6 s, as it is followed here, it gives 114 mA on average and lasts about 17 h
+   * (the battery test of Circuits, which leaves it switched on and waiting, says about 42 h, and the report says why the two differ).
+   * The board and the battery take 44% of the housing and go in side by side, and 1.4 W shut inside warms it to about 31 °C against 68 °C for PETG.
    * Watch: the lid sits loose in the housing, two parts need supports, and the program misses a press shorter than its own 400 ms wait. None of these stops it working.
    */
   it("soap dispenser: passes, and says how much comes out at each press", async () => {
@@ -80,8 +82,12 @@ describe("the examples", () => {
     expect(figureOf(link, "n.dose")!).toBeLessThan(5.5);
     expect(figureOf(link, "n.fills")!).toBeGreaterThanOrEqual(43);
     expect(figureOf(link, "n.fills")!).toBeLessThanOrEqual(59);
-    // One charge: what a full battery holds, by the battery test, over what one use of six seconds took out of it. Thousands, because the solenoid is on so briefly.
+    // One charge: the hours it lasts when used once every six seconds, in uses. Thousands, because the solenoid is on so briefly.
+    expect(figureOf(link, "n.charge")).toBe(Math.floor((figureOf(find(report, "power"), "n.hours")! * 3600) / 6));
     expect(figureOf(link, "n.charge")!).toBeGreaterThan(2000);
+    // What comes out is never more than the bottle holds.
+    expect(figureOf(link, "n.contains")!).toBeGreaterThan(230);
+    expect(figureOf(link, "n.dose")!).toBeLessThan(figureOf(link, "n.contains")!);
 
     // Weight: the liquid is the 239 mL the pressure test found, at the 0.998 g/mL of water.
     const weight = find(report, "weight")!;
@@ -90,16 +96,24 @@ describe("the examples", () => {
     expect(holds).toBeLessThan(250);
     expect(figureOf(weight, "n.fluid")).toBeCloseTo(holds * 0.998, 6);
     expect(figureOf(weight, "n.total")).toBeCloseTo(figureOf(weight, "n.body")! + figureOf(weight, "n.electronics")! + figureOf(weight, "n.fluid")!, 6);
-    // By hand: the solenoid 144 g by its data sheet, three 2 Ah cells at 47 g for 3.4 Ah, the board 25 g, a transistor 2 g,
+    // By hand: the solenoid 144 g by its data sheet, three round 2 Ah cells at 47 g each, the board 25 g, a transistor 2 g,
     // a capacitor and two resistors 0.5 g each, a diode and a push button 0.3 g each.
-    expect(figureOf(weight, "n.electronics")).toBeCloseTo(144 + 3 * 47 * (2 / 3.4) + 25 + 2 + 3 * 0.5 + 2 * 0.3, 6);
+    expect(figureOf(weight, "n.electronics")).toBeCloseTo(144 + 3 * 47 + 25 + 2 + 3 * 0.5 + 2 * 0.3, 6);
 
     expect(find(report, "room")).toMatchObject({ level: "ok" });
     expect(figureOf(find(report, "room"), "n.used")!).toBeLessThan(60);
-    // Power: the hours are the ones the battery test of Circuits gave, not a second sum.
+    // Power: the hours are those of the current the battery really gave here. By hand: 1.9 Ah over about 0.114 A is about 17 h.
     const power = find(report, "power")!;
+    expect(power).toMatchObject({ level: "ok", text: { key: "project.power.battery" } });
+    expect(figureOf(power, "n.store")).toBeCloseTo(2 * 0.95, 9);
+    expect(figureOf(power, "n.amps")!).toBeGreaterThan(0.09);
+    expect(figureOf(power, "n.amps")!).toBeLessThan(0.14);
+    expect(figureOf(power, "n.hours")).toBeCloseTo(figureOf(power, "n.store")! / figureOf(power, "n.amps")!, 9);
+    expect(figureOf(power, "n.hours")!).toBeGreaterThan(13);
+    expect(figureOf(power, "n.hours")!).toBeLessThan(21);
+    // The battery test of Circuits leaves it switched on and waiting, and says more hours. The report says that the two are not the same thing.
     expect(batteryHours(report)!).toBeGreaterThan(20);
-    expect(figureOf(power, "n.hours")).toBe(batteryHours(report));
+    expect(power.notes!.map((note) => note.key)).toContain("project.power.note.alone");
     expect(figureOf(power, "n.watts")!).toBeGreaterThan(0.5);
     expect(figureOf(power, "n.watts")!).toBeLessThan(3);
     expect(find(report, "warmth")).toMatchObject({ level: "ok" });
@@ -108,12 +122,14 @@ describe("the examples", () => {
 
   /**
    * Door bolt: PASS.
-   * Sliding the bolt takes 0.3 kg at its end, 2.94 N, and the small linear actuator gives up to about 68 N: it does its job.
+   * Sliding the bolt takes 0.3 kg at its end, 2.94 N. The small linear actuator is counted with the 45 N of its data sheet
+   * ((0.21 A x 648.6 N/A - 34.05 N) x 44.05%); held still at 12 V the sums give about 68 N, and that is what the jam check uses. It does its job.
    * The link says the actuator pushes along the bolt, straight into its end. That way a 10 mm PETG bolt is good for about 17 kg with the margin,
    * so it holds what it takes to move it, and it holds the 68 N (6.9 kg) the actuator puts on it if it ever jams.
    * (Sideways at its end, the way Build's own strength test is set, it would be good for about 2 kg only: links.test.ts tries that.)
    * The program runs the actuator for 1.5 s and then switches it off, so held still it only gets hot to the touch (about 82 °C of 130 °C) and nothing burns.
-   * The battery lasts about 18 h switched on, mostly spent on the idle board. Board and battery take 46% of the housing, which stays under 30 °C inside.
+   * Used once every 6 s the battery gives about 62 mA on average, mostly for the idle board, and its 1.9 Ah last about 30 h
+   * (the battery test of Circuits, run its own way, says about 18 h). Board and battery take 46% of the housing, which stays under 30 °C inside.
    */
   it("door bolt: passes, and the bolt holds the actuator's whole push along it if it jams", async () => {
     const made = examples.bolt(say);
@@ -127,14 +143,22 @@ describe("the examples", () => {
     const link = find(report, "link.m")!;
     expect(link).toMatchObject({ level: "ok", text: { key: "project.push.ok" } });
     expect(figureOf(link, "n.needs")).toBeCloseTo(0.3 * 9.81, 6);
-    expect(figureOf(link, "n.gives")!).toBeGreaterThan(40);
-    expect(figureOf(link, "n.gives")!).toBeLessThan(100);
+    // What it is counted with is its data sheet's 45 N, not the 68 N the sums give held still.
+    expect(figureOf(link, "n.gives")).toBeCloseTo((0.21 * 648.6 - 34.05) * 0.4405, 3);
+    expect(link.notes!.map((note) => note.key)).toContain("project.link.note.rated");
     expect(find(report, "link.m.takes")).toMatchObject({ level: "ok", text: { key: "project.push.holds" } });
     expect(find(report, "link.m.jam")).toMatchObject({ level: "ok", text: { key: "project.jam.holds" } });
-    // The safe push along the bolt is well above what the actuator gives.
-    expect(figureOf(find(report, "link.m.jam"), "safeLoad")! * 9.81).toBeGreaterThan(figureOf(link, "n.gives")!);
-    expect(find(report, "room")).toMatchObject({ level: "ok" });
-    expect(figureOf(find(report, "power"), "n.hours")).toBe(batteryHours(report));
+    // The safe push along the bolt is well above all the actuator can put on it, held still.
+    const jammed = (find(report, "link.m.jam")!.text.vars!.force as { n: number }).n;
+    expect(jammed).toBeGreaterThan(60);
+    expect(jammed).toBeLessThan(75);
+    expect(figureOf(find(report, "link.m.jam"), "safeLoad")! * 9.81).toBeGreaterThan(jammed);
+    expect(find(report, "room")).toMatchObject({ level: "ok", text: { key: "project.room.ok" } });
+    // 1.9 Ah over the 62 mA it gave on average: about 30 h.
+    const power = find(report, "power")!;
+    expect(figureOf(power, "n.hours")).toBeCloseTo((2 * 0.95) / figureOf(power, "n.amps")!, 9);
+    expect(figureOf(power, "n.hours")!).toBeGreaterThan(24);
+    expect(figureOf(power, "n.hours")!).toBeLessThan(37);
     expect(batteryHours(report)!).toBeGreaterThan(8);
     expect(find(report, "warmth")).toMatchObject({ level: "ok" });
     expect(figureOf(find(report, "weight"), "n.fluid")).toBe(0);

@@ -4,11 +4,13 @@ import { runTest as runBody } from "../build/tests";
 import type { Design, TestId as BodyTestId, TestReport as BodyReport } from "../build/types";
 import { findVessel, vesselBodies, type Vessel } from "../build/vessel";
 import { partDef } from "../circuit/catalog";
+import { capacity } from "../circuit/tests";
 import type { Circuit, CircuitPart, TestId as CircuitTestId, TestReport as CircuitReport } from "../circuit/types";
 import { FOLLOW_S } from "./follow";
 import { hollowsOf, type Hollow } from "./hollows";
 import { moversOf, type Mover } from "./movers";
-import { msg, type Blame, type Figure, type Finding, type Followed, type Level, type Link, type Msg, type Opens, type Project, type ProjectReport, type Section, type SectionId, type Tools, type Track } from "./types";
+import { goesInTogether } from "./pack";
+import { msg, verdictOf, type Blame, type Figure, type Finding, type Followed, type Level, type Link, type Msg, type Opens, type Project, type ProjectReport, type Section, type SectionId, type Through, type Tools, type Track } from "./types";
 import { boxOf, typicalOf, type Outline } from "./weights";
 
 const G = 9.81;
@@ -25,6 +27,14 @@ const DRIP_BAR = 0.01;
 const CARRY_TRIES = 3;
 /** This near to where the material goes soft is too near, °C. */
 const SOFT_NEAR = 10;
+/** A mover with a signal wire has the way out open when it stands further than this from where it rests, in degrees. */
+export const VALVE_AWAY_DEG = 10;
+/** A mover that goes round has done something for its job once it went this far while it gave what the job takes, in degrees. */
+const FORWARD_DEG = 5;
+/** Two flows, or two pressures, this near to each other count as the same. */
+const SAME = 1.1;
+/** How often a mover that pushes faster than the way out passes is tried again against more pressure. Each try halves what is not known. */
+const PACE_TRIES = 4;
 
 export interface Options {
   /** How long the circuit is followed, in seconds. A program that has not got round twice by then gets as long again. */
@@ -34,7 +44,8 @@ export interface Options {
 }
 
 type Says = BodyReport | CircuitReport;
-const amount = (n: number, u: "N" | "N·m" | "g" | "kg" | "W" | "A" | "h" | "s" | "°C" | "%"): Msg => msg("project.amount", { n: { n, u } });
+type Sprayed = BodyReport & { jet?: { mlPerS: number } };
+const amount = (n: number, u: "N" | "N·m" | "g" | "kg" | "W" | "A" | "Ah" | "h" | "s" | "°C" | "°" | "%"): Msg => msg("project.amount", { n: { n, u } });
 const number = (n: number): Msg => msg("project.amount", { n });
 const bars = (n: number): Msg => msg("project.bar", { n });
 const figure = (key: string, value: Msg): Figure => ({ label: msg(`project.n.${key}`), value });
@@ -44,13 +55,13 @@ const fault = (id: string, error: unknown): Finding => found(id, "unknown", msg(
 const grams = (n: number): Msg => (n >= 1000 ? amount(n / 1000, "kg") : amount(n, "g"));
 
 /** One test of one piece, as a finding: its headline, what it is unsure of, and its numbers. */
-function pieceFinding(id: string, test: string, report: Says, piece: "body" | "circuit"): Finding {
+function pieceFinding(id: string, test: string, report: Says, piece: "body" | "circuit", more: Msg[] = []): Finding {
   const troubles = report.findings.filter((item) => item.level !== "ok");
   const level: Level = report.verdict === "fail" ? "fail" : report.verdict === "unknown" ? "unknown" : troubles.some((item) => item.level === "warn") ? "warn" : "ok";
   const code = piece === "circuit" && troubles.length > 0 && (report as CircuitReport).findings.filter((item) => item.level === "fail" || item.level === "unknown").every((item) => item.where === "code") && (report as CircuitReport).findings.some((item) => item.where === "code" && item.level !== "ok");
   const blame: Blame | undefined = report.blame === "fault" ? "fault" : level === "fail" ? (code ? "code" : piece) : level === "unknown" ? (report.blame === "design" ? piece : "limit") : undefined;
   // What it is unsure of, and then how it was tried.
-  const notes = [...troubles.map((item) => item.text).filter((text) => text.key !== report.headline.key || JSON.stringify(text.vars) !== JSON.stringify(report.headline.vars)), ...report.notes];
+  const notes = [...troubles.map((item) => item.text).filter((text) => text.key !== report.headline.key || JSON.stringify(text.vars) !== JSON.stringify(report.headline.vars)), ...report.notes, ...more];
   return found(id, level, msg("project.says", { test: msg(`project.test.${test}`), says: report.headline }), blame, {
     open: piece === "body" ? "build" : "circuits",
     ...(report.numbers.length ? { numbers: report.numbers } : {}),
@@ -58,20 +69,31 @@ function pieceFinding(id: string, test: string, report: Says, piece: "body" | "c
   });
 }
 
-/** How a mover's force becomes the force on the body, and back. Null when a size is missing. */
-interface Lever { toMover: (onBody: number) => number; toBody: (fromMover: number) => number; screw: boolean }
-function leverOf(link: Link, mover: Mover, wants: "push" | "twist"): Lever | null {
+/**
+ * How a mover's force becomes the force on the body, and back: by itself, through a lever, or through a screw. Null when the size it needs is missing.
+ * One sum goes by one of them. With both sizes filled in and nothing said, it is the lever, and `both` is set so the answer can say so.
+ */
+interface Lever { toMover: (onBody: number) => number; toBody: (fromMover: number) => number; through: "direct" | Through; both: boolean }
+export function leverOf(link: Link, mover: Mover, wants: "push" | "twist"): Lever | null {
   const [arm, lead] = [(link.arm ?? 0) / 1000, (link.lead ?? 0) / 1000];
-  const same: Lever = { toMover: (n) => n, toBody: (n) => n, screw: false };
+  const same: Lever = { toMover: (n) => n, toBody: (n) => n, through: "direct", both: false };
   if (wants === "push") {
     if (mover.motion === "pushes") return same;
-    if (arm > 0) return { toMover: (force) => force * arm, toBody: (torque) => torque / arm, screw: false };
-    if (lead > 0) return { toMover: (force) => (force * lead) / (2 * Math.PI * SCREW_KEEPS), toBody: (torque) => (torque * 2 * Math.PI * SCREW_KEEPS) / lead, screw: true };
+    const through: Through | null = link.by ?? (arm > 0 ? "lever" : lead > 0 ? "screw" : null);
+    const both = arm > 0 && lead > 0 && !link.by;
+    if (through === "lever" && arm > 0) return { toMover: (force) => force * arm, toBody: (torque) => torque / arm, through, both };
+    if (through === "screw" && lead > 0) return { toMover: (force) => (force * lead) / (2 * Math.PI * SCREW_KEEPS), toBody: (torque) => (torque * 2 * Math.PI * SCREW_KEEPS) / lead, through, both };
     return null;
   }
   if (mover.motion === "turns") return same;
-  return arm > 0 ? { toMover: (torque) => torque / arm, toBody: (force) => force * arm, screw: false } : null;
+  return arm > 0 ? { toMover: (torque) => torque / arm, toBody: (force) => force * arm, through: "lever", both: false } : null;
 }
+/** What the answer says about the lever or the screw that was counted. */
+const throughFigure = (lever: Lever, link: Link): Figure[] => (lever.through === "direct" ? [] : [figure("through", lever.through === "lever" ? msg("project.through.lever", { size: { mm: link.arm ?? 0 } }) : msg("project.through.screw", { size: { mm: link.lead ?? 0 } }))]);
+const throughNotes = (lever: Lever, link: Link): Msg[] => [
+  ...(lever.both ? [msg("project.link.note.both", { arm: { mm: link.arm ?? 0 }, lead: { mm: link.lead ?? 0 } })] : []),
+  ...(lever.through === "screw" ? [msg("project.link.note.screw")] : []),
+];
 
 const hasJam = (circuit: Circuit, part: CircuitPart) => partDef(part.kind, circuit.own)?.options.some((option) => option.key === "jam") ?? false;
 /** The same circuit with its movers set to work against something, or held still. */
@@ -94,12 +116,58 @@ function loaded(circuit: Circuit, against: ReadonlyMap<string, number>, held: Re
 
 /** What a mover gives: those that go round all the time read it as torque, the others as push. */
 const outKey = (mover: Mover) => (["turns", "three", "steps"].includes(mover.behaviour) ? "torque" : "push");
-const didIt = (track: Track | undefined, follow: Followed, id: string) => Boolean(track) && (track!.most.did ?? 0) >= 1 && !((track!.most.slips ?? 0) > 0) && !follow.broke.includes(id);
+/**
+ * How far a mover that goes round went while it gave at least what the job takes, in degrees.
+ * A weight that hangs on it turns it too, backwards, when it is too weak: that is turning, and it is not doing the job.
+ */
+const droveDeg = (track: Track, needs: number): number => {
+  let deg = 0;
+  for (let k = 1; k < track.read.length; k += 1) {
+    const [before, now] = [track.read[k - 1], track.read[k]];
+    if (Math.max(before.torque ?? 0, now.torque ?? 0) >= needs * 0.98) deg += Math.abs(now.rpm ?? 0) * 6 * (track.t[k] - track.t[k - 1]);
+  }
+  return deg;
+};
 /** Turns a minute, once it has got going: the second half of the time it was followed. */
 const steadyRpm = (track: Track): number | null => {
   const late = track.read.slice(Math.floor(track.read.length / 2)).map((read) => read.rpm).filter((rpm): rpm is number => typeof rpm === "number");
   return late.length ? late.reduce((sum, rpm) => sum + Math.abs(rpm), 0) / late.length : null;
 };
+/** How fast one that goes along a line went while it moved, in mm a second: the middle one of all the moments it moved. */
+const steadyWay = (track: Track): number | null => {
+  const speeds: number[] = [];
+  for (let k = 1; k < track.read.length; k += 1) {
+    const [before, now, dt] = [track.read[k - 1].way, track.read[k].way, track.t[k] - track.t[k - 1]];
+    if (typeof before === "number" && typeof now === "number" && dt > 0 && Math.abs(now - before) > 1e-6) speeds.push(Math.abs(now - before) / dt);
+  }
+  speeds.sort((a, b) => a - b);
+  return speeds.length ? speeds[Math.floor(speeds.length / 2)] : null;
+};
+
+/**
+ * When a mover with a signal wire has the way out open. It is taken to be shut where it rests for most of the time, and open while it stands away from there.
+ * Getting from wherever it stood at power-on to where it is first sent is not an opening, so it counts from when it first stands still after it was told.
+ * Null: it was never told where to go.
+ */
+function servoOpens(track: Track): { rest: number; pulls: [number, number | null][] } | null {
+  const angle = (k: number) => track.read[k].angle ?? 0;
+  const told = (k: number) => (track.read[k].holds ?? 0) >= 1 || (track.read[k].did ?? 0) >= 1 || (track.read[k].jammed ?? 0) >= 1;
+  let from = -1;
+  for (let k = 2; k < track.read.length && from < 0; k += 1) if (told(k) && Math.abs(angle(k) - angle(k - 1)) < 0.5 && Math.abs(angle(k - 1) - angle(k - 2)) < 0.5) from = k;
+  if (from < 0) return track.read.some((_, k) => told(k)) ? { rest: angle(track.read.length - 1), pulls: [] } : null;
+  const time = new Map<number, number>();
+  for (let k = from; k < track.read.length; k += 1) time.set(Math.round(angle(k)), (time.get(Math.round(angle(k))) ?? 0) + (track.t[k] - track.t[k - 1]));
+  // Plus nought: a rest a hair below nought is nought, and not minus nought.
+  const rest = [...time].reduce((a, b) => (b[1] > a[1] ? b : a))[0] + 0;
+  const pulls: [number, number | null][] = [];
+  for (let k = from; k < track.read.length; k += 1) {
+    const away = Math.abs(angle(k) - rest) > VALVE_AWAY_DEG;
+    const open = pulls[pulls.length - 1];
+    if (away && (!open || open[1] !== null)) pulls.push([track.t[k], null]);
+    else if (!away && open && open[1] === null) open[1] = track.t[k];
+  }
+  return { rest, pulls };
+}
 
 function fitsIn(outline: Outline, hollow: Hollow): boolean {
   const [a, b, c] = [...outline.size].sort((x, y) => y - x);
@@ -116,11 +184,8 @@ const sizeOf = (outline: Outline): Msg => (outline.shape === "round" ? msg("proj
 const roomOf = (hollow: Hollow): Msg => (hollow.shape === "tube" ? msg("project.sizeRound", { across: { mm: hollow.inside[0] }, long: { mm: hollow.inside[2] } }) : msg("project.size3", { a: { mm: hollow.inside[0] }, b: { mm: hollow.inside[1] }, c: { mm: hollow.inside[2] } }));
 
 const isBattery = (part: CircuitPart) => part.values.charge !== undefined;
-/** A number out of a report of Circuits, by the end of its label's key. */
-const read = (report: CircuitReport | undefined, label: string): number | null => {
-  const value = report?.numbers.find((item) => item.label.key.endsWith(label))?.value.vars?.n;
-  return typeof value === "object" && value !== null && "u" in value ? value.n : null;
-};
+/** Hours one battery lasts when it gives this many amps all the time, from the charge it is set to. */
+const lasts = (cell: CircuitPart, amps: number): number => (capacity(cell, amps) * Math.max(0, Math.min(100, cell.values.charge)) / 100) / amps;
 
 /**
  * Tests a body, a circuit with its program, and how they are joined, as one thing.
@@ -132,7 +197,13 @@ export async function testProject(project: Project, body: Design | null, circuit
   let resolved: Resolved | null = null;
   try { resolved = body && resolveDesign(body); } catch (error) { sections.body.push(fault("body", error)); }
   const hasVessel = Boolean(resolved && vesselBodies(resolved).length);
-  const bodyTests: BodyTestId[] = !body || !resolved ? [] : [...(body.parts.filter((part) => !part.hidden).length > 1 ? ["fit" as const] : []), "make", ...(body.parts.some((part) => part.id === body.tests.load.part) ? ["load" as const] : []), ...(hasVessel ? ["pressure" as const, "spray" as const] : [])];
+  // Pressure and spray are tests of a container. They belong to this project when a mover presses on one or opens one, or when a container was chosen for them in Build.
+  // A tube that only houses the electronics is not failed for holding no pressure.
+  const wet = Boolean(body) && (project.links.some((link) => link.does === "squeeze" || link.does === "valve") || body!.parts.some((part) => part.id === body!.tests.pressure.part));
+  const bodyTests: BodyTestId[] = !body || !resolved ? [] : [...(body.parts.filter((part) => !part.hidden).length > 1 ? ["fit" as const] : []), "make", ...(body.parts.some((part) => part.id === body.tests.load.part) ? ["load" as const] : []), ...(hasVessel && wet ? ["pressure" as const, "spray" as const] : [])];
+  // What comes out of the body is that of the opening as it is drawn. A spray test set in Build to look for the best opening, or for a wanted reach,
+  // answers for an opening or a pressure that is not there: it stays Build's own answer, and no sum of the project is made with it.
+  const asDrawn = (design: Design): Design => (design.tests.spray.mode === "now" ? design : { ...design, tests: { ...design.tests, spray: { ...design.tests.spray, mode: "now" } } });
   // A board whose program cannot be built does nothing. That is the one thing wrong: what the circuit would do then is not tested, so nothing that only follows from it is called a failure of its own.
   const unbuilt = (options.broken ?? []).filter((id) => circuit?.parts.some((part) => part.id === id));
   const runs = Boolean(circuit) && unbuilt.length === 0;
@@ -148,9 +219,10 @@ export async function testProject(project: Project, body: Design | null, circuit
     try {
       const report = await tools.bodyTest(body!, id);
       bodySaid[id] = report;
-      sections.body.push(pieceFinding(`body.${id}`, id, report, "body"));
+      sections.body.push(pieceFinding(`body.${id}`, id, report, "body", id === "spray" && body!.tests.spray.mode !== "now" ? [msg("project.spray.note.asSet")] : []));
     } catch (error) { sections.body.push(fault(`body.${id}`, error)); }
   }
+  if (body && resolved && hasVessel && !wet) sections.body.push(found("body.dry", "ok", msg("project.body.dry")));
   const circuitSaid: Partial<Record<CircuitTestId, CircuitReport>> = {};
   for (const id of unbuilt) sections.circuit.push(found(`code.${id}`, "fail", msg("project.code.broken", { board: { part: id } }), "code"));
   if (unbuilt.length) sections.circuit.push(found("code.waits", "unknown", msg("project.code.waits.circuit", { board: { part: unbuilt[0] } }), "code"));
@@ -188,10 +260,12 @@ export async function testProject(project: Project, body: Design | null, circuit
       if (!body.parts.some((part) => part.id === link.part)) { together.push(found(id, "fail", msg("project.gone.part", { mover: who }), "joined")); continue; }
       const part = nameOf(link.part);
       try {
-        if (link.does === "valve") { jobs.push({ link, mover, lever: null, needs: null, onBody: null }); continue; }
-        if (link.does === "squeeze") {
+        if (link.does === "valve" || link.does === "squeeze") {
+          // The container this mover works on: the one the link names when the pressure test knows it, else the one that test is set to.
           const chosen = resolved && vesselBodies(resolved).some((item) => item.id === link.part) ? link.part : body.tests.pressure.part;
           const vessel = resolved ? findVessel(body, resolved, chosen) : null;
+          // When a way out is open can be said without a container. How much comes out cannot.
+          if (link.does === "valve") { jobs.push({ link, mover, lever: null, needs: null, onBody: null, ...(vessel && "vessel" in vessel ? { vessel: vessel.vessel, chosen: vessel.vessel.body.id } : {}) }); continue; }
           if (!vessel || !("vessel" in vessel)) { together.push(found(id, "unknown", msg("project.squeeze.noVessel", { part }), "joined", { open: "build", ...(vessel ? { notes: [vessel.problem.text] } : {}) })); continue; }
           const lever = leverOf(link, mover, "push");
           if (!lever) { together.push(found(id, "unknown", msg("project.link.noArm", { mover: who }), "joined")); continue; }
@@ -234,13 +308,36 @@ export async function testProject(project: Project, body: Design | null, circuit
   }
   tell("together", "project.step.together");
 
-  /** Why a mover that never got going did not: the work test knows best, and what the program did with its pins says the rest. */
-  const never = (id: string): Finding => {
-    const where = circuitSaid.work?.findings.find((item) => item.part === id && item.where)?.where;
-    const code = where ? where === "code" : Boolean(follow?.coded && !follow.drove);
-    return found(`link.${id}`, "fail", msg(code ? "project.link.never.code" : follow?.coded ? "project.link.never.circuit" : "project.link.never.plain", { mover: { part: id } }), code ? "code" : "circuit");
+  /** How the circuit was run, for whoever reads an answer that rests on it. */
+  const followNote = () => {
+    const vars = { seconds: follow?.seconds ?? seconds };
+    if (!follow?.pressed) return msg("project.follow.noteAlone", vars);
+    if (!follow.inTurn) return msg("project.follow.note", vars);
+    return msg(follow.inTurn < follow.inputs ? "project.follow.noteSome" : "project.follow.noteTurns", { ...vars, count: follow.inTurn, of: follow.inputs });
   };
-  const followNote = () => msg(follow?.pressed ? "project.follow.note" : "project.follow.noteAlone", { seconds: follow?.seconds ?? seconds });
+  const coded = () => Boolean(follow?.coded);
+  /** Why a mover that never got going did not: the work test knows best, and what the program did with its pins says the rest. */
+  const never = (mover: Mover): Finding => {
+    const id = mover.id;
+    const who = { part: id };
+    // A program that had not got through its loop once by the end has not shown what it does. Not seen is another thing than not done.
+    if (follow?.coded && follow.rounds !== null && follow.rounds < 1) return found(`link.${id}`, "unknown", msg("project.link.never.waiting", { mover: who, seconds: follow.seconds }), "limit", { open: "circuits", notes: [followNote()] });
+    const where = circuitSaid.work?.findings.find((item) => item.part === id && item.where)?.where;
+    // One with a signal wire has current all the time. What it lacks is being told where to go.
+    if (mover.behaviour === "servo") return found(`link.${id}`, "fail", msg("project.link.never.signal", { mover: who }), (where ? where === "code" : coded()) ? "code" : "circuit", { notes: [followNote()] });
+    const code = where ? where === "code" : Boolean(follow?.coded && !follow.drove);
+    return found(`link.${id}`, "fail", msg(code ? "project.link.never.code" : follow?.coded ? "project.link.never.circuit" : "project.link.never.plain", { mover: who }), code ? "code" : "circuit", { notes: [followNote()] });
+  };
+  /** A weight that hangs on a mover that goes round turns it backwards when it is too weak. */
+  const hangs = (mover: Mover, circuit: Circuit) => (mover.behaviour === "turns" || mover.behaviour === "three") && circuit.parts.find((part) => part.id === mover.id)?.options.pull === "weighs";
+  /** It did its job against this much: it moved, kept its place, did not break, and was not just dragged round by its load. */
+  const didIt = (run: Followed, mover: Mover, circuit: Circuit, needs: number): boolean => {
+    const track = run.movers[mover.id];
+    if (!track || !((track.most.did ?? 0) >= 1) || (track.most.slips ?? 0) > 0 || run.broke.includes(mover.id)) return false;
+    return !hangs(mover, circuit) || droveDeg(track, needs) >= FORWARD_DEG;
+  };
+  /** Who sets how fast a mover goes, and so who has to change when it goes too fast or too slowly. */
+  const pace = (): Blame => (coded() ? "code" : "circuit");
 
   const tryJob = async (job: Job, body: Design, circuit: Circuit, follow: Followed): Promise<void> => {
     const { link, mover, lever } = job;
@@ -255,39 +352,58 @@ export async function testProject(project: Project, body: Design | null, circuit
       if (link.does === "valve") {
         const servo = mover.behaviour === "servo";
         if (!mover.pulls && !servo) { together.push(found(id, "unknown", msg("project.valve.kind", { mover: who }), "limit", { open: "circuits" })); return; }
-        // One with a signal wire has the way open while it is away from where it started.
-        const pulls: [number, number | null][] = mover.pulls ? track.pulls : (() => {
-          const out: [number, number | null][] = [];
-          const start = track.read[0]?.angle ?? 0;
-          track.read.forEach((now, k) => {
-            const away = Math.abs((now.angle ?? start) - start) > 10;
-            const open = out[out.length - 1];
-            if (away && (!open || open[1] !== null)) out.push([track.t[k], null]);
-            else if (!away && open && open[1] === null) open[1] = track.t[k];
-          });
-          return out;
-        })();
-        if (!pulls.length) { together.push(track.on || (track.most.did ?? 0) >= 1 ? found(id, "fail", msg("project.valve.weak", { mover: who }), "circuit") : never(mover.id)); return; }
+        const swings = servo ? servoOpens(track) : null;
+        if (servo && !swings) { together.push(never(mover)); return; }
+        const pulls: [number, number | null][] = swings ? swings.pulls : track.pulls;
+        const restFigure: Figure[] = swings ? [figure("rest", amount(swings.rest, "°"))] : [];
+        if (!pulls.length) {
+          // A mover that is held at one angle is strong enough. It is the program, or what drives its signal, that never sends it anywhere else.
+          together.push(swings ? found(id, "fail", msg("project.valve.still", { mover: who, angle: swings.rest }), pace(), { numbers: restFigure, notes: [followNote()] })
+            : track.on || (track.most.did ?? 0) >= 1 ? found(id, "fail", msg("project.valve.weak", { mover: who }), "circuit", { notes: [followNote()] }) : never(mover));
+          return;
+        }
         const done = pulls.filter((pull): pull is [number, number] => pull[1] !== null);
-        const stays = pulls.some((pull) => pull[1] === null);
+        // The time followed can end in the middle of an opening. It only "stays open" when it has been open for clearly longer than the openings that did end.
+        const last = pulls[pulls.length - 1];
+        const stays = last[1] === null && (!done.length || follow.seconds - last[0] > 1.25 * Math.max(...done.map(([from, to]) => to - from)));
         const each = done.length ? done.reduce((sum, [from, to]) => sum + (to - from), 0) / done.length : follow.seconds - pulls[0][0];
-        const jet = (bodySaid.spray as (BodyReport & { jet?: { mlPerS: number } }) | undefined)?.jet;
-        const vessel = resolved && hasVessel ? findVessel(body, resolved, body.tests.pressure.part) : null;
-        const fill = vessel && "vessel" in vessel ? vessel.vessel.volumeMl : null;
-        const dose = jet && bodySaid.spray?.verdict !== "fail" ? jet.mlPerS * each : null;
-        const numbers: Figure[] = [figure("open", amount(each, "s"))];
-        const notes: Msg[] = [followNote(), msg("project.valve.note.ideal")];
-        if (dose !== null) { numbers.push(figure("dose", msg("build.unit.ml", { n: dose }))); notes.push(msg("project.valve.note.falls")); } else notes.push(msg("project.valve.note.noJet"));
-        const fills = dose !== null && fill !== null && dose > 0 ? fill / dose : null;
+        const numbers: Figure[] = [figure("open", amount(each, "s")), ...restFigure];
+        const notes: Msg[] = [followNote(), msg(swings ? "project.valve.note.rest" : "project.valve.note.ideal", swings ? { angle: swings.rest, away: VALVE_AWAY_DEG } : undefined)];
+        const { vessel, chosen } = job;
+        if (!vessel || !chosen) {
+          notes.push(msg("project.valve.note.noVessel", { part }));
+          together.push(stays ? found(id, "warn", msg("project.valve.stays", { mover: who, seconds: follow.seconds }), pace(), { numbers, notes }) : found(id, "ok", msg("project.valve.ok", { mover: who, seconds: each }), undefined, { numbers, notes }));
+          return;
+        }
+        const container = vessel.body.part.name;
+        // What comes out is that of the opening as it is drawn, on the container this mover opens, at the pressure the pressure test is set to.
+        const builtFor = resolved ? findVessel(body, resolved, body.tests.pressure.part) : null;
+        const own = Boolean(builtFor && "vessel" in builtFor && builtFor.vessel.body.id === chosen);
+        const at: Design = asDrawn({ ...body, tests: { ...body.tests, pressure: { ...body.tests.pressure, part: chosen } } });
+        const spray: Sprayed = own && bodySaid.spray && body.tests.spray.mode === "now" ? bodySaid.spray : await tools.bodyTest(at, "spray");
+        if (!(own && bodySaid.pressure)) {
+          const pressure = await tools.bodyTest(at, "pressure");
+          const bar = body.tests.pressure.bar;
+          together.push(found(`${id}.pressure`, pressure.verdict === "pass" ? "ok" : pressure.verdict === "fail" ? "fail" : "unknown", msg(pressure.verdict === "fail" ? "project.squeeze.bursts" : pressure.verdict === "pass" ? "project.squeeze.holds" : "project.squeeze.unsure", { bar, says: pressure.headline }), pressure.verdict === "pass" ? undefined : pressure.verdict === "fail" ? "body" : pressure.blame === "fault" ? "fault" : "limit", { ...(pressure.numbers.length ? { numbers: pressure.numbers } : {}), ...(pressure.verdict === "pass" ? {} : { open: "build" as const }) }));
+        }
+        const jet = spray.verdict !== "fail" ? spray.jet : undefined;
+        const fill = vessel.volumeMl;
+        const dose = jet && jet.mlPerS > 0 ? jet.mlPerS * each : null;
+        if (dose !== null) { numbers.push(figure("rate", msg("build.unit.mlPerS", { n: jet!.mlPerS })), figure("dose", msg("build.unit.ml", { n: Math.min(dose, fill) })), figure("contains", msg("build.unit.ml", { n: fill }))); notes.push(msg("project.valve.note.falls")); if (body.tests.spray.mode !== "now") notes.push(msg("project.valve.note.asDrawn")); } else notes.push(msg("project.valve.note.noJet", { says: spray.headline }));
+        // More than the container holds cannot come out of it: it is empty before the mover lets go.
+        const empties = dose !== null && dose > fill;
+        const fills = dose !== null && !empties ? fill / dose : null;
         if (fills !== null) numbers.push(figure("fills", number(Math.floor(fills))));
+        if (empties) numbers.push(figure("empties", amount(fill / jet!.mlPerS, "s")));
         // One charge, if it were used again and again the way it was followed: the battery test knows what a full battery holds.
-        const [hours, on] = [read(circuitSaid.battery, "battery.hours"), read(circuitSaid.battery, "battery.on")];
-        const drawn = circuit.parts.filter(isBattery).reduce((sum, cell) => Math.max(sum, follow.drawn[cell.id] ?? 0), 0);
-        if (circuitSaid.battery?.verdict === "pass" && hours !== null && on !== null && drawn > 0 && !stays) {
-          numbers.push(figure("charge", number(Math.floor((hours * on * 3600) / (drawn * follow.seconds)))));
+        const cells = circuit.parts.filter(isBattery).filter((cell) => (follow.drawn[cell.id] ?? 0) > 0);
+        if (cells.length && !stays) {
+          const hours = Math.min(...cells.map((cell) => lasts(cell, follow.drawn[cell.id])));
+          numbers.push(figure("charge", number(Math.floor((hours * 3600) / follow.seconds))));
           notes.push(msg("project.valve.note.charge", { seconds: follow.seconds }));
         }
-        if (stays) together.push(found(id, "warn", msg("project.valve.stays", { mover: who, seconds: follow.seconds }), follow.coded ? "code" : "circuit", { numbers, notes }));
+        if (stays) together.push(found(id, "warn", msg("project.valve.stays", { mover: who, seconds: follow.seconds }), pace(), { numbers, notes }));
+        else if (empties) together.push(found(id, "warn", msg("project.valve.empties", { mover: who, part: container, seconds: each, rate: jet!.mlPerS, holds: fill, after: fill / jet!.mlPerS }), pace(), { numbers, notes }));
         else together.push(found(id, "ok", fills !== null ? msg("project.valve.dose", { mover: who, seconds: each, ml: dose!, times: Math.floor(fills) }) : msg("project.valve.ok", { mover: who, seconds: each }), undefined, { numbers, notes }));
         return;
       }
@@ -298,22 +414,27 @@ export async function testProject(project: Project, body: Design | null, circuit
       if (mover.most === null) {
         // From the catalogue: it says whether it moved, and nothing about how hard.
         const moved = track.on && ((track.most.pulled ?? 0) >= 1 || Math.abs(track.most.rpm ?? 0) > 0 || (track.most.moved ?? 0) > 0 || (track.most.holds ?? 0) >= 1);
-        together.push(moved ? found(id, "unknown", msg("project.link.unknownForce", { mover: who, needs: { n: needs, u: unit } }), "limit", { open: "circuits", numbers: [figure("needs", amount(needs, unit))] }) : never(mover.id));
+        together.push(moved ? found(id, "unknown", msg("project.link.unknownForce", { mover: who, needs: { n: needs, u: unit } }), "limit", { open: "circuits", numbers: [figure("needs", amount(needs, unit))], notes: [followNote()] }) : never(mover));
         return;
       }
-      const gives = Math.max(track.most[key] ?? 0, held?.movers[mover.id]?.most[key] ?? 0);
-      const numbers: Figure[] = [figure("needs", amount(needs, unit)), figure("gives", amount(gives, unit))];
-      const notes: Msg[] = [followNote(), ...(lever!.screw ? [msg("project.link.note.screw")] : []), msg("project.link.note.rub")];
-      const did = needs <= mover.most && didIt(track, follow, mover.id);
-      const off = !track.on && gives <= 0;
-      // Some give more held still than they carry while they run: a stepper loses its place. Then the most it carries is looked for, in a few tries.
+      // The most the sums give, held still. What it may be planned with is no more than its data sheet allows.
+      const stall = Math.max(track.most[key] ?? 0, held?.movers[mover.id]?.most[key] ?? 0);
+      const gives = mover.rated !== null ? Math.min(stall, mover.rated) : stall;
+      const numbers: Figure[] = [figure("needs", amount(needs, unit)), figure("gives", amount(gives, unit)), ...throughFigure(lever!, link)];
+      const notes: Msg[] = [followNote(), ...throughNotes(lever!, link), ...(gives < stall ? [msg("project.link.note.rated", { rated: { n: gives, u: unit }, stall: { n: stall, u: unit } })] : []), msg("project.link.note.rub")];
+      // A pass is what the sentence says: it gives at least what the job takes, and it moved doing it.
+      const did = needs <= mover.most && gives >= needs && didIt(follow, mover, circuit, needs);
+      // It never got current, or one with a signal wire was never told where to go.
+      // One that strains against more than it can move was told to go: it reads as jammed, and that is not the same as never switched on.
+      const off = !track.on && !((track.most.did ?? 0) >= 1) && !((track.most.jammed ?? 0) >= 1);
+      // Some give more held still than they carry while they run: a stepper loses its place, and a motor on a weak supply sags. Then the most it carries is looked for, in a few tries.
       let carried: number | null = null;
       if (!did && !off && gives >= needs && needs <= mover.most) {
         let [low, high] = [0, needs];
         for (let k = 0; k < CARRY_TRIES; k += 1) {
           const mid = (low + high) / 2;
           const tried = await tools.follow(loaded(circuit, new Map([...loads, [mover.id, mid]]), new Set(), most), seconds);
-          if (didIt(tried.movers[mover.id], tried, mover.id)) low = mid; else high = mid;
+          if (didIt(tried, mover, circuit, mid)) low = mid; else high = mid;
         }
         carried = low;
         numbers.push(figure("carries", low > 0 ? amount(low, unit) : msg("project.lessThan", { n: { n: high, u: unit } })));
@@ -325,37 +446,83 @@ export async function testProject(project: Project, body: Design | null, circuit
         const wanted = job.bar!;
         if (job.guessed) notes.push(msg("project.squeeze.note.bore", { bore: { mm: link.bore ?? 2 * vessel.inner } }));
         const at = (bar: number): Design => ({ ...body, tests: { ...body.tests, pressure: { ...body.tests.pressure, part: chosen, bar }, spray: { ...body.tests.spray, mode: "now" } } });
-        const blocked = lever!.toBody(gives) / (0.1 * area);
-        if (off) { together.push(never(mover.id)); return; }
-        let reached = did ? wanted : Math.min(wanted, carried === null ? blocked : lever!.toBody(carried) / (0.1 * area));
+        const blocked = lever!.toBody(stall) / (0.1 * area);
+        if (off) { together.push(never(mover)); return; }
+        let reached = did ? wanted : Math.min(wanted, carried === null ? lever!.toBody(gives) / (0.1 * area) : lever!.toBody(carried) / (0.1 * area));
         if (!did && carries) together.push(found(id, "fail", msg("project.squeeze.slips", { mover: who, part, bar: wanted, needs: { n: needs, u: unit }, gives: { n: gives, u: unit }, carries, reached }), "circuit", { numbers: [...numbers, figure("bar", bars(reached))], notes }));
         else if (!did) together.push(found(id, "fail", msg("project.squeeze.weak", { mover: who, part, bar: wanted, needs: { n: needs, u: unit }, gives: { n: gives, u: unit }, reached }), "circuit", { numbers: [...numbers, figure("bar", bars(reached))], notes }));
         else together.push(found(id, "ok", msg("project.squeeze.ok", { mover: who, part, bar: wanted, needs: { n: needs, u: unit }, gives: { n: gives, u: unit } }), undefined, { numbers, notes }));
         // How fast the plunger goes sets how much comes out, and with that how much pressure it takes to get it out.
-        const rpm = did && mover.motion === "turns" ? steadyRpm(track) : null;
-        const speed = rpm === null ? null : link.lead ? (rpm / 60) * link.lead : link.arm ? (rpm / 60) * 2 * Math.PI * link.arm : null;
+        const speedOf = (one: Track | undefined): number | null => {
+          if (!one) return null;
+          // One that goes steadily along a line. A plunger that snaps over once has no pace to speak of.
+          if (mover.motion === "pushes") return mover.behaviour === "travels" ? steadyWay(one) : null;
+          const rpm = steadyRpm(one);
+          return rpm === null ? null : lever!.through === "screw" ? (rpm / 60) * link.lead! : lever!.through === "lever" ? (rpm / 60) * 2 * Math.PI * link.arm! : null;
+        };
+        const speed = did ? speedOf(track) : null;
         const flow = speed === null ? null : (speed * area) / 1000;
-        const jetAt = (bar: number) => (runBody(at(bar), "spray", null) as BodyReport & { jet?: { mlPerS: number } }).jet?.mlPerS ?? null;
+        const jetAt = (bar: number) => (runBody(at(bar), "spray", null) as Sprayed).jet?.mlPerS ?? null;
+        /** The pressure at which this much gets out through the way out, looked for between two pressures. */
+        const barFor = (wants: number, from: number, to: number): number => {
+          let [low, high] = [from, to];
+          for (let k = 0; k < 40; k += 1) { const mid = (low + high) / 2; if ((jetAt(mid) ?? Infinity) > wants) high = mid; else low = mid; }
+          return high;
+        };
         let drips = false;
+        // With a pace that asks for more pressure than was wanted: the least it can be, where the mover slows under the greater load.
+        let least: number | null = null;
         if (flow !== null && flow > 0) {
           const full = jetAt(reached);
-          if (full !== null && full > flow * 1.1) {
-            let [low, high] = [0, reached];
-            for (let k = 0; k < 40; k += 1) { const mid = (low + high) / 2; if ((jetAt(mid) ?? Infinity) > flow) high = mid; else low = mid; }
-            reached = high;
+          const paceNumbers = [figure("speed", msg("project.perSecond", { n: { mm: speed! } })), figure("flow", msg("build.unit.mlPerS", { n: flow }))];
+          if (full !== null && full > flow * SAME) {
+            reached = barFor(flow, 0, reached);
             // So little pressure that the spray test finds no jet at all is said in words, not as a row of noughts.
             drips = reached < DRIP_BAR && runBody(at(reached), "spray", null).verdict !== "pass";
-            together.push(found(`${id}.slow`, "warn", drips ? msg("project.squeeze.drips", { mover: who, flow, wanted }) : msg("project.squeeze.slow", { mover: who, flow, bar: reached, wanted }), "circuit", { numbers: [figure("speed", msg("project.perSecond", { n: { mm: speed! } })), figure("flow", msg("build.unit.mlPerS", { n: flow })), ...(drips ? [] : [figure("bar", bars(reached))]), figure("empties", amount((vessel.volumeMl / flow) / 3600, "h"))], notes: [msg("project.squeeze.note.ideal")] }));
+            together.push(found(`${id}.slow`, "warn", drips ? msg("project.squeeze.drips", { mover: who, flow, wanted }) : msg("project.squeeze.slow", { mover: who, flow, bar: reached, wanted }), "circuit", { numbers: [...paceNumbers, ...(drips ? [] : [figure("bar", bars(reached))]), figure("empties", amount((vessel.volumeMl / flow) / 3600, "h"))], notes: [...(mover.behaviour === "steps" ? [] : [msg("project.squeeze.note.atLeast", { wanted })]), msg("project.squeeze.note.ideal")] }));
+          } else if (full !== null && flow > full * SAME) {
+            // It pushes more in than gets out at the wanted pressure. The pressure then goes up, the mover slows under it, and it settles where as much gets out as is pushed in:
+            // looked for in a few tries. Or the mover can press no harder before that, and it stalls or loses its place.
+            let top = Math.max(reached, DRIP_BAR);
+            for (let k = 0; k < 40 && (jetAt(top) ?? Infinity) < flow; k += 1) top *= 2;
+            const fast = barFor(flow, reached, top);
+            let [low, high] = [reached, Math.min(fast, blocked)];
+            // Whether the upper end is a pressure it cannot press against at all, and not one where it only got slower than the way out.
+            let gaveUp = high < fast;
+            for (let k = 0; k < PACE_TRIES; k += 1) {
+              const mid = (low + high) / 2;
+              const load = lever!.toMover(mid * 0.1 * area);
+              let can = load <= mover.most && load <= gives;
+              let pushed = 0;
+              if (can) {
+                const tried = await tools.follow(loaded(circuit, new Map([...loads, [mover.id, load]]), new Set(), most), seconds);
+                can = didIt(tried, mover, circuit, load);
+                pushed = ((can ? speedOf(tried.movers[mover.id]) : null) ?? 0) * area / 1000;
+              }
+              if (can && pushed > (jetAt(mid) ?? Infinity)) low = mid;
+              else { high = mid; gaveUp = !can; }
+            }
+            least = low;
+            reached = high;
+            const fastNumbers = [...paceNumbers, figure("barNeeded", bars(fast)), figure(gaveUp ? "givesUp" : "settles", msg("project.range", { low: bars(low), high: bars(high) })), figure("blocked", bars(blocked))];
+            const fastNotes = [msg("project.squeeze.note.settles", { tries: PACE_TRIES }), msg("project.squeeze.note.ideal")];
+            together.push(gaveUp ? found(`${id}.fast`, "fail", msg("project.squeeze.stalls", { mover: who, flow, wanted, bar: fast, low, most: high }), pace(), { numbers: fastNumbers, notes: fastNotes })
+              : found(`${id}.fast`, "warn", msg("project.squeeze.fast", { mover: who, flow, wanted, low, bar: high }), pace(), { numbers: fastNumbers, notes: fastNotes }));
           }
         } else if (flow === null) notes.push(msg("project.squeeze.note.speed"));
         const lower = reached < wanted * 0.999;
+        const higher = reached > wanted * 1.001;
         if (reached > 0 && !drips) {
           const pressure = await tools.bodyTest(at(reached), "pressure");
-          together.push(found(`${id}.pressure`, pressure.verdict === "pass" ? "ok" : pressure.verdict === "fail" ? "fail" : "unknown", msg(pressure.verdict === "fail" ? "project.squeeze.bursts" : pressure.verdict === "pass" ? "project.squeeze.holds" : "project.squeeze.unsure", { bar: reached, says: pressure.headline }), pressure.verdict === "pass" ? undefined : pressure.verdict === "fail" ? "body" : pressure.blame === "fault" ? "fault" : "limit", { ...(pressure.numbers.length ? { numbers: pressure.numbers } : {}), ...(pressure.verdict === "pass" ? {} : { open: "build" as const }) }));
+          // The container holds what was asked of it. More than that is this mover's pace, and the finding above says so.
+          const numbers = pressure.numbers.length ? { numbers: pressure.numbers } : {};
+          const eased = pressure.verdict === "fail" && least !== null && least < reached ? await tools.bodyTest(at(least), "pressure") : null;
+          if (eased && eased.verdict === "pass") together.push(found(`${id}.pressure`, "unknown", msg("project.squeeze.between", { low: least!, high: reached, says: pressure.headline }), "limit", { ...numbers, open: "build" }));
+          else together.push(found(`${id}.pressure`, pressure.verdict === "pass" ? "ok" : pressure.verdict === "fail" ? "fail" : "unknown", msg(pressure.verdict === "fail" ? "project.squeeze.bursts" : pressure.verdict === "pass" ? "project.squeeze.holds" : "project.squeeze.unsure", { bar: reached, says: pressure.headline }), pressure.verdict === "pass" ? undefined : pressure.verdict === "fail" ? (higher ? pace() : "body") : pressure.blame === "fault" ? "fault" : "limit", { ...numbers, ...(pressure.verdict === "pass" ? {} : { open: higher && pressure.verdict === "fail" ? "circuits" as const : "build" as const }) }));
           const spray = await tools.bodyTest(at(reached), "spray");
-          // With less pressure than was asked for, a poor jet is this mover's doing, and the finding above already says so.
-          const level: Level = spray.verdict === "pass" ? "ok" : spray.verdict === "unknown" ? "unknown" : lower ? "warn" : "fail";
-          together.push(found(`${id}.spray`, level, msg("project.squeeze.jet", { bar: reached, says: spray.headline }), level === "ok" ? undefined : level === "unknown" ? (spray.blame === "fault" ? "fault" : "limit") : lower ? "circuit" : "body", spray.numbers.length ? { numbers: spray.numbers } : {}));
+          // With another pressure than was asked for, a poor jet is this mover's doing, and the finding above already says so.
+          const level: Level = spray.verdict === "pass" ? "ok" : spray.verdict === "unknown" ? "unknown" : lower || higher ? "warn" : "fail";
+          together.push(found(`${id}.spray`, level, msg("project.squeeze.jet", { bar: reached, says: spray.headline }), level === "ok" ? undefined : level === "unknown" ? (spray.blame === "fault" ? "fault" : "limit") : lower || higher ? pace() : "body", spray.numbers.length ? { numbers: spray.numbers } : {}));
         }
         // Held still, as with the way out blocked, it presses as hard as it can.
         if (blocked > Math.max(reached, did ? wanted : 0) * 1.05) {
@@ -368,31 +535,35 @@ export async function testProject(project: Project, body: Design | null, circuit
       }
 
       // Push or twist.
-      const words = link.does === "push" ? "push" : "twist";
-      if (off) { together.push(never(mover.id)); return; }
+      const twists = link.does === "twist";
+      const words = twists ? "twist" : "push";
+      if (off) { together.push(never(mover)); return; }
       if (!did && carries) together.push(found(id, "fail", msg(`project.${words}.slips`, { mover: who, part, needs: { n: needs, u: unit }, gives: { n: gives, u: unit }, carries }), "circuit", { numbers, notes }));
       else if (!did) together.push(found(id, "fail", msg(`project.${words}.weak`, { mover: who, part, needs: { n: needs, u: unit }, gives: { n: gives, u: unit } }), "circuit", { numbers, notes }));
       else together.push(found(id, "ok", msg(`project.${words}.ok`, { mover: who, part, needs: { n: needs, u: unit }, gives: { n: gives, u: unit } }), undefined, { numbers, notes }));
-      if (!(gives > 0)) return;
-      // The most it gives, held still, goes into the strength test of the part it works on.
-      const onPart = lever!.toBody(gives);
-      const force = link.does === "push" ? { n: onPart, u: "N" as const } : { n: onPart, u: "N·m" as const };
       // A push goes the way the link says. Left out, it goes the way the strength test is set in Build, and the answer says so.
-      const way = link.does === "push" ? link.way : undefined;
+      const way = twists ? undefined : link.way;
       const pushed = (kg: number): Design => ({ ...body, tests: { ...body.tests, load: { ...body.tests.load, part: link.part!, kg, ...(way ? { way } : {}) } } });
+      const twisted = (turn: number): Design => ({ ...body, tests: { ...body.tests, load: { ...body.tests.load, part: link.part!, way: "twist" as const, turn } } });
       const wayFigure: Figure[] = way ? [figure("way", msg(`build.test.way.${way}`))] : [];
-      // What it takes to move the part is a number from Build's strength test. Pushed another way than that test is set, the part has to hold it that way too.
-      if (way && (way !== (body.tests.load.way ?? "bottom") || link.part !== body.tests.load.part)) {
-        const moved = await tools.bodyTest(pushed(body.tests.load.kg), "load");
-        const takes = { n: body.tests.load.kg * G, u: "N" as const };
-        const more = { numbers: [...wayFigure, ...moved.numbers] };
-        together.push(moved.verdict === "pass" ? found(`${id}.takes`, "ok", msg("project.push.holds", { part, force: takes }), undefined, more)
-          : moved.verdict === "fail" ? found(`${id}.takes`, "fail", msg("project.push.breaks", { part, force: takes, says: moved.headline }), "body", { ...more, open: "build" })
-          : found(`${id}.takes`, "unknown", msg("project.push.unsure", { part, force: takes, says: moved.headline }), moved.blame === "fault" ? "fault" : "limit", { numbers: wayFigure }));
+      const elsewhere = link.part !== body.tests.load.part;
+      const otherNote = elsewhere ? [msg("project.takes.note.other", { other: nameOf(body.tests.load.part) })] : [];
+      // What it takes to move the part is a number from Build's strength test, and that test tried it on its own part, its own way.
+      // On another part, or the same part pushed another way, the part has to hold it too.
+      if (!bodySaid.load || elsewhere || (way !== undefined && way !== (body.tests.load.way ?? "bottom"))) {
+        const moved = await tools.bodyTest(twists ? twisted(Number(body.tests.load.turn)) : pushed(body.tests.load.kg), "load");
+        const takes = twists ? { n: Number(body.tests.load.turn), u: "N·m" as const } : { n: body.tests.load.kg * G, u: "N" as const };
+        const more = { numbers: [...wayFigure, ...moved.numbers], ...(otherNote.length ? { notes: otherNote } : {}) };
+        together.push(moved.verdict === "pass" ? found(`${id}.takes`, "ok", msg(`project.${words}.holds`, { part, force: takes }), undefined, more)
+          : moved.verdict === "fail" ? found(`${id}.takes`, "fail", msg(`project.${words}.breaks`, { part, force: takes, says: moved.headline }), "body", { ...more, open: "build" })
+          : found(`${id}.takes`, "unknown", msg(`project.${words}.unsure`, { part, force: takes, says: moved.headline }), moved.blame === "fault" ? "fault" : "limit", { numbers: wayFigure, ...(otherNote.length ? { notes: otherNote } : {}) }));
       }
-      const tried: Design = link.does === "push" ? pushed(onPart / G) : { ...body, tests: { ...body.tests, load: { ...body.tests.load, part: link.part!, way: "twist" as const, turn: onPart } } };
-      const strength = await tools.bodyTest(tried, "load");
-      const jamNotes = [...(link.does === "push" && !way ? [msg("project.jam.note.way")] : []), msg(circuit.tests.burn.jam ? "project.jam.note.burn" : "project.jam.note.noBurn")];
+      if (!(stall > 0)) return;
+      // The most it gives, held still, goes into the strength test of the part it works on.
+      const onPart = lever!.toBody(stall);
+      const force = twists ? { n: onPart, u: "N·m" as const } : { n: onPart, u: "N" as const };
+      const strength = await tools.bodyTest(twists ? twisted(onPart) : pushed(onPart / G), "load");
+      const jamNotes = [...(!twists && !way ? [msg("project.jam.note.way")] : []), ...otherNote, msg(circuit.tests.burn.jam ? "project.jam.note.burn" : "project.jam.note.noBurn")];
       const jamNumbers = wayFigure.length + strength.numbers.length ? { numbers: [...wayFigure, ...strength.numbers] } : {};
       together.push(strength.verdict === "pass" ? found(`${id}.jam`, "ok", msg("project.jam.holds", { mover: who, part, force }), undefined, { notes: jamNotes, ...jamNumbers })
         : strength.verdict === "fail" ? found(`${id}.jam`, "warn", msg("project.jam.breaks", { mover: who, part, force, says: strength.headline }), "body", { notes: jamNotes, ...jamNumbers })
@@ -432,7 +603,8 @@ export async function testProject(project: Project, body: Design | null, circuit
       }
       const total = bodyG + partsG + fluidG;
       const numbers = [figure("body", grams(bodyG)), figure("electronics", grams(partsG)), figure("fluid", grams(fluidG)), figure("total", grams(total))];
-      together.push(unsure.length ? found("weight", "unknown", msg("project.weight.unsure", { total: grams(total), count: unsure.length, names: unsure.slice(0, 4).join(", ") }), "limit", { numbers, notes })
+      // Nothing else in the test rests on the weight. Where it is not all known that is said here, on its own line, and it does not make the whole answer "cannot tell".
+      together.push(unsure.length ? found("weight", "unknown", msg("project.weight.unsure", { total: grams(total), count: unsure.length, names: unsure.slice(0, 4).join(", ") }), "limit", { numbers, notes: [...notes, msg("project.weight.note.aside")], aside: true })
         : found("weight", "ok", msg("project.weight.ok", { total: grams(total), body: grams(bodyG), electronics: grams(partsG), fluid: grams(fluidG) }), undefined, { numbers, notes }));
     } catch (error) { together.push(fault("weight", error)); }
   }
@@ -452,11 +624,19 @@ export async function testProject(project: Project, body: Design | null, circuit
         things.sort((a, b) => boxOf(b.outline) - boxOf(a.outline));
         const out = things.find((thing) => !fitsIn(thing.outline, hollow));
         const taken = things.reduce((sum, thing) => sum + boxOf(thing.outline), 0) / hollow.volume;
-        const numbers = [figure("room", roomOf(hollow)), ...(things.length ? [figure("largest", sizeOf(things[0].outline))] : []), figure("used", amount(taken * 100, "%"))];
+        const numbers = [figure("room", roomOf(hollow)), ...(things.length ? [figure("largest", sizeOf(things[0].outline))] : []), ...(things.length > 1 ? [figure("next", sizeOf(things[1].outline))] : []), figure("things", number(things.length)), figure("used", amount(taken * 100, "%"))];
         const notes = [msg("project.room.note")];
         if (!things.length) together.push(found("room", "unknown", msg("project.room.nothing", { part }), "limit", { notes }));
         else if (out) together.push(found("room", "fail", msg("project.room.no", { ...out.name, part, size: sizeOf(out.outline), room: roomOf(hollow) }), "body", { numbers, notes }));
-        else together.push(taken > ROOM_SHARE ? found("room", "warn", msg("project.room.tight", { part, share: taken * 100 }), "body", { numbers, notes }) : found("room", "ok", msg("project.room.ok", { part, share: taken * 100 }), undefined, { numbers, notes }));
+        else {
+          // Each one going in by itself is not all of them going in. A lay-out that was found is a real one; where none was found, that is said.
+          const all = goesInTogether(things.map((thing) => thing.outline), hollow);
+          const vars = { part, share: taken * 100, count: things.length, room: roomOf(hollow) };
+          together.push(all === "no" ? found("room", "fail", msg("project.room.notTogether", vars), "body", { numbers, notes })
+            : all === "unknown" ? found("room", "unknown", msg("project.room.unsure", vars), "limit", { numbers, notes, open: "build" })
+            : taken > ROOM_SHARE ? found("room", "warn", msg("project.room.tight", vars), "body", { numbers, notes })
+            : found("room", "ok", msg("project.room.ok", vars), undefined, { numbers, notes }));
+        }
       }
     } catch (error) { together.push(fault("room", error)); }
   }
@@ -468,11 +648,22 @@ export async function testProject(project: Project, body: Design | null, circuit
     try {
       const notes = [followNote(), ...(follow.watts > 0 ? [] : [msg("project.power.note.board")])];
       const battery = circuitSaid.battery;
-      const hours = read(battery, "battery.hours");
-      const numbers = [figure("watts", amount(watts, "W")), ...(hours !== null ? [figure("hours", amount(hours, "h"))] : [])];
-      if (!circuit.parts.some(isBattery)) together.push(found("power", "ok", msg("project.power.plug", { watts: { n: watts, u: "W" } }), undefined, { numbers, notes }));
-      else if (battery?.verdict === "pass" && hours !== null) together.push(found("power", "ok", msg("project.power.battery", { hours: { n: hours, u: "h" }, watts: { n: watts, u: "W" } }), undefined, { numbers, notes: [...notes, msg("project.power.note.saved")] }));
-      else if (battery) together.push(found("power", battery.verdict === "fail" ? "fail" : "unknown", msg("project.power.says", { says: battery.headline }), battery.verdict === "fail" ? "circuit" : battery.blame === "fault" ? "fault" : "limit", { numbers, notes, open: "circuits" }));
+      const cells = circuit.parts.filter(isBattery);
+      // The hours are those of the current its batteries really gave here, with the loads of this project. The one that runs out first sets them.
+      const giving = cells.filter((cell) => (follow!.drawn[cell.id] ?? 0) > 1e-6);
+      const first = giving.length ? giving.reduce((a, b) => (lasts(b, follow!.drawn[b.id]) < lasts(a, follow!.drawn[a.id]) ? b : a)) : null;
+      const amps = first ? follow.drawn[first.id] : null;
+      const hours = first ? lasts(first, amps!) : null;
+      const numbers = [figure("watts", amount(watts, "W")), ...(first ? [figure("amps", amount(amps!, "A")), figure("store", amount((capacity(first, amps!) * first.values.charge) / 100, "Ah")), figure("hours", amount(hours!, "h"))] : [])];
+      if (!cells.length) together.push(found("power", "ok", msg("project.power.plug", { watts: { n: watts, u: "W" } }), undefined, { numbers, notes }));
+      else if (battery?.verdict === "fail") together.push(found("power", "fail", msg("project.power.says", { says: battery.headline }), "circuit", { numbers, notes, open: "circuits" }));
+      else if (hours !== null) {
+        // The battery test of Circuits ran the circuit as it is saved. Where its hours are others than these, the reader is told why.
+        const alone = (battery?.numbers.find((item) => item.label.key.endsWith("battery.hours"))?.value.vars?.n ?? null) as { n: number; u: "h" } | null;
+        const differs = alone !== null && typeof alone === "object" && "n" in alone && Math.abs(alone.n - hours) > 0.1 * hours;
+        together.push(found("power", "ok", msg("project.power.battery", { hours: { n: hours, u: "h" }, watts: { n: watts, u: "W" }, amps: { n: amps!, u: "A" } }), undefined, { numbers, notes: [...notes, msg("project.power.note.here"), ...(differs ? [msg("project.power.note.alone", { hours: alone })] : [])] }));
+      }
+      else together.push(found("power", "unknown", msg("project.power.idle"), "limit", { numbers, notes, open: "circuits" }));
     } catch (error) { together.push(fault("power", error)); }
   }
 
@@ -494,8 +685,6 @@ export async function testProject(project: Project, body: Design | null, circuit
   }
 
   // 3. One verdict.
-  const all = [...sections.body, ...sections.circuit, ...sections.together];
-  const verdict = all.some((item) => item.level === "fail") ? "fail" : all.some((item) => item.level === "unknown") ? "unknown" : "pass";
   const list: Section[] = (["body", "circuit", "together"] as const).map((id) => ({ id, findings: sections[id] }));
-  return { verdict, sections: list };
+  return { verdict: verdictOf(list.flatMap((section) => section.findings)), sections: list };
 }

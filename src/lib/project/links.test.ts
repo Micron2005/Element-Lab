@@ -50,7 +50,9 @@ describe("a mover that pushes a part", () => {
     // 0.3 kg at the end of the bolt is 2.94 N, and the actuator gives far more.
     expect(link).toMatchObject({ level: "ok", text: { key: "project.push.ok" } });
     expect(figureOf(link, "n.needs")).toBeCloseTo(0.3 * G, 6);
-    expect(figureOf(link, "n.gives")!).toBeGreaterThan(20);
+    // It is counted with the 45 N of its data sheet. Held still at 12 V the sums give more, and the answer says both.
+    expect(figureOf(link, "n.gives")).toBeCloseTo(45, 2);
+    expect(link.notes!.map((note) => note.key)).toContain("project.link.note.rated");
     // Build's own strength test bends the bolt sideways. The actuator pushes along it, so what it takes to move it is tried that way as well.
     const takes = find(report, "link.m.takes")!;
     expect(takes).toMatchObject({ level: "ok", text: { key: "project.push.holds", vars: { force: { n: 0.3 * G, u: "N" } } } });
@@ -58,7 +60,8 @@ describe("a mover that pushes a part", () => {
     // Held still it pushes with all it has, and that goes into the strength test of the bolt, along the bolt: a 10 mm bar holds that.
     const jam = find(report, "link.m.jam")!;
     expect(jam).toMatchObject({ level: "ok", text: { key: "project.jam.holds" } });
-    expect(jam.text.vars!.force).toEqual({ n: figureOf(link, "n.gives"), u: "N" });
+    expect((jam.text.vars!.force as { n: number }).n).toBeGreaterThan(figureOf(link, "n.gives")!);
+    expect(link.notes!.find((note) => note.key === "project.link.note.rated")!.vars!.stall).toEqual(jam.text.vars!.force);
     expect(jam.numbers![0]).toEqual({ label: { key: "project.n.way" }, value: { key: "build.test.way.in" } });
     // The way was said here, so nothing has to be taken on trust about it.
     expect(jam.notes!.map((note) => note.key)).toEqual(["project.jam.note.burn"]);

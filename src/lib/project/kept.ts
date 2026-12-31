@@ -2,7 +2,7 @@ import type { Design, Unit } from "../build/types";
 import { cleanCircuit } from "../circuit/clean";
 import type { Circuit } from "../circuit/types";
 import type { Shelf } from "../shelf";
-import type { Blame, Figure, Finding, Level, Msg, Opens, Project, ProjectReport, Section } from "./types";
+import { verdictOf, type Blame, type Figure, type Finding, type Level, type Msg, type Opens, type Project, type ProjectReport, type Section } from "./types";
 
 /** The last report of each project, kept in this browser beside the projects themselves. */
 export const REPORT_KEY = "elementlab.project.reports";
@@ -108,6 +108,10 @@ function cleanFinding(raw: unknown): Finding | null {
     }
     finding.numbers = numbers;
   }
+  if (raw.aside !== undefined) {
+    if (raw.aside !== true) return null;
+    finding.aside = true;
+  }
   if (raw.notes !== undefined) {
     if (!Array.isArray(raw.notes) || raw.notes.length > 60) return null;
     const notes: Msg[] = [];
@@ -147,7 +151,9 @@ export function cleanReport(raw: unknown): ProjectReport | null {
     if (raw.sections.some((item) => !isRaw(item) || !["body", "circuit", "together"].includes(item.id as string))) return null;
     // The verdict is worked out again from what is shown, so the two can never disagree.
     const all = sections.flatMap((section) => section.findings);
-    return { verdict: all.some((item) => item.level === "fail") ? "fail" : all.some((item) => item.level === "unknown") ? "unknown" : "pass", sections };
+    // A test always finds something. One with nothing in it was not kept whole, and nothing checked must not read as a pass.
+    if (!all.length) return null;
+    return { verdict: verdictOf(all), sections };
   } catch {
     return null;
   }

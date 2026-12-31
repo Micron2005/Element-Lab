@@ -24,7 +24,11 @@ export interface Link {
   arm?: number;
   /** For a turning mover that pushes through a screw: how far the nut goes in one turn. */
   lead?: number;
+  /** For a turning mover that pushes: which of the two it works through. Left out: the lever when one is given, else the screw. One sum goes by one of them only. */
+  by?: Through;
 }
+export type Through = "lever" | "screw";
+export const THROUGH: Through[] = ["lever", "screw"];
 
 /** A body from Build and a circuit from Circuits, kept by their ids, so a change in either is tested the next time. */
 export interface Project {
@@ -61,7 +65,17 @@ export interface Finding {
   numbers?: Figure[];
   /** What this answer leaves out or takes for granted. */
   notes?: Msg[];
+  /** Said for the reader to know, and not counted in the verdict: nothing in the project depends on it. */
+  aside?: true;
 }
+/**
+ * One verdict from all that was found. What is said aside is not counted. Anything that could not be told keeps it from being a pass,
+ * and so does an answer with nothing in it: then nothing was checked.
+ */
+export const verdictOf = (all: readonly Finding[]): "pass" | "fail" | "unknown" => {
+  const counted = all.filter((item) => !item.aside);
+  return counted.some((item) => item.level === "fail") ? "fail" : counted.some((item) => item.level === "unknown") || !counted.length ? "unknown" : "pass";
+};
 export type SectionId = "body" | "circuit" | "together";
 export interface Section { id: SectionId; findings: Finding[] }
 export interface ProjectReport {
@@ -98,8 +112,14 @@ export interface Followed {
   /** Average watts out of all supplies, and average watts that became heat in every part by its id. */
   watts: number;
   heat: Record<string, number>;
-  /** When the push buttons went down and up again, in seconds. Null when there are none. */
+  /** When the push buttons went down and up again the first time, in seconds. Null when there are none. */
   pressed: [from: number, to: number] | null;
+  /** With more than one push button or sensor: how many were set off one after the other, before all of them together. 0 with one or none. */
+  inTurn: number;
+  /** How many of them there are. */
+  inputs: number;
+  /** How often the slowest program had got through its loop by the end. Null without a program. */
+  rounds: number | null;
   /** How long one round of the slowest program took, in seconds. Null without a program, or when it never got round. */
   round: number | null;
   /** A board runs a program, and whether that ever set a pin high. */

@@ -9,7 +9,7 @@ import type { Circuit } from "@/lib/circuit/types";
 import { linkOf, NEEDS, setLink } from "@/lib/project/clean";
 import type { Hollow } from "@/lib/project/hollows";
 import type { Mover } from "@/lib/project/movers";
-import { DOES, WAYS, type Does, type Link, type Project, type Way } from "@/lib/project/types";
+import { DOES, WAYS, type Does, type Link, type Project, type Through, type Way } from "@/lib/project/types";
 import { Choice, ReadField } from "../build/fields";
 import { useT } from "../LocaleProvider";
 
@@ -50,6 +50,9 @@ function MoverRow({ mover, name, link, body, targets, vessels, onLink }: {
   // A mover that already moves the way its job asks needs nothing in between.
   const direct = link.does === "twist" ? mover.motion === "turns" : mover.motion === "pushes";
   const unit = body.unit;
+  // A mover that turns pushes through a lever or through a screw, never both in one sum: only the box of the one that counts is shown.
+  const either = needs.includes("by") && !direct;
+  const by: Through = link.by ?? ((link.lead ?? 0) > 0 && !((link.arm ?? 0) > 0) ? "screw" : "lever");
   /** Another job starts on the part Build's own test of that kind is about, when there is one. */
   const take = (does: Does) => {
     const list = does === "squeeze" || does === "valve" ? vessels : targets;
@@ -74,8 +77,12 @@ function MoverRow({ mover, name, link, body, targets, vessels, onLink }: {
             options={[{ value: "", label: t("project.link.way.asSet") }, ...WAYS.map((value) => ({ value, label: t(`build.test.way.${value}`) }))]} />
         )}
         {needs.includes("bore") && <Length label={t("project.link.bore", { unit })} hint={t("project.link.bore.hint")} mm={link.bore} unit={unit} limits={[0.1, 2000]} onChange={(bore) => onLink({ ...link, bore })} />}
-        {needs.includes("arm") && !direct && <Length label={t("project.link.arm", { unit })} hint={t("project.link.arm.hint")} mm={link.arm} unit={unit} limits={[0, 5000]} onChange={(arm) => onLink({ ...link, arm })} />}
-        {needs.includes("lead") && !direct && <Length label={t("project.link.lead", { unit })} hint={t("project.link.lead.hint")} mm={link.lead} unit={unit} limits={[0, 500]} onChange={(lead) => onLink({ ...link, lead })} />}
+        {either && (
+          <Choice<Through> label={t("project.link.by")} value={by} hint={t("project.link.by.hint")} onChange={(next) => onLink({ ...link, by: next })}
+            options={[{ value: "lever", label: t("project.link.by.lever") }, { value: "screw", label: t("project.link.by.screw") }]} />
+        )}
+        {needs.includes("arm") && !direct && (!either || by === "lever") && <Length label={t("project.link.arm", { unit })} hint={t("project.link.arm.hint")} mm={link.arm} unit={unit} limits={[0, 5000]} onChange={(arm) => onLink({ ...link, arm, ...(either ? { by } : {}) })} />}
+        {needs.includes("lead") && !direct && (!either || by === "screw") && <Length label={t("project.link.lead", { unit })} hint={t("project.link.lead.hint")} mm={link.lead} unit={unit} limits={[0, 500]} onChange={(lead) => onLink({ ...link, lead, ...(either ? { by } : {}) })} />}
       </div>
       {needs.includes("arm") && direct && <p className="build-hint">{t(link.does === "twist" ? "project.link.direct.turn" : "project.link.direct.push", { mover: name })}</p>}
     </fieldset>
