@@ -1322,7 +1322,7 @@ export default function BenchTool() {
           ))}
         </div>
         <p className="bench-condition-note">
-          {t("bench.waterBoilsAt", {
+          {t(hasWater(experiment) ? "bench.waterBoilsAt" : "bench.waterBoilsDry", {
             temperature: waterBoilingPointC(experiment.conditions.pressureKPa).toLocaleString(locale === "es" ? "es" : "en-US", { maximumFractionDigits: 1 }),
             ph: livePH.toLocaleString(locale === "es" ? "es" : "en-US", { maximumFractionDigits: 1 }),
           })}{" "}
