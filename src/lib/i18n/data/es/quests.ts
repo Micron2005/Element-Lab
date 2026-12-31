@@ -245,8 +245,8 @@ export const QUEST_TEXT_ES: Record<BuiltinQuestId, QuestTextOverlay> = {
     story: "El equipo de limpieza quiere una película moldeable que se disuelva en agua.",
     // EN goal: "Form a water-dissolving film from biodegradable ingredients without overspending."
     goal: "Forma una película soluble en agua con ingredientes biodegradables sin exceder el presupuesto.",
-    // EN hint: "PVA can form a film when cast and is modeled as biodegradable and water-soluble."
-    hint: "El PVA puede formar una película al moldearlo; el modelo lo considera biodegradable y soluble en agua.",
+    // EN hint: "PVA can form a film when cast and is modeled as biodegradable and water-soluble. A cast film needs about two hours to dry: set the cure time to 120 minutes."
+    hint: "El PVA puede formar una película al moldearlo; el modelo lo considera biodegradable y soluble en agua. Una película moldeada tarda unas dos horas en secarse: pon el tiempo de curado en 120 minutos.",
     // EN learn: "Some polymer films dissolve in water; their behavior depends on the polymer and the way the film is formed."
     learn: "Algunas películas de polímero se disuelven en agua; su comportamiento depende del polímero y de cómo se forme la película.",
     // EN starGoals: ["The product is a film and dissolves in water.","Every ingredient is biodegradable.","Modeled cost is at most $1.00 per kg."]

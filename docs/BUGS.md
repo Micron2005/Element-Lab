@@ -509,5 +509,5 @@ Y13 [x] LOW bench: the amounts of alcohol that clump latex (from 30 % of the liq
 P1 [ ] LOW project page: the report is not kept across a reload; the same project edited in two tabs is last-write-wins without a word; inch values show six digits (0.590551); a narrow select cuts off "(changed …)"
 P2 [ ] LOW project page: a program that could not be built also gets a second finding that blames the circuit ("never gets current")
 P3 [ ] LOW top bar: with one more item it scrolls sideways inside itself at 390 and 320 px (the page does not)
-Y14 [ ] LOW play: the hint of the "Vanishing film" quest does not say the film needs two hours to dry; unused old keys formulaPreset.* in en.ts / es.ts
+Y14 [x] LOW play: the hint of the "Vanishing film" quest does not say the film needs two hours to dry; unused old keys formulaPreset.* in en.ts / es.ts — the hint now says a cast film needs about two hours and to set the cure time to 120 minutes (English and Spanish); the four unused preset keys are removed
 Y15 [ ] LOW bench: a reaction's progress is a straight line in time (real links form faster at first); a cast film's set time shows when it gels (60 s) while the "Still wet" line gives the 2 h to dry

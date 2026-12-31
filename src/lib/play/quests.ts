@@ -373,7 +373,7 @@ const mixQuests: MixQuest[] = [
     title: "Vanishing film",
     story: "The cleanup crew wants a castable film that can disappear in water.",
     goal: "Form a water-dissolving film from biodegradable ingredients without overspending.",
-    hint: "PVA can form a film when cast and is modeled as biodegradable and water-soluble.",
+    hint: "PVA can form a film when cast and is modeled as biodegradable and water-soluble. A cast film needs about two hours to dry: set the cure time to 120 minutes.",
     learn: "Some polymer films dissolve in water; their behavior depends on the polymer and the way the film is formed.",
     starGoals: [
       "The product is a film and dissolves in water.",
