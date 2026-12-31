@@ -575,3 +575,24 @@ B7 [ ] LOW build/fix.ts: on the formula path only "make it thicker" is offered, 
 B8 [ ] LOW strong: a formula pass can sit above the solver's own safe weight, told only in a note (0.59 against 0.55 kg)
 B9 [ ] LOW texts: "holds 0.59 kg, not 1." lacks its unit; "holds 0 kg, not 0."; a twist shows "Safe weight = 13.6 N·m"; a straight pull shows "Sags"; Spanish "margen" for "range" in note.unsettled
 B10 [ ] LOW strong: hollow and thin-walled parts move 8–13 % between the fix grid and the page grid (the cause behind B3)
+
+## Round 8: Motors, Machines, Robots and element tool review
+M1 [ ] HIGH circuit/models.ts:280, catalog.ts:405 (seen on Robots via robot/report.ts:18): catalog gear motors pull 4.5 times (6 V yellow motor: 0.348 N·m against a sheet stall of 0.078) and 1.8 times (12 V) harder than their sheet, so a 3.2 kg robot climbs 12° on motors that could not move it; wheel motors have no "load" finding as arms have
+M2 [ ] HIGH robot/report.ts:253,300: an arm passes while its own finding says the shoulder servo is overloaded 1.9 times (200 g at 160 mm needs 0.338 N·m, servo has 0.176)
+M3 [ ] HIGH motion/turner.ts:129: the "most it can give" test says PASS with a power figure while a failure finding says the part burns (3 V motor at 30 V: "gives 130 W at 65,800 rpm")
+M4 [ ] HIGH motion/motor.ts:81, board/coil.ts:84, components/motion/Panels.tsx:62: a flat motor with coils on a board freezes the page for large coils (150 mm: 15 s; 200 mm: 46 s; 300 mm: never), on the page thread
+M5 [ ] MED motion/bought.ts:175: bought brushless motors get about 15 % too much torque per amp and top speed (ODrive D6374: 5.73 N·m shown, maker 4.96 at 90 A; maker's point outside the shown range): use 8.27/Kv
+M6 [ ] MED motion/bought.ts rated(): "may be on, share of the time" is about 1.9 times the maker's duty figure (sheet 25 % shows 47 %; sheet 50 % shows 94 %)
+M7 [ ] MED motion/tryEngine.ts:22: a diesel without a turbo gets a peak pressure below compression alone (45 bar at ratio 18; compression alone is 49.5 bar, real 60–90), so wall and rod look 1.4–2 times safer than they are
+M8 [ ] MED motion/bought.ts:108,154: heat guessed from weight fails motors at the maker's own working point (RS-540 at its best-efficiency point: "coils pass 125 °C after 5.3 minutes"); the note says "up to 30 % off" while 35 % or 50 % is used; a failure resting on a guess should say "in still air" and offer the fix
+M9 [ ] MED motion: a stepper's torque near top speed is overstated beyond the shown range (840 rpm: 0.321 [0.257–0.385] against about 0.20 on the maker's curve)
+M10 [ ] MED motion: a part run exactly at its sheet's rated point is told it is "too close" (FA-130, maxon RE 40)
+M11 [ ] MED motion: "most" is always "warn" for every servo and screw actuator, for a reason taken from the unrelated job
+M12 [ ] LOW motion/turner.ts: a stepper's "force it can hold for hours" on the "most" tab changes with the job's rpm without saying so
+M13 [ ] LOW motion: rotary solenoid free travel time leaves out its own armature (0.0051 s; real: tens of ms)
+M14 [ ] LOW motion/doc.ts:23: the engine the page starts with fails every test (rod too weak, used 2.3); "turned into useful work" showed −3,924 % for an extreme bore/stroke
+M15 [ ] LOW motion: a flat motor whose magnets give no field prints "∞ µV", "∞ °C", "∞ µA"
+M16 [ ] LOW machine: on the "most" tab "power going in" shows the job's figure; a jammed wheel shows grip used 0.000 beside "23 N of 34.3 N"; a flow that never empties passes; a "most" fail whose headline does not say why
+M17 [ ] LOW robot: wrong cause named in corners (gear 1000: "too heavy for its motors" though it just turns very slowly; 5 mm wheels blamed on the code)
+M18 [ ] LOW element tool: astatine's first route is helium on bismuth-209 at 42.3 MeV (makes astatine-210, which becomes polonium-210); laboratories stay under about 29 MeV for astatine-211
+M19 [ ] LOW element tool: analyzeNucleus throws for negative or NaN protons (the page cannot send these)
