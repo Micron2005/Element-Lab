@@ -1,5 +1,5 @@
 import { makingsOf, stockOf } from "./mixes";
-import { STROKE, wide } from "./detail";
+import { flatsFor, ROUND, STROKE, wide } from "./detail";
 import { boxOfLoop, loopOf } from "./outline";
 import { applyPose, compose, invert, nozzleEntry, SAME_MM, type Resolved, type ResolvedPart, type ResolvedStep } from "./resolve";
 import { axisOf } from "./strength";
@@ -113,6 +113,105 @@ function wholeBox(adds: readonly ResolvedStep[]): [Vec, Vec] {
 
 /** A cut with a hollow shape leaves a loose plug behind, and the tank is as open as with a solid one. */
 const SOLID = ["hole", "screwhole", "bar", "plate", "ball", "cone", "polygon", "tube", "ring", "box", "drawn"];
+/** Spots along a line from end to end. */
+const alongLine = (from: Vec, to: Vec, steps: number): Vec[] => Array.from({ length: steps + 1 }, (_, n) => from.map((at, k) => at + ((to[k] - at) * n) / steps) as Vec);
+/** How many spots go across a flat side, each way. */
+const GRID = 24;
+
+/**
+ * Spots in a cut, in its own coordinates, in groups: from any spot of a group there is a way to any other that stays in the cut.
+ * They lie along its middle from end to end and all over its skin: its rim, its corners and its flat sides.
+ * So a cut that reaches somewhere only with its edge is seen there too.
+ */
+function spotsIn(cut: ResolvedStep): Vec[][] {
+  const { v, options } = cut;
+  const drilled = cut.kind === "hole" || cut.kind === "screwhole";
+  const lies = AXES.indexOf(options.along as "x" | "y" | "z");
+  const [low, high] = drilled ? [0, 1].map((end) => AXES.map((_, i) => (i === lies ? v.depth * (cut.kind === "hole" ? end - 0.5 : end - 1) : 0)) as Vec) : boundsOf(cut);
+  const middle = low.map((n, i) => (n + high[i]) / 2) as Vec;
+  const put = (at: Vec, i: number, n: number): Vec => at.map((was, k) => (k === i ? n : was)) as Vec;
+  const across = (i: number, at: Vec): Vec[] => alongLine(put(at, i, low[i]), put(at, i, high[i]), 200);
+  /**
+   * Round about its own direction `i`, between two heights. `from` and `to` are how far out it reaches at each, along the two other directions.
+   * `flats` is how many corners it has on the way round. `full`: its flat ends are solid, not the mouth of a hollow.
+   */
+  const round = (i: number, ends: [number, number], from: [number, number], to: [number, number], flats: number, full: boolean, turned = 0): Vec[] => {
+    const rim = (end: number, wide: [number, number], n: number, part = 1): Vec => {
+      const angle = (2 * Math.PI * (n + turned)) / flats;
+      return middle.map((at, k) => (k === i ? ends[end] : at + part * (k === (i + 1) % 3 ? wide[0] * Math.cos(angle) : wide[1] * Math.sin(angle)))) as Vec;
+    };
+    const out = alongLine(rim(0, from, 0, 0), rim(1, to, 0, 0), 200);
+    // With few corners its sides are wide and flat, so those are followed too.
+    const between = Math.max(1, Math.ceil(GRID / flats));
+    for (let n = 0; n < flats; n += 1) for (let step = 0; step < between; step += 1) {
+      const side = [0, 1].map((end) => { const [a, b] = [rim(end, end ? to : from, n), rim(end, end ? to : from, n + 1)]; return a.map((at, k) => at + ((b[k] - at) * step) / between) as Vec; });
+      out.push(...alongLine(side[0], side[1], 20));
+      if (full) for (const part of [0.25, 0.5, 0.75]) out.push(...side.map((spot) => spot.map((at, k) => (k === i ? at : middle[k] + part * (at - middle[k]))) as Vec));
+    }
+    return out;
+  };
+  const same = (r: number): [number, number] => [r, r];
+  const whole = (i: number): [number, number] => [low[i], high[i]];
+  /** Standing up, with its top and bottom edges softened: full width between them, and that much narrower at its two ends. */
+  const softened = (r: number, less: number, flats: number, full: boolean, turned = 0): Vec[] =>
+    [...round(2, [low[2] + v.edge, high[2] - v.edge], same(r), same(r), flats, false, turned), ...round(2, whole(2), same(r - (v.edge > 0 ? less : 0)), same(r - (v.edge > 0 ? less : 0)), flats, full, turned)];
+  switch (cut.kind) {
+    case "hole": return [round(lies, whole(lies), same(v.across / 2), same(v.across / 2), flatsFor(v.across), true)];
+    case "screwhole": {
+      // The room for the head is wider than the hole: straight down, or narrowing as fast as it goes down.
+      const sunk = options.sink === "round" ? v.headDeep : (v.head - v.across) / 2;
+      return [[...round(lies, whole(lies), same(v.across / 2), same(v.across / 2), flatsFor(v.head), true),
+        ...round(lies, [-sunk, 0], same(options.sink === "round" ? v.head / 2 : v.across / 2), same(v.head / 2), flatsFor(v.head), true)]];
+    }
+    case "tube": return [round(2, whole(2), same(v.outside / 2), same(v.outside / 2), flatsFor(v.outside), false)];
+    case "ring": return [softened(v.outside / 2, v.edge, flatsFor(v.outside), false)];
+    case "cone": return [round(2, whole(2), same(v.across / 2), same(v.top / 2), flatsFor(Math.max(v.across, v.top)), true)];
+    case "polygon": return [softened(v.across / 2 / Math.cos(Math.PI / v.sides), v.edge / Math.cos(Math.PI / v.sides), Math.round(v.sides), true, 0.5)];
+    case "ball": {
+      // A whole ball stands on its own zero. Half of one has its flat side there.
+      const [r, half] = [v.across / 2, options.part === "half"];
+      const skin: Vec[] = [[0, 0, half ? 0 : r]];
+      for (let up = half ? 0 : -8; up <= 8; up += 1) for (let n = 0; n < 32; n += 1) for (const part of up ? [1] : half ? [0.25, 0.5, 0.75, 1] : [1]) {
+        const [tilt, turn] = [(up * Math.PI) / 16, (n * Math.PI) / 16];
+        skin.push([part * r * Math.cos(tilt) * Math.cos(turn), part * r * Math.cos(tilt) * Math.sin(turn), (half ? 0 : r) + r * Math.sin(tilt)]);
+      }
+      return [skin];
+    }
+    case "bar": case "plate": case "box": {
+      if (cut.kind === "bar" && options.shape === "round") return [round(0, whole(0), [v.width / 2, v.height / 2], [v.width / 2, v.height / 2], ROUND, true)];
+      // Built as a block is: upright corners rounded, the other edges rounded or cut slanted. What that takes away from the plain block is left out.
+      const [bevel, half] = [options.edges === "bevel", [(high[0] - low[0]) / 2, (high[1] - low[1]) / 2]];
+      const corner = cut.kind === "bar" ? (bevel ? 0 : v.edge) : v.corners;
+      const inside = (p: Vec): boolean => {
+        const up = Math.min(p[2] - low[2], high[2] - p[2]);
+        const inset = up >= v.edge ? 0 : bevel ? v.edge - up : v.edge - Math.sqrt(Math.max(0, v.edge ** 2 - (v.edge - up) ** 2));
+        const r = Math.max(0, corner - inset);
+        const [x, y] = [Math.abs(p[0] - middle[0]) - (half[0] - inset - r), Math.abs(p[1] - middle[1]) - (half[1] - inset - r)];
+        return up > -1e-9 && x <= r + 1e-9 && y <= r + 1e-9 && (x <= 0 || y <= 0 || Math.hypot(x, y) <= r + 1e-9);
+      };
+      const spots: Vec[] = [];
+      // Through its middle, along every edge, and along the middle of every softened edge.
+      const soft = (bevel ? 0.5 : 1 - Math.SQRT1_2) * v.edge;
+      for (let i = 0; i < 3; i += 1) {
+        const [a, b] = [(i + 1) % 3, (i + 2) % 3];
+        spots.push(...across(i, middle));
+        for (const one of new Set([low[a], low[a] + soft, high[a] - soft, high[a]])) for (const other of new Set([low[b], low[b] + soft, high[b] - soft, high[b]])) spots.push(...across(i, put(put(middle, a, one), b, other)));
+        // All over each flat side. The top of a box is its opening, not a side.
+        for (const end of cut.kind === "box" && i === 2 ? [low[i]] : [low[i], high[i]]) {
+          for (let n = 0; n <= GRID; n += 1) for (let m = 0; m <= GRID; m += 1) spots.push(put(put(put(middle, i, end), a, low[a] + ((high[a] - low[a]) * n) / GRID), b, low[b] + ((high[b] - low[b]) * m) / GRID));
+        }
+      }
+      // Up each rounded corner, at three places round it.
+      if (corner > 0) for (const [x, y] of [[1, 1], [-1, 1], [-1, -1], [1, -1]]) for (const angle of [Math.PI / 8, Math.PI / 4, (3 * Math.PI) / 8]) {
+        spots.push(...across(2, [middle[0] + x * (half[0] - corner + corner * Math.cos(angle)), middle[1] + y * (half[1] - corner + corner * Math.sin(angle)), 0]));
+      }
+      return [spots.filter(inside)];
+    }
+    // A drawing can be any shape, so only its middle is followed, each way on its own.
+    default: return [0, 1, 2].map((i) => across(i, middle));
+  }
+}
+
 /** How wide the widest cut is that goes through the wall of a tank to the room inside, mm. 0 when it is closed all round. */
 function openingOf(steps: readonly ResolvedStep[], tank: ResolvedStep): number {
   const { outside, wall, length } = tank.v;
@@ -124,17 +223,19 @@ function openingOf(steps: readonly ResolvedStep[], tank: ResolvedStep): number {
   let most = 0;
   for (const cut of steps.slice(steps.indexOf(tank) + 1)) {
     if (cut.op !== "cut" || !SOLID.includes(cut.kind)) continue;
-    const drilled = cut.kind === "hole" || cut.kind === "screwhole";
-    const lies = AXES.indexOf(cut.options.along as "x" | "y" | "z");
-    const [low, high] = drilled ? [0, 1].map((end) => AXES.map((_, i) => (i === lies ? cut.v.depth * (cut.kind === "hole" ? end - 0.5 : end - 1) : 0)) as Vec) : boundsOf(cut);
-    const middle = low.map((n, i) => (n + high[i]) / 2) as Vec;
     const from = compose(invert(tank.pose), cut.pose);
-    // From end to end along its middle: once in the room and once in the open, it has gone through the wall.
-    const through = (drilled ? [lies] : [0, 1, 2]).some((i) => {
-      const deep = Array.from({ length: 201 }, (_, n) => under(applyPose(from, middle.map((at, k) => (k === i ? low[i] + ((high[i] - low[i]) * n) / 200 : at)) as Vec)));
-      return Math.max(...deep) > wall + SAME_MM && Math.min(...deep) < SAME_MM;
+    // With one spot in the room and another in the open, and a way between them that stays in the cut, it has gone through the wall.
+    const through = spotsIn(cut).some((spots) => {
+      let [room, open] = [false, false];
+      for (const spot of spots) {
+        const deep = under(applyPose(from, spot));
+        if (deep > wall + SAME_MM) room = true;
+        else if (deep < SAME_MM) open = true;
+        if (room && open) return true;
+      }
+      return false;
     });
-    if (through) most = Math.max(most, drilled ? cut.v.across : reach(cut).sort((a, b) => a - b)[1]);
+    if (through) most = Math.max(most, cut.kind === "hole" || cut.kind === "screwhole" ? cut.v.across : reach(cut).sort((a, b) => a - b)[1]);
   }
   return most;
 }

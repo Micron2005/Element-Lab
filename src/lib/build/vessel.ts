@@ -14,6 +14,20 @@ export interface VesselEnd {
   place: Vec;
   /** The corner where the wall meets this end. */
   rim: Vec;
+  /** For a piston: the flat face that takes the pressure. */
+  plate?: PistonPlate;
+}
+
+export interface PistonPlate {
+  /** How far the face reaches from its middle before something holds it: the hollow of a cup, or all of a solid bar. */
+  radius: number;
+  /** The wall of a cup. A solid bar has none. */
+  wall: number;
+  /** Which way the face looks, in the part's own directions. */
+  facing: Vec;
+  solid: boolean;
+  /** A cup with its open side to the room: the pressure reaches into its hollow. */
+  open: boolean;
 }
 
 export interface Vessel {
@@ -44,18 +58,46 @@ const PISTON_GAP = 0.2;
 export const vesselBodies = (resolved: Resolved): ResolvedPart[] =>
   resolved.parts.filter((part) => !part.part.hidden && ["tube", "tank"].includes(part.part.steps.find((step) => !step.hidden)?.kind ?? ""));
 
-/** A piston for this open end: a cup that slides in the bore, with its closed face towards the pressure. `inner` is the bore's radius. */
-function pistonIn(resolved: Resolved, body: ResolvedPart, step: ResolvedStep, inner: number, where: "top" | "bottom"): { part: ResolvedPart; crown: number } | undefined {
+/** Something that slides in the bore and closes it: a round bar, or a cup either way up. Heights are along the bore, from the tube's own zero. */
+interface Slider {
+  part: ResolvedPart;
+  step: ResolvedStep;
+  low: number;
+  high: number;
+  /** The end of a cup that is closed. A bar is closed at both. */
+  closed: "low" | "high" | "both";
+  thick: number;
+  /** How deep the hollow of a cup is. */
+  hollow: number;
+  radius: number;
+  wall: number;
+  facing: Vec;
+}
+
+/** Every part that could be a piston in this tube, lowest first. `inner` is the bore's radius. */
+function slidersIn(resolved: Resolved, body: ResolvedPart, step: ResolvedStep, inner: number): Slider[] {
   const full = compose(body.pose, step.pose);
+  const out: Slider[] = [];
   for (const part of resolved.parts) {
-    const cup = part.steps[0];
-    if (part === body || part.part.hidden || part.part.seat || part.steps.length !== 1 || cup.kind !== "tube" || !(cup.v.floor > 0) || !isSound(part)) continue;
-    const placed = compose(invert(full), compose(part.pose, cup.pose));
-    const gap = inner - cup.v.outside / 2;
-    const crown = placed.t[2];
-    if (axisOf(placed, "z")[2] * (where === "top" ? 1 : -1) < 0.9999 || gap < -SAME_MM || gap > Math.max(PISTON_GAP, inner * 0.01)) continue;
-    if (Math.hypot(placed.t[0], placed.t[1]) <= gap + PISTON_GAP / 2 && crown > step.v.floor && crown < step.v.length) return { part, crown };
+    const own = part.steps[0];
+    if (part === body || part.part.hidden || part.part.seat || part.steps.length !== 1 || !isSound(part)) continue;
+    const cup = own.kind === "tube" && own.v.floor > 0;
+    // A bar lies along its own x and stands on its own zero.
+    const bar = own.kind === "bar" && own.options.shape === "round" && Math.abs(own.v.width - own.v.height) <= SAME_MM;
+    if (!cup && !bar) continue;
+    const across = cup ? own.v.outside : own.v.width;
+    const placed = compose(invert(full), compose(part.pose, own.pose));
+    const gap = inner - across / 2;
+    if (Math.abs(axisOf(placed, cup ? "z" : "x")[2]) < 0.9999 || gap < -SAME_MM || gap > Math.max(PISTON_GAP, inner * 0.01)) continue;
+    const [from, to, middle] = (cup ? [[0, 0, 0], [0, 0, own.v.length], [0, 0, 0]] : [[-own.v.length / 2, 0, across / 2], [own.v.length / 2, 0, across / 2], [0, 0, across / 2]]).map((p) => applyPose(placed, p as Vec));
+    if (Math.hypot(middle[0], middle[1]) > gap + PISTON_GAP / 2) continue;
+    out.push({
+      part, step: own, low: Math.min(from[2], to[2]), high: Math.max(from[2], to[2]), closed: bar ? "both" : from[2] < to[2] ? "low" : "high",
+      thick: cup ? own.v.floor : own.v.length, hollow: cup ? own.v.length - own.v.floor : 0, radius: cup ? across / 2 - own.v.wall : across / 2, wall: cup ? own.v.wall : 0,
+      facing: axisOf(own.pose, cup ? "z" : "x"),
+    });
   }
+  return out.sort((a, b) => a.low - b.low);
 }
 
 /** Finds a round container the pressure formulas really cover, or says why there is none. */
@@ -96,25 +138,45 @@ export function findVessel(design: Design, resolved: Resolved, chosen: string): 
 
   const ends: VesselEnd[] = [];
   let depth: number;
+  /** Room inside a piston's own hollow, mm3. */
+  let hollow = 0;
   if (step.kind === "tank") {
     const kind = step.options.ends === "flat" ? "flat" as const : "dome" as const;
     ends.push({ where: "top", kind, thick: v.wall, part: body, step, place: world([0, 0, v.length]), rim: world([outer, 0, v.length - v.wall]) }, { where: "bottom", kind, thick: v.wall, part: body, step, place: world([0, 0, 0]), rim: world([outer, 0, v.wall]) });
     depth = v.length - 2 * v.wall;
   } else {
     depth = v.length - v.floor;
+    const sliders = slidersIn(resolved, body, step, inner);
+    const seated = (where: "top" | "bottom") => resolved.parts.filter((part) => part.part.seat?.on === body.id && part.part.seat.end === where && !part.part.hidden);
+    // With no floor and no cap below, the bottom needs a piston of its own: the top then takes the highest one.
+    const two = !(v.floor > 0) && !seated("bottom").length;
+    let above: Slider | undefined;
     for (const where of ["top", "bottom"] as const) {
       const place = world([0, 0, where === "top" ? v.length : 0]);
       if (where === "bottom" && v.floor > 0) {
         ends.push({ where, kind: "floor", thick: v.floor, part: body, step, place, rim: world([outer, 0, v.floor]) });
         continue;
       }
-      const closures = resolved.parts.filter((part) => part.part.seat?.on === body.id && part.part.seat.end === where && !part.part.hidden);
-      const piston = closures.length ? undefined : pistonIn(resolved, body, step, inner, where);
+      const closures = seated(where);
+      const top = where === "top";
+      // The face nearest the room is what closes it. A cup with its open side there may stand on the floor: its hollow is the room.
+      const fits = sliders.filter((item) => {
+        const [face, open] = [top ? item.low : item.high, item.closed === (top ? "high" : "low")];
+        if (item === above || (above && face >= above.low)) return false;
+        return face < v.length && (top ? face > v.floor - (open ? SAME_MM : 0) && face - v.floor + item.hollow * Number(open) > SAME_MM : face > 0);
+      });
+      const piston = closures.length ? undefined : top && !two ? fits[0] : fits.at(-1);
       if (piston) {
+        if (top) above = piston;
+        const [face, open] = [top ? piston.low : piston.high, piston.closed === (top ? "high" : "low")];
         // Only the room in front of it is under pressure.
-        depth -= where === "top" ? v.length - piston.crown : piston.crown;
-        const { part, crown } = piston;
-        ends.push({ where, kind: "piston", thick: part.steps[0].v.floor, part, step: part.steps[0], place: world([0, 0, crown]), rim: world([inner, 0, crown]) });
+        depth -= top ? v.length - face : face;
+        if (open) hollow += Math.PI * piston.radius ** 2 * piston.hollow;
+        const pressed = open ? face + (top ? piston.hollow : -piston.hollow) : face;
+        ends.push({
+          where, kind: "piston", thick: piston.thick, part: piston.part, step: piston.step, place: world([0, 0, pressed]), rim: world([open ? piston.radius : inner, 0, pressed]),
+          plate: { radius: piston.radius, wall: piston.wall, facing: piston.facing, solid: piston.closed === "both", open },
+        });
         continue;
       }
       if (!closures.length) return no("design", where === "top" ? "openTop" : "openBottom", body.id);
@@ -145,7 +207,7 @@ export function findVessel(design: Design, resolved: Resolved, chosen: string): 
   }
 
   const area = Math.PI * inner * inner;
-  let volume = area * depth;
+  let volume = area * depth + hollow;
   if (step.kind === "tank" && step.options.ends === "domed") volume = area * (depth - 2 * inner) + (4 / 3) * Math.PI * inner ** 3;
   for (const end of ends) {
     if (end.kind === "closure") volume -= (Math.PI / 4) * (end.step.v.fits ** 2 - (end.step.v.fits - 2 * end.step.v.wall) ** 2) * end.step.v.plug;

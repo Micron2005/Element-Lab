@@ -6,6 +6,7 @@ import { strains } from "../motion/tryEngine";
 import type { Design as Motion } from "../motion/types";
 import { newDesign, newPart, newStep, tidy } from "./doc";
 import { PRINTER } from "./making";
+import { MATERIALS } from "./materials";
 import { NAME_PATTERN } from "./expr";
 import { resolveDesign } from "./resolve";
 import { runTest } from "./tests";
@@ -112,7 +113,9 @@ function cylinderOf(design: Design, motion: Motion, say: Say, wall: string, gap:
   const slack = Math.max(0.02, Math.round(bore * 0.5) / 1000);
   design.names = [{ name: wall, value: size(engine.wall) }, { name: gap, value: tidy(slack) }, { name: head, value: `1.4*${wall}` }];
   const cylinder = newPart(say("build.motor.cylinder"), newStep("tube", "mm", { outside: `${size(bore)} + 2*${wall}`, wall, length: `${size(stroke + tall + left)} + ${head}`, floor: head }), { material: engine.block === "aluminium" ? "aluminium" : "steel", making: "cut" });
-  const piston = newPart(say("build.motor.piston"), newStep("tube", "mm", { outside: `${size(bore)} - 2*${gap}`, wall: size(Math.max(0.6, bore * 0.06)), length: size(tall), floor: size(crown) }), { material: "aluminium", making: "cut", at: ["0", "0", `${head} + ${size(left)}`] });
+  // The skirt of a small piston is as thin as its material can be cut, and no thinner.
+  const skirt = Math.max(MATERIALS.aluminium.makings.cut?.minWall ?? 0, bore * 0.06);
+  const piston = newPart(say("build.motor.piston"), newStep("tube", "mm", { outside: `${size(bore)} - 2*${gap}`, wall: size(skirt), length: size(tall), floor: size(crown) }), { material: "aluminium", making: "cut", at: ["0", "0", `${head} + ${size(left)}`] });
   design.parts = [cylinder, piston];
   design.tests.pressure = { part: cylinder.id, bar: Math.round(strains(engine, engine.bestAt).peak / 1e5), margin: 2, staysOn: false };
   return firmEnds(design, head);

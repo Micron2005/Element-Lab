@@ -42,6 +42,23 @@ describe("a robot in its room is told what really kept it from its job", () => {
     expect(await roam("drive(60, 60)\nsleep_ms(3000)\ndrive(0, 0)", 6)).toEqual(["robot.fail.quits", "code"]);
     expect(await roam("drive(60, 60)\nsleep_ms(500)\ndrive(0, 0)", 3)).toEqual(["robot.fail.stops", "code"]);
   }, 90_000);
+  it("a robot that turns on the spot is told so once, not also that one side goes further than the other (X7)", async () => {
+    const ramp = exampleOf("ramp", "ramp");
+    const roam = async (now: string) => {
+      const parts = ramp.circuit!.parts.map((part) => (part.code ? { ...part, code: part.code.replace("drive(100, 100)", now) } : part));
+      return run(await load({ ...ramp, circuit: { ...ramp.circuit!, parts }, job: { ...ramp.job, kind: "roam", seconds: 6 }, world: { ...ramp.world, things: [], start: { x: 1.2, y: 1, turn: 0 } } }));
+    };
+    const failed = (report: ReturnType<typeof run>["report"]) => report.findings.filter((item) => item.level === "fail").map((item) => item.id);
+    const spin = await roam("drive(80, -80)");
+    // It did go round and round in a small place, which is why it did not pass.
+    expect(Math.abs(spin.out.round)).toBeGreaterThan(270);
+    expect([spin.report.verdict, spin.report.headline.key, spin.report.where]).toEqual(["fail", "robot.fail.spinsTold", "told"]);
+    expect(failed(spin.report)).toEqual(["spins"]);
+    // A small circle, where one side does go further than the other, is still told so.
+    const circle = await roam("drive(100, 15)");
+    expect(circle.report.headline.key).toBe("robot.fail.circles");
+    expect(failed(circle.report)).toEqual(["circles"]);
+  }, 90_000);
 });
 
 describe("a place the arm does not get to", () => {

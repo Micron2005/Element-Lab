@@ -3,11 +3,12 @@ import { closureGap } from "./fit";
 import { evaluate, resolveNames } from "./expr";
 import { makingsOf } from "./mixes";
 import { kindDef, sizeName } from "./parts";
-import { isSound, MM_PER, resolveDesign, type ResolvedStep } from "./resolve";
+import { compose, isSound, MM_PER, resolveDesign, type ResolvedStep } from "./resolve";
 import type { SprayReport } from "./spray";
+import { axisOf } from "./strength";
 import { runTest } from "./tests";
 import { findVessel } from "./vessel";
-import { AXES, msg, type Design, type JoinKind, type Msg, type TestId, type TestReport } from "./types";
+import { AXES, msg, type Design, type JoinKind, type Msg, type Part, type TestId, type TestReport, type Vec } from "./types";
 
 export interface Fix {
   id: string;
@@ -37,11 +38,29 @@ const sizeOf = (design: Design, stepId: string, key: string): number => {
 };
 const round = (mm: number): number => (mm < 2 ? Math.ceil(mm * 10 - 1e-6) / 10 : Math.ceil(mm * 2 - 1e-6) / 2);
 
+/** Puts a part that stands free at this spot, mm. Only what has to change is rewritten, as a plain number. */
+function placeAt(design: Design, partId: string, to: Vec): Design {
+  const now = resolveDesign(design).byId.get(partId)?.pose.t;
+  if (!now || now.every((n, i) => Math.abs(n - to[i]) < 1e-3)) return design;
+  const at = design.parts.find((part) => part.id === partId)!.at.map((text, i) => (Math.abs(now[i] - to[i]) < 1e-3 ? text : tidy(to[i] / MM_PER[design.unit]))) as Part["at"];
+  return withPart(design, partId, { at });
+}
+
 /** The ends of a tank or tube are part of its length: when they get thicker it gets longer, so the room inside stays. */
 function keepRoom(before: Design, next: Design, step: ResolvedStep): Design {
   const ends = (design: Design) => (step.kind === "tank" ? 2 * sizeOf(design, step.id, "wall") : sizeOf(design, step.id, "floor"));
-  const long = step.v.length - ends(before) + ends(next);
-  return Math.abs(sizeOf(next, step.id, "length") - long) > 1e-3 ? setSize(next, step.id, "length", long) : next;
+  const more = ends(next) - ends(before);
+  const long = step.v.length + more;
+  const out = Math.abs(sizeOf(next, step.id, "length") - long) > 1e-3 ? setSize(next, step.id, "length", long) : next;
+  if (step.kind !== "tube" || Math.abs(more) < 1e-6) return out;
+  // A piston stands some way above the floor. It goes up as far as the floor does, unless its place is written so that it follows by itself.
+  const was = resolveDesign(before);
+  const body = was.parts.find((part) => part.steps[0]?.id === step.id);
+  const found = body && findVessel(before, was, body.id);
+  if (!body || !found || !("vessel" in found)) return out;
+  const up = axisOf(compose(body.pose, step.pose), "z");
+  return found.vessel.ends.filter((end) => end.kind === "piston" && end.where === "top")
+    .reduce((design, end) => placeAt(design, end.part.id, end.part.pose.t.map((n, i) => n + more * up[i]) as Vec), out);
 }
 
 /** Thicker walls grow outwards, so what is inside still fits. Closures as wide as the tube stay as wide. */
@@ -75,7 +94,9 @@ export function setBoxWall(design: Design, partId: string, step: ResolvedStep, w
     const want = sizeOf(design, lid.id, "inset") + more;
     if (Math.abs(sizeOf(next, lid.id, "inset") - want) > 1e-3) next = setSize(next, lid.id, "inset", want);
   }
-  return next;
+  // A floor that has the wall's name gets thicker with it. The box gets taller by as much, so it stays as deep inside.
+  const tall = step.v.height + sizeOf(next, step.id, "floor") - step.v.floor;
+  return Math.abs(sizeOf(next, step.id, "height") - tall) > 1e-3 ? setSize(next, step.id, "height", tall) : next;
 }
 
 interface Lever {
@@ -93,9 +114,20 @@ function leversFor(design: Design, test: TestId, finding: { id: string; part?: s
     ? [{ start: step.v[key], most: Math.min(kindDef(step.kind).sizes.find((size) => size.key === key)!.max, step.v[key] * 12), set: (d, mm) => setSize(d, step.id, key, mm) }] : []);
   if (test === "pressure") {
     const found = findVessel(design, resolveDesign(design), design.tests.pressure.part);
-    // The face of a piston may grow into its own hollow. The floor of the container may not.
-    const floor = (): Lever[] => single("floor").map((lever) => ("vessel" in found && found.vessel.body.id !== part.id ? lever
-      : { ...lever, set: (d, mm) => keepRoom(d, setSize(d, step.id, "floor", mm), resolveDesign(d).byId.get(part.id)!.steps[0]) }));
+    const vessel = "vessel" in found ? found.vessel : undefined;
+    const piston = vessel?.ends.find((end) => end.kind === "piston" && end.part.id === part.id);
+    /** A piston gets thicker away from the room. `share` is how much of the growth is on the side of the room, which it is moved back by. */
+    const thicker = (key: "floor" | "length", share: number, also?: "length"): Lever[] => single(key).map((lever) => ({ ...lever, set: (d, mm) => {
+      const now = resolveDesign(d).byId.get(part.id)!;
+      const more = mm - now.steps[0].v[key];
+      const up = axisOf(compose(vessel!.body.pose, vessel!.step.pose), "z").map((n) => n * (piston!.where === "top" ? 1 : -1));
+      let next = setSize(d, step.id, key, mm);
+      if (also) next = setSize(next, step.id, also, now.steps[0].v[also] + more);
+      return placeAt(next, part.id, now.pose.t.map((n, i) => n + share * more * up[i]) as Vec);
+    } }));
+    // The face of a piston may grow into its own hollow, when that is not where the pressure is. The floor of the container may not.
+    const floor = (): Lever[] => (piston?.plate?.open ? thicker("floor", 1, "length") : single("floor").map((lever) => (vessel && vessel.body.id !== part.id ? lever
+      : { ...lever, set: (d, mm) => keepRoom(d, setSize(d, step.id, "floor", mm), resolveDesign(d).byId.get(part.id)!.steps[0]) })));
     switch (finding.id) {
       case "wall": case "wall-split": case "axial-split": case "port": case "dome": case "flat":
         return [{ start: step.v.wall, most: step.v.wall * 12, set: (d, mm) => {
@@ -108,6 +140,8 @@ function leversFor(design: Design, test: TestId, finding: { id: string; part?: s
       }
       case "plug": return single("wall");
       case "floor": return floor();
+      // A bar gets longer at both ends.
+      case "face": return piston ? thicker("length", 0.5) : [];
       case "closure": return single("thick");
       case "glue": case "thread": return single("plug");
       default: return [];
@@ -175,6 +209,9 @@ export function describe(before: Design, after: Design): Msg[] {
         }
       }
     }
+    // Only a place that was rewritten is told of. What follows a size by its own sum has not been changed.
+    const moved = Math.hypot(...next.pose.t.map((n, i) => n - old.pose.t[i]));
+    if (moved > 1e-3 && part.at.some((text, i) => text !== old.part.at[i])) out.push(msg("build.fix.moved", { part: msg("build.plainText", { text: part.name }), by: { mm: moved } }));
   }
   return out;
 }

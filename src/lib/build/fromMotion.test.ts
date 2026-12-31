@@ -82,6 +82,19 @@ describe("a motor in the Build page", () => {
     expect(design.tests.pressure.bar).toBe(Math.round(strains(motion.engine, motion.engine.bestAt).peak / 1e5));
     expect(design.tests.pressure.bar).toBeGreaterThan(35);
   });
+  it("an engine of any bore arrives with a piston that can be made (X6)", () => {
+    const least = MATERIALS.aluminium.makings.cut!.minWall;
+    for (let bore = 8; bore <= 300; bore += bore < 40 ? 1 : 13) for (const [stroke, wall, rod] of [[0.75 * bore, Math.max(1.5, 0.1 * bore), 0.25 * bore], [1.2 * bore, Math.max(1, 0.06 * bore), Math.max(2, 0.2 * bore)]]) {
+      const design = buildFrom({ ...emptyDesign("x", "engine"), engine: { ...ENGINE, bore, stroke, wall, rod } }, say);
+      if ("why" in design) throw new Error(`bore ${bore}: ${design.why}`);
+      const skirt = resolveDesign(design).parts[1].steps[0].v.wall;
+      expect(skirt, `bore ${bore}`).toBeGreaterThanOrEqual(least);
+      // Above the small ones it is the six hundredths of the bore that it always was.
+      expect(skirt, `bore ${bore}`).toBeCloseTo(Math.max(least, 0.06 * bore), 2);
+      expect(runTest(design, "make").findings.filter((item) => item.level === "fail").map((item) => `bore ${bore}: ${item.id}`)).toEqual([]);
+      expect(runTest(design, "pressure").verdict, `bore ${bore}`).toBe("pass");
+    }
+  }, 60_000);
   it.each([["winch", "twist", 0.12, "pass"], ["winch", "twist", 4.9, "fail"], ["table", "twist", 0.19, "pass"], ["latch", undefined, 0.51, "pass"]] as const)("what comes out of the motor of the %s is tested with what its job asks", { timeout: 40_000 }, (id, way, much, verdict) => {
     const item = EXAMPLES.find((one) => one.id === id)!;
     const motion = make({ ...emptyDesign("x", "motor"), job: item.job }, item.how, item.volts);

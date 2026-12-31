@@ -268,7 +268,8 @@ export function reportOf(robot: Robot, trip: Trip): Report {
     if (job.kind === "carry") blame("code", carried?.taken == null ? "notTaken" : "notPut");
     if (job.kind === "spots") blame("code", trip.reached.length ? "some" : "near", { n: trip.reached.length, all: job.spots.length, off: trip.nearest < 0.1 ? amount(trip.nearest * 1000, "mm") : amount(trip.nearest, "m") });
     if (job.kind === "line") blame("code", "slow", { way: amount(Math.abs(trip.along), "m"), all: amount(trip.whole, "m") });
-    if (short === "circles" || short === "cramped") { findings.push(need("fail", short, msg(`robot.find.${short}`, { way: amount(trip.went, "m"), room: amount(room, "m"), n: Math.round(Math.abs(trip.round) / 36) / 10 }))); blame("told", short); }
+    // One that turns on the spot has been told why already. Neither side of it goes further than the other.
+    if ((short === "circles" || short === "cramped") && !findings.some((item) => item.id === "spins")) { findings.push(need("fail", short, msg(`robot.find.${short}`, { way: amount(trip.went, "m"), room: amount(room, "m"), n: Math.round(Math.abs(trip.round) / 36) / 10 }))); blame("told", short); }
     blame("code", short ?? "stops", { way: amount(trip.went, "m") });
   }
   // Watts are measured, so how long a battery lasts can be told.

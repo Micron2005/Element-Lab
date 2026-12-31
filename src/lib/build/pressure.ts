@@ -17,7 +17,8 @@ const THINNING = 0.38;
 const OFF_CENTRE = 4;
 
 export interface PressureCheck {
-  id: "wall" | "wall-split" | "axial-split" | "joint" | "floor" | "flat" | "dome" | "closure" | "plug" | "glue" | "thread" | "port";
+  /** "face" is the flat end of a solid piston. */
+  id: "wall" | "wall-split" | "axial-split" | "joint" | "floor" | "face" | "flat" | "dome" | "closure" | "plug" | "glue" | "thread" | "port";
   /** Stress in MPa for each MPa inside. */
   per: number;
   holds: number;
@@ -95,11 +96,12 @@ function checksFor(vessel: Vessel, stocks: Map<string, Stock>, lasting: boolean)
   const cracks = stock.family === "plastic";
   for (const end of vessel.ends) {
     if (end.kind === "piston") {
-      const [own, along] = [stocks.get(end.part.id)!, axisOf(end.step.pose, "z")];
-      const bore = end.step.v.outside / 2 - end.step.v.wall;
-      const [plate, pull] = [holdAcrossPlane(own, end.part.part, along, lasting), holdAlong(own, end.part.part, along, lasting)];
-      add("floor", flatEnd(bore, end.thick), plate.mpa, plate.weak, end.part, end.place);
-      if (own.family === "plastic") add("joint", jointPull(bore, end.step.v.wall, end.thick), pull.mpa, pull.weak, end.part, end.rim);
+      const own = stocks.get(end.part.id)!;
+      // The face is a round plate held at its rim: by the wall of a cup, or all the way out for a solid bar, whose whole length is its thickness.
+      const { radius, wall, facing, solid } = end.plate!;
+      const [plate, pull] = [holdAcrossPlane(own, end.part.part, facing, lasting), holdAlong(own, end.part.part, facing, lasting)];
+      add(solid ? "face" : "floor", flatEnd(radius, end.thick), plate.mpa, plate.weak, end.part, end.place);
+      if (own.family === "plastic" && !solid) add("joint", jointPull(radius, wall, end.thick), pull.mpa, pull.weak, end.part, end.rim);
       continue;
     }
     if (cracks && end.kind !== "dome") {

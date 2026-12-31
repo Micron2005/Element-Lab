@@ -449,12 +449,12 @@ W4 [x] LOW build load test: one kind of load at a time, so the shaft test prepar
 
 # ROUND 7 — B (mechanics). The reviewer confirmed R2–R6, R9 (middle line), W1 and found these
 X1 [x] HIGH strong/places.ts:97, field.ts:93: a part "resting on both ends" is worked out as gripped at both ends: safe weight about 2.3 times too high, sag about 4 times too low — the support is now one line at each end that the part can tilt on, and only one end is kept from sliding; steel bars 200 and 400 long with a small hole: sag 0.097 and 0.79 mm (textbook 0.098 and 0.785), safe weight within 5 % of the beam formula; test in strong/says.test.ts fails on the old code (ratio 0.43)
-X2 [ ] MED build/vessel.ts:48 pistonIn: only a cup with its closed face to the room counts as a piston; a solid plunger or a cup the other way up gives "the top is open"
-X3 [ ] LOW build/fix.ts:40 keepRoom: "stronger" on a cylinder whose piston is placed by a number shrinks the room in front of the piston
-X4 [ ] LOW build/making.ts:114 openingOf: a cut that reaches the room only with its edge is not seen, so the tank is still "closed all round"
-X5 [ ] LOW build/fix.ts:62 setBoxWall: where the floor shares the wall's name, the inside height shrinks without a word
-X6 [ ] LOW build/fromMotion.ts:112: engines with a bore under about 13 mm arrive with a piston wall thinner than can be made
-X7 [ ] LOW robot/report.ts:136, 271: a robot spinning on the spot also gets "one side goes further than the other", which is false
+X2 [x] MED build/vessel.ts:48 pistonIn: only a cup with its closed face to the room counts as a piston; a solid plunger or a cup the other way up gives "the top is open" — a cup either way up and a solid round bar count as a piston; a cup with its open side to the room adds its hollow to the room
+X3 [x] LOW build/fix.ts:40 keepRoom: "stronger" on a cylinder whose piston is placed by a number shrinks the room in front of the piston — the piston moves up with the floor and the change is listed; room 20.34 mL kept
+X4 [x] LOW build/making.ts:114 openingOf: a cut that reaches the room only with its edge is not seen, so the tank is still "closed all round" — cuts are followed over rim, corners and sides: 30 cases agree with the real shape
+X5 [x] LOW build/fix.ts:62 setBoxWall: where the floor shares the wall's name, the inside height shrinks without a word — the box gets taller by the same amount (wall 5.5 gives height 33.5, inside stays 28)
+X6 [x] LOW build/fromMotion.ts:112: engines with a bore under about 13 mm arrive with a piston wall thinner than can be made — the piston wall is at least what the material can be made at: 1,758 engines with bores 8 to 300 all arrive makeable (36 did not before)
+X7 [x] LOW robot/report.ts:136, 271: a robot spinning on the spot also gets "one side goes further than the other", which is false — the second finding is left out when the robot spins on the spot
 
 # ROUND 7 — left over from the chemistry fixes (seen by the fixer, not fixed)
 Y1 [ ] LOW bench: between 0.25 and 0.43 parts of sulfur the oven label says "Solid, not cured" while the reaction line says "partial"; in a beaker the product still switches from liquid to solid at about 0.43
@@ -469,3 +469,9 @@ Z2 [ ] LOW circuit/fix.ts: looking for fixes on an Uno with two LEDs, one loose,
 Z3 [ ] MED circuit burn test: says "pass" for a converter that keeps cutting out, without a word about it
 Z4 [ ] LOW circuit/fix.ts: a motor driver on an overloaded 5 V pin gets no "supply of its own" fix; only coils and servos do
 Z5 [ ] LOW circuit texts: for driver chips the fedByPin text still says "a pin for 5 V or 3.3 V"
+
+# ROUND 7 — left over from the mechanics fixes (seen by the fixer, not fixed)
+W5 [ ] LOW build/vessel.ts: only a single-step cup or round bar is seen as a piston; a cone or a drawn shape is not
+W6 [ ] LOW build/fix.ts: the floor fix moves only the end piston; a rod or second piston placed by plain numbers, or things standing on a box floor, are not moved
+W7 [ ] LOW build/making.ts: a drawn cut is followed only along its middle lines; a ring or tube cut that goes round the tank without touching it is read as opening it
+W8 [ ] LOW build/vessel.ts: a cup with only 2 mm of its length in the bore still counts as a piston
