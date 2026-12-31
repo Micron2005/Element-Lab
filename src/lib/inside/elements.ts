@@ -49,6 +49,8 @@ export interface ElementFacts {
   density?: number;
   meltC?: number;
   boilC?: number;
+  /** Where it turns straight from solid to gas. It then has no melting or boiling point at normal pressure. */
+  sublimesC?: number;
   costPerKg?: number;
 }
 
@@ -66,6 +68,8 @@ export const atomicNumber = (symbol: string): number | undefined => zBySymbol.ge
 export function elementFacts(z: number, locale: Locale): ElementFacts {
   const item = raw[z - 1];
   const family = item.f as ElementFamily;
+  // Its liquid is only there under high pressure, as with arsenic: gas at 616 °C, or liquid at 817 °C and some 36 bar.
+  const sublimes = typeof item.m === "number" && typeof item.b === "number" && item.m >= item.b;
   return {
     z,
     symbol: item.s,
@@ -83,8 +87,9 @@ export function elementFacts(z: number, locale: Locale): ElementFacts {
     radioactive: item.ra,
     state: (item.st as ElementFacts["state"]) ?? undefined,
     density: item.d,
-    meltC: item.m ?? undefined,
-    boilC: item.b ?? undefined,
+    meltC: sublimes ? undefined : item.m ?? undefined,
+    boilC: sublimes ? undefined : item.b ?? undefined,
+    sublimesC: sublimes ? item.b ?? undefined : undefined,
     costPerKg: item.cost,
   };
 }
@@ -104,7 +109,9 @@ export function elementLesson(z: number, locale: Locale): ElementLesson {
   return {
     is: family.is,
     bonds: family.bonds.replaceAll("{n}", String(missing)).replace("{charges}", charges),
-    deeper: family.deeper,
+    // Nobelium is the one late actinide whose usual charge is not 3+: losing two electrons leaves its 5f shell full.
+    // Its card gives 2+ as the usual charge, so the family text that ends on "3+ is most common" gets a sentence after it.
+    deeper: item.s === "No" ? `${family.deeper} ${tr(locale, "inside.element.nobelium")}` : family.deeper,
     use: ELEMENT_USES[z - 1][locale === "es" ? 1 : 0],
   };
 }

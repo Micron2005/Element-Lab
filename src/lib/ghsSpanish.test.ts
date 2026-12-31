@@ -14,7 +14,7 @@ const EXPECTED_CODES = [
   "H209", "H210", "H211", "H220", "H221", "H222", "H223", "H224", "H225", "H226", "H227", "H228", "H229", "H230", "H231", "H232",
   "H240", "H241", "H242", "H250", "H251", "H252", "H260", "H261", "H270", "H271", "H272", "H280", "H281", "H290",
   "H300", "H301", "H302", "H303", "H304", "H305", "H310", "H311", "H312", "H313", "H314", "H315", "H316", "H317", "H318", "H319", "H320",
-  "H330", "H331", "H332", "H333", "H334", "H335", "H336", "H340", "H341", "H350", "H351", "H360", "H361", "H362", "H370", "H371", "H372", "H373",
+  "H330", "H331", "H332", "H333", "H334", "H335", "H336", "H340", "H341", "H350", "H350i", "H351", "H360", "H360F", "H360D", "H360FD", "H360Fd", "H360Df", "H361", "H361f", "H361d", "H361fd", "H362", "H370", "H371", "H372", "H373",
   "H400", "H401", "H402", "H410", "H411", "H412", "H413", "H420",
 ];
 
@@ -34,6 +34,18 @@ describe("PubChem GHS Spanish display mappings", () => {
     expect(localizeGhsHazardStatement("H999: PubChem text", "es")).toBe("H999: PubChem text");
     expect(localizeGhsHazardStatement("H225: English text", "en")).toBe("H225: English text");
     expect(localizeGhsHazardStatement("Not Classified", "es")).toBe("No clasificado");
+  });
+
+  it("says what the letters behind a code mean", () => {
+    const es = (line: string) => localizeGhsHazardStatement(line, "es");
+    expect(es("H360D (40%): May damage the unborn child [Danger Reproductive toxicity]")).toBe("H360D (40%): Puede dañar al feto.");
+    expect(es("H360F: May damage fertility")).toBe("H360F: Puede perjudicar a la fertilidad.");
+    expect(es("H360FD: x")).toBe("H360FD: Puede perjudicar a la fertilidad. Puede dañar al feto.");
+    expect(es("H361d ***: Suspected of damaging the unborn child")).toBe("H361d ***: Se sospecha que daña al feto.");
+    expect(es("H361f: x")).toBe("H361f: Se sospecha que perjudica a la fertilidad.");
+    expect(es("H350i: May cause cancer by inhalation")).toBe("H350i: Puede provocar cáncer por inhalación.");
+    // Letters it does not know leave the general sentence.
+    expect(es("H360X: x")).toBe("H360X: Puede perjudicar la fertilidad o dañar al feto.");
   });
 
   it("localizes signal words, pictograms, and company-count notes", () => {

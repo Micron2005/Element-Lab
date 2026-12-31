@@ -4,7 +4,7 @@ import { atomicNumber, elementFacts } from "../inside/elements";
 import { ELEMENT_BENCH_ALIASES, elementSymbolOf, WATER_REACTIVE_METAL_IDS } from "./elementIngredients";
 import { benchById, localizeBenchIngredient } from "./library";
 import { fluidFromMix } from "./shootTest";
-import { HEAT_SETS } from "./reactions";
+import { HEAT_SETS, SETS_FROM } from "./reactions";
 import { DRY_PRODUCTS, evaporates, workShare } from "./simulate";
 import { looseState } from "./state";
 import type { BenchIngredient, Experiment, RunResult } from "./types";
@@ -53,8 +53,9 @@ function percentWithTag(parts: PresentIngredient[], tag: string): number {
   );
 }
 
+/** The reactions that got far enough to hold something together. A trace of what links it does not count. */
 function activeEvents(result: RunResult): Set<string> {
-  return new Set(result.events.filter((event) => event.activity > 0).map((event) => event.id));
+  return new Set(result.events.filter((event) => event.activity >= SETS_FROM).map((event) => event.id));
 }
 
 function displayNumber(value: number, digits = 3, locale: Locale = DEFAULT_LOCALE): string {
@@ -302,7 +303,7 @@ const BREAKS_AWAY: Record<string, (tempC: number) => number> = {
 /** Their vapor needs only a spark, from this many degrees on. */
 const SPARK_LIGHTS: Record<string, number> = { "element-h": -273, methanol: 11, ethanol: 17, "acetic-acid": 40, "formic-acid": 50, glycerol: 160 };
 /** What only needs one plain sentence with its name in it. */
-const PLAIN_HEAT: Record<string, { tempC: number; kind: "melt" | "decompose" | "evaporate" | "burn"; airOnly?: boolean }[]> = {
+const PLAIN_HEAT: Record<string, { tempC: number; kind: "melt" | "decompose" | "evaporate" | "sublime" | "burn"; airOnly?: boolean }[]> = {
   sorbitol: [{ tempC: 95, kind: "melt" }, { tempC: 200, kind: "decompose" }],
   "sodium-hydroxide": [{ tempC: 318, kind: "melt" }],
   genipin: [{ tempC: 120, kind: "melt" }, { tempC: 220, kind: "decompose" }],
@@ -332,17 +333,19 @@ function plainHeat(id: string): (typeof PLAIN_HEAT)[string] {
   // Carbon and sulfur have their own lines above.
   const symbol = id === "graphene" || id === "sulfur" ? undefined : elementSymbolOf(id) ?? SYMBOL_OF_ALIAS[id];
   if (!symbol) return own;
-  const { meltC, boilC } = elementFacts(atomicNumber(symbol) as number, "en");
+  const { meltC, boilC, sublimesC } = elementFacts(atomicNumber(symbol) as number, "en");
   return [
     ...own,
-    ...(meltC !== undefined && meltC > 25 && (boilC === undefined || meltC < boilC) ? [{ tempC: Math.round(meltC), kind: "melt" as const }] : []),
+    ...(meltC !== undefined && meltC > 25 ? [{ tempC: Math.round(meltC), kind: "melt" as const }] : []),
     ...(boilC !== undefined && boilC > 25 ? [{ tempC: Math.round(boilC), kind: "evaporate" as const }] : []),
+    ...(sublimesC !== undefined ? [{ tempC: Math.round(sublimesC), kind: "sublime" as const }] : []),
   ];
 }
-const PLAIN_TEXT: Record<"melt" | "decompose" | "evaporate" | "burn", MessageKey> = {
+const PLAIN_TEXT: Record<"melt" | "decompose" | "evaporate" | "sublime" | "burn", MessageKey> = {
   melt: "bench.model.material.thermal.anyMelts",
   decompose: "bench.model.material.thermal.anyBreaks",
   evaporate: "bench.model.material.thermal.anyBoils",
+  sublime: "bench.model.material.thermal.anySublimes",
   burn: "bench.model.material.thermal.anyBurns",
 };
 
@@ -353,6 +356,7 @@ export type HeatVerdict =
   | "melts"
   | "chars"
   | "burns"
+  | "turns-to-gas"
   | "unsafe";
 
 export interface HeatSetup {
@@ -388,6 +392,7 @@ const PERMANENT_CROSSLINKS = new Set([
 
 function heatTone(verdict: HeatVerdict): TestTone {
   if (verdict === "stable") return "good";
+  // "turns-to-gas" is bad too: nothing of the piece is left.
   if (verdict === "dries-out" || verdict === "softens" || verdict === "melts") return "warn";
   return "bad";
 }
@@ -494,7 +499,7 @@ function heatTestCore(
       if (airOnly && setup.atmosphere !== "air") continue;
       // Too thin in water, and its vapor does not burn.
       if (SPARK_LIGHTS[ingredient.id] !== undefined && watered(pct)) continue;
-      add({ tempC, kind, text: tr(locale, PLAIN_TEXT[kind], { ingredient: ingredientName(ingredient, locale) }) }, ingredient.id, true);
+      add({ tempC, kind: kind === "sublime" ? "evaporate" : kind, text: tr(locale, PLAIN_TEXT[kind], { ingredient: ingredientName(ingredient, locale) }) }, ingredient.id, true);
     }
     if (ingredient.category === "protein") {
       // Casein has no folded shape to lose, gelatin lost it when it was made, and what was cooked once stays as it is.
@@ -644,8 +649,12 @@ function heatTestCore(
       !current || severity[event.kind] > severity[current.kind] ? event : current,
     null,
   );
+  // Where every part has boiled away or turned straight to gas, nothing is left that could dry out, soften or melt.
+  const allGas = parts.length > 0 && parts.every(({ ingredient }) => evaporatedIds.get(ingredient.id) === 1);
   const verdict: HeatVerdict = !mostSevere
     ? "stable"
+    : allGas && severity[mostSevere.kind] < severity.decompose
+      ? "turns-to-gas"
     : mostSevere.kind === "burn"
       ? "burns"
       : mostSevere.kind === "decompose"
@@ -672,6 +681,9 @@ function heatTestCore(
   if (reversible) notes.push(tr(locale, "bench.model.material.coolsBack"));
   const sparks = setup.atmosphere === "air" ? parts.filter(({ ingredient, pct }) => setup.maxTempC >= (SPARK_LIGHTS[ingredient.id] ?? Infinity) && !watered(pct)) : [];
   if (sparks.length) notes.push(tr(locale, "bench.model.material.sparkLights", { ingredients: sparks.map(({ ingredient }) => ingredientName(ingredient, locale)).join(", ") }));
+  // What is poison as a solid or a liquid is poison as a gas too, and a gas gets breathed in.
+  const poisonGas = parts.filter(({ ingredient }) => evaporatedIds.has(ingredient.id) && ingredient.toxicity >= 2);
+  if (poisonGas.length) notes.push(tr(locale, "bench.model.material.poisonGas", { ingredients: poisonGas.map(({ ingredient }) => ingredientName(ingredient, locale)).join(", ") }));
   for (const { ingredient } of customUnknown) {
     notes.push(tr(locale, "bench.model.material.unknownHeat", { ingredient: ingredientName(ingredient, locale) }));
   }
@@ -683,6 +695,7 @@ function heatTestCore(
     melts: "bench.model.material.change.melts",
     chars: "bench.model.material.change.chars",
     burns: "bench.model.material.change.burns",
+    "turns-to-gas": "bench.model.material.change.allGas",
     stable: "bench.model.material.none",
     unsafe: "bench.model.material.none",
   };

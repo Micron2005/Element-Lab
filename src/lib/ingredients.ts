@@ -158,7 +158,8 @@ export const INGREDIENTS: Ingredient[] = [
     toxicity: 0,
     skin: 0,
     edible: true,
-    water: "swells",
+    // The sodium salt dissolves. Only the gel that calcium, iron, zinc or copper makes of it does not.
+    water: "dissolves",
     biodegradable: true,
     costPerKg: 15,
     bonding:
@@ -196,7 +197,7 @@ export const INGREDIENTS: Ingredient[] = [
     tack: 3,
     density: 1.4,
     cure: ["ionic-bath", "evaporation"],
-    dissolvesIn: ["acetic-acid"],
+    dissolvesIn: ["acetic-acid", "formic-acid"],
     toxicity: 0,
     skin: 0,
     edible: true,

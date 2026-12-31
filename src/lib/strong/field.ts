@@ -73,6 +73,17 @@ const GRAVITY = 9.81;
 const far = (a: Vec, b: Vec): number => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 export interface Setup { solid: Solid; skin: Skin[]; held: Skin[]; pushed: Skin[]; force: Float64Array; own: Float64Array; grid: Grid }
 
+/** The spots of a strip that lie furthest towards its end, drawn onto one straight line across it. Even a narrow strip, held this firmly, would keep the end from tilting. */
+function lineOf(spots: readonly Skin[], toward: Vec): Skin[] {
+  if (!spots.length) return [];
+  const along = (q: Skin) => q.at[0] * toward[0] + q.at[1] * toward[1] + q.at[2] * toward[2];
+  const end = Math.max(...spots.map(along));
+  const apart = Math.sqrt(spots.reduce((sum, q) => sum + q.area, 0) / spots.length);
+  const row = spots.filter((q) => end - along(q) <= 0.6 * apart);
+  const line = Math.min(...row.map(along));
+  return row.map((q) => ({ ...q, at: q.at.map((v, i) => v + (line - along(q)) * toward[i]) as Vec }));
+}
+
 /** Cuts the part up and puts the forces on it. */
 export function setUp(job: Job, tri: Triangles, fine: Fine, onlyHeld = false): Setup {
   const grid = cutUp(tri, { ...fine, hollow: job.hollow });
@@ -90,7 +101,13 @@ export function setUp(job: Job, tri: Triangles, fine: Fine, onlyHeld = false): S
   const thick = (2 * tri.volume) / tri.area;
   // What holds it on its own, for whoever adds the rest.
   if (onlyHeld) solid.stiff.val.fill(0);
-  hold(solid, held, (300 * E) / thick, ((job.rests ? 3e-4 : 0.6) * E) / thick);
+  if (job.rests) {
+    // What lies on a support can tilt there: it bears on one line at its very end. A strip held flat would grip it like a vice.
+    // Only one end is kept from sliding, and only along the support: held at both, the part would act as an arch.
+    const rests = job.hold.filter((region) => region.kind === "rest").map((region) => pickSkin(tri, region)(skin));
+    hold(solid, rests.flatMap((spots, i) => lineOf(spots, job.hold.filter((region) => region.kind === "rest")[i].toward)), (300 * E) / thick, 0);
+    hold(solid, rests[0] ?? held, 0, (3e-4 * E) / thick);
+  } else hold(solid, held, (300 * E) / thick, (0.6 * E) / thick);
   const area = pushed.reduce((sum, q) => sum + q.area, 0);
   let push: (q: Skin) => Vec;
   if (job.twist) {

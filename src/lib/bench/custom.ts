@@ -82,11 +82,28 @@ export function emptyDraft(): CustomDraft {
   };
 }
 
-function numberString(value: number | undefined): string {
-  return typeof value === "number" && Number.isFinite(value) ? String(value) : "";
+/** Written the way `typedNumber` reads it back in that language: a comma for the decimal sign in Spanish, and no sign between thousands. */
+function numberIn(value: number | undefined, locale: Locale = "en"): string {
+  if (typeof value !== "number" || !Number.isFinite(value)) return "";
+  return locale === "es" ? String(value).replace(".", ",") : String(value);
 }
 
-export function draftFromIngredient(i: BenchIngredient): CustomDraft {
+/** The boxes of the form that hold a number. */
+const NUMBER_FIELDS = ["tensileMPa", "elongationPct", "tack", "density", "viscosityPas", "boilC", "pKa", "molarMass", "costPerKg"] as const;
+
+/** The same form in the other language: each number that can be read is written the way that language reads it. What cannot be read stays as typed. */
+export function draftInLanguage(draft: CustomDraft, from: Locale, to: Locale): CustomDraft {
+  if (from === to) return draft;
+  const next = { ...draft };
+  for (const field of NUMBER_FIELDS) {
+    const value = typedNumber(draft[field], from);
+    if (Number.isFinite(value)) next[field] = numberIn(value, to);
+  }
+  return next;
+}
+
+export function draftFromIngredient(i: BenchIngredient, locale: Locale = "en"): CustomDraft {
+  const numberString = (value: number | undefined) => numberIn(value, locale);
   const acidBase = i.acidBase;
   return {
     name: typeof i.name === "string" ? i.name : "",
@@ -120,6 +137,42 @@ export function newCustomId(): string {
     Math.floor(Math.random() * 36).toString(36),
   ).join("");
   return `${CUSTOM_PREFIX}${Date.now().toString(36)}${suffix}`;
+}
+
+const GROUP_SPACES = /[ \u00a0\u2009\u202f]/g;
+const SPACED_GROUPS = /^[+-]?[1-9]\d{0,2}(?:[ \u00a0\u2009\u202f]\d{3})+(?:[.,]\d*)?$/;
+const PLAIN_NUMBER = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i;
+
+/**
+ * The number someone typed, or NaN when it is not a plain decimal number.
+ * English: a point is the decimal sign and commas part thousands ("1,000" is a thousand).
+ * Spanish: a comma is the decimal sign, and points before groups of three digits part thousands
+ * ("1.000" is a thousand, "1.234.567" too). A point before one or two digits, or after a zero, is still a decimal sign ("1.5", "0.001").
+ * Both: a space may part groups of three ("100 000"), and "1e3" is a thousand. "0x10", "Infinity" and the like are refused.
+ */
+export function typedNumber(typed: string, locale: Locale): number {
+  let text = typeof typed === "string" ? typed.trim() : "";
+  if (text.search(GROUP_SPACES) >= 0) {
+    if (!SPACED_GROUPS.test(text)) return NaN;
+    text = text.replace(GROUP_SPACES, "");
+  }
+  if (locale === "es") {
+    if (/^[+-]?[1-9]\d{0,2}(?:\.\d{3})+(?:,\d*)?$/.test(text)) text = text.replaceAll(".", "").replace(",", ".");
+    else if (!text.includes(".") && text.split(",").length === 2) text = text.replace(",", ".");
+  } else if (/^[+-]?[1-9]\d{0,2}(?:,\d{3})+(?:\.\d*)?$/.test(text)) {
+    text = text.replaceAll(",", "");
+  }
+  return PLAIN_NUMBER.test(text) ? Number(text) : NaN;
+}
+
+/** The boxes of the form from top to bottom. */
+const FORM_ORDER = [
+  "name", "category", "formula", "traits", "tensileMPa", "elongationPct", "tack", "density", "liquid", "viscosityPas", "boilC",
+  "acidBase", "pKa", "molarMass", "toxicity", "skin", "edible", "water", "biodegradable", "costPerKg", "notes",
+] as const satisfies readonly (keyof CustomDraft)[];
+/** The first box that must be put right. */
+export function firstWrong(errors: Partial<Record<keyof CustomDraft, string>>): keyof CustomDraft | undefined {
+  return FORM_ORDER.find((field) => errors[field]);
 }
 
 type DraftValidation =
@@ -170,7 +223,7 @@ export function validateCustomDraft(
       if (required) errors[field] = message;
       return undefined;
     }
-    const parsed = Number(trimmed.replace(",", "."));
+    const parsed = typedNumber(trimmed, locale);
     if (!Number.isFinite(parsed) || parsed < min || parsed > max) {
       errors[field] = message;
       return undefined;

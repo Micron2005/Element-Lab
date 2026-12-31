@@ -1,0 +1,353 @@
+import { readFileSync } from "node:fs";
+import { afterEach, describe, expect, it } from "vitest";
+import { compareRuns } from "./compare";
+import { DEFAULT_CONDITIONS, hasWater } from "./conditions";
+import { CUSTOM_PREFIX, draftFromIngredient, emptyDraft, typedNumber, validateCustomDraft, type CustomDraft } from "./custom";
+import { dropSaved, saveAs, stillFits, type SavedFormula } from "./labSaved";
+import { benchById, setCustomIngredients } from "./library";
+import { DEFAULT_DISSOLVE, DEFAULT_HEAT, dissolveTest, heatTest } from "./materialTests";
+import { benchPresets } from "./presets";
+import { SETS_FROM, SULFUR_FULL, SULFUR_LEAST } from "./reactions";
+import { simulate } from "./simulate";
+import { analyze } from "../formula";
+import { localizeGhsHazardStatement } from "../ghsSpanish";
+import { tr, type Locale } from "../i18n";
+import { atomicNumber, elementLesson } from "../inside/elements";
+import type { Conditions, Experiment } from "./types";
+
+const mix = (parts: Record<string, number>, conditions: Partial<Conditions> = {}): Experiment => ({ parts: Object.entries(parts).map(([id, pct]) => ({ id, pct })), conditions: { ...DEFAULT_CONDITIONS, ...conditions } });
+const event = (experiment: Experiment, id: string, locale: Locale = "en") => simulate(experiment, locale).events.find((item) => item.id === id);
+const said = (experiment: Experiment, locale: Locale = "en") => simulate(experiment, locale).warnings.map(({ text }) => text);
+const own = (changes: Partial<CustomDraft>, id = `${CUSTOM_PREFIX}one`, locale: Locale = "en") => {
+  const made = validateCustomDraft({ ...emptyDraft(), name: "Mine", density: "1", ...changes }, id, locale);
+  if (!("ingredient" in made)) throw new Error(JSON.stringify(made.errors));
+  return made.ingredient;
+};
+const LOCALES = ["en", "es"] as const;
+afterEach(() => setCustomIngredients([]));
+
+describe("U1: sodium alginate in water", () => {
+  const film = (parts: Record<string, number>) => mix(parts, { forming: "cast-film" });
+  const inLiquid = (experiment: Experiment, liquid: "water" | "salt-water") => dissolveTest(experiment, simulate(experiment), { ...DEFAULT_DISSOLVE, liquid }).verdict;
+  it("dissolves when no calcium, iron, zinc or copper holds it", () => {
+    const plain = film({ alginate: 3, water: 97 });
+    expect(benchById.alginate.water).toBe("dissolves");
+    expect(simulate(plain).water).toBe("dissolves");
+    expect([inLiquid(plain, "water"), inLiquid(plain, "salt-water")]).toEqual(["dissolves", "dissolves"]);
+    expect(simulate(film({ alginate: 3, cacl2: 0.002, water: 96.998 })).water).toBe("dissolves");
+  });
+  it.each([["cacl2", 0.3], ["fecl3", 0.3], ["zncl2", 0.3], ["cuso4", 0.3]])("only swells once %s has set it", (salt, pct) => {
+    const set = film({ alginate: 3, [salt]: pct, water: 97 - pct });
+    expect(simulate(set).events.some(({ id, activity }) => id.startsWith("alginate-") && activity >= SETS_FROM)).toBe(true);
+    expect(simulate(set).water).toBe("swells");
+    expect(inLiquid(set, "water")).toBe("swells");
+  });
+  it("is never the film that outlasts its calcium gel in salt water", () => {
+    const order = ["no-change", "swells", "dissolves"];
+    const [plain, set] = [film({ alginate: 3, water: 97 }), film({ alginate: 3, cacl2: 0.3, water: 96.7 })].map((item) => dissolveTest(item, simulate(item), { ...DEFAULT_DISSOLVE, liquid: "salt-water" }));
+    expect(order.indexOf(plain.verdict)).toBeGreaterThanOrEqual(order.indexOf(set.verdict));
+    expect(plain.timeSeconds!).toBeLessThan(set.timeSeconds!);
+  });
+  it("stays held where chitosan has taken hold of it", () => {
+    expect(simulate(mix({ alginate: 2, chitosan: 1, "acetic-acid": 97 }, { forming: "cast-film" })).water).not.toBe("dissolves");
+  });
+  it("says the same in the Lab", () => {
+    expect(analyze([{ id: "alginate", pct: 3 }, { id: "water", pct: 97 }]).water).toBe("dissolves");
+    expect(analyze([{ id: "alginate", pct: 3 }, { id: "cacl2", pct: 1 }, { id: "water", pct: 96 }]).water).toBe("swells");
+  });
+});
+
+describe("U2: how much sulfur vulcanizes rubber", () => {
+  const hot = { tempC: 150, cureMinutes: 30, forming: "heat-cure" as const, mixRpm: 300 };
+  /** Sulfur in parts to a hundred of rubber, with the rubber kept at 93 % as in the example. */
+  const rubber = (phr: number, conditions: Partial<Conditions> = hot) => mix({ latex: 93, sulfur: 0.93 * phr, zno: 5 }, conditions);
+  const preset = benchPresets.find(({ id }) => id === "vulcanized-latex")!.experiment;
+  it("has no jump anywhere from none to five parts", () => {
+    const runs = Array.from({ length: 251 }, (_, k) => simulate(rubber(k * 0.02)));
+    const full = simulate(preset);
+    for (let k = 1; k < runs.length; k += 1) {
+      expect(runs[k].tensileMPa - runs[k - 1].tensileMPa, `strength at ${k * 0.02}`).toBeGreaterThanOrEqual(-0.35);
+      expect(runs[k].tensileMPa - runs[k - 1].tensileMPa, `strength at ${k * 0.02}`).toBeLessThan(0.05 * full.tensileMPa);
+      expect(Math.abs(runs[k].tack - runs[k - 1].tack), `stickiness at ${k * 0.02}`).toBeLessThan(0.4);
+      expect(Math.abs(runs[k].toughnessMJm3 - runs[k - 1].toughnessMJm3), `toughness at ${k * 0.02}`).toBeLessThan(0.05 * full.toughnessMJm3);
+    }
+  });
+  it("starts from unvulcanized rubber at the least amount and is full at about two parts", () => {
+    const [none, least, half, full] = [0, SULFUR_LEAST, (SULFUR_LEAST + SULFUR_FULL) / 2, SULFUR_FULL].map((phr) => simulate(rubber(phr)));
+    expect(SULFUR_FULL).toBeGreaterThanOrEqual(1.5);
+    expect(SULFUR_FULL).toBeLessThanOrEqual(2);
+    expect(least.tensileMPa).toBeCloseTo(none.tensileMPa, 1);
+    expect(least.tack).toBeCloseTo(none.tack, 1);
+    expect(half.tensileMPa).toBeCloseTo((none.tensileMPa + full.tensileMPa) / 2, 0);
+    expect(half.tack).toBeCloseTo((none.tack + full.tack) / 2, 1);
+    expect(simulate(rubber(SULFUR_FULL + 1)).tensileMPa).toBeCloseTo(full.tensileMPa, 0);
+  });
+  it("leaves the example as it was", () => {
+    const run = simulate(preset);
+    expect(run.product).toBe("solid");
+    expect(run.tensileMPa).toBeGreaterThan(29);
+    expect(run.tensileMPa).toBeLessThan(31);
+    expect(run.tack).toBeGreaterThan(0.6);
+    expect(run.tack).toBeLessThan(0.7);
+    expect(run.elongationPct).toBe(800);
+    expect(run.warnings).toEqual([]);
+  });
+  it("has no jump in a beaker either, beyond a liquid becoming a solid", () => {
+    const runs = Array.from({ length: 101 }, (_, k) => simulate(rubber(k * 0.05, { ...hot, forming: "beaker" })));
+    for (let k = 1; k < runs.length; k += 1) if (runs[k].product === runs[k - 1].product) expect(Math.abs(runs[k].tensileMPa - runs[k - 1].tensileMPa), `at ${k * 0.05}`).toBeLessThan(1.5);
+  });
+  it.each(LOCALES)("names one figure for it, in the same words, in %s", (locale) => {
+    const part = locale === "es" ? /2 partes de azufre por 100 de caucho/ : /2 parts of sulfur to 100 of rubber/;
+    const quarter = locale === "es" ? /un cuarto de parte de azufre por 100 de caucho/ : /a quarter of a part of sulfur to 100 of rubber/;
+    const partly = simulate(rubber(0.9), locale);
+    const line = partly.events.find(({ id }) => id === "latex-cure")!;
+    expect(line.status).toBe("partial");
+    expect(line.reasons.join(" ")).toMatch(part);
+    expect(partly.warnings.map(({ text }) => text).join(" ")).toMatch(part);
+    const short = simulate(rubber(0.2), locale);
+    expect(short.events.find(({ id }) => id === "latex-cure")!.reasons.join(" ")).toMatch(quarter);
+    expect(short.warnings.map(({ text }) => text).join(" ")).toMatch(quarter);
+    for (const run of [partly, short, simulate(rubber(0.26), locale)]) expect(run.events.flatMap(({ reasons }) => reasons).join(" ")).not.toMatch(/0[.,]28|% of the mix|% de la mezcla|\{|undefined|NaN/);
+  });
+});
+
+describe("U3: hot rubber with too little sulfur", () => {
+  const short = mix({ latex: 93, sulfur: 0.2, zno: 5 }, { tempC: 150, cureMinutes: 30, forming: "heat-cure" });
+  it.each(LOCALES)("is told that sulfur is what is missing, not heat, in %s", (locale) => {
+    const line = event(short, "latex-cure", locale)!;
+    expect(line.status).toBe("blocked");
+    expect(line.reasons.join(" ")).not.toMatch(/until heated|hasta calentarlo/);
+    expect(line.reasons.join(" ")).toMatch(locale === "es" ? /muy poco azufre/ : /too little sulfur/);
+  });
+  it("still tells a cold mix that it needs heat", () => {
+    expect(event(mix({ latex: 93, sulfur: 2, zno: 5 }), "latex-cure")!.reasons.join(" ")).toMatch(/until heated/);
+  });
+  it.each(LOCALES)("is not called cured when nothing cured, in %s", (locale) => {
+    const cured = tr(locale, "bench.model.product.solid");
+    const run = simulate(short, locale);
+    expect(run.product).toBe("solid");
+    expect(run.productLabel).not.toBe(cured);
+    expect(run.productLabel).toBe(tr(locale, "bench.model.product.solidUncured"));
+    expect(run.summary).toBe(tr(locale, "bench.model.summary.solidUncured"));
+    expect(simulate(benchPresets.find(({ id }) => id === "vulcanized-latex")!.experiment, locale).productLabel).toBe(cured);
+    // Only dried in the oven: nothing in it linked.
+    expect(simulate(mix({ pva: 10, water: 90 }, { tempC: 80, cureMinutes: 60, forming: "heat-cure" }), locale).productLabel).not.toBe(cured);
+    expect(simulate(mix({ pu: 100 }, { humidityPct: 80 }), locale).productLabel).toBe(cured);
+  });
+});
+
+describe("U4: undo for the saved formulas of the Lab", () => {
+  const a: SavedFormula = { name: "A", parts: [{ id: "pva", pct: 10 }] };
+  const b: SavedFormula = { name: "B", parts: [{ id: "gelatin", pct: 5 }] };
+  it("says what it puts back, and only after something was written over or deleted", () => {
+    expect(saveAs([a], "B", b.parts)).toEqual({ next: [a, b], undo: null });
+    const over = saveAs([a, b], "A", [{ id: "pva", pct: 37 }]);
+    expect(over.next).toEqual([b, { name: "A", parts: [{ id: "pva", pct: 37 }] }]);
+    expect(over.undo).toEqual({ was: [a, b], now: over.next, what: "savedOver", name: "A" });
+    const gone = dropSaved([a, b], "A");
+    expect(gone).toEqual({ next: [b], undo: { was: [a, b], now: [b], what: "deleted", name: "A" } });
+    expect(dropSaved([a], "none")).toEqual({ next: [a], undo: null });
+    // Saving the same mix again under its name writes over nothing.
+    expect(saveAs([a], "A", a.parts).undo).toBeNull();
+  });
+  it("goes away once the saved list is another one", () => {
+    const { undo, next } = dropSaved([a, b], "A");
+    expect(stillFits(undo, next)).toBe(undo);
+    expect(stillFits(undo, [...next, a])).toBeNull();
+    expect(stillFits(undo, [])).toBeNull();
+    expect(stillFits(null, next)).toBeNull();
+  });
+  it("has its own line with its own words, apart from every other message", () => {
+    const page = readFileSync("src/components/LabTool.tsx", "utf8");
+    const message = page.split("\n").find((line) => line.includes("{message && <p"))!;
+    expect(message).not.toMatch(/undo/i);
+    expect(page).toMatch(/savedUndo && <p[^\n]*lab\.undo\.[^\n]*onClick=\{undoSaved\}/);
+    for (const locale of LOCALES) {
+      expect(tr(locale, "lab.undo.savedOver", { name: "A" })).toContain("A");
+      expect(tr(locale, "lab.undo.deleted", { name: "A" })).toContain("A");
+      expect(tr(locale, "lab.undo.savedOver", { name: "A" })).not.toBe(tr(locale, "lab.undo.deleted", { name: "A" }));
+    }
+  });
+});
+
+describe("U5: numbers typed for an own ingredient", () => {
+  it("reads a point before three digits as thousands in Spanish, and a comma as the decimal sign", () => {
+    expect(["1.000", "1.500", "1.234.567", "1,5", "1.5", "0.001", "0,001", "1.000,5", "10,00", "12.5", "1.50"].map((typed) => typedNumber(typed, "es"))).toEqual([1000, 1500, 1234567, 1.5, 1.5, 0.001, 0.001, 1000.5, 10, 12.5, 1.5]);
+    const acid = own({ acidBase: "acid", pKa: "4,76", molarMass: "1.000", liquid: true, viscosityPas: "1.500", costPerKg: "100 000" }, `${CUSTOM_PREFIX}acid`, "es");
+    expect(10 / acid.acidBase!.molPerPct).toBeCloseTo(1000, 6);
+    expect(acid.acidBase!.pKas).toEqual([4.76]);
+    expect(acid.viscosityPas).toBe(1500);
+    expect(acid.costPerKg).toBe(100000);
+  });
+  it("keeps English as it was: a comma parts thousands and a point is the decimal sign", () => {
+    expect(["1,000", "1.5", "1.000", "1,000.5", "1,000,000", "1e3", "  7 ", ".5", "5.", "+5", "-5"].map((typed) => typedNumber(typed, "en"))).toEqual([1000, 1.5, 1, 1000.5, 1000000, 1000, 7, 0.5, 5, 5, -5]);
+    expect(Number.isNaN(typedNumber("1,5", "en"))).toBe(true);
+  });
+  it.each(LOCALES)("takes a space between groups of three digits in %s, as its own messages write them", (locale) => {
+    for (const space of [" ", "\u00a0", "\u2009", "\u202f"]) {
+      expect(typedNumber(`100${space}000`, locale)).toBe(100000);
+      expect(typedNumber(`1${space}000${space}000`, locale)).toBe(1000000);
+    }
+    expect(typedNumber(locale === "es" ? "1 000,5" : "1 000.5", locale)).toBe(1000.5);
+    expect(tr("es", "bench.custom.validation.cost")).toContain("100 000");
+    for (const typed of ["1 00", "10 0000", "1  000", "1 000 00"]) expect(Number.isNaN(typedNumber(typed, locale)), typed).toBe(true);
+  });
+  it.each(LOCALES)("refuses what is not a plain decimal number in %s", (locale) => {
+    for (const typed of ["0x10", "0b11", "0o17", "Infinity", "-Infinity", "NaN", "1_000", "1'000", "١٢", "1,5,5", "1.2.3", "e5", "", "abc", "1,000.5,1"]) expect(Number.isNaN(typedNumber(typed, locale)), typed).toBe(true);
+    const made = validateCustomDraft({ ...emptyDraft(), name: "X", density: "1", costPerKg: "0x10", tensileMPa: "0x10" }, `${CUSTOM_PREFIX}x`, locale);
+    expect("errors" in made && made.errors).toEqual({ costPerKg: tr(locale, "bench.custom.validation.cost"), tensileMPa: tr(locale, "bench.custom.validation.strength") });
+  });
+  it.each(LOCALES)("opens an own ingredient for editing with the same values it is saved with, in %s", (locale) => {
+    const first = own({ category: "solvent", acidBase: "acid", pKa: "4.756", molarMass: "1234.5", liquid: true, viscosityPas: "0.001", density: "1.234", boilC: "56.125", costPerKg: "2500", tensileMPa: "1.5", elongationPct: "12.125", tack: "2.125" });
+    const again = validateCustomDraft(draftFromIngredient(first, locale), first.id, locale);
+    expect("ingredient" in again && { ...again.ingredient, notes: "", bonding: "" }).toEqual({ ...first, notes: "", bonding: "" });
+    if (locale === "es") expect(draftFromIngredient(first, locale).pKa).toBe("4,756");
+  });
+});
+
+describe("U6: what the comparison says made the difference", () => {
+  const hot = { tempC: 150, cureMinutes: 30, forming: "heat-cure" as const };
+  const run = (name: string, experiment: Experiment, locale: Locale = "en") => ({ name, experiment, result: simulate(experiment, locale) });
+  it.each(LOCALES)("names the sulfur that differs when vulcanizing starts, in %s", (locale) => {
+    const { why } = compareRuns([run("a", mix({ latex: 93, sulfur: 0.2, zno: 5, water: 1.8 }, hot), locale), run("b", mix({ latex: 93, sulfur: 0.9, zno: 5, water: 1.1 }, hot), locale)], locale);
+    const sulfur = locale === "es" ? "Azufre" : "Sulfur";
+    const line = why.find((item) => item.includes(locale === "es" ? "vulcanización" : "vulcanization"))!;
+    expect(line).toContain(sulfur);
+    expect(line).toMatch(locale === "es" ? /Azufre 0,2\s?% → 0,9\s?%/ : /Sulfur 0\.2% → 0\.9%/);
+    // The reason the reaction gives for itself was the same whatever differed, and is not passed off as the cause.
+    expect(line).not.toMatch(/heat and cure time|el calor y el tiempo/);
+    // Water changed too, but takes no part in this reaction.
+    expect(line).not.toMatch(/Water|Agua/);
+    expect(why.filter((item) => item.includes(sulfur)).length).toBeGreaterThanOrEqual(2);
+    expect(why.join(" ")).not.toMatch(/\{|undefined|NaN/);
+  });
+  it("tells every change of an ingredient, however small", () => {
+    const { why, ingredients } = compareRuns([run("a", mix({ gelatin: 10, glycerol: 0.5, water: 89.5 })), run("b", mix({ gelatin: 10.4, glycerol: 0.3, water: 89.3 }))]);
+    expect(ingredients.filter(({ changed }) => changed).map(({ id }) => id)).toEqual(["gelatin", "glycerol", "water"]);
+    expect(why).toContain("b uses more Gelatin (10% → 10.4%).");
+    expect(why).toContain("b uses less Glycerol (0.5% → 0.3%).");
+    expect(why).toContain("b uses less Water (89.5% → 89.3%).");
+  });
+  it("never writes the same amount on both sides of the arrow", () => {
+    const { why } = compareRuns([run("a", mix({ gelatin: 10, water: 90 })), run("b", mix({ gelatin: 10.02, water: 89.98 }))]);
+    const line = why.find((item) => item.includes("Gelatin"))!;
+    const [, before, after] = line.match(/\((\S+) → (\S+)\)/)!;
+    expect(before).not.toBe(after);
+  });
+  it("names the condition that differs when only heat differs", () => {
+    const parts = { latex: 93, sulfur: 2, zno: 5 };
+    const { why } = compareRuns([run("cold", mix(parts, { ...hot, tempC: 20 })), run("hot", mix(parts, hot))]);
+    expect(why.find((item) => item.includes("vulcanization"))).toMatch(/Temperature 20 °C → 150 °C/);
+  });
+});
+
+describe("U7: the form for an own ingredient", () => {
+  it("comes into view with its first box ready when it opens, without a second jump", () => {
+    const form = readFileSync("src/components/CustomIngredientForm.tsx", "utf8");
+    expect(form).toMatch(/useEffect\(\(\) => \{[^}]*scrollIntoView\(\{ block: "start" \}\)[^}]*#custom-ingredient-name[^}]*focus\(\{ preventScroll: true \}\)[^}]*\}, \[asked\]\)/);
+    expect(form).toMatch(/<form ref=\{form\}[^>]*scrollMarginTop/);
+    expect(form).toMatch(/id: `custom-ingredient-\$\{field\}`/);
+    // Each press of "New" or "Edit" counts, also while the form is open already.
+    const bench = readFileSync("src/components/BenchTool.tsx", "utf8");
+    expect(bench.match(/setCustomFormAsked\(\(count\) => count \+ 1\)/g)).toHaveLength(2);
+    expect(bench).toMatch(/asked=\{customFormAsked\}/);
+    // Smooth scrolling is left to the page, which switches it off for whoever asked for less motion.
+    expect(form).not.toMatch(/behavior:\s*"smooth"/);
+    expect(readFileSync("src/app/accessibility.css", "utf8")).toMatch(/prefers-reduced-motion: reduce\)[^}]*\{[^}]*\{[^}]*scroll-behavior: auto !important/);
+  });
+});
+
+describe("U8: an own filler with the protein box ticked", () => {
+  const withEnzyme = (category: CustomDraft["category"]) => {
+    setCustomIngredients([own({ name: "Sand", density: "2.6", category, traits: ["protein"], ...(category === "filler" ? {} : { tensileMPa: "20", elongationPct: "10" }) })]);
+    return simulate(mix({ [`${CUSTOM_PREFIX}one`]: 10, transglutaminase: 0.1, water: 89.9 }, { tempC: 50, cureMinutes: 600 }));
+  };
+  it.each(["filler", "salt", "additive"] as const)("is no gel when it is a %s: product and warnings follow one rule", (category) => {
+    const run = withEnzyme(category);
+    expect(run.product).not.toBe("gel");
+    expect(run.events.find(({ id }) => id === "transglutaminase")).toBeUndefined();
+    expect(run.warnings.map(({ text }) => text)).toContain(tr("en", "bench.model.warning.noStructure"));
+  });
+  it.each(["protein", "polymer"] as const)("still links an own %s", (category) => {
+    const run = withEnzyme(category);
+    expect(run.product).toBe("gel");
+    expect(run.events.find(({ id }) => id === "transglutaminase")!.activity).toBeGreaterThan(0);
+    expect(run.warnings.map(({ text }) => text)).not.toContain(tr("en", "bench.model.warning.noStructure"));
+  });
+});
+
+describe("U9: chitosan in formic acid without water", () => {
+  const neat = mix({ chitosan: 3, "formic-acid": 97 }, { forming: "cast-film" });
+  it.each(LOCALES)("is dissolved by the acid, and no pH is given, in %s", (locale) => {
+    const run = simulate(neat, locale);
+    expect(run.product).toBe("film");
+    const line = run.events.find(({ id }) => id === "chitosan-solubility")!;
+    expect(line.reasons).toEqual([tr(locale, "bench.reaction.reason.chitosanPartner")]);
+    expect(hasWater(neat)).toBe(false);
+    const warnings = run.warnings.map(({ text }) => text);
+    expect(warnings.join(" ")).not.toMatch(/pH/);
+    expect(warnings).toContain(tr(locale, "bench.model.warning.corrosiveAcid"));
+    expect(tr(locale, "bench.model.warning.corrosiveAcid")).not.toMatch(/\d/);
+    expect(run.skin).toBe(3);
+    expect(compareRuns([{ name: "a", experiment: neat, result: run }, { name: "b", experiment: neat, result: run }], locale).conditions.at(-1)!.values[0]).toBe(tr(locale, "bench.ph.dry"));
+  });
+  it("still gives the pH once there is water", () => {
+    const wet = mix({ chitosan: 3, "formic-acid": 47, water: 50 }, { forming: "cast-film" });
+    expect(hasWater(wet)).toBe(true);
+    expect(said(wet).join(" ")).toMatch(/Corrosive at pH \d/);
+    expect(said(mix({ chitosan: 3, "acetic-acid": 97 }, { forming: "cast-film" })).join(" ")).not.toMatch(/orrosive/);
+  });
+  it("does not call two things in a liquid dry powders", () => {
+    const line = event(mix({ alginate: 3, cacl2: 1, ethanol: 96 }), "alginate-calcium")!;
+    expect(line.status).toBe("blocked");
+    expect(line.reasons.join(" ")).not.toMatch(/dry powders/);
+    expect(event(mix({ alginate: 50, cacl2: 50 }), "alginate-calcium")!.reasons.join(" ")).toMatch(/dry powders/);
+  });
+});
+
+describe("U10: heating until nothing is left", () => {
+  it.each(LOCALES)("says that pure arsenic at 900 °C has all turned to gas, in %s", (locale) => {
+    const run = mix({ "element-as": 100 });
+    const heated = heatTest(run, simulate(run, locale), { ...DEFAULT_HEAT, maxTempC: 900 }, locale);
+    expect(heated.verdict).toBe("turns-to-gas");
+    expect(heated.headline).toMatch(locale === "es" ? /no queda nada/ : /nothing is left/);
+    expect(heated.headline).not.toMatch(/dries out|se seca/);
+    expect(heated.massLostPct).toBe(100);
+    expect(heated.notes.join(" ")).toMatch(locale === "es" ? /venenos/ : /poison/);
+    expect(heated.tone).toBe("bad");
+  });
+  it("says the same of a liquid that has all boiled away, without a word about poison", () => {
+    const run = mix({ water: 100 });
+    const heated = heatTest(run, simulate(run), { ...DEFAULT_HEAT, maxTempC: 150 });
+    expect(heated.verdict).toBe("turns-to-gas");
+    expect(heated.notes.join(" ")).not.toMatch(/poison/);
+  });
+  it("still dries out where something stays behind, or where it has only begun to boil", () => {
+    const wet = mix({ gelatin: 10, water: 90 });
+    expect(heatTest(wet, simulate(wet), { ...DEFAULT_HEAT, maxTempC: 120 }).verdict).not.toBe("turns-to-gas");
+    const arsenic = mix({ "element-as": 100 });
+    expect(heatTest(arsenic, simulate(arsenic), { ...DEFAULT_HEAT, maxTempC: 600 }).verdict).toBe("stable");
+    const water = mix({ water: 100 });
+    expect(heatTest(water, simulate(water), { maxTempC: 150, minutes: 1, atmosphere: "air" }).verdict).toBe("dries-out");
+    const ethanol = mix({ ethanol: 5, water: 95 });
+    expect(heatTest(ethanol, simulate(ethanol), { ...DEFAULT_HEAT, maxTempC: 600 }).verdict).toBe("turns-to-gas");
+  });
+});
+
+describe("U11: hazard statements joined with +", () => {
+  it("keeps a capital letter after each full stop", () => {
+    expect(localizeGhsHazardStatement("H300+H310+H330: Fatal if swallowed, in contact with skin or if inhaled", "es")).toBe("H300+H310+H330: Mortal en caso de ingestión. Mortal en contacto con la piel. Mortal si se inhala.");
+    expect(localizeGhsHazardStatement("H302 + H312: Harmful if swallowed or in contact with skin", "es")).toBe("H302+H312: Nocivo en caso de ingestión. Nocivo en contacto con la piel.");
+  });
+});
+
+describe("U12: what the card of nobelium says about its charge", () => {
+  it.each(LOCALES)("does not call 3+ its most common charge right after giving 2+, in %s", (locale) => {
+    const lesson = elementLesson(atomicNumber("No")!, locale);
+    expect(lesson.bonds).toContain("2+");
+    expect(lesson.deeper).toMatch(locale === "es" ? /nobelio.*2\+/i : /nobelium.*2\+/i);
+    const neighbour = elementLesson(atomicNumber("Md")!, locale);
+    expect(neighbour.deeper).not.toMatch(/nobeli/i);
+    expect(lesson.deeper.startsWith(neighbour.deeper)).toBe(true);
+  });
+});

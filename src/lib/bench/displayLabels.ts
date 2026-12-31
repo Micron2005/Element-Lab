@@ -145,6 +145,7 @@ export const BENCH_TEST_STATUS_LABEL_KEYS: Record<BenchTestVerdict, MessageKey> 
   melts: "bench.test.status.melts",
   chars: "bench.test.status.chars",
   burns: "bench.test.status.burns",
+  "turns-to-gas": "bench.test.status.turns-to-gas",
   dissolves: "bench.test.status.dissolves",
   swells: "bench.test.status.swells",
   "no-change": "bench.test.status.no-change",

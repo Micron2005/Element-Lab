@@ -68,9 +68,18 @@ export const GHS_HAZARD_STATEMENTS_ES: Record<string, string> = {
   H340: "Puede provocar defectos genéticos.",
   H341: "Se sospecha que provoca defectos genéticos.",
   H350: "Puede provocar cáncer.",
+  H350i: "Puede provocar cáncer por inhalación.",
   H351: "Susceptible de provocar cáncer.",
   H360: "Puede perjudicar la fertilidad o dañar al feto.",
+  H360F: "Puede perjudicar a la fertilidad.",
+  H360D: "Puede dañar al feto.",
+  H360FD: "Puede perjudicar a la fertilidad. Puede dañar al feto.",
+  H360Fd: "Puede perjudicar a la fertilidad. Se sospecha que daña al feto.",
+  H360Df: "Puede dañar al feto. Se sospecha que perjudica a la fertilidad.",
   H361: "Susceptible de perjudicar la fertilidad o dañar al feto.",
+  H361f: "Se sospecha que perjudica a la fertilidad.",
+  H361d: "Se sospecha que daña al feto.",
+  H361fd: "Se sospecha que perjudica a la fertilidad. Se sospecha que daña al feto.",
   H362: "Puede ser nocivo para los lactantes.",
   H370: "Provoca daños en los órganos.",
   H371: "Puede provocar daños en los órganos.",
@@ -139,10 +148,12 @@ export function localizeGhsHazardStatement(value: string, locale: Locale): strin
   if (!match) return localizeGhsClassificationNote(value, locale);
   const [, codes, qualifier] = match;
   const parts = codes.split("+").map((code) => code.trim().toUpperCase());
-  const said = parts.map((code) => GHS_HAZARD_STATEMENTS_ES[code]);
+  // The letters behind a single code change what it says, as in H360F and H360D.
+  const letters = parts.length === 1 ? qualifier.match(/^[a-z]{1,2}\b/i)?.[0] ?? "" : "";
+  const said = parts.map((code) => GHS_HAZARD_STATEMENTS_ES[code + letters] ?? GHS_HAZARD_STATEMENTS_ES[code]);
   if (said.some((text) => !text)) return value;
-  // Each one is a whole sentence, so only the first keeps its capital letter.
-  const text = said.map((one, k) => (k ? `${one![0].toLowerCase()}${one!.slice(1)}` : one!)).join(" ");
+  // Each one is a whole sentence that ends in a full stop, so each keeps its capital letter.
+  const text = said.join(" ");
   return `${parts.join("+")}${qualifier}: ${text}`;
 }
 

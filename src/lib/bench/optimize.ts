@@ -1,4 +1,4 @@
-import { DEFAULT_CONDITIONS } from "./conditions";
+import { DEFAULT_CONDITIONS, hasWater } from "./conditions";
 import { DEFAULT_LOCALE, fixed, tr, type Locale, type MessageKey } from "../i18n";
 import { benchById, localizeBenchIngredient } from "./library";
 import { benchLibrary } from "./library";
@@ -368,7 +368,7 @@ function explainCandidate(
   const atmosphereKey = atmosphereKeys[conditions.atmosphere];
   lines.push(tr(locale, "bench.model.optimize.conditions", {
     temperature: conditions.tempC,
-    ph: fixed(result.effectivePH, 1, locale),
+    ph: hasWater(experiment) ? fixed(result.effectivePH, 1, locale) : "—",
     humidity: conditions.humidityPct,
     forming: tr(locale, formingKey),
   }) + ` ${tr(locale, atmosphereKey)}.`);

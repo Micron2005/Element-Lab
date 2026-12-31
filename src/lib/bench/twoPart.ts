@@ -1,5 +1,5 @@
 import { fmtTime } from "../formula";
-import { benchById } from "./library";
+import { benchById, missingFrom } from "./library";
 import { REACTIONS } from "./reactions";
 import {
   fluidFromMix,
@@ -177,6 +177,9 @@ function checkCartridgeCore(
     viscosityPas,
   });
 
+  if (missingFrom(experiment).length > 0) {
+    return check("no-liquid", tr(locale, "bench.model.shoot.missing"));
+  }
   if (result.product === "dangerous") {
     return check("unsafe", tr(locale, "bench.model.twoPart.unsafe", { label }));
   }

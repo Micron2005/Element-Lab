@@ -21,9 +21,15 @@ export function waterBoilingPointC(pressureKPa: number): number {
 const amountOf = (experiment: Experiment, ids: readonly string[]) =>
   experiment.parts.reduce((total, part) => total + (ids.includes(part.id) && part.pct > 0 ? part.pct : 0), 0);
 
-/** pH is about ions in water. A dry powder has none. Latex comes with its own water. */
+/** pH is about ions in water. A dry powder has none, and neither has an acid with no water in it. Latex comes with its own water. */
 export const hasWater = (experiment: Experiment): boolean =>
-  amountOf(experiment, ["water", "acetic-acid", "formic-acid", "latex"]) >= 1;
+  amountOf(experiment, ["water", "acetic-acid", "latex"]) >= 1;
+/**
+ * Formic acid is a liquid that gives off protons without any water. How strongly it acts is reckoned
+ * on the same scale as a pH, so that it dissolves chitosan and eats metal, but no pH is shown for it.
+ */
+const actsAsAcid = (experiment: Experiment): boolean =>
+  hasWater(experiment) || amountOf(experiment, ["formic-acid"]) >= 1;
 
 /** Slaked lime hardly dissolves, so calcium takes water no higher than this. */
 const LIME_WATER_PH = 12.45;
@@ -36,7 +42,7 @@ const CHALK_MOL_PER_PCT = 10 / 100.09;
 /** How much of the chalk the acid in the mix takes up, 0 to 1. */
 export function chalkDissolved(experiment: Experiment): number {
   const chalk = amountOf(experiment, ["caco3"]);
-  if (chalk <= 0 || !hasWater(experiment) || balancePH(experiment) >= CHALK_PH) return 0;
+  if (chalk <= 0 || !actsAsAcid(experiment) || balancePH(experiment) >= CHALK_PH) return 0;
   const phWith = (share: number) => balancePH(experiment, 2 * CHALK_MOL_PER_PCT * chalk * share);
   if (phWith(1) <= CHALK_PH) return 1;
   let low = 0;
@@ -50,7 +56,7 @@ export function chalkDissolved(experiment: Experiment): number {
 }
 
 export function effectivePH(experiment: Experiment): number {
-  if (!hasWater(experiment)) return 7;
+  if (!actsAsAcid(experiment)) return 7;
   const chalk = chalkDissolved(experiment);
   const ph = balancePH(experiment, 2 * CHALK_MOL_PER_PCT * amountOf(experiment, ["caco3"]) * chalk);
   // Chitosan that stays a powder does not count: only what dissolves takes up acid.

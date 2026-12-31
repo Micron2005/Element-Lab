@@ -47,6 +47,7 @@ export default function ElementCard({
   if (facts.density !== undefined) rows.push([t("inside.fact.density"), `${number(facts.density)} g/cm³`]);
   if (facts.meltC !== undefined) rows.push([t("inside.fact.melts"), `${number(facts.meltC)} °C`]);
   if (facts.boilC !== undefined) rows.push([t("inside.fact.boils"), `${number(facts.boilC)} °C`]);
+  if (facts.sublimesC !== undefined) rows.push([t("inside.fact.sublimes"), `${number(facts.sublimesC)} °C`]);
   const deeperRows: [string, string][] = [[t("inside.fact.config"), facts.config]];
   if (facts.electronegativity !== null) deeperRows.push([t("inside.fact.pull"), number(facts.electronegativity)]);
   if (facts.charges.length) deeperRows.push([t("inside.fact.charges"), facts.charges.map(chargeLabel).join(", ")]);

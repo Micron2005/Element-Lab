@@ -149,7 +149,7 @@ export default function ShootTest({
     const ingredientSummary = (parts: Part[]) =>
       parts.map((part) => {
         const ingredient = benchById[part.id];
-        const name = ingredient ? localizeBenchIngredient(ingredient, locale).name : part.id;
+        const name = ingredient ? localizeBenchIngredient(ingredient, locale).name : t("bench.ui.deletedIngredient");
         return `${name} ${plain(part.pct, locale)}%`;
       }).join(", ") || t("bench.test.none");
     const setupRows: TestSummary["setup"] = [

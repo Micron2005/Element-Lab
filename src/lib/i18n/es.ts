@@ -534,6 +534,8 @@ export const es: Record<MessageKey, string> = {
   "lab.shareFormula": "Compartir fórmula",
   "lab.saveWork": "Guarda tu trabajo",
   "lab.autosave": "La fórmula activa se guarda automáticamente en este navegador.",
+  "lab.undo.savedOver": "Se guardó encima de «{name}».",
+  "lab.undo.deleted": "Se eliminó «{name}».",
   "lab.nameFormula": "Ponle un nombre a esta fórmula",
   "lab.savedFormulas": "Fórmulas guardadas",
   "chem.quickIngredientSearch": "BÚSQUEDA RÁPIDA EN LA BIBLIOTECA DE INGREDIENTES",

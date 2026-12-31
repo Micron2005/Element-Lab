@@ -21,6 +21,8 @@ export interface ReactionContext {
   waterPct: number;
   amount: (id: string) => number;
   ingredient: (id: string) => BenchIngredient | undefined;
+  /** Only set to ask what the mix would be with none (0) or all (1) of its sulfur links. Left out, the mix itself says. */
+  cure?: number;
 }
 
 function reasonNumber(value: number): string {
@@ -67,8 +69,8 @@ const clamp01 = (value: number) => Math.max(0, Math.min(1, value));
 /** Below this share of its full effect, a reaction does not hold a mix together. */
 export const SETS_FROM = 0.1;
 
-/** Grams for a mole of each salt that links alginate. */
-const MOLAR: Record<string, number> = { cacl2: 111, caco3: 100.1, fecl3: 162.2, zncl2: 136.3, cuso4: 249.7 };
+/** Grams for a mole of each salt that links alginate, without crystal water, as in the library. */
+const MOLAR: Record<string, number> = { cacl2: 111, caco3: 100.1, fecl3: 162.2, zncl2: 136.3, cuso4: 159.6 };
 /** Citrate holds these metals one to one, and tighter than alginate does. In a bath there is far more metal than citrate in the thread. */
 function heldByCitrate(ctx: ReactionContext, metals: readonly string[]): number {
   const { forming, bathId } = ctx.experiment.conditions;
@@ -99,10 +101,27 @@ function enough(
   };
 }
 
-/** Sulfur links rubber only when it is hot for long enough. */
-export function vulcanizes(ctx: Pick<ReactionContext, "experiment" | "present">): boolean {
+/** Parts of sulfur to a hundred of rubber below which there are too few links to count. The recipes that use least take about a third of a part. */
+export const SULFUR_LEAST = 0.25;
+/** Parts of sulfur to a hundred of rubber from which the rubber is fully linked. Ordinary recipes take 2 to 3.5, and those that save sulfur 1 to 1.7. */
+export const SULFUR_FULL = 2;
+const shareOf = (experiment: Experiment, id: string) => experiment.parts.reduce((sum, part) => sum + (part.id === id ? part.pct : 0), 0);
+type Rubber = Pick<ReactionContext, "experiment" | "present" | "cure">;
+/** Hot for long enough to link rubber, with or without enough sulfur for it. */
+export function hotEnough(ctx: Rubber): boolean {
   const { tempC, cureMinutes } = ctx.experiment.conditions;
   return ctx.present.has("sulfur") && tempC >= (ctx.present.has("zno") ? 120 : 140) && cureMinutes >= 10;
+}
+/** How much of the links that sulfur can make in rubber are made: 0 is none, 1 is all. It grows with the sulfur, from the least that links to the amount of an ordinary recipe. */
+export function cureShare(ctx: Rubber): number {
+  if (ctx.cure !== undefined) return ctx.cure;
+  if (!hotEnough(ctx)) return 0;
+  const rubber = shareOf(ctx.experiment, "latex");
+  return rubber <= 0 ? 1 : clamp01(((100 * shareOf(ctx.experiment, "sulfur")) / rubber - SULFUR_LEAST) / (SULFUR_FULL - SULFUR_LEAST));
+}
+/** Sulfur links rubber only when it is hot for long enough, and when there is enough of it for the links to hold the piece. */
+export function vulcanizes(ctx: Rubber): boolean {
+  return cureShare(ctx) >= SETS_FROM;
 }
 /** Metals that weak acid eats at once, giving hydrogen. */
 export const ACID_METALS: readonly string[] = ["iron-powder", "element-zn", "element-mg", "element-mn"];
@@ -116,10 +135,17 @@ export function gassingMetals(ctx: Pick<ReactionContext, "present" | "effectiveP
 /** Ions and swollen chains only meet in a liquid. Two dry powders side by side do nothing. */
 const IN_WATER = new Set(["alginate-calcium", "alginate-fe-zn", "borax-pva", "transglutaminase", "phenol-oxidase", "hrp-crosslinking", "catechol-oxidation", "catechol-iron", "chitosan-solubility", "gelatin-thermogel", "protease-digestion", "acid-curd", "heat-gel"]);
 const IN_LIQUID = new Set(["genipin-amine", "glutaraldehyde-amine"]);
+/** How much of the mix is a liquid that things can move in: water, a solvent, or one of the two liquid acids. */
+export const liquidShare = (ctx: Pick<ReactionContext, "experiment" | "waterPct">): number =>
+  Math.max(ctx.waterPct, ctx.experiment.parts.reduce((sum, { id: part, pct }) => sum + (benchById[part]?.category === "solvent" || part === "acetic-acid" || part === "formic-acid" ? pct : 0), 0));
 export function wetFactor(id: string, ctx: ReactionContext): number {
-  if (IN_WATER.has(id)) return ctx.waterPct < 1 ? 0 : clamp01(ctx.waterPct / 10);
+  if (IN_WATER.has(id)) {
+    // Formic acid without water dissolves chitosan as well as sour water does.
+    const water = ctx.waterPct + (id === "chitosan-solubility" ? ctx.amount("formic-acid") : 0);
+    return water < 1 ? 0 : clamp01(water / 10);
+  }
   if (IN_LIQUID.has(id)) {
-    const liquid = Math.max(ctx.waterPct, ctx.experiment.parts.reduce((sum, { id: part, pct }) => sum + (benchById[part]?.category === "solvent" || part === "acetic-acid" || part === "formic-acid" ? pct : 0), 0));
+    const liquid = liquidShare(ctx);
     return liquid < 1 ? 0 : clamp01(liquid / 10);
   }
   return 1;
@@ -136,12 +162,18 @@ export const HEAT_SETS: readonly string[] = ["whey-protein", "soy-protein"];
 
 /** Water, or something that is mostly water, above a trace. */
 const wet = (ctx: ReactionContext) => ctx.waterPct >= 1;
-const proteinIds = (ctx: ReactionContext) => [...ctx.present].filter((id) => benchById[id]?.category === "protein");
+/**
+ * The "protein" box of an own ingredient counts only when it is a polymer or a protein. A filler or a salt with
+ * the box ticked gives no chains to link, and the product is told by the same rule: it has no structure.
+ */
+export const ownProtein = (id: string): boolean =>
+  id.startsWith(CUSTOM_PREFIX) && ["protein", "polymer"].includes(benchById[id]?.category ?? "") && Boolean(benchById[id]?.tags.includes("protein"));
+const isProtein = (id: string): boolean => (id.startsWith(CUSTOM_PREFIX) ? ownProtein(id) : Boolean(benchById[id]?.tags.includes("protein")));
+const proteinIds = (ctx: ReactionContext) => [...ctx.present].filter((id) => benchById[id]?.category === "protein" || ownProtein(id));
 const diolIds = (ctx: ReactionContext) => [...ctx.present].filter((id) => benchById[id]?.category === "polymer" && benchById[id]?.tags.includes("diol"));
 const hasAny = (present: Set<string>, ids: readonly string[]) =>
   ids.some((id) => present.has(id));
-const hasProtein = (ctx: ReactionContext) =>
-  [...ctx.present].some((id) => benchById[id]?.tags.includes("protein"));
+const hasProtein = (ctx: ReactionContext) => [...ctx.present].some(isProtein);
 
 export function windowActivity(
   value: number,
@@ -279,12 +311,7 @@ function crosslinkProteinFactor(ctx: ReactionContext): number {
     );
   }
   for (const id of ctx.present) {
-    if (
-      id.startsWith(CUSTOM_PREFIX) &&
-      benchById[id]?.tags.includes("protein")
-    ) {
-      factor = Math.max(factor, 0.5);
-    }
+    if (ownProtein(id)) factor = Math.max(factor, 0.5);
   }
   return clamp01(factor);
 }
@@ -299,11 +326,17 @@ function oxidaseTargetFactor(ctx: ReactionContext): number {
 }
 
 function proteinaseTargetFactor(ctx: ReactionContext): number {
-  const protein = [...ctx.present].some((id) => benchById[id]?.tags.includes("protein"));
+  const protein = [...ctx.present].some(isProtein);
   const otherEnzyme = [...ctx.present].some(
     (id) => benchById[id]?.category === "enzyme" && !["trypsin", "papain", "proteinase-k"].includes(id),
   );
   return protein || otherEnzyme ? 1 : 0;
+}
+
+/** How far another reaction gets in the same mix. */
+function activityOf(id: string, ctx: ReactionContext): number {
+  const reaction = REACTIONS.find((item) => item.id === id);
+  return reaction?.needs(ctx.experiment, ctx.present) ? reaction.fit(ctx).activity * wetFactor(id, ctx) : 0;
 }
 
 export const REACTIONS: Reaction[] = [
@@ -414,12 +447,7 @@ export const REACTIONS: Reaction[] = [
     name: "Transglutaminase protein crosslinking",
     needs: (_exp, present) =>
       present.has("transglutaminase") &&
-      (hasAny(present, proteinTargets) ||
-        [...present].some(
-          (id) =>
-            id.startsWith(CUSTOM_PREFIX) &&
-            benchById[id]?.tags.includes("protein"),
-        )),
+      (hasAny(present, proteinTargets) || [...present].some(ownProtein)),
     fit: (ctx) => {
       const enzyme = enzymeActivity(benchById.transglutaminase, ctx);
       const target = crosslinkProteinFactor(ctx);
@@ -604,13 +632,8 @@ export const REACTIONS: Reaction[] = [
     name: "Gelatin thermo-gel",
     needs: (_exp, present) => present.has("gelatin"),
     fit: (ctx) => {
-      const covalentlyCrosslinked =
-        (ctx.present.has("transglutaminase") &&
-          enzymeActivity(benchById.transglutaminase, ctx).activity > 0) ||
-        (ctx.present.has("genipin") &&
-          ctx.experiment.conditions.tempC >= 20 &&
-          ctx.experiment.conditions.tempC <= 45) ||
-        ctx.present.has("glutaraldehyde");
+      // A trace of what links the chains does not hold them once it is warm.
+      const covalentlyCrosslinked = ["transglutaminase", "genipin-amine", "glutaraldehyde-amine"].some((id) => activityOf(id, ctx) >= SETS_FROM);
       const temp = ctx.experiment.conditions.tempC;
       const alive = windowActivity(ctx.effectivePH, 3, 11, 1);
       if (alive === 0) return { activity: 0, reasons: [tr("en", "bench.reaction.reason.gelatinPH")] };
@@ -717,20 +740,22 @@ export const REACTIONS: Reaction[] = [
     name: "Latex coagulation and vulcanization",
     needs: (_exp, present) => present.has("latex"),
     fit: (ctx) => {
-      if (vulcanizes(ctx)) {
-        const amount = enough(ctx, ["sulfur"], ["latex"], 0.003);
-        return { activity: amount.factor, reasons: [tr("en", "bench.reaction.reason.latexSulfur"), ...amount.reasons] };
-      }
+      const cure = cureShare(ctx);
+      const linked = { activity: cure, reasons: [tr("en", "bench.reaction.reason.latexSulfur"), ...(cure < 0.8 ? [tr("en", "bench.reaction.reason.latexPartSulfur")] : [])] };
+      if (cure >= SETS_FROM) return linked;
       const { forming, bathId } = ctx.experiment.conditions;
       const acidBath = forming === "extrude-bath" && acidIds.includes(bathId ?? "");
       // Chalk is a common filler in rubber: only acid frees its calcium.
       if (ctx.effectivePH < 5 || acidBath || ctx.present.has("cacl2") || chalkDissolved(ctx.experiment) > 0.02) {
         return { activity: 1, reasons: [tr("en", "bench.reaction.reason.latexCoagulation")] };
       }
+      // A few links are there, too few to hold the piece.
+      if (cure > 0) return linked;
       if (ctx.present.has("sulfur")) {
         return {
           activity: 0,
-          reasons: [tr("en", "bench.reaction.reason.latexHeat")],
+          // Hot for long enough already: then it is the sulfur that falls short.
+          reasons: [tr("en", hotEnough(ctx) ? "bench.reaction.reason.latexLittleSulfur" : "bench.reaction.reason.latexHeat")],
         };
       }
       return { activity: 0, reasons: [tr("en", "bench.reaction.reason.latexNoCure")] };

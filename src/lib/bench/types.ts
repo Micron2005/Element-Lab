@@ -137,6 +137,8 @@ export interface Warning {
 export interface RunResult {
   product: Product;
   productLabel: string;
+  /** Set on a solid that only dried, cooled or was a gum from the start: nothing in it cured. */
+  uncured?: boolean;
   summary: string;
   tensileMPa: number;
   elongationPct: number;

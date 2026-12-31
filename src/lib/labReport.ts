@@ -139,9 +139,9 @@ export function benchReport(
         head: [tr(locale, "report.ingredient"), tr(locale, "report.type"), "%"],
         rows: experiment.parts.map((part) => {
           const ingredient = ingredients.get(part.id);
-          const name = ingredient?.name ?? part.id;
+          const name = ingredient?.name ?? tr(locale, "bench.deletedIngredient");
           return [
-            `${name}${part.id.startsWith(CUSTOM_PREFIX) ? tr(locale, "report.yourIngredient") : ""}`,
+            `${name}${ingredient && part.id.startsWith(CUSTOM_PREFIX) ? tr(locale, "report.yourIngredient") : ""}`,
             ingredientType(ingredient?.category, locale),
             `${plain(part.pct, locale)}%`,
           ];
@@ -159,7 +159,7 @@ export function benchReport(
         [tr(locale, "report.cureTime"), `${plain(experiment.conditions.cureMinutes, locale)} min`],
         [tr(locale, "report.forming"), tr(locale, FORMING_KEYS[experiment.conditions.forming])],
         ...(experiment.conditions.bathId && experiment.conditions.forming === "extrude-bath"
-          ? [[tr(locale, "report.bath"), ingredients.get(experiment.conditions.bathId)?.name ?? experiment.conditions.bathId] as [string, string]]
+          ? [[tr(locale, "report.bath"), ingredients.get(experiment.conditions.bathId)?.name ?? tr(locale, "bench.deletedIngredient")] as [string, string]]
           : []),
         [tr(locale, "report.phFromIngredients"), hasWater(experiment) ? fixed(result.effectivePH, 1, locale) : tr(locale, "bench.ph.dry")],
       ],

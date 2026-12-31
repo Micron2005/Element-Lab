@@ -417,18 +417,18 @@ T8 [x] LOW board/check.ts:262: a part lying over the hole in the middle gets no 
 T9 [x] LOW no fix offered for a relay coil straight on a pin, nor for a servo on a Pico with + forgotten — fixed: a relay, motor or solenoid straight on a pin gets a transistor (with its diode, and moved up to 5 V when it hung on minus); the servo on a Pico is joined to VBUS
 
 # ROUND 7 — C (chemistry, atoms). The reviewer confirmed Q1–Q13, S2, S3, S5–S7 and found these
-U1 [ ] HIGH ingredients.ts:161: a plain sodium alginate film is said to swell and not dissolve in water; only its calcium (or iron, zinc, copper) gel is insoluble
-U2 [ ] MED bench/reactions.ts SULFUR_LEAST: rubber jumps from 4.7 to 30 MPa at 0.25 parts of sulfur per hundred and stays flat above; let strength rise to full at about 1–2 parts; one threshold in both texts
-U3 [ ] MED bench/reactions.ts:740: heated rubber with too little sulfur is told it was not heated
-U4 [ ] MED LabTool: the Undo beside "Loaded" or "Imported" undoes an earlier save or delete
-U5 [ ] MED bench/custom.ts:126: the Spanish form reads "1.000" as 1; "100 000" as the message shows it is refused; "0x10" is read as 16
-U6 [ ] MED bench/compare.ts:335: a change of less than one point is not told, so the wrong cause is named
-U7 [ ] MED BenchTool:582: after "Edit" on an own ingredient the form opens out of view and the keyboard stays below it
-U8 [ ] LOW bench/reactions.ts:148: an own filler ticked "Protein" gives a "crosslinked gel" of 0 MPa beside "no polymer is present"
-U9 [ ] LOW bench/simulate.ts:49: chitosan in neat formic acid makes a film but the reaction says "blocked: no water"; a pH is shown without water
-U10 [ ] LOW bench/materialTests.ts:500: pure arsenic at 900 °C "dries out"; all of it has left as gas
-U11 [ ] LOW ghsSpanish.ts:155: joined hazard lines have small letters after full stops
-U12 [ ] LOW inside/elements.ts: nobelium's card says 2+ and then that 3+ is most common
+U1 [x] HIGH ingredients.ts:161: a plain sodium alginate film is said to swell and not dissolve in water; only its calcium (or iron, zinc, copper) gel is insoluble — alginate dissolves in water and only swells once enough calcium, iron, zinc or copper has set it
+U2 [x] MED bench/reactions.ts SULFUR_LEAST: rubber jumps from 4.7 to 30 MPa at 0.25 parts of sulfur per hundred and stays flat above; let strength rise to full at about 1–2 parts; one threshold in both texts — strength rises in a straight line from a quarter of a part to 2 parts of sulfur (4.7 → 8.9 → 16.6 → 30 MPa at 0.25, 0.5, 1, 2), one threshold in both texts
+U3 [x] MED bench/reactions.ts:740: heated rubber with too little sulfur is told it was not heated — the reason now says the sulfur is missing; a cold mix still says heat
+U4 [x] MED LabTool: the Undo beside "Loaded" or "Imported" undoes an earlier save or delete — the undo for saved formulas has its own line and goes once used or once the list changes
+U5 [x] MED bench/custom.ts:126: the Spanish form reads "1.000" as 1; "100 000" as the message shows it is refused; "0x10" is read as 16 — Spanish 1.000 is a thousand, spaces between groups allowed, 0x10 refused
+U6 [x] MED bench/compare.ts:335: a change of less than one point is not told, so the wrong cause is named — every change is told, with more digits when needed, and the cause named is what differs
+U7 [x] MED BenchTool:582: after "Edit" on an own ingredient the form opens out of view and the keyboard stays below it — the form scrolls into view and the name box takes focus
+U8 [x] LOW bench/reactions.ts:148: an own filler ticked "Protein" gives a "crosslinked gel" of 0 MPa beside "no polymer is present" — the tick counts only for own polymers and proteins
+U9 [x] LOW bench/simulate.ts:49: chitosan in neat formic acid makes a film but the reaction says "blocked: no water"; a pH is shown without water — formic acid counts as the liquid, no pH without water
+U10 [x] LOW bench/materialTests.ts:500: pure arsenic at 900 °C "dries out"; all of it has left as gas — new verdict: it turns to gas, nothing is left
+U11 [x] LOW ghsSpanish.ts:155: joined hazard lines have small letters after full stops — each sentence keeps its capital
+U12 [x] LOW inside/elements.ts: nobelium's card says 2+ and then that 3+ is most common — the card says why nobelium is the exception
 
 # ROUND 7 — A (circuits, code, boards). The reviewer confirmed T1, T3, T5, T6, T7, T8 and found these
 V1 [ ] HIGH circuit/power.ts:42, engine.ts:560: a step-up or step-down module on a supply too weak for it gives "could not follow this circuit" with no reason (coin cell, boost to 5 V, motor)
@@ -446,3 +446,19 @@ W1 [x] MED build/fromMotion.ts: an engine sent from Motors arrived with a piston
 W2 [x] LOW strong/fixes.ts: "stronger" on a box made its walls grow inwards — fixed: outwards, and its lid with it; a change after which a cap or lid no longer fits is not offered
 W3 [x] LOW build/making.ts: a tank cut open with a tube, ring or box was still called closed — fixed; where another part does the cutting nothing is claimed
 W4 [x] LOW build load test: one kind of load at a time, so the shaft test prepared for a motor leaves out the sideways pull of a drum or wheel (limit to state on the page) — told: the twist test says that a wheel, drum or belt also pulls sideways and how to test that
+
+# ROUND 7 — B (mechanics). The reviewer confirmed R2–R6, R9 (middle line), W1 and found these
+X1 [x] HIGH strong/places.ts:97, field.ts:93: a part "resting on both ends" is worked out as gripped at both ends: safe weight about 2.3 times too high, sag about 4 times too low — the support is now one line at each end that the part can tilt on, and only one end is kept from sliding; steel bars 200 and 400 long with a small hole: sag 0.097 and 0.79 mm (textbook 0.098 and 0.785), safe weight within 5 % of the beam formula; test in strong/says.test.ts fails on the old code (ratio 0.43)
+X2 [ ] MED build/vessel.ts:48 pistonIn: only a cup with its closed face to the room counts as a piston; a solid plunger or a cup the other way up gives "the top is open"
+X3 [ ] LOW build/fix.ts:40 keepRoom: "stronger" on a cylinder whose piston is placed by a number shrinks the room in front of the piston
+X4 [ ] LOW build/making.ts:114 openingOf: a cut that reaches the room only with its edge is not seen, so the tank is still "closed all round"
+X5 [ ] LOW build/fix.ts:62 setBoxWall: where the floor shares the wall's name, the inside height shrinks without a word
+X6 [ ] LOW build/fromMotion.ts:112: engines with a bore under about 13 mm arrive with a piston wall thinner than can be made
+X7 [ ] LOW robot/report.ts:136, 271: a robot spinning on the spot also gets "one side goes further than the other", which is false
+
+# ROUND 7 — left over from the chemistry fixes (seen by the fixer, not fixed)
+Y1 [ ] LOW bench: between 0.25 and 0.43 parts of sulfur the oven label says "Solid, not cured" while the reaction line says "partial"; in a beaker the product still switches from liquid to solid at about 0.43
+Y2 [ ] LOW bench/materialTests.ts heat test: coagulated latex with sulfur in it is treated as vulcanized
+Y3 [ ] LOW formula.ts (Lab): any amount of crosslinker makes alginate swell; the Bench asks for enough calcium
+Y4 [ ] LOW AssistantTool.tsx:192 prints "Effective pH" for a mix without water (the assistant page is switched off)
+Y5 [ ] LOW CustomIngredientForm: an own filler can still have the protein box ticked, though it now does nothing

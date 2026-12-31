@@ -533,6 +533,8 @@ export const en = {
   "lab.shareFormula": "Share formula",
   "lab.saveWork": "Save your work",
   "lab.autosave": "Your active formula is auto-saved in this browser.",
+  "lab.undo.savedOver": "Saved over “{name}”.",
+  "lab.undo.deleted": "Deleted “{name}”.",
   "lab.nameFormula": "Name this formula",
   "lab.savedFormulas": "Saved formulas",
   "chem.quickIngredientSearch": "QUICK SEARCH FROM THE INGREDIENT LIBRARY",

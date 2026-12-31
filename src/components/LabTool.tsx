@@ -16,9 +16,10 @@ import NumberBox from "./NumberBox";
 import LabReportButton from "./LabReportButton";
 import { useT } from "./LocaleProvider";
 import { keep, readKept, type Kept } from "@/lib/keep";
+import { undoTo } from "@/lib/undo";
+import { dropSaved, saveAs, stillFits, type SavedFormula, type SavedUndo } from "@/lib/bench/labSaved";
 import { fixed, plain, tr, type MessageKey, type MessageVars } from "@/lib/i18n";
 
-type SavedFormula = { name: string; parts: Part[] };
 type LabMessage = { key: MessageKey; vars?: MessageVars };
 const STORAGE_CURRENT = "elementlab.current";
 const STORAGE_SAVED = "elementlab.saved";
@@ -77,8 +78,12 @@ export default function LabTool() {
   const [selectedSave, setSelectedSave] = useState("");
   const [message, setMessage] = useState<LabMessage | null>(null);
   const [shareNotice, setShareNotice] = useState<{ invalid: boolean; dropped: string[] } | null>(null);
-  /** What a click just replaced or threw away. */
-  const [before, setBefore] = useState<{ mix?: { parts: Part[]; selectedPreset: string }; saved?: SavedFormula[] } | null>(null);
+  /** The mix that a click just replaced. */
+  const [before, setBefore] = useState<{ mix: { parts: Part[]; selectedPreset: string } } | null>(null);
+  /** The saved formulas as they were before one was written over or deleted. It has its own line and its own words, apart from every other message. */
+  const [undoKept, setUndoKept] = useState<SavedUndo | null>(null);
+  // It is only offered for the list it was made for: once that changes again, here or in another tab, it is gone.
+  const savedUndo = stillFits(undoKept, saved);
   const [shareUndo, setShareUndo] = useState<{ parts: Part[]; selectedPreset: string } | null>(null);
   const [loadInputs, setLoadInputs] = useState({ massKg: 70, strands: 1, dynamicFactor: 2, safetyFactor: 3 });
   const result = useMemo(() => analyze(parts, locale), [parts, locale]);
@@ -158,6 +163,7 @@ export default function LabTool() {
       }
       setParts(decoded.payload.parts);
       setSelectedPreset("");
+      setBefore(null);
       setMessage(null);
       setShareNotice({ invalid: false, dropped: decoded.dropped });
     };
@@ -167,30 +173,39 @@ export default function LabTool() {
     return () => window.removeEventListener("hashchange", openShare);
   }, [ready, parts, selectedPreset]);
 
+  /** What is typed makes it an own formula, and the undo of an earlier click would throw it away. */
+  const edit = (change: (current: Part[]) => Part[]) => {
+    setParts(change);
+    setSelectedPreset("");
+    setBefore(null);
+  };
   const changePart = (index: number, pct: number) => {
-    setParts((current) => current.map((part, i) => i === index ? { ...part, pct: Math.min(100, Math.max(0, pct)) } : part));
+    edit((current) => current.map((part, i) => i === index ? { ...part, pct: Math.min(100, Math.max(0, pct)) } : part));
   };
   const addIngredient = () => {
     if (!addId || parts.some((part) => part.id === addId)) return;
-    setParts((current) => [...current, { id: addId, pct: 1 }]);
+    edit((current) => [...current, { id: addId, pct: 1 }]);
     setAddId("");
   };
   const swapMix = (next: Part[], preset: string) => {
-    setBefore(parts.length ? { mix: { parts, selectedPreset } } : null);
+    const mix = undoTo(before?.mix ?? null, parts.length ? { parts, selectedPreset } : null, { parts: next, selectedPreset: preset }, (a, b) => JSON.stringify(a.parts) === JSON.stringify(b.parts));
+    // The undo of a saved formula is another matter, kept apart, and stays.
+    setBefore(mix ? { mix } : null);
     setParts(next.map((part) => ({ ...part })));
     setSelectedPreset(preset);
   };
-  const undo = () => {
-    if (before?.mix) {
-      setParts(before.mix.parts);
-      setSelectedPreset(before.mix.selectedPreset);
-    }
-    if (before?.saved) {
-      const old = before.saved;
-      changeSaved(() => old);
-    }
+  /** The mix and the saved formulas are each put back by their own button, and one leaves the other alone. */
+  const undoMix = () => {
+    if (!before?.mix) return;
+    setParts(before.mix.parts);
+    setSelectedPreset(before.mix.selectedPreset);
     setBefore(null);
-    setMessage(null);
+  };
+  const undoSaved = () => {
+    if (!savedUndo) return;
+    const old = savedUndo.was;
+    changeSaved(() => old);
+    setUndoKept(null);
   };
   const saveFormula = () => {
     const name = saveName.trim();
@@ -198,11 +213,13 @@ export default function LabTool() {
       setMessage({ key: "lab.ui.error.nameRequired" });
       return;
     }
-    setBefore(saved.some((item) => item.name === name) ? { saved } : null);
-    const done = changeSaved((current) => [...current.filter((item) => item.name !== name), { name, parts }]);
+    const { next, undo } = saveAs(saved, name, parts);
+    const done = changeSaved(() => next);
+    setUndoKept(undo);
     setSelectedSave(name);
     setSaveName("");
-    setMessage(done ? { key: "lab.ui.message.saved", vars: { name } } : null);
+    // Where another formula was written over, the line with "Undo" says so.
+    setMessage(done && !undo ? { key: "lab.ui.message.saved", vars: { name } } : null);
   };
   const downloadFormula = () => {
     const blob = new Blob([JSON.stringify({ name: tr("en", "lab.ui.exportName"), parts }, null, 2)], { type: "application/json" });
@@ -232,10 +249,12 @@ export default function LabTool() {
     }
   };
   const deleteFormula = () => {
-    setBefore({ saved });
-    changeSaved((current) => current.filter((item) => item.name !== selectedSave));
+    const { next, undo } = dropSaved(saved, selectedSave);
+    changeSaved(() => next);
+    setUndoKept(undo);
     setSelectedSave("");
-    setMessage({ key: "lab.ui.message.deleted" });
+    // The line with "Undo" names what was deleted.
+    setMessage(undo ? null : { key: "lab.ui.message.deleted" });
   };
   const load = strandForLoad({ ...loadInputs, tensileMPa: result.tensileMPa });
   const sortedChecks = [...result.checks].sort((a, b) => ({ bad: 0, warn: 1, good: 2 }[a.level] - { bad: 0, warn: 1, good: 2 }[b.level]));
@@ -272,10 +291,10 @@ export default function LabTool() {
                 if (preset) swapMix(preset.parts, event.target.value);
                 else setSelectedPreset("");
               }}><option value="">{t("lab.ui.customFormula")}</option>{PRESETS.map((preset, index) => <option value={index} key={preset.name}>{t(preset.nameKey)}</option>)}</select></div>
-              <button className="button button-secondary button-small" type="button" onClick={() => setParts((current) => current.map((part) => ({ ...part, pct: total ? part.pct * 100 / total : 0 })))}>{t("lab.ui.normalize")}</button>
+              <button className="button button-secondary button-small" type="button" onClick={() => edit((current) => current.map((part) => ({ ...part, pct: total ? part.pct * 100 / total : 0 })))}>{t("lab.ui.normalize")}</button>
               <label className="button button-secondary button-small build-upload"><input type="file" accept="application/json,.json" onChange={(event) => { void importFormula(event.target.files?.[0]); event.target.value = ""; }} />{t("lab.ui.import")}</label>
             </div>
-            {before?.mix && <p className="small muted" role="status">{t("lab.ui.replaced")} <button className="button button-secondary button-small" type="button" onClick={undo}>{t("share.undo")}</button></p>}
+            {before?.mix && <p className="small muted" role="status">{t("lab.ui.replaced")} <button className="button button-secondary button-small" type="button" onClick={undoMix}>{t("share.undo")}</button></p>}
             {parts.length === 0 && <p className="small muted">{t("lab.emptyMix")}</p>}
             {parts.map((part, index) => {
               const ingredient = INGREDIENTS.find((item) => item.id === part.id) as Ingredient;
@@ -286,7 +305,7 @@ export default function LabTool() {
                   <div className="ingredient-control">
                     <label className="field-label" htmlFor={`amount-${index}`}><NumberBox id={`amount-${index}`} className="input" aria-label={tr(locale, "lab.ui.ingredientPercent", { name: ingredientName })} min={0} max={100} step="any" value={part.pct} onChange={(pct) => changePart(index, pct)} /></label>
                     <input aria-label={tr(locale, "lab.ui.ingredientSlider", { name: ingredientName })} type="range" min="0" max="100" step="0.5" value={part.pct} onChange={(event) => changePart(index, Number(event.target.value))} />
-                    <button className="icon-button" type="button" aria-label={tr(locale, "lab.ui.removeIngredient", { name: ingredientName })} onClick={() => setParts((current) => current.filter((_, i) => i !== index))}>×</button>
+                    <button className="icon-button" type="button" aria-label={tr(locale, "lab.ui.removeIngredient", { name: ingredientName })} onClick={() => edit((current) => current.filter((_, i) => i !== index))}>×</button>
                   </div>
                   <details><summary>{t("bench.ingredient.details")}</summary><p><strong>{t("bench.ingredient.bonding")}</strong> {localizeIngredient(ingredient, locale).bonding}</p><p><strong>{t("bench.ingredient.notes")}</strong> {localizeIngredient(ingredient, locale).notes}</p></details>
                 </div>
@@ -331,7 +350,8 @@ export default function LabTool() {
               <button className="button button-secondary button-small" type="button" onClick={downloadFormula}>{t("lab.ui.download")}</button>
             </div>
             {kept !== "saved" && <p className="small bad" role="alert">{t(`keep.${kept}`)}</p>}
-            {message && <p className="small muted" role="status">{tr(locale, message.key, message.vars)} {before?.saved && <button className="button button-secondary button-small" type="button" onClick={undo}>{t("share.undo")}</button>}</p>}
+            {savedUndo && <p className="small muted" role="status">{t(`lab.undo.${savedUndo.what}`, { name: savedUndo.name })} <button className="button button-secondary button-small" type="button" onClick={undoSaved}>{t("share.undo")}</button></p>}
+            {message && <p className="small muted" role="status">{tr(locale, message.key, message.vars)}</p>}
           </Panel>
         </div>
         {total <= 0 ? <div className="stack"><Panel title={t("lab.ui.liveEstimate")}><p className="small muted">{t("lab.emptyMix")}</p></Panel></div> : <div className="stack">

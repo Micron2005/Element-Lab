@@ -434,7 +434,7 @@ export function moleculeCard(
 function mixRunDetails(experiment: Experiment, result: RunResult, locale: Locale, includeMechanisms: boolean): string {
   const ingredients = experiment.parts
     .filter((part) => part.pct > 0)
-    .map((part) => `${benchById[part.id] ? localizeBenchIngredient(benchById[part.id], locale).name : part.id} ${formatNumber(part.pct, locale, 1)}%`)
+    .map((part) => `${benchById[part.id] ? localizeBenchIngredient(benchById[part.id], locale).name : tr(locale, "bench.deletedIngredient")} ${formatNumber(part.pct, locale, 1)}%`)
     .join(", ");
   const events = includeMechanisms
     ? result.events

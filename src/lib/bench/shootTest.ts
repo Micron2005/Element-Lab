@@ -1,7 +1,7 @@
 import { isGasElement } from "./elementIngredients";
 import { simulate } from "./simulate";
 import { looseState } from "./state";
-import { benchById } from "./library";
+import { benchById, missingFrom } from "./library";
 import { jet } from "../physics";
 import type { Experiment, RunResult } from "./types";
 import { DEFAULT_LOCALE, fixed, tr, type Locale } from "../i18n";
@@ -233,6 +233,8 @@ function shootTestCore(
 ): ShotReport {
   const fluid = fluidFromMix(experiment, result, locale);
   const parts = knownParts(experiment);
+  // What is left without it is another mix.
+  if (missingFrom(experiment).length > 0) return report(fluid, "nothing-to-shoot", tr(locale, "bench.model.shoot.missing"), []);
   if (result.product === "dangerous") {
     return report(
       fluid,

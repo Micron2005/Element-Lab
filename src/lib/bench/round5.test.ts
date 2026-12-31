@@ -48,7 +48,7 @@ describe("smaller things", () => {
     expect(said).not.toContain("gives off gas");
   });
   it("takes a decimal comma", () => {
-    expect(validateCustomDraft({ ...emptyDraft(), name: "Miel", density: "1,42" }, "es")).toHaveProperty("ingredient.density", 1.42);
+    expect(validateCustomDraft({ ...emptyDraft(), name: "Miel", density: "1,42" }, "custom-x", "es")).toHaveProperty("ingredient.density", 1.42);
   });
   it("warns about hot iron and sulfur", () => {
     expect(simulate(mix({ "iron-powder": 60, sulfur: 40 }, { forming: "heat-cure", tempC: 300 })).product).toBe("dangerous");

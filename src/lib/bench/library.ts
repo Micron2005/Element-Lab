@@ -1,9 +1,9 @@
 import { byId, localizeIngredient, localizeIngredientFormula } from "../ingredients";
-import type { Locale } from "../i18n";
+import { LOCALES, tr, type Locale, type MessageKey } from "../i18n";
 import { BENCH_LIBRARY_TEXT_ES } from "../i18n/data/es/benchLibrary";
 import { CUSTOM_PREFIX } from "./custom";
 import { elementIngredients, elementIngredientText, elementSymbolOf } from "./elementIngredients";
-import type { BenchIngredient, Category, Hazard, Tag, WaterBehavior } from "./types";
+import type { BenchIngredient, Category, Experiment, Hazard, Tag, WaterBehavior } from "./types";
 import type { Ingredient } from "../ingredients";
 
 type IngredientOptions = Partial<
@@ -634,11 +634,32 @@ export const benchById: Record<string, BenchIngredient> = Object.fromEntries(
   [...benchLibrary, ...elementIngredients].map((ingredient) => [ingredient.id, ingredient]),
 );
 
+/** Everything that takes part in a run, with the bath when something is pushed into it. */
+export function usedIn({ parts, conditions }: Experiment): string[] {
+  const used = parts.filter(({ pct }) => pct > 0).map(({ id }) => id);
+  if (conditions.forming === "extrude-bath" && conditions.bathId) used.push(conditions.bathId);
+  return [...new Set(used)];
+}
+/** What of that is no longer there: an own ingredient that was deleted. */
+export function missingFrom(experiment: Experiment): string[] {
+  return usedIn(experiment).filter((id) => !benchById[id]);
+}
+
+/** The words an own ingredient gets when none are typed. They were kept in the language of that day. */
+function ownWords(text: string, key: MessageKey, locale: Locale): string {
+  return LOCALES.some((one) => tr(one, key) === text) ? tr(locale, key) : text;
+}
+
 export function localizeBenchIngredient(
   ingredient: BenchIngredient,
   locale: Locale,
 ): BenchIngredient {
-  if (locale !== "es" || ingredient.id.startsWith(CUSTOM_PREFIX)) return ingredient;
+  if (ingredient.id.startsWith(CUSTOM_PREFIX)) {
+    const notes = ownWords(ingredient.notes, "bench.custom.notesDefault", locale);
+    const bonding = ownWords(ingredient.bonding, "bench.custom.bondingDefault", locale);
+    return notes === ingredient.notes && bonding === ingredient.bonding ? ingredient : { ...ingredient, notes, bonding };
+  }
+  if (locale !== "es") return ingredient;
   const symbol = elementSymbolOf(ingredient.id);
   if (symbol) return { ...ingredient, ...elementIngredientText(symbol, locale) };
   const source = byId[ingredient.id];

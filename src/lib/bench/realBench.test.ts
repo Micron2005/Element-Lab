@@ -121,7 +121,8 @@ describe("the other tests", () => {
       expect(heat([[id, 100]], 600, 10, "nitrogen").verdict, id).not.toBe("burns");
     }
     expect(heat([["ethanol", 100]], 100).notes.some((note) => /sparks/.test(note))).toBe(true);
-    expect(heat([["ethanol", 5], ["water", 95]], 600).verdict).toBe("dries-out");
+    // Round 7 (U10): at 600 °C all of it has boiled away, which is told as its own verdict. It still does not burn.
+    expect(heat([["ethanol", 5], ["water", 95]], 600).verdict).toBe("turns-to-gas");
     expect(heat([["element-mg", 100]], 700).verdict).toBe("burns");
     expect(heat([["element-w", 100]], 700).verdict).toBe("stable");
   });
