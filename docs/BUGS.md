@@ -697,3 +697,19 @@ C10-17 [ ] LOW quest "Enzyme helper": trypsin at 0.0001 % still earns 3 stars
 C10-18 [ ] LOW water test has no alcohol or oil; "acidic"/"alkaline" give "no visible change" with no note on strength (nylon dissolves in the app's own formic acid)
 B9-13 [ ] LOW strong: a sag far outside small-bend sums is shown without a caution (2 m strip "sags 418 mm", a fifth of its span)
 M9-17 [ ] LOW motors leftovers: 28BYJ-48 gives 21 mN·m at a crawl where its sheet promises more than 34.3 (in a circuit it gives 23.8 held still; the 17HS19 gives 417 against a sheet 590: the gap is in the circuit's mover numbers or driver current); SY57 in the last tenth of its speed 0.05 vs 0.15 N·m; a servo typed in kg·cm with realistic amps only caught when work exceeds input; library 17HS19 has 1.6 ohm against the sheet's 1.4; unit choice only for turning force in the typed-sheet form; some sheet-check thresholds and Ca-48 beam energies are from memory
+
+## Round 10: Motors, Machines and element review
+
+M10-1 [ ] HIGH motion/flat.ts:80,101, motor.ts:153,156, field.ts fieldAt: a flat board-coil motor with a small air gap shows a field and a plate pull no magnet can give (default 90 mm, N42: 3.84 T and 8.5 kN at 0.1 mm, 12.5 T and 90.6 kN at 0.05 mm; real at most about 1.27 T and 1.5 kN); eddy drag rises 150 times; pull finding stays "ok"
+M10-2 [ ] MED motion/step.ts:73: bought stepper force at speed: 6 of 13 maker curves outside the shown range; NEMA 8 (8HS11-0204S) 2.3-5 times too high at 120-210 rpm (unsafe side); top speed too low for NEMA 23/34 at 48-60 V; low speed starts at hold/sqrt2 where makers' pull-out starts near hold
+M10-3 [ ] MED motion/step.ts:35: make-your-own stepper outside the stated 30 % at other sizes (86 mm and up 1.4-1.8 times high; short NEMA 23 1.75 times)
+M10-4 [ ] MED machine/flow.ts:124: "most it can do" for a nozzle names a reach shorter than the machine already has (5.34 m at 2 bar; "most": 4.14 m at 8 bar)
+M10-5 [ ] LOW motion/agrees.ts:81: a real linear-actuator sheet refused because of the form's idle-current default (0.2) that the model never uses
+M10-6 [ ] LOW motion/agrees.ts:43: a real worm gear motor refused with wrong advice (rated torque typed as stall; no field for rated torque)
+M10-7 [ ] LOW motion/agrees.ts:181: engine torque typed in lb·ft refused rightly but the wrong fix offered (band 0.5-0.9; real small engines 0.86-0.93)
+M10-8 [ ] LOW motion/agrees.ts: typed brushless sheets have no self-consistency check (800 A or Kv ten times too high pass; mOhm as Ohm fails without naming the unit)
+M10-9 [ ] LOW motion/bought.ts:176: gear motor with the gear-limit field empty: nothing says the gears were not checked
+M10-10 [ ] LOW motion/round.ts:88: a slot 85 % full passes with no caution (hand winding reaches about 0.6-0.7 on this scale)
+M10-11 [ ] LOW machine/links.ts:206: one least pulley size (12 teeth) for every toothed belt type
+M10-12 [ ] LOW element tool: "reactors make it by adding neutrons" shown for technetium and promethium (fission products); actinium by p on Ra-226 reads 157 mb vs about 710 mb measured
+M10-13 [ ] LOW not said on the pages: no propellers or battery sizing on Motors; pole count and electrical frequency against the driver; air other than 25 C; AC solenoids; Machines has no belt speed limit, couplings, flywheels, cams, siphons, pump suction, gas flow
