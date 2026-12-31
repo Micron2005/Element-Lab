@@ -713,3 +713,16 @@ M10-10 [ ] LOW motion/round.ts:88: a slot 85 % full passes with no caution (hand
 M10-11 [ ] LOW machine/links.ts:206: one least pulley size (12 teeth) for every toothed belt type
 M10-12 [ ] LOW element tool: "reactors make it by adding neutrons" shown for technetium and promethium (fission products); actinium by p on Ra-226 reads 157 mb vs about 710 mb measured
 M10-13 [ ] LOW not said on the pages: no propellers or battery sizing on Motors; pole count and electrical frequency against the driver; air other than 25 C; AC solenoids; Machines has no belt speed limit, couplings, flywheels, cams, siphons, pump suction, gas flow
+
+## Round 10: Build and strength review
+
+B10-1 [ ] HIGH strong/judge.ts:277, bend.ts:27: the sideways-buckling check is skipped for parts that stand on slender legs or posts (decided from the whole part's shape). Aluminium post 4x4x150 under a 100x100x20 head: safe weight 214 kg, Euler 16.4 kg; table on four 3x3x150 legs: 460 kg vs 83-125 kg; angle 30x30x2 legs up over 2 m: 10.8 kg vs about 5-9 kg
+B10-2 [ ] MED strong (grid.ts cutUp/filled, report.ts:170,193): a coil spring comes out 2.6-3.9 times too stiff and the stated bend range does not show it (OD 16, wire 2, 5 turns, 1 kg: 0.31 mm; formula 0.65-0.875 mm)
+B10-3 [ ] MED build/real.ts:204: one feature with many small faces (a thread) switches off the thin-place and cutter-reach checks for the rest of the part; a 0.3 mm floor then reads "Yes, every part can be made this way"
+B10-4 [ ] MED build/fit.ts:57,79: the fit test says "The parts fit." for printed parts with no clearance (6.00 pin in a 6.00 hole; lid lip the same size as the box); a press fit reads as an overlap
+B10-5 [ ] MED strong/report.ts:126,192: a column of middle length gives way below the stated range (aluminium 10x10x58: range 2,636-3,920 kg; Johnson 2,352 kg, AISC 2,125 kg)
+B10-6 [ ] LOW build/real.ts roughOf, making.ts: a thread wider than the boss it is cut in passes (M8 in a ring 7 outside)
+B10-7 [ ] LOW strong/judge.ts:37: tapped holes are not holes to hold by; thread engagement never judged or said (M8 in 1 mm sheet passes)
+B10-8 [ ] LOW not said: the strength test is for room temperature and a load put on once (PLA softens at 55 C; aluminium at the safe weight is above its fatigue strength for very many flexes)
+B10-9 [ ] LOW Spanish in messages/strong.ts: "{percent}%" vs "{percent} %", "uno de verdad" vs "una de verdad"
+B10-10 [ ] LOW build/clean.ts:139: changing the unit to inches and back turns named sums into plain numbers
