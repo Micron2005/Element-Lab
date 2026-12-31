@@ -5,7 +5,7 @@ import { nice } from "@/lib/build/format";
 import type { Fix } from "@/lib/circuit/fix";
 import { startTester, type Programs, type Tester } from "@/lib/circuit/live";
 import { TEST_IDS, type Circuit, type Msg, type TestId, type TestReport } from "@/lib/circuit/types";
-import { testKey } from "@/lib/circuit/view";
+import { fixNote, testKey } from "@/lib/circuit/view";
 import { NumberField, Tick } from "../build/fields";
 import { useBeta } from "../BetaProvider";
 import { useT } from "../LocaleProvider";
@@ -88,6 +88,8 @@ export default function CircuitTests({ circuit, programs, test, onTest, say, edi
   const set = (change: (tests: Circuit["tests"]) => Circuit["tests"], tag: string) => edit((now) => ({ ...now, tests: change(now.tests) }), tag);
   const wrong = report?.findings.some((item) => !item.id.startsWith("vary:") && (item.level === "fail" || item.level === "warn"));
   const fixes = current ? found?.fixes ?? null : null;
+  // On a result that passes, only fixes that were found are worth a line: that none was found says nothing there.
+  const note = wrong && report && report.blame !== "fault" ? fixNote(report.verdict, fixes, Boolean(found?.ranOut)) : null;
   return (
     <section className="panel build-tests" id="circuit-tests" aria-labelledby="circuit-tests-title">
       <h2 id="circuit-tests-title">{t("circuit.test.title")}</h2>
@@ -124,10 +126,10 @@ export default function CircuitTests({ circuit, programs, test, onTest, say, edi
                   ))}
                 </ul>
               )}
-              {wrong && report.blame !== "fault" && (
+              {note && (
                 <div className="build-fixes" aria-live="polite">
                   <h3>{t("circuit.test.fixes")}</h3>
-                  {!fixes ? <p className="build-hint">{t("circuit.test.fixing")}</p> : !fixes.length ? <p className="build-hint">{t(found?.ranOut ? "circuit.test.ranOut" : "circuit.test.nofix")}</p> : (
+                  {note === "looking" ? <p className="build-hint">{t("circuit.test.fixing")}</p> : note !== "list" || !fixes ? <p className="build-hint">{t(note === "ranOut" ? "circuit.test.ranOut" : "circuit.test.nofix")}</p> : (
                     <>
                       <p className="build-hint">{t("circuit.test.checked")}</p>
                       <ul>{fixes.map((fix) => <li key={fix.id}><div><strong>{say(fix.text)}</strong></div><button type="button" className="button button-primary" aria-label={`${t("circuit.fix.do")}: ${say(fix.text)}`} onClick={() => onFix(fix)}>{t("circuit.fix.do")}</button></li>)}</ul>

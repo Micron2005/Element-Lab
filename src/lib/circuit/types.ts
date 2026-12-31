@@ -30,6 +30,8 @@ export interface CircuitPart {
   turn: 0 | 90 | 180 | 270;
   /** What a board that runs code is told to do. */
   code?: string;
+  /** Code has been written for it that is not on the board yet. Only set for what a test is shown, and never kept. */
+  written?: boolean;
   /** What a part is told in writing, such as the name of a network. */
   texts?: Record<string, string>;
   /** How a real one differs inside from what its sheet says. Only set while a test tries that, and never kept. */

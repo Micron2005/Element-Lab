@@ -164,7 +164,9 @@ export function checkWiring(circuit: Circuit, graph: Graph = graphOf(circuit)): 
       // What moves needs the 5 V, so it is told which pin of that board gives them: the one for 5 V, or on a board with none the pin its cable feeds.
       const spec = from && def.group === "move" ? BOARDS[from.part.kind] : undefined;
       const five = !spec ? undefined : spec.five && (from!.part.options.usb === "yes" || (from!.part.kind === "uno" && graph.netOf(from!.part.id, spec.feed) !== undefined)) ? spec.five : !spec.five && from!.part.options.usb === "yes" ? spec.feed : undefined;
-      if (from) add(`fedByPin:${part.id}`, "fail", five ? "fedByPinFive" : spec ? "fedByPinOwn" : "fedByPin", { pin: { part: part.id, pin: pin.id }, from: { part: from.part.id, pin: from.pin.id }, ...(five ? { to: { part: from.part.id, pin: five } } : {}) }, { part: part.id, pin: pin.id });
+      // A chip that drives something has its own needs. Through its first supply pin goes all that its motor takes, and no pin of a board gives that. What goes into a regulator or a converter depends on what has to come out, so no pin can be named there either.
+      const drives = !from || def.group !== "drive" ? undefined : pins.some((one) => one.role === "give") ? "fedByPinIn" : pin === pins.find((one) => one.role === "plus") ? "fedByPinDrive" : undefined;
+      if (from) add(`fedByPin:${part.id}`, "fail", five ? "fedByPinFive" : spec ? "fedByPinOwn" : drives ?? "fedByPin", { pin: { part: part.id, pin: pin.id }, from: { part: from.part.id, pin: from.pin.id }, ...(five ? { to: { part: from.part.id, pin: five } } : {}), ...(drives ? { board: { part: from.part.id }, ...(drives === "fedByPinIn" ? { part: { part: part.id } } : {}) } : {}) }, { part: part.id, pin: pin.id });
     }
     // A chip and a board fed by nothing, or by one side only.
     const minus = pins.find((pin) => pin.role === "minus" && !pin.spare);

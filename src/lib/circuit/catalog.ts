@@ -432,7 +432,7 @@ const MOVE: PartDef[] = [
           s.g(2, 1, 1e-5);
           if (real) return sink(s, view, 0, 1, (alive.on ? 0.01 + (up ? 0.64 * real.used * share : 0) : 0) + 1e-6);
           // Held still it takes all it can; moving freely about a third of that.
-          const most = !alive.on ? 0 : !up || !moving() ? 0.01 : part.options.jam === "yes" ? 0.65 : 0.22;
+          const most = !alive.on ? 0 : !up || !moving() ? 0.01 : part.options.jam === "yes" ? SERVO_HELD : SERVO_FREE;
           sink(s, view, 0, 1, most + 1e-6);
         },
         flips: (view) => line.flips(view),
@@ -477,7 +477,8 @@ const MOVE: PartDef[] = [
         heat: (view, i) => Math.max(0, (view.v(0) - view.v(1)) * i[0]) * (part.options.jam === "yes" ? 1 : 0.6),
         limits: (view) => [...supply(view, 0, 1, 7), ...signals(view, [2], 1, 7)],
         // Told to stay where it already is, it holds that place.
-        read: () => ({ angle, moved: travelled, holds: told && up && part.options.jam !== "yes" ? 1 : 0, asked, kept, late, rushed, dips, needs: SERVO_LEAST }),
+        // Held still while it is told to go somewhere, it pushes against what holds it with all it has.
+        read: () => ({ angle, moved: travelled, holds: told && up && part.options.jam !== "yes" ? 1 : 0, jammed: !real && part.options.jam === "yes" && told && up && moving() ? 1 : 0, asked, kept, late, rushed, dips, needs: SERVO_LEAST }),
       };
     }, sheet: { label: "Tower Pro SG90", url: "https://www.towerpro.com.tw/product/sg90-7/" } },
   { kind: "solenoid", group: "move", pins: two, look: "solenoid", inside: ["Cu", "Fe"], output: true, coil: [["1", "2"]], values: [], options: [], thermal: heat(18, 100, 105),
@@ -530,6 +531,8 @@ const share = (plus: number, minus: number, part: number) => (view: View) => par
 /** The way straight through a module that raises the voltage: its diode, with the wire of its coil. */
 /** A small servo: degrees a second with nothing on it (0.12 s for 60°), the volts below which its chip stops, and how near an angle counts as there. */
 const [SERVO_SPEED, SERVO_LEAST, SERVO_NEAR] = [500, 3.5, 10];
+/** What a small servo takes while it turns freely, and while it is held and pushes with all it has, in amperes. */
+export const [SERVO_FREE, SERVO_HELD] = [0.22, 0.65];
 const THROUGH: Junction = { is: DIODES["1N5819"].is, n: DIODES["1N5819"].n, rs: DIODES["1N5819"].rs + 0.1 };
 const DRIVE: PartDef[] = [
   { kind: "reg5", group: "drive", pins: regulatorPins, look: "to220", inside: ["Si", "P", "B"], values: [], options: [], thermal: heat(65, 60, 125), run: (part) => linear(5 * off(part, "volts"), 2, 1, 35, 0.005), sheet: { label: "LM7805 (TI µA7805)", url: "https://www.ti.com/product/UA7805" } },

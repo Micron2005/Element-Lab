@@ -464,11 +464,11 @@ Y4 [x] LOW AssistantTool.tsx:192 prints "Effective pH" for a mix without water (
 Y5 [x] LOW CustomIngredientForm: an own filler can still have the protein box ticked, though it now does nothing — boxes that would do nothing are switched off with a hint and not stored
 
 # ROUND 7 — left over from the circuit fixes (seen by the fixer, not fixed)
-Z1 [ ] MED circuit: a jammed servo is told "gets 5 V and 624 mA at most. That is too little to work", which names the wrong cause
-Z2 [ ] LOW circuit/fix.ts: looking for fixes on an Uno with two LEDs, one loose, and a button runs the full 25 s and stops for time
-Z3 [ ] MED circuit burn test: says "pass" for a converter that keeps cutting out, without a word about it
-Z4 [ ] LOW circuit/fix.ts: a motor driver on an overloaded 5 V pin gets no "supply of its own" fix; only coils and servos do
-Z5 [ ] LOW circuit texts: for driver chips the fedByPin text still says "a pin for 5 V or 3.3 V"
+Z1 [x] MED circuit: a jammed servo is told "gets 5 V and 624 mA at most. That is too little to work", which names the wrong cause — a held servo is told it is held still and what that does; only letting it go is offered
+Z2 [x] LOW circuit/fix.ts: looking for fixes on an Uno with two LEDs, one loose, and a button runs the full 25 s and stops for time — the search no longer takes the longer look for every draft or tries the same wires twice: 13.7 s with both fixes (25 s and timed out before)
+Z3 [x] MED circuit burn test: says "pass" for a converter that keeps cutting out, without a word about it — the burn headline says the converter keeps cutting out and names its feeder; the battery test fails with no hours
+Z4 [x] LOW circuit/fix.ts: a motor driver on an overloaded 5 V pin gets no "supply of its own" fix; only coils and servos do — a motor driver on an overloaded 5 V pin gets a supply of its own, tried first
+Z5 [x] LOW circuit texts: for driver chips the fedByPin text still says "a pin for 5 V or 3.3 V" — own texts for a driver's motor-supply pin and for a converter's input
 
 # ROUND 7 — left over from the mechanics fixes (seen by the fixer, not fixed)
 W5 [ ] LOW build/vessel.ts: only a single-step cup or round bar is seen as a piston; a cone or a drawn shape is not
@@ -481,18 +481,25 @@ Y8 [x] MED ingredients.ts (Lab): the line "won't dissolve in your solvent" is th
 
 # ROUND 7 — D (the pages in a browser). Nothing HIGH. Prefix I
 I1 [ ] MED build/expr.ts:56 readNumber (Build and Motors number boxes): in Spanish "2.000" is read as 2 without a word, "1.000.000" and "1 500" are refused, though the app itself prints numbers that way
-I2 [ ] MED circuit/fix.ts:291: on the burn tab a solenoid on a pin is offered a small NPN that leaves it with too little (then "Does it work?" fails with no fix); the work tab offers the MOSFET
+I2 [x] MED circuit/fix.ts:291: on the burn tab a solenoid on a pin is offered a small NPN that leaves it with too little (then "Does it work?" fails with no fix); the work tab offers the MOSFET — every fix on the burn and battery tabs is also run against the work test: the solenoid gets the MOSFET on both tabs
 I3 [ ] MED build/tried.ts:71, strong/report.ts:147: for printed plastic a load that "passes" can lie above the low end of "a real one most likely gives way at" (safe 5.04 kg, gives way from 4.95 kg)
-I4 [ ] MED circuit/tests.ts:193: a load between 5 V and a pin that sinks it is told "current has no way round" while the same panel shows it carrying 165 mA
-I5 [ ] MED messages/circuit.ts (13 Spanish texts): "al menos" (at least) stands where "al negativo" (to minus) is meant
+I4 [x] MED circuit/tests.ts:193: a load between 5 V and a pin that sinks it is told "current has no way round" while the same panel shows it carrying 165 mA — a board pin counts as a way round; the reason says how little the pin lets through
+I5 [x] MED messages/circuit.ts (13 Spanish texts): "al menos" (at least) stands where "al negativo" (to minus) is meant — 17 places in 13 Spanish texts now say al negativo; a test guards it
 I6 [ ] LOW build: choosing faces for the strength test: the picture is out of view on small screens and nothing scrolls to it; no keyboard way and no word that the named sides are the keyboard route
 I7 [x] LOW bench/simulate.ts:386: an own ingredient that reacts through a ticked trait gets "High confidence 100 %" — every own ingredient present takes 15 points off the confidence
 I8 [x] LOW bench/compare.ts:225: the comparison gives a stickiness for runs that are not solid — the stickiness row says not a solid, as the result does
-I9 [ ] LOW components/circuit/CircuitTests.tsx:89: a passing result shows "No single change was found that fixes this"
+I9 [x] LOW components/circuit/CircuitTests.tsx:89: a passing result shows "No single change was found that fixes this" — the no-fix line is not shown on a pass
 I10 [ ] LOW strong/report.ts:139: the "gives way" range changes with the weight typed
-I11 [ ] LOW circuit texts: "has no program yet… Write some code" although code is in the editor and only not uploaded
-I12 [ ] LOW circuit/fix.ts: fixes missing on one tab that another has (coin cell + step-up + motor on the burn tab; ESP32 servo + on 3V3 gets none though VIN is a feed)
+I11 [x] LOW circuit texts: "has no program yet… Write some code" although code is in the editor and only not uploaded — says press Upload and run when code is there but not on the board; a notice when a circuit with code arrives from another page
+I12 [x] LOW circuit/fix.ts: fixes missing on one tab that another has (coin cell + step-up + motor on the burn tab; ESP32 servo + on 3V3 gets none though VIN is a feed) — coin cell with step-up gets its swap on both tabs; a servo on 3.3 V is moved to VIN or VBUS
 I13 [ ] LOW build/load.ts:170: headline "holds 0.95 kg" beside "Safe weight 0.59 kg": the sag limit is the lower one but is not in the headline
 I14 [ ] LOW components/build/fields.tsx: 0.0000001 typed is shown back as "1e-7"
 Y9 [ ] MED Lab against Bench for the same mix, beyond the water answer (6,000 random mixes): strength over 3 times apart in 462 (spider silk 0.7 % in dilute acid: Lab 1,100 MPa, Bench film 138 MPa), stickiness 2 of 10 apart in 3,187, set time over 10 times apart in 736 (gelatin with genipin: Lab 20 s, Bench 4 h), a set time where the Bench never sets in 873, hazards differ in hundreds. The Lab describes a sprayed strand dried through and the Bench what sits in the beaker, but neither page says so
 Y10 [ ] LOW bench: alcohol really coagulates latex, but there is no such rule; "Dry powder: nothing here dissolves it" for PVA 80 + water 20 though water is there; gelatin also dissolves in formic acid
+Z6 [ ] LOW circuit texts: the limit text calls the ESP32's VIN "the 5 V pin"; with a load between two pins the reason names one pin and the limit finding the other
+Z7 [ ] LOW circuit/fix.ts: coin cell + 10 Ω + LED: each of the two fixes offered leaves the other's finding standing
+Z8 [ ] LOW circuit/tests.ts: relay coil between 5 V and a pin: the LED behind it is told "gets no voltage" first, and that the relay never pulls in comes only as a warning
+Z9 [ ] LOW circuit/fix.ts: the burn check on work-tab fixes covers only fixes that add a supply or a switch
+W9 [ ] MED strong/judge.ts, field.ts: the solver makes its bricks finer around the places weakest under the weight typed when it ran, and the page reuses that answer for other weights: run at 0 kg a bracket's range came out 1.14–8.04 kg, against 1.14–9.09 kg
+W10 [ ] LOW build size boxes in Spanish: "1.000.000" is still refused; "2.000" gets a line saying it was read as 2
+W11 [ ] LOW build: a Spanish headline put together from two texts can pass 220 characters; the "Saved on this device" line appears above the picture a second after a change and moves the page 42 px; without scroll anchoring (Safari) the new choosing bar moves the page for a keyboard user
