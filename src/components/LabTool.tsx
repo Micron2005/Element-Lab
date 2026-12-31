@@ -378,7 +378,7 @@ export default function LabTool() {
               <div className="metric-card"><span className="metric-label">{t("lab.ui.strength")}</span><p className="metric-value">{ifSolid(few(result.tensileMPa), "MPa")}</p></div>
               <div className="metric-card"><span className="metric-label">{t("lab.ui.stretch")}</span><p className="metric-value">{ifSolid(fixed(result.elongationPct, 0, locale), "%")}</p></div>
               <div className="metric-card"><span className="metric-label">{t("lab.ui.toughness")}</span><p className="metric-value">{ifSolid(plain(Number(result.toughnessMJm3.toPrecision(2)), locale), "MJ/m³")}</p></div>
-              <div className="metric-card"><span className="metric-label">{t("lab.ui.setTime")}</span><p className="metric-value">{result.cureSeconds > 0 ? fmtTime(result.cureSeconds, locale) : <span className="metric-label">{t("bench.notSet")}</span>}</p></div>
+              <div className="metric-card"><span className="metric-label">{t("lab.ui.setTime")}</span><p className="metric-value">{result.cureSeconds > 0 ? fmtTime(result.cureSeconds, locale) : <span className="metric-label">{t(result.nothingToSet ? "bench.model.nothingToSet.short" : "bench.notSet")}</span>}</p></div>
             </div>
             {result.solid
               ? <div className="stickiness"><span className="metric-label">{t("lab.ui.stickiness")}</span><div className="stick-bar" role="meter" aria-label={t("lab.ui.stickiness")} aria-valuemin={0} aria-valuemax={10} aria-valuenow={result.tack}><span style={{ width: `${Math.max(0, Math.min(100, result.tack * 10))}%` }} /></div><strong className="small">{fixed(result.tack, 1, locale)}/10</strong></div>

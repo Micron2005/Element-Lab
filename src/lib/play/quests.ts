@@ -373,7 +373,7 @@ const mixQuests: MixQuest[] = [
     title: "Vanishing film",
     story: "The cleanup crew wants a castable film that can disappear in water.",
     goal: "Form a water-dissolving film from biodegradable ingredients without overspending.",
-    hint: "PVA can form a film when cast and is modeled as biodegradable and water-soluble. A cast film needs about two hours to dry: set the cure time to 120 minutes.",
+    hint: "PVA can form a film when cast and is modeled as biodegradable and water-soluble. A cast film needs about a day to dry: set the cure time to 1440 minutes.",
     learn: "Some polymer films dissolve in water; their behavior depends on the polymer and the way the film is formed.",
     starGoals: [
       "The product is a film and dissolves in water.",
@@ -382,7 +382,7 @@ const mixQuests: MixQuest[] = [
     ],
     reference: experiment(
       [{ id: "pva", pct: 12 }, { id: "water", pct: 88 }],
-      { forming: "cast-film", cureMinutes: 120 },
+      { forming: "cast-film", cureMinutes: 1440 },
     ),
     grade: (_experiment, result, locale = DEFAULT_LOCALE) => {
       if (result.product !== "film" || result.water !== "dissolves") {
@@ -406,7 +406,7 @@ const mixQuests: MixQuest[] = [
     title: "Sticky situation",
     story: "A sample must hold two surfaces together without making the lab crew nervous.",
     goal: "Form an adhesive with useful tack and a low skin-hazard score.",
-    hint: "Mussel foot protein contains catechol groups that can form adhesive links.",
+    hint: "Mussel foot protein contains catechol groups that can form adhesive links. Air makes them slowly, in a mix that is slightly basic: leave it overnight (set the cure time to 1440 minutes).",
     learn: "Catechol groups can oxidize into links that help some natural proteins adhere to surfaces.",
     starGoals: [
       "The product is an adhesive.",
@@ -417,7 +417,7 @@ const mixQuests: MixQuest[] = [
       { id: "mfp5", pct: 20 },
       { id: "water", pct: 78 },
       { id: "sodium-bicarbonate", pct: 2 },
-    ]),
+    ], { cureMinutes: 1440 }),
     grade: (_experiment, result, locale = DEFAULT_LOCALE) => {
       if (result.product !== "adhesive") {
         return { stars: 0, feedback: [tr(locale, "play.grade.notAdhesive")] };

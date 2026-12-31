@@ -122,7 +122,8 @@ describe("play quests", () => {
       { id: "pva", pct: 12 },
       { id: "gelatin", pct: 30 },
       { id: "water", pct: 58 },
-    ], { forming: "cast-film", cureMinutes: 120 });
+      // Y16: a cast layer takes a day to dry (two hours before), so the film is given its day.
+    ], { forming: "cast-film", cureMinutes: 1440 });
     expect(film.grade(weakerFilm, run(weakerFilm)).stars).toBe(2);
 
     const sticky = questById("mix-sticky-situation") as MixQuest;

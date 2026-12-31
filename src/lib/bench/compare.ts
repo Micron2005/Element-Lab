@@ -85,8 +85,9 @@ function formatCost(value: number, locale: Locale): string {
   return value < 10 && value > -10 ? fixed(value, 2, locale) : Math.round(value).toString();
 }
 
-function formatTime(seconds: number, locale: Locale): string {
-  return seconds > 0 ? fmtTime(seconds, locale) : tr(locale, "bench.model.compare.noSet");
+/** A piece that was solid from the start has no set time either, but it is no mix that fails to set: it gets its own words. */
+function formatTime({ setSeconds, nothingToSet }: RunResult, locale: Locale): string {
+  return setSeconds > 0 ? fmtTime(setSeconds, locale) : tr(locale, nothingToSet ? "bench.model.nothingToSet" : "bench.model.compare.noSet");
 }
 
 function formatHazard(value: number, locale: Locale): string {
@@ -223,7 +224,7 @@ function makeMeasures(runs: CompareInput[], locale: Locale): Comparison["measure
     ),
     metric(
       tr(locale, "bench.model.compare.measure.setTime"),
-      results.map(({ setSeconds }) => formatTime(setSeconds, locale)),
+      results.map((result) => formatTime(result, locale)),
       null,
       results.map(({ setSeconds }) => setSeconds),
       (value) => `${value < 0 ? "−" : "+"}${fmtTime(Math.abs(value), locale)}`,
@@ -413,18 +414,18 @@ function makeWhy(
     for (const measure of largest) {
       const before = measure.values[0];
       const after = measure.values[index];
-      const render = (value: number) => {
+      const render = (value: number, of: RunResult) => {
         if (measure.label === tr(locale, "bench.model.compare.measure.strength")) return `${formatMPa(value, locale)}${measure.unit}`;
         if (measure.label === tr(locale, "bench.model.compare.measure.stretch")) return `${plain(Number(value.toFixed(1)), locale)}${measure.unit}`;
         if (measure.label === tr(locale, "bench.model.compare.measure.toughness")) return `${formatToughness(value, locale)}${measure.unit}`;
         if (measure.label === tr(locale, "bench.model.compare.measure.stickiness")) return `${fixed(value, 1, locale)}${measure.unit}`;
-        if (measure.label === tr(locale, "bench.model.compare.measure.setTime")) return formatTime(value, locale);
+        if (measure.label === tr(locale, "bench.model.compare.measure.setTime")) return formatTime(of, locale);
         if (measure.label === tr(locale, "bench.model.compare.measure.cost")) return `$${formatCost(value, locale)}/kg`;
         if (measure.label === tr(locale, "bench.model.compare.measure.safetyShort")) return `${formatHazard(value, locale)}${measure.unit}`;
         return `${Math.round(value)}${measure.unit}`;
       };
       why.push(tr(locale, "bench.model.compare.whyMeasure", {
-        run: label, measure: measure.label, before: render(before), after: render(after),
+        run: label, measure: measure.label, before: render(before, base.result), after: render(after, runs[index].result),
       }));
     }
   }

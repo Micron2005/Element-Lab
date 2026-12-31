@@ -70,7 +70,9 @@ describe("analyze", () => {
     // Y12: genipin needs four hours, and this page stands for a strand left one. Before, all of its links were counted (0.82).
     // Y15: links form fast at first, so 56 % of them are there after the hour, not the quarter of a straight line:
     // they take about a tenth off the stretch (about a twentieth before, above 0.9).
-    expect(stretch(0.1) / stretch(0)).toBeGreaterThan(0.85);
-    expect(stretch(0.1) / stretch(0)).toBeLessThan(0.93);
+    // Y16: genipin needs a day, not four hours (Solorio et al. 2010), so after this page's hour an eighth of its links
+    // are there and they take a fortieth off the stretch (between 0.85 and 0.93 before).
+    expect(stretch(0.1) / stretch(0)).toBeGreaterThan(0.95);
+    expect(stretch(0.1) / stretch(0)).toBeLessThan(0.99);
   });
 });

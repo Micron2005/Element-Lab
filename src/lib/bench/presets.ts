@@ -52,8 +52,8 @@ export const benchPresets: BenchPreset[] = [
       ],
       conditions: {
         ...DEFAULT_CONDITIONS,
-        // A cast layer with water in it takes two hours to dry into a film at room conditions.
-        cureMinutes: 120,
+        // A cast layer with water in it takes a day to dry into a film at room conditions.
+        cureMinutes: 1440,
         forming: "cast-film",
       },
     },
@@ -104,6 +104,8 @@ export const benchPresets: BenchPreset[] = [
       ],
       conditions: {
         ...DEFAULT_CONDITIONS,
+        // Iron holds it within a minute; the air needs most of a day to make it as sticky as it gets.
+        cureMinutes: 1440,
         forming: "beaker",
       },
     },
@@ -120,7 +122,8 @@ export const benchPresets: BenchPreset[] = [
       conditions: {
         ...DEFAULT_CONDITIONS,
         tempC: 50,
-        cureMinutes: 60,
+        // The enzyme needs two and a half hours here to make nearly all of its links.
+        cureMinutes: 180,
         forming: "beaker",
       },
     },

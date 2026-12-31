@@ -343,6 +343,8 @@ function shootTestCore(
     : j.flightS;
   if (fluid.setSeconds > 0 && fluid.setSeconds <= landingS) {
     notes.push(tr(locale, "bench.model.shoot.setsBefore"));
+  } else if (result.nothingToSet) {
+    notes.push(tr(locale, "bench.model.shoot.gumLanding"));
   } else if (fluid.setSeconds === 0) {
     notes.push(tr(locale, "bench.model.shoot.liquidLanding"));
   } else if (fallsShort) {

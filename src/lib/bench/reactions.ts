@@ -511,7 +511,11 @@ export const REACTIONS: Reaction[] = [
       return { activity, reasons };
     },
     network: 0.6,
-    setSeconds: 1800,
+    // 100 min at the enzyme's best (50 °C, pH 6), which the rule turns into 3 to 3.5 h at 37 °C, where it was measured:
+    // 10 % gelatin with chitosan (buffered near pH 5) and 10–40 U/g of enzyme gels after 4–18 min, is left 3.5 h, and
+    // is stiffest after 210 min.
+    // da Silva et al., "Enzymatically Cross-Linked Gelatin/Chitosan Hydrogels", Macromol. Biosci. 2014: https://pmc.ncbi.nlm.nih.gov/articles/PMC5412957
+    setSeconds: 6000,
     effects: {},
     mechanism: "Transglutaminase forms covalent isopeptide links between protein chains.",
   }),
@@ -531,7 +535,11 @@ export const REACTIONS: Reaction[] = [
       return { activity, reasons };
     },
     network: 0.5,
-    setSeconds: 600,
+    // 1 h at the enzyme's best on a protein it links well, which the rule turns into about 5 h for gelatin with chitosan
+    // at 35 °C, where it was measured: gel point after 20 minutes, "the elastic modulus reaching a maximum about five
+    // hours after the reaction is initiated" (5 % gelatin, 0.32 % chitosan, pH 5.8 to 6).
+    // US patent 7,138,373 B2, "Polysaccharide-based polymers and methods of making the same" (Chen, Embree, Brown, Taylor, Payne): https://patents.google.com/patent/US7138373B2/en
+    setSeconds: 3600,
     effects: { tackDelta: 3 },
     mechanism: "Oxidized phenol and catechol groups form adhesive quinone links.",
   }),
@@ -562,7 +570,9 @@ export const REACTIONS: Reaction[] = [
       return { activity: enzyme.activity * peroxideFactor * target * amount.factor, reasons };
     },
     network: 0.55,
-    setSeconds: 30,
+    // 40 min: silk fibroin with peroxidase at 37 °C gels after 4–23 min and has 90 % of its links after 1600–2400 s.
+    // Hasturk et al., "Enzymatically crosslinked silk and silk-gelatin hydrogels with tunable gelation kinetics…", Biomaterials 2020: https://pmc.ncbi.nlm.nih.gov/articles/PMC7667870
+    setSeconds: 2400,
     effects: {},
     mechanism: "HRP uses a small amount of peroxide to couple compatible groups.",
   }),
@@ -584,7 +594,9 @@ export const REACTIONS: Reaction[] = [
       return { activity, reasons };
     },
     network: 0,
-    setSeconds: 600,
+    // 16 h: air turns dopamine at pH 9 into its film fastest in the first hours and hardly at all after 23 h.
+    // Alfieri et al., "The Chemistry of Polydopamine Film Formation: The Amine-Quinone Interplay", Biomimetics 2018: https://pmc.ncbi.nlm.nih.gov/articles/PMC6352855
+    setSeconds: 57600,
     effects: { tackDelta: 4, note: "Wet adhesion is improved by quinone formation." },
     mechanism: "Oxygen oxidizes catechol groups into adhesive quinones.",
   }),
@@ -637,7 +649,9 @@ export const REACTIONS: Reaction[] = [
       };
     },
     network: 0.45,
-    setSeconds: 14400,
+    // 24 h: gelatin beads in 1 % genipin at 23 °C have 50 % of their links after 4.8 h, 80 % after 12.9 h and about 90 % after a day.
+    // Solorio et al., "Gelatin microspheres crosslinked with genipin for local delivery of growth factors", J. Tissue Eng. Regen. Med. 2010: https://pmc.ncbi.nlm.nih.gov/articles/PMC2974568
+    setSeconds: 86400,
     effects: { note: "Genipin-crosslinked material is modeled as blue-tinted and low-toxicity." },
     mechanism: "Genipin links compatible amine groups in proteins and chitosan.",
   }),
@@ -652,7 +666,9 @@ export const REACTIONS: Reaction[] = [
       return { activity: amount.factor * share.factor, reasons: [...amount.reasons, ...share.reasons] };
     },
     network: 0.6,
-    setSeconds: 300,
+    // 1 h, a middle figure: the structure of such gels builds over "minutes to hours" by a first-order law, slower in acid.
+    // Kaieda, Plivelic and Halle, "Structure and kinetics of chemically cross-linked protein gels from small-angle X-ray scattering": https://arxiv.org/abs/1312.5648
+    setSeconds: 3600,
     effects: { wetToxicity: 3, skin: 3 },
     mechanism: "Glutaraldehyde forms covalent links between amine-bearing chains.",
   }),
@@ -755,7 +771,11 @@ export const REACTIONS: Reaction[] = [
       };
     },
     network: 0,
-    setSeconds: 2,
+    // 10 min: the data sheet gives 15–30 s to hold ("fixture time"), at least 5 min before handling, and 24 h ("overnight")
+    // for full strength; one first-order curve cannot give all three, so this one gives the first two (it holds after
+    // about 20 s). The 24 h are told in the result's notes.
+    // Henkel, "LOCTITE Super Glue Liquid" technical data sheet: https://datasheets.tdx.henkel.com/LOCTITE-Super-Glue-Professional-en_US.pdf
+    setSeconds: 600,
     effects: { product: "clumps" },
     mechanism: "Moisture starts rapid anionic polymerization of cyanoacrylate.",
   }),
@@ -785,7 +805,12 @@ export const REACTIONS: Reaction[] = [
       };
     },
     network: 0.5,
-    setSeconds: 600,
+    // 24 h: "The final strength … is reached only after approx. 24 hours at 20 °C and with sufficient available
+    // moisture/humidity (for instance 12 % wood moisture and 65 % humidity)"; a skin forms after 10 min. Makers' sheets
+    // give 3 to 4 mm of cure depth in 24 h (from a search summary), so this is a bead or layer a few millimetres thick.
+    // Jowat, "PUR prepolymer adhesives" manual: https://web.ostermann.eu/mamdata/PDF_Daten/Technische_Merkblaetter/Leime/Manuals_Jowat/EN/PUR_prepolymers_manual_P005408649_.pdf
+    // Sika, "Sikaflex-250 PC" (skin time 10 min at 23 °C and 50 % humidity): https://industry.sika.com/en/home/appliance-and-equipment/products/sikaflex-250-pc.html
+    setSeconds: 86400,
     // Curing gives off carbon dioxide and nothing worse than the glue itself: its own hazard level stands.
     effects: {},
     mechanism: "Atmospheric moisture reacts with the prepolymer and builds a urethane network.",

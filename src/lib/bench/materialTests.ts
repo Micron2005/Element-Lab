@@ -1045,8 +1045,10 @@ function stickTestCore(
       ? (result.tack / 10) ** 2 * 2
       : 0;
   // The bond builds as the glue sets: fast at first, ever slower at the end, like the links in the mix (see shareDone).
-  const cureFrac =
-    result.setSeconds > 0
+  // A gum that was solid from the start has nothing to wait for: it grips as well as it ever will at once.
+  const cureFrac = result.nothingToSet
+    ? 1
+    : result.setSeconds > 0
       ? Math.min(1, shareDone(setup.pressMinutes * 60, result.setSeconds) / MOSTLY_DONE)
       : 0;
   const adhesion = Math.max(grip, cured * cureFrac) * factors[setup.surface];
@@ -1094,7 +1096,7 @@ function stickTestCore(
     metrics: [
       { label: tr(locale, "bench.model.material.holds"), value: `${displayNumber(holdsKg, 3, locale)} kg` },
       { label: tr(locale, "bench.model.material.bondStrength"), value: `${displayNumber(bondMPa, 3, locale)} MPa` },
-      { label: tr(locale, "bench.model.material.set"), value: `${Math.round(cureFrac * 100)}%` },
+      { label: tr(locale, "bench.model.material.set"), value: result.nothingToSet ? tr(locale, "bench.model.nothingToSet.short") : `${Math.round(cureFrac * 100)}%` },
       {
         label: tr(locale, "bench.model.material.howFails"),
         value: cohesiveFailure ? tr(locale, "bench.model.material.tearsInside") : tr(locale, "bench.model.material.peelsCleanly"),

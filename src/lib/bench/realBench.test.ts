@@ -11,8 +11,9 @@ import type { Conditions, Experiment } from "./types";
 type Mix = [string, number][];
 const exp = (parts: Mix, conditions: Partial<Conditions> = {}): Experiment => ({ parts: parts.map(([id, pct]) => ({ id, pct })), conditions: { ...DEFAULT_CONDITIONS, ...conditions } });
 const run = (parts: Mix, conditions: Partial<Conditions> = {}) => simulate(exp(parts, conditions));
-// A cast layer is given the two hours it needs to dry into a film. Before Y12 the model made a film of it in one.
-const film = { forming: "cast-film", cureMinutes: 120 } as const, oven = { forming: "heat-cure" } as const;
+// A cast layer is given the day it needs to dry into a film. Before Y12 the model made a film of it in an hour, and
+// until Y16 in two: published films are dried for a day or two.
+const film = { forming: "cast-film", cureMinutes: 1440 } as const, oven = { forming: "heat-cure" } as const;
 
 describe("what a real bench would say", () => {
   it("dissolves in what really dissolves it", () => {
@@ -75,7 +76,10 @@ describe("what a real bench would say", () => {
       const [a, b] = [run(parts, before), run(parts, after)];
       expect(b.tensileMPa / a.tensileMPa).toBeGreaterThan(0.9);
       expect(b.tensileMPa / a.tensileMPa).toBeLessThan(1.1);
-      expect(b.setSeconds).toBe(a.setSeconds);
+      // Y16: above 35 °C the set time is the enzyme's own, which moves a little with one degree. Before, it was the
+      // half hour gelatin takes to set on cooling, which does not happen at 38 °C.
+      expect(b.setSeconds / a.setSeconds).toBeGreaterThan(0.9);
+      expect(b.setSeconds / a.setSeconds).toBeLessThan(1.1);
     }
     const [less, more] = [1, 1.01].map((pct) => run([["silk-fibroin", 10], ["water", 89], ["hrp", 0.5], ["hydrogen-peroxide", pct]]).tensileMPa);
     expect(more / less).toBeGreaterThan(0.95);
@@ -86,12 +90,15 @@ describe("what a real bench would say", () => {
     // "It needs about 4.0 h to set. You gave it 5 min, so it is still soft then. The numbers are for when it has set."
     // Y15: links form fast at first, so after 5 + 5 minutes a quarter of them are there (a tenth on a straight line
     // before) and the mix has just gelled. It is still a liquid when only stirred for a minute.
-    const early = run(parts, { tempC: 37, cureMinutes: 5 });
-    // At 37 °C genipin links faster than at room temperature: 1.7 h in place of 4.
-    expect(early.warnings.some((item) => item.text.startsWith("Not finished after 10 min of mixing and waiting: in “Genipin protein crosslinking” about 25 % of the links have formed; about 95 % after 1.7 h."))).toBe(true);
+    // Y16: genipin takes about a day at room temperature, not four hours (Solorio et al. 2010), so the times here are
+    // six times what they were: the mix has gelled after an hour, not after ten minutes.
+    expect(run(parts, { tempC: 37, cureMinutes: 5 }).product).toBe("solution");
+    const early = run(parts, { tempC: 37, cureMinutes: 60 });
+    // At 37 °C genipin links faster than at room temperature: 10.4 h in place of 24.
+    expect(early.warnings.some((item) => item.text.startsWith("Not finished after 1.1 h of mixing and waiting: in “Genipin protein crosslinking” about 27 % of the links have formed; about 95 % after 10.4 h."))).toBe(true);
     expect(early.product).toBe("gel");
     expect(run(parts, { tempC: 37, cureMinutes: 0, mixMinutes: 1 }).product).toBe("solution");
-    const done = run(parts, { tempC: 37, cureMinutes: 300 });
+    const done = run(parts, { tempC: 37, cureMinutes: 720 });
     expect(done.warnings.some((item) => item.text.includes("Not finished"))).toBe(false);
     expect(done.product).toBe("gel");
   });
@@ -152,7 +159,8 @@ describe("the other tests", () => {
     expect(dissolve([["latex", 99.5], ["gelatin", 0.5]], film, "water", 40).verdict).not.toBe("dissolves");
   });
   it("draws a pull curve whose area is the energy it tells", () => {
-    for (const e of [exp([["pu", 100]], { humidityPct: 70 }), exp([["pva", 10], ["water", 90]], film), exp([["zein", 20], ["ethanol", 80]], film)]) {
+    // Y16: polyurethane is given the day it needs to cure in the air.
+    for (const e of [exp([["pu", 100]], { humidityPct: 70, cureMinutes: 1440 }), exp([["pva", 10], ["water", 90]], film), exp([["zein", 20], ["ethanol", 80]], film)]) {
       const report = stretchTest(e, simulate(e), DEFAULT_STRETCH);
       const area = Math.PI * (DEFAULT_STRETCH.diameterMm / 2000) ** 2 * (DEFAULT_STRETCH.lengthMm / 1000) * 1e6;
       const under = report.curve.slice(1).reduce((sum, point, index) => sum + ((point.strainPct - report.curve[index].strainPct) / 100) * (point.stressMPa + report.curve[index].stressMPa) / 2, 0) * area;

@@ -243,6 +243,7 @@ const GEL_SET_TIME_DEFAULTS: Record<string, number> = {
  * and ions and drying have their own rules, so none of those is in this list.
  */
 const FASTER_WHEN_WARM = new Set(["genipin-amine", "glutaraldehyde-amine", "catechol-oxidation", "pu-moisture-cure"]);
+const HOUR = 60 * 60;
 const warmthFactor = (tempC: number) => clamp(2 ** ((25 - clamp(tempC, 0, 100)) / 10), 1 / 16, 4);
 
 function eventSetSeconds(
@@ -253,29 +254,45 @@ function eventSetSeconds(
   if (activity <= 0) return 0;
   const warmth = FASTER_WHEN_WARM.has(reaction.id) ? warmthFactor(context.experiment.conditions.tempC) : 1;
   if (reaction.id === "silk-beta-sheet") {
+    // Pulled through a nozzle or into a bath, silk folds in half a minute (from memory: wet spinning). Left to stand with
+    // alcohol, acid or salt it takes an hour, a rough middle figure: thin films are soaked in methanol for 10 minutes to
+    // an hour (from memory), and the paper below followed porous silk in 75–99 % methanol and ethanol for 1 to 8 h, the
+    // fold coming gradually and being clear after 8 h.
+    // Zhao et al., "Chemical, Thermal, Time, and Enzymatic Stability of Silk Materials with Silk I Structure", Int. J. Mol. Sci. 2021: https://pmc.ncbi.nlm.nih.gov/articles/PMC8073524
     return context.experiment.conditions.forming.startsWith("extrude") ||
       Boolean(context.experiment.conditions.bathId)
       ? 30
-      : 300;
+      : HOUR;
   }
+  // Water stirred into superglue sets it off all through at once: white clumps within seconds (kept; from memory).
+  // The rule's time is for the glue in the air, where only the damp of the air and of the surface starts it.
+  if (reaction.id === "cyanoacrylate" && context.waterPct >= 1) return 2;
   if (reaction.id === "gelatin-thermogel") {
+    // Above 35 °C cooling sets nothing: what holds warm gelatin is its crosslinker, and that one's time counts.
+    if (context.experiment.conditions.tempC > 35) return 0;
+    // Kept as they were. A 10 % gelatin gels within about a minute once it is at 21 °C (da Silva et al. 2014, see the
+    // transglutaminase rule); a pot of it needs longer only because it has to cool, and the gel goes on firming for
+    // hours: the Bloom test rests it 17 h at 10 °C (from memory). Ten minutes in the cold and half an hour at room
+    // temperature are the time a small pot takes to hold its shape (own estimate).
     return context.experiment.conditions.tempC <= 10 ? 600 : 1800;
   }
   if (reaction.setSeconds <= 0) return GEL_SET_TIME_DEFAULTS[reaction.id] ?? 0;
   const scaled = (reaction.setSeconds * warmth) / Math.max(activity, 0.01);
   switch (reaction.id) {
+    // With little of what links, or at the edge of its range, a route takes longer, but not without end: the longest published times.
     case "transglutaminase":
-      return Math.min(120 * 60, scaled);
+      return Math.min(24 * HOUR, scaled);
     case "phenol-oxidase":
-      return Math.min(60 * 60, scaled);
+      return Math.min(24 * HOUR, scaled);
     case "hrp-crosslinking":
-      return Math.min(5 * 60, scaled);
+      return Math.min(4 * HOUR, scaled);
     case "catechol-oxidation":
-      return Math.min(60 * 60, scaled);
+      return Math.min(48 * HOUR, scaled);
     case "genipin-amine":
-      return Math.min(24 * 60 * 60, scaled);
+      // Solorio et al. 2010 (see the rule): the slower kind of gelatin has 80 % of its links only after 96 h.
+      return Math.min(96 * HOUR, scaled);
     case "glutaraldehyde-amine":
-      return Math.min(30 * 60, scaled);
+      return Math.min(12 * HOUR, scaled);
     case "pu-moisture-cure": {
       const humidity = context.experiment.conditions.atmosphere === "nitrogen"
         ? Math.min(5, context.experiment.conditions.humidityPct)
@@ -586,16 +603,21 @@ function dryingSlowdown(conditions: Experiment["conditions"], watery: boolean): 
 }
 /**
  * How long the piece takes to dry, in seconds, or 0 where drying is not what makes it. At 25 °C in half-damp air a thin
- * strand takes a minute with water in it and 20 s with a liquid that leaves faster (latex brings its own water); a cast
- * film takes two hours with water and 20 minutes without.
+ * strand (about 0.2 mm) takes a minute with water in it and 20 s with a liquid that leaves faster: our own estimate from
+ * how fast water leaves a thin thread in still air, no published figure found. A cast layer a few millimetres deep
+ * takes a day with water and four hours without: water leaves a still dish at roughly 0.1 to 0.25 mm an hour (own
+ * estimate, from memory), and published films take longer still: the paper below dried 100 mL of a 2 % chitosan solution
+ * in a 100 mm dish for 48 h in an oven at 37 °C. The four hours for other liquids are an estimate with no source.
+ * Eulálio et al., "Physicochemical Properties and Cell Viability of Shrimp Chitosan Films as Affected by Film Casting Solvents", Materials 2020: https://pmc.ncbi.nlm.nih.gov/articles/PMC7664222
+ * Latex brings its own water, in a strand and in a layer alike.
  */
 function drySecondsOf(experiment: Experiment): number {
   const { forming } = experiment.conditions;
   if (forming !== "extrude-air" && forming !== "cast-film") return 0;
   const strand = forming === "extrude-air";
-  const watery = experiment.parts.some((part) => (WATERY.includes(part.id) || (strand && part.id === "latex")) && part.pct > 0);
+  const watery = experiment.parts.some((part) => (WATERY.includes(part.id) || part.id === "latex") && part.pct > 0);
   if (!watery && !experiment.parts.some((part) => evaporates(part.id) && part.pct > 0)) return 0;
-  const atRoom = strand ? (watery ? 60 : 20) : watery ? 2 * 60 * 60 : 20 * 60;
+  const atRoom = strand ? (watery ? 60 : 20) : watery ? 24 * HOUR : 4 * HOUR;
   // Never faster than this: a strand needs a few seconds in the air, and a film a minute.
   return Math.max(strand ? 5 : 60, Math.round(atRoom * dryingSlowdown(experiment.conditions, watery)));
 }
@@ -607,10 +629,48 @@ const strandDried = (experiment: Experiment): boolean => {
   const seconds = strandDrySeconds(experiment);
   return seconds > 0 && givenSeconds(experiment) >= seconds;
 };
-/** A cast layer is a film once its liquid has gone. With no liquid in it, it is one from the start. */
+/** A cast layer is a film once its liquid has gone. With no liquid in it, it is what the mix is in a pot (see productWhileWet). */
 const filmDried = (experiment: Experiment): boolean => givenSeconds(experiment) >= drySecondsOf(experiment);
 /** These rules reckon with the time given themselves: counting it once more would count it twice. */
 const TIMED_IN_RULE = new Set(["heat-gel"]);
+/**
+ * Routes whose time hangs on what the model does not have: how much of the linker there is, how sour the mix is, how
+ * thick the piece. The time given is one middle figure from what is published, and the result says what moves it.
+ */
+const TIME_NOTES = {
+  "genipin-amine": "bench.model.timeNote.genipin",
+  "glutaraldehyde-amine": "bench.model.timeNote.glutaraldehyde",
+  transglutaminase: "bench.model.timeNote.transglutaminase",
+  "phenol-oxidase": "bench.model.timeNote.oxidase",
+  "hrp-crosslinking": "bench.model.timeNote.peroxidase",
+  "catechol-oxidation": "bench.model.timeNote.catechol",
+  "pu-moisture-cure": "bench.model.timeNote.pu",
+  cyanoacrylate: "bench.model.timeNote.superglue",
+  "alginate-calcium": "bench.model.timeNote.alginate",
+  "alginate-fe-zn": "bench.model.timeNote.alginate",
+  "gelatin-thermogel": "bench.model.timeNote.gelatin",
+  "latex-cure": "bench.model.timeNote.latex",
+  "silk-beta-sheet": "bench.model.timeNote.silk",
+} as const;
+/** The notes on time that belong to this run: one for each route that can go here, and one where drying makes the piece. */
+function timeNotes(experiment: Experiment, context: ReactionContext, evaluated: EvaluatedReaction[], dries: boolean, locale: Locale): string[] {
+  const { forming, bathId } = experiment.conditions;
+  const keys = new Set<(typeof TIME_NOTES)[keyof typeof TIME_NOTES] | "bench.model.timeNote.film" | "bench.model.timeNote.strand">();
+  for (const event of evaluated) {
+    const id = event.reaction.id as keyof typeof TIME_NOTES;
+    if (!(id in TIME_NOTES) || event.full < SETS_FROM) continue;
+    // Heat sets the time of rubber that sulfur links, and a nozzle or a bath that of silk: those are in the model.
+    if (id === "latex-cure" && vulcanizes(context)) continue;
+    if (id === "silk-beta-sheet" && (forming.startsWith("extrude") || Boolean(bathId))) continue;
+    // Above 35 °C it is not cooling that sets gelatin.
+    if (id === "gelatin-thermogel" && experiment.conditions.tempC > 35) continue;
+    // With water in the mix superglue sets at once, whatever the joint.
+    if (id === "cyanoacrylate" && context.waterPct >= 1) continue;
+    keys.add(TIME_NOTES[id]);
+  }
+  if (dries) keys.add(forming === "cast-film" ? "bench.model.timeNote.film" : "bench.model.timeNote.strand");
+  return [...keys].map((key) => tr(locale, key));
+}
 /** The share of its links a reaction has made by the time it is given as needing. */
 export const MOSTLY_DONE = 0.95;
 /**
@@ -643,6 +703,9 @@ function resultProduct(
   return holds && !uncuredGlue(experiment, context, active) ? "solid" : wet;
 }
 
+/** Latex is rubber in water: the concentrate that is sold is about 60 % rubber by weight (from memory; fresh from the tree it is 30 to 40 %). */
+const LATEX_RUBBER_SHARE = 0.6;
+const NOT_A_SHEET: readonly Product[] = ["solution", "nothing", "clumps", "dangerous"];
 function productWhileWet(
   experiment: Experiment,
   context: ReactionContext,
@@ -670,7 +733,13 @@ function productWhileWet(
   const { forming, tempC, cureMinutes } = experiment.conditions;
   const uncured = uncuredGlue(experiment, context, active);
   // Until its liquid has gone, a cast layer is what it was when it was poured.
-  if (forming === "cast-film" && !uncured && filmDried(experiment) && (mass > 0 || SHEET_FORMERS.some((id) => context.present.has(id)))) return "film";
+  if (forming === "cast-film" && !uncured && filmDried(experiment) && (mass > 0 || SHEET_FORMERS.some((id) => context.present.has(id)))) {
+    if (drySecondsOf(experiment) > 0) return "film";
+    // With nothing in it that leaves, a cast layer is the same mix as in a pot, spread out: a sheet where that is a
+    // gum, a cured piece or a gel, and still a powder or a liquid where that is one.
+    const inPot = productWhileWet({ ...experiment, conditions: { ...experiment.conditions, forming: "beaker" } }, context, evaluated, setSeconds, evaporationFast, missingSolvent, digested);
+    if (!NOT_A_SHEET.includes(inPot)) return "film";
+  }
   if (forming === "heat-cure" && mass > 0 && !uncured) {
     // Heat dries a solution, melts nylon and links rubber. A cold oven does none of it.
     if (most("nylon66") && context.amount("hfip") + context.amount("formic-acid") < 30 ? tempC >= NYLON_MELTS_C : (tempC >= 50 && cureMinutes >= 10) || vulcanizes(context)) return "solid";
@@ -888,7 +957,7 @@ function simulateAt(experiment: Experiment, locale: Locale, forcedCure?: number)
     else if (why === "noLiquid") warnings.push({ level: "warn", text: tr(locale, requiresSolutionSolvent(id, "heat-cure") ? "bench.model.warning.dissolvesIn" : "bench.model.warning.dissolvesOrMelts", vars) });
   }
   const solidsPct = inputParts.reduce((total, part) => {
-    return total + (evaporates(part.id) ? 0 : part.pct);
+    return total + (evaporates(part.id) ? 0 : part.id === "latex" ? part.pct * LATEX_RUBBER_SHARE : part.pct);
   }, 0);
   if (solidsPct < 5 && inputParts.length > 0 && !sheetMass) {
     warnings.push({ level: "warn", text: tr(locale, "bench.model.warning.lowSolids") });
@@ -1169,13 +1238,18 @@ function simulateAt(experiment: Experiment, locale: Locale, forcedCure?: number)
   elongation = Math.max(0, elongation);
 
   if (foams) tensile *= 0.3;
+  // A piece with nothing in it that gels, cures or has to dry was that piece from the start: a gum, say. It has no set
+  // time, and the result says so. (An oven makes its piece in the time it was given.)
+  let nothingToSet = false;
   if (
     !["solution", "nothing", "clumps", "dangerous"].includes(product) &&
     (!Number.isFinite(setSeconds) || setSeconds <= 0)
   ) {
-    setSeconds = conditions.forming === "heat-cure"
-      ? Math.max(1, conditions.cureMinutes * 60)
-      : 300;
+    if (conditions.forming === "heat-cure") setSeconds = Math.max(1, conditions.cureMinutes * 60);
+    else {
+      setSeconds = 0;
+      nothingToSet = true;
+    }
   }
   const latexVulcanized =
     product === "solid" &&
@@ -1250,7 +1324,10 @@ function simulateAt(experiment: Experiment, locale: Locale, forcedCure?: number)
   if (dry && !stillWet && drySeconds > given) warnings.push({ level: "warn", text: tr(locale, "bench.model.warning.notDryYet", { given: givenText, time: fmtTime(drySeconds, locale) }) });
   if (holdsFirst) warnings.push({ level: "good", text: tr(locale, "bench.model.warning.twoTimes", { first: fmtTime(holdsSeconds, locale), dry: fmtTime(setSeconds, locale) }) });
 
-  const { notModelled, count } = notModelledInteractions(partsExperiment, evaluated, locale);
+  if (nothingToSet) warnings.push({ level: "good", text: tr(locale, "bench.model.warning.nothingToSet") });
+
+  const { notModelled: unknownPairs, count } = notModelledInteractions(partsExperiment, evaluated, locale);
+  const notModelled = product === "dangerous" ? unknownPairs : [...unknownPairs, ...timeNotes(partsExperiment, context, evaluated, madeByDrying, locale)];
   const confidence = missing ? 0.2 : clamp(1 - 0.15 * count, 0.2, 1);
   const networkFormerHazard = inputParts.reduce((highest, part) => {
     const ingredient = benchById[part.id];
@@ -1317,9 +1394,14 @@ function simulateAt(experiment: Experiment, locale: Locale, forcedCure?: number)
     // As sour as vinegar or lemon juice: it stings a cut and the eyes, but does not harm whole skin.
     skin = Math.max(skin, 1) as RunResult["skin"];
   }
-  const baseWater = product === "film" && sheetMass > 0
-    ? { water: "swells" as const, dissolveTime: tr(locale, "bench.model.water.swells") }
-    : waterBehavior(partsExperiment, evaluated, locale);
+  // Latex that has not dried, clotted or cured is still rubber in water: more water thins it and washes it away.
+  const formerMass = inputParts.reduce((sum, part) => sum + (["protein", "polymer"].includes(benchById[part.id]?.category ?? "") ? part.pct : 0), 0);
+  const liquidLatex = product === "solution" && partAmount(partsExperiment, "latex") > formerMass / 2;
+  const baseWater = liquidLatex
+    ? { water: "dissolves" as const, dissolveTime: tr(locale, "bench.model.water.mixes") }
+    : product === "film" && sheetMass > 0
+      ? { water: "swells" as const, dissolveTime: tr(locale, "bench.model.water.swells") }
+      : waterBehavior(partsExperiment, evaluated, locale);
   // Silk that did not fold but is held by other links is weak, and water does not dissolve it: the page must not say both.
   const silkHeld = silkUnfolded && baseWater.water !== "dissolves";
   if (silkHeld) silkWarning.text = tr(locale, "bench.model.warning.silkHeld");
@@ -1377,6 +1459,7 @@ function simulateAt(experiment: Experiment, locale: Locale, forcedCure?: number)
     tack: roundTo(clamp(tack, 0, 10), 2),
     toughnessMJm3: precise((tensile * elongation * workShare(hasElastomer || elongation >= 200)) / 100),
     setSeconds: roundTo(setSeconds, 1),
+    ...(nothingToSet ? { nothingToSet: true as const } : {}),
     ...(holdsFirst ? { holdsSeconds: roundTo(holdsSeconds, 1) } : {}),
     wetToxicity: wetToxicity as RunResult["wetToxicity"],
     curedToxicity: curedToxicity as RunResult["curedToxicity"],

@@ -90,8 +90,9 @@ describe("bench simulation", () => {
       { id: "transglutaminase", pct: 2 },
       { id: "acetic-acid", pct: 3 },
     ];
+    // Y16: the enzyme is given the three hours it needs at 50 °C (it was counted as done within the hour).
     const good = simulate(
-      experiment(ingredients, { tempC: 50 }),
+      experiment(ingredients, { tempC: 50, cureMinutes: 180 }),
     );
     const event = good.events.find((item) => item.id === "transglutaminase");
     expect(event?.status).toBe("happened");
@@ -220,7 +221,7 @@ describe("bench simulation", () => {
           { id: "sulfur", pct: 60 },
           { id: "water", pct: 30 },
         ],
-        { tempC: 25, forming: "cast-film", cureMinutes: 120 },
+        { tempC: 25, forming: "cast-film", cureMinutes: 1440 },
       ),
     );
     const silkAndWater = simulate(
@@ -229,7 +230,7 @@ describe("bench simulation", () => {
           { id: "spider-silk", pct: 40 },
           { id: "water", pct: 60 },
         ],
-        { forming: "cast-film", cureMinutes: 120 },
+        { forming: "cast-film", cureMinutes: 1440 },
       ),
     );
     const dryPowder = simulate(
@@ -250,7 +251,7 @@ describe("bench simulation", () => {
           { id: "formic-acid", pct: 70 },
           { id: "water", pct: 30 },
         ],
-        { forming: "cast-film", cureMinutes: 120 },
+        { forming: "cast-film", cureMinutes: 1440 },
       ),
     );
     const slimePreset = benchPresets.find((preset) => preset.id === "borax-slime")!;
@@ -301,7 +302,7 @@ describe("bench simulation", () => {
           { id: "pva", pct: 40 },
           { id: "water", pct: 60 },
         ],
-        { forming: "cast-film", cureMinutes: 120 },
+        { forming: "cast-film", cureMinutes: 1440 },
       ),
     );
     const alcoholFilm = simulate(
@@ -310,12 +311,14 @@ describe("bench simulation", () => {
           { id: "zein", pct: 40 },
           { id: "ethanol", pct: 60 },
         ],
-        { forming: "cast-film", cureMinutes: 120 },
+        { forming: "cast-film", cureMinutes: 1440 },
       ),
     );
 
-    expect(waterFilm.setSeconds).toBe(2 * 60 * 60);
-    expect(alcoholFilm.setSeconds).toBe(20 * 60);
+    // Y16: a day with water and four hours with alcohol, where it was two hours and twenty minutes: cast films are
+    // dried for a day or two (see drySecondsOf).
+    expect(waterFilm.setSeconds).toBe(24 * 60 * 60);
+    expect(alcoholFilm.setSeconds).toBe(4 * 60 * 60);
   });
 });
 

@@ -41,6 +41,8 @@ export interface FormulaResult {
   cureSeconds: number;
   /** Set where the strand holds its shape before it has dried: the seconds until it holds. */
   holdsSeconds?: number;
+  /** Set on a piece that was solid from the start (a gum): nothing in it sets, so `cureSeconds` is 0. */
+  nothingToSet?: true;
   wetToxicity: Hazard;
   curedToxicity: Hazard;
   skin: Hazard;
@@ -252,6 +254,7 @@ export function analyze(parts: Part[], locale: Locale = DEFAULT_LOCALE): Formula
     cure,
     cureSeconds: run.setSeconds,
     ...(run.holdsSeconds !== undefined ? { holdsSeconds: run.holdsSeconds } : {}),
+    ...(run.nothingToSet ? { nothingToSet: true as const } : {}),
     wetToxicity: run.wetToxicity,
     curedToxicity: run.curedToxicity,
     skin: run.skin,

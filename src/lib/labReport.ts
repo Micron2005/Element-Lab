@@ -172,7 +172,7 @@ export function benchReport(
         [tr(locale, "report.stretch"), ifSolid(`${fixed(result.elongationPct, 1, locale)}%`)],
         [tr(locale, "report.stickiness"), ifSolid(`${fixed(result.tack, 1, locale)}/10`)],
         [tr(locale, "report.toughness"), ifSolid(`${small(result.toughnessMJm3)} MJ/m³`)],
-        [tr(locale, "report.setTime"), result.setSeconds > 0 ? fmtTime(result.setSeconds, locale) : tr(locale, "bench.notSet")],
+        [tr(locale, "report.setTime"), result.setSeconds > 0 ? fmtTime(result.setSeconds, locale) : tr(locale, result.nothingToSet ? "bench.model.nothingToSet" : "bench.notSet")],
         // Where the piece gels and then dries, the set time is when it is dry: the earlier time goes by its own name.
         ...(result.holdsSeconds !== undefined ? [[tr(locale, "report.holdsAfter"), fmtTime(result.holdsSeconds, locale)] as [string, string]] : []),
         [tr(locale, "report.howDissolves"), `${waterLabel(result.water, locale)}; ${result.dissolveTime}`],
@@ -361,7 +361,7 @@ export function formulaReport(
         [tr(locale, "report.stretch"), ifSolid(`${fixed(result.elongationPct, 1, locale)}%`)],
         [tr(locale, "report.toughness"), ifSolid(`${small(result.toughnessMJm3)} MJ/m³`)],
         [tr(locale, "report.stickiness"), ifSolid(`${fixed(result.tack, 1, locale)}/10`)],
-        [tr(locale, "report.setTime"), result.cureSeconds > 0 ? fmtTime(result.cureSeconds, locale) : tr(locale, "bench.notSet")],
+        [tr(locale, "report.setTime"), result.cureSeconds > 0 ? fmtTime(result.cureSeconds, locale) : tr(locale, result.nothingToSet ? "bench.model.nothingToSet" : "bench.notSet")],
         ...(result.holdsSeconds !== undefined ? [[tr(locale, "report.holdsAfter"), fmtTime(result.holdsSeconds, locale)] as [string, string]] : []),
         [tr(locale, "report.densityCured"), `${fixed(result.densityCured, 2, locale)} g/cm³`],
         [tr(locale, "report.costKg"), `$${fixed(result.costPerKg, 2, locale)}`],

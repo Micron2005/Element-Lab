@@ -97,7 +97,7 @@ function buildFormulaLabState(locale: Locale): string | null {
         tr(locale, "assistant.state.cureMechanisms", { value: cureMechanisms }),
         result.cureSeconds > 0
           ? tr(locale, "assistant.state.setTime", { value: fmtTime(result.cureSeconds, locale) })
-          : tr(locale, "assistant.state.noSet"),
+          : tr(locale, result.nothingToSet ? "bench.assistant.nothingToSet" : "assistant.state.noSet"),
         ...(result.holdsSeconds !== undefined ? [tr(locale, "bench.assistant.holdsAfter", { value: fmtTime(result.holdsSeconds, locale) })] : []),
         tr(locale, "assistant.state.toxicityMixing", { value: hazardWord(result.wetToxicity, locale) }),
         tr(locale, "assistant.state.toxicityCured", { value: hazardWord(result.curedToxicity, locale) }),
@@ -198,7 +198,7 @@ function buildBenchMixState(locale: Locale): string | null {
       `${tr(locale, "assistant.state.events")}\n${events.join("\n") || tr(locale, "assistant.state.noEvents")}`,
       result.setSeconds > 0
         ? tr(locale, "assistant.state.setTime", { value: fmtTime(result.setSeconds, locale) })
-        : tr(locale, "assistant.state.noSet"),
+        : tr(locale, result.nothingToSet ? "bench.assistant.nothingToSet" : "assistant.state.noSet"),
       ...(result.holdsSeconds !== undefined ? [tr(locale, "bench.assistant.holdsAfter", { value: fmtTime(result.holdsSeconds, locale) })] : []),
       // No strength, stretch or stickiness for what is not a solid, as on the page.
       assistantNumbersLine(result, false, locale),

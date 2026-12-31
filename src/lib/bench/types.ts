@@ -156,6 +156,8 @@ export interface RunResult {
   setSeconds: number;
   /** Set where the piece holds its shape before it is that piece (it gels, then dries): the seconds until it holds. */
   holdsSeconds?: number;
+  /** Set on a piece that was that piece from the start (a gum): nothing in it gels, cures or has to dry, so `setSeconds` is 0. */
+  nothingToSet?: true;
   wetToxicity: Hazard;
   curedToxicity: Hazard;
   skin: Hazard;
