@@ -524,3 +524,21 @@ Y18 [x] LOW bench: latex with formic acid as a strand says "Clumps" with set tim
 Z13 [ ] LOW circuit/fix.ts: for the same hot resistor (9 V, 150 Ω ¼ W before a relay coil) the work tab offers 500 mW and the burn tab 5 W; a pair's text (two texts plus a sentence) can pass 220 characters in Spanish; no combined draft for "MOSFET with a supply of its own"
 W15 [ ] LOW build/fix.ts: a hole through a side wall is not lengthened when the wall grows outwards; something lying on top of a lid is not lifted, and a plain lid is not widened when walls grow outwards; keepThrough writes the new length as a plain number even where a name or a sum stood
 W16 [ ] LOW build: a number box says "Still using 1,000." while the box shows 1000; the sideways check at the end of the strength sums shows no progress between 85 % and 100 % (about 1 s); a drawn cut's width is that of a round bar
+
+## Round 8: chemistry review
+C1 [ ] HIGH ingredients.ts:369: genipin is marked edible with toxicity 1; supplier sheets class it Acute Tox. 3 oral (H301, toxic if swallowed; oral LD50 237 mg/kg in mice). A gelatin gel with genipin shows "Edible: Yes"
+C2 [ ] MED bench/reactions.ts:213 pHActivity: an enzyme's activity falls to 0 at the edge of its stated range, so trypsin (7–9) does nothing in plain water at pH 7.0 and the text says "outside 7–9"; the quest "Enzyme helper" gives 3 stars with activity 0
+C3 [ ] MED bench/reactions.ts:783: polyurethane moisture cure stops dead below 30 % humidity (10 days at 29 %: "Solution"), says "partial 0.2" beside "Cured solid 45 MPa", says "partial: 70 % needed" at the data-sheet condition of 50 %, and the set time is 24 h at 30, 40 and 50 % alike
+C4 [ ] MED bench/reactions.ts:637: genipin is switched off outside 20–45 °C (50 °C, 1 day: "Solution" at confidence 100 %); it should run faster warm and slower cold (Arrhenius, 63–68 kJ/mol)
+C5 [ ] MED bench/presets.ts:62: the preset "Enzyme breaks a gel" ends as an unbroken "Crosslinked gel"; digestion does not follow time; a plain gelatin gel is called "crosslinked"
+C6 [ ] MED bench/simulate.ts:511: the mussel-glue preset shows "Toxic" three times at pH 8.4 because 0.25 % lye counts at full hazard though the baking soda uses it up; the hazard should follow the pH the model computes; the quest "Sticky situation" loses a star for it
+C7 [ ] MED bench/simulate.ts:765: dopamine + baking soda with no polymer is an "Adhesive" of 0 MPa beside "no structural polymer is present", and earns 3 stars in "Sticky situation"; glutaraldehyde + dopamine alone gives "Crosslinked gel" 0 MPa
+C8 [ ] MED bench/materialTests.ts:866: chitosan-film preset: the Bench says "swells" and its own dissolve test says "no visible change"
+C9 [ ] LOW bench/conditions.ts:90: only casein, soy, whey and gelatin buffer; 15 % mussel protein with 10 ppm lye reads pH 10.4 and becomes an adhesive
+C10 [ ] LOW bench/simulate.ts:116: nylon pellets in an oven below their melting point are a "Solution" (should be unmelted pieces)
+C11 [ ] LOW bench/reactions.ts:726: silk folding "happened" in formic acid (its solvent) and in a dry powder
+C12 [ ] LOW bench/materialTests.ts:814: uncured polyurethane "just blends in" with water in the dissolve test while the run says "Resists water"; a water solution of chitosan or mussel protein "resists water"
+C13 [ ] LOW texts: "Heat and cure conditions form a solid" for a strand cured in room air; the Lab line "left for 1 hour, so it has dried right through" stands over polyurethane that is still liquid and has nothing to dry
+C14 [ ] LOW bench/simulate.ts:598: no freezing (a PVA strand "dries in 5 min" at −20 °C with no word that the water is ice) and drying into saturated air (100 % humidity: "dries in 50 min")
+C15 [ ] LOW formula.ts:219: the tip "Add an adhesive (dopamine…)" on a mix that already has dopamine, blocked
+C16 [ ] LOW library hazards against GHS: zinc chloride skin 2 (H314: 3); methanol skin 1 (H311); calcium chloride 20 % in water "Edible: Yes" (edible goes by ingredient, not amount)
