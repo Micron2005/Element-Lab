@@ -65,6 +65,18 @@ export function reach(graph: Graph, from: (number | undefined)[], blocked: { par
   return seen;
 }
 
+/**
+ * Two parts that do not measure from the same place: nothing but the two themselves joins the minus of one to the minus of the other.
+ * A signal between them then means nothing, to the one that sends it as little as to the one that gets it.
+ */
+export function apart(graph: Graph, a: string, b: string): boolean {
+  const minus = (id: string) => graph.parts.find((item) => item.part.id === id)?.pins.filter((pin) => pin.role === "minus").map((pin) => graph.netOf(id, pin.id)).filter((net): net is number => net !== undefined) ?? [];
+  const [from, to] = [minus(a), minus(b)];
+  if (!from.length || !to.length) return true;
+  const near = reach(graph, from, { parts: (part) => part.id === a || part.id === b });
+  return !to.some((net) => near.has(net));
+}
+
 /** Sources of power: batteries, USB, a bench supply, or a board fed by its own cable. */
 export const supplies = (graph: Graph) => graph.parts.flatMap(({ part, def, pins }) => {
   if (def.plus && def.minus) return [{ part, plus: graph.netOf(part.id, def.plus), minus: graph.netOf(part.id, def.minus) }];

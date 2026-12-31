@@ -1,7 +1,7 @@
 import type { Break } from "./engine";
 import { amount, msg, type Msg } from "./types";
 
-const UNITS: Record<string, "V" | "A" | "W" | "°C"> = { heat: "°C", watts: "W" };
+const UNITS: Record<string, "V" | "A" | "W" | "°C" | "N"> = { heat: "°C", watts: "W", load: "N" };
 export const limitAmount = (id: string, n: number) => amount(n, UNITS[id] ?? (/volts|gate|backwards|below/i.test(id) ? "V" : "A"));
 
 /** Why a part broke, in the same words live as in the tests. */

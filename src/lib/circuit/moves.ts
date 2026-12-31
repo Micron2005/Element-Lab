@@ -11,6 +11,8 @@ export type Moves = (typeof MOVES)[number];
 export const isMove = (behaviour: OwnBehaviour): behaviour is Moves => (MOVES as readonly string[]).includes(behaviour);
 
 const DEG = Math.PI / 180;
+/** What a controller that goes round with a three-wire motor takes from its supply, for one amp of peak in each wire: √3/2. */
+export const PER_WIRE = Math.sqrt(3) / 2;
 /** g·cm² in kg·m². */
 const GCM = 1e-7;
 
@@ -71,11 +73,17 @@ function turner(part: CircuitPart, num: Numbers, coils: { ends: [number, number]
   };
   let [rpm, turned, slips, target, last, lit] = [0, 0, 0, 0, 0, false];
   let [did, settled, speeding, before, looked] = [0, 0, 0, 0, 0];
+  /** How far its own coils took it, in radians at the motor, and how far it went at all, whichever way and whatever turned it. */
+  let [drove, went] = [0, 0];
+  /** Which way the field of coils that take turns last went round, and when. */
+  let [field, fieldAt] = [0, -1];
   const pulls = () => wires.reduce((sum, wire, k) => sum + coils[k].each(body.at) * wire.amps, 0);
   const swift = () => Math.sqrt((most * Math.hypot(...wires.map((wire) => wire.amps)) * (num("each") || 1e-9)) / mass());
   /** Amps from a driver that goes round with it by itself, or null while it is fed through its wires. */
   let led: { amps: number; volts: number } | null = null;
   const PAIR = 1.654;
+  /** The peak in each wire for one amp that such a driver takes from its supply. Makers count that peak, and so do the limits and reads of this part. */
+  const peak = (amps: number) => Math.abs(amps) / PER_WIRE;
   const mate: Mate = {
     against: (dt) => {
       const k = PAIR * num("each");
@@ -87,24 +95,30 @@ function turner(part: CircuitPart, num: Numbers, coils: { ends: [number, number]
       const was = body.at;
       if (jam()) body.speed = 0;
       else { const force = PAIR * num("each") * amps - weight(); body.go(dt, () => force, grip()); }
-      seen(body.at - was, dt, t, 0.01);
+      seen(body.at - was, dt, t, 0.01, amps);
     },
   };
   /** Moves on what turns, now that the current in each coil is known. */
   const move = (view: View) => {
     const { dt } = view;
     const was = body.at;
+    // Which way its coils push it now. Coils that take turns pull it towards where they point: ahead of the magnets or behind them.
+    // Coils that take turns drive it the way their field goes round. Where they point against where the magnets stand says nothing of that:
+    // the two are counted from where they were when the current came on, and a field that stands still holds it and takes it nowhere.
+    const pushed = !most ? pulls() : lit && view.t - fieldAt < 0.1 ? field : 0;
     if (jam()) body.speed = 0;
     else if (!most) { const force = pulls() - weight(); body.go(dt, () => force, grip()); }
     else body.go(dt, (at) => wires.reduce((sum, wire, k) => sum + coils[k].each(at) * wire.amps, 0) - weight(), grip(), swift());
-    seen(body.at - was, dt, view.t, most ? 0.06 : 0.002);
+    seen(body.at - was, dt, view.t, most ? 0.06 : 0.002, pushed);
     if (!most) return;
     // Where the coils point, against where the magnets are. A whole round apart, and it has lost its place.
     const [x, y] = kind === "steps" ? [wires[0].amps, wires[1].amps] : [wires[0].amps, (wires[1].amps - wires[2].amps) / Math.sqrt(3)];
     if (Math.hypot(x, y) < 0.02 * (num("maxVolts") / num("ohms")) && Math.hypot(x, y) < 0.2 * (num("amps") || 1)) { lit = false; return; }
     const angle = Math.atan2(y, x);
     if (!lit) { target = body.at * most; last = angle; lit = true; return; }
-    target += ((angle - last + 3 * Math.PI) % (2 * Math.PI)) - Math.PI;
+    const step = ((angle - last + 3 * Math.PI) % (2 * Math.PI)) - Math.PI;
+    target += step;
+    if (Math.abs(step) > 1e-9) [field, fieldAt] = [Math.sign(step), view.t];
     last = angle;
     if (Math.abs(target - body.at * most) > 2.2 * Math.PI) { slips += 1; target = body.at * most; }
   };
@@ -113,12 +127,17 @@ function turner(part: CircuitPart, num: Numbers, coils: { ends: [number, number]
     against: (k, dt) => { const [push, ohms] = terms(dt, k); return [push, num("ohms") + ohms, num("henry"), wires[k].amps]; },
     turn: (amps, view) => { stepped = true; amps.forEach((now, k) => { wires[k].hold(now); }); move(view); },
   };
-  /** What an onlooker notes: how fast, how far, and whether that still changes. */
-  const seen = (way: number, dt: number, t: number, slow: number) => {
+  /**
+   * What an onlooker notes: how fast, how far, and whether that still changes. `pushed` has the sign of the way its coils push it.
+   * It did something once its coils took it a little way. A weight that drags it round against them, or with no current in them, is not that.
+   */
+  const seen = (way: number, dt: number, t: number, slow: number, pushed: number) => {
     turned += way;
+    went += Math.abs(way);
+    if (way * pushed > 0) drove += way;
     // From how far it went, not from its speed at the end: a stepper jerks along, and would be caught at the same moment of every jerk.
     if (dt > 0) rpm += (((way / dt) * 30) / Math.PI / gear - rpm) * (1 - Math.exp(-dt / slow));
-    if (Math.abs(turned) > 0.5 && Math.abs(turned / gear) > 0.09) did = 1;
+    if (Math.abs(drove) > 0.5 && Math.abs(drove / gear) > 0.09) did = 1;
     if (t - looked > 0.15) { settled = Math.abs(rpm) > 0 && Math.abs(rpm - before) < 0.02 * Math.abs(rpm) ? 1 : 0; speeding = Math.abs(rpm) > 1.02 * Math.abs(before) ? 1 : 0; [before, looked] = [rpm, t]; }
   };
   return {
@@ -142,14 +161,16 @@ function turner(part: CircuitPart, num: Numbers, coils: { ends: [number, number]
       move(view);
     },
     heat: () => (led ? led.amps ** 2 * 2 * num("ohms") : wires.reduce((sum, wire) => sum + wire.amps ** 2 * num("ohms") + Math.abs(wire.amps) * drop, 0)),
-    limits: (view, i) => limits(num, led ? led.volts : kind === "steps" ? Math.max(Math.abs(view.v(0) - view.v(1)), Math.abs(view.v(2) - view.v(3))) : kind === "three" ? Math.max(Math.abs(view.v(0) - view.v(1)), Math.abs(view.v(1) - view.v(2)), Math.abs(view.v(2) - view.v(0))) : Math.abs(view.v(0) - view.v(1)), led ? Math.abs(led.amps) : stepped ? Math.max(...wires.map((wire) => Math.abs(wire.amps))) : Math.max(...coils.map(({ ends }) => Math.abs(i[ends[0]]))), kind === "steps"),
+    limits: (view, i) => limits(num, led ? led.volts : kind === "steps" ? Math.max(Math.abs(view.v(0) - view.v(1)), Math.abs(view.v(2) - view.v(3))) : kind === "three" ? Math.max(Math.abs(view.v(0) - view.v(1)), Math.abs(view.v(1) - view.v(2)), Math.abs(view.v(2) - view.v(0))) : Math.abs(view.v(0) - view.v(1)), led ? peak(led.amps) : stepped ? Math.max(...wires.map((wire) => Math.abs(wire.amps))) : Math.max(...coils.map(({ ends }) => Math.abs(i[ends[0]]))), kind === "steps"),
     read: () => {
       const stuck = jam() || (body.still && Math.max(...wires.map((wire) => Math.abs(wire.amps))) > (0.2 * num("maxVolts")) / num("ohms"));
-      const force = Math.abs(led ? PAIR * num("each") * led.amps : pulls()) * gear * keeps;
+      // What comes out at the shaft: what the coils make, less what the motor rubs away itself, through the gears.
+      // A stepper's sheet gives what it holds with, standing: nothing is rubbed away of that.
+      const force = Math.max(0, Math.abs(led ? PAIR * num("each") * led.amps : pulls()) - (kind === "steps" ? 0 : num("rub"))) * gear * keeps;
       const angle = turned / gear / DEG;
       return {
-        did, settled, speeding, rpm, torque: force, angle: ((angle % 360) + 360) % 360,
-        ...(most ? { slips: slips && !jam() ? 1 : 0, coil: led ? Math.abs(led.amps) : Math.max(...wires.map((wire) => Math.abs(wire.amps))) } : {}), ...(kind === "turns" ? { jammed: stuck ? 1 : 0 } : {}),
+        did, moved: went / gear / DEG, settled, speeding, rpm, torque: force, angle: ((angle % 360) + 360) % 360,
+        ...(most ? { slips: slips && !jam() ? 1 : 0, coil: led ? peak(led.amps) : Math.max(...wires.map((wire) => Math.abs(wire.amps))) } : {}), ...(kind === "turns" ? { jammed: stuck ? 1 : 0 } : {}),
       };
     },
   };
@@ -286,7 +307,9 @@ function servo(part: CircuitPart, num: Numbers): Running {
     shaft: () => (real ??= new ServoDrive(num("stallNm"), (60 * DEG) / num("sec60"), angle * DEG)),
     heat: (view, i) => Math.max(0, (view.v(0) - view.v(1)) * i[0]) * (real ? 0.6 + 0.4 * real.used : stuck() ? 1 : 0.6),
     limits: (view) => [...supply(view, 0, 1, num("maxVolts") * 1.4), ...signals(view, [2], 1, 7)],
-    read: () => ({ did: travelled > 1 || (told && alive.on && !stuck()) ? 1 : 0, angle, moved: travelled, holds: told && alive.on && !stuck() ? 1 : 0, jammed: stuck() && moving() && alive.on ? 1 : 0, push: strong(), needs: load() }),
+    // `told`: it has power and its orders. `stuck`: it has both and cannot follow them, held still or with more on it than it turns.
+    // Then `holds` and `did` are 0, and `jammed` says that it strains towards an angle it is not at.
+    read: () => ({ did: travelled > 1 || (told && alive.on && !stuck()) ? 1 : 0, angle, moved: travelled, told: told && alive.on ? 1 : 0, stuck: told && alive.on && (real ? real.used > 0.98 && Math.abs(goal - angle) > 2 : stuck()) ? 1 : 0, holds: told && alive.on && !stuck() ? 1 : 0, jammed: stuck() && moving() && alive.on ? 1 : 0, push: strong(), needs: load() }),
   };
 }
 
@@ -300,6 +323,13 @@ function rod(part: CircuitPart, num: Numbers): Running {
   const mass = Math.max(1e-6, (0.05 * e * e) / num("ohms"));
   const body = new Body(() => mass);
   const grip = () => num("rub") + load() / (num("keeps") / 100);
+  /**
+   * The most its sheet lets it be loaded with: what comes out at the current it takes at full load. Held still it takes more current
+   * than that, and by the line through the speeds of its sheet it pushes harder then (a PQ12: 64 N at the 210 mA its sheet gives for
+   * standstill, against the 45 N it may be loaded with; its sheet's own point of most power, 30 N at 8 mm/s, lies on that line). So it
+   * does here, as on a bench. Fed with more on it than its sheet allows, it is past a limit of its sheet, and the tests say so.
+   */
+  const most = () => Math.max(0, e * num("amps") - num("rub")) * (num("keeps") / 100);
   let travelled = 0;
   const ended = (view: View) => { const v = view.v(0) - view.v(1); return (body.at >= far && v > 0) || (body.at <= 0 && v < 0); };
   const terms = (dt: number): [number, number] => (jam() || body.still ? [0, 0] : [e * (body.speed - (dt / mass) * Math.sign(body.speed) * grip()), (dt * e * e) / mass]);
@@ -319,8 +349,11 @@ function rod(part: CircuitPart, num: Numbers): Running {
       if (off) body.speed = 0;
     },
     heat: () => coil.amps ** 2 * num("ohms"),
-    limits: (view, i) => limits(num, Math.abs(view.v(0) - view.v(1)), Math.abs(i[0])),
-    read: () => ({ did: travelled > Math.min(1e-3, 0.05 * far) ? 1 : 0, way: body.at * 1e3, moved: travelled * 1e3, push: Math.max(0, Math.abs(e * coil.amps) - num("rub")) * (num("keeps") / 100), needs: load(), jammed: jam() || (!off && body.still && Math.abs(coil.amps) > num("amps")) ? 1 : 0 }),
+    // The load counts against its sheet while it is fed and works against it. With no current it only holds, which is another figure of its sheet.
+    limits: (view, i) => [...limits(num, Math.abs(view.v(0) - view.v(1)), Math.abs(i[0])), ...(most() > 0 && !off && !jam() && Math.abs(i[0]) > 0.5 * num("amps") ? [{ id: "load", now: load(), max: most() }] : [])],
+    read: () => ({ did: travelled > Math.min(1e-3, 0.05 * far) ? 1 : 0, way: body.at * 1e3, moved: travelled * 1e3, push: Math.max(0, Math.abs(e * coil.amps) - num("rub")) * (num("keeps") / 100), needs: load(), jammed: jam() || (!off && body.still && Math.abs(coil.amps) > num("amps")) ? 1 : 0,
+      // For the page, so that both figures stand there at all times: the most its sheet lets it be loaded with, and what it pushes held still at its full voltage.
+      ...(most() > 0 ? { allowed: most(), held: Math.max(0, (e * num("maxVolts")) / num("ohms") - num("rub")) * (num("keeps") / 100) } : {}) }),
   };
 }
 

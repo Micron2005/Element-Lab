@@ -3,7 +3,7 @@
   "name": "loads straight on a pin that get a transistor > two relays on one pin both go below one transistor, and the fix names both",
   "circuit": {
    "v": 1,
-   "id": "mybam3z82kycugv",
+   "id": "myboz4uz2k97mk3",
    "name": "x",
    "parts": [
     {
@@ -191,7 +191,7 @@
   "name": "loads straight on a pin that get a transistor > leaves on the pin what was only there to show it or to hold it low",
   "circuit": {
    "v": 1,
-   "id": "mybam4co43jg1sc",
+   "id": "myboz55z4315wf0",
    "name": "x",
    "parts": [
     {
@@ -359,7 +359,7 @@
   "name": "a servo that never gets where it is told > is not said to work when its supply gives way each time it moves, and the supply is named",
   "circuit": {
    "v": 1,
-   "id": "mybam4pq53kr0fz",
+   "id": "myboz5hx53917c5",
    "name": "x",
    "parts": [
     {
@@ -449,7 +449,7 @@
   "name": "a board on its cable that has no pin marked 5 V > names the pin its cable feeds for a servo, not 3.3 V, and gives the servo a charger of its own since that pin cannot hold it",
   "circuit": {
    "v": 1,
-   "id": "mybamcfp5hmavnq",
+   "id": "mybozd7e5hmi7gn",
    "name": "x",
    "parts": [
     {
@@ -521,7 +521,7 @@
   "name": "a board on its cable that has no pin marked 5 V > takes that pin for a servo whose + was forgotten too, and the charger of its own with it",
   "circuit": {
    "v": 1,
-   "id": "mybamdhv5vnwbhe",
+   "id": "mybozedp5vbmli3",
    "name": "x",
    "parts": [
     {
@@ -588,7 +588,7 @@
   "name": "a board on its cable that has no pin marked 5 V > gives a motor on a pin its transistor, fed from that pin",
   "circuit": {
    "v": 1,
-   "id": "mybame5e6fxgw1b",
+   "id": "mybozf1w6ft03v7",
    "name": "x",
    "parts": [
     {
@@ -657,7 +657,7 @@
   "name": "a load that takes more than a small transistor carries > gets a MOSFET, never an NPN that leaves it with too little, and with it a supply of its own",
   "circuit": {
    "v": 1,
-   "id": "mybamedh75ppz9x",
+   "id": "mybozf8775ow5yn",
    "name": "x",
    "parts": [
     {
@@ -744,7 +744,7 @@
   "name": "a wire that is missing on a part the code never uses > goes to minus, not to the loose end of something else",
   "circuit": {
    "v": 1,
-   "id": "mybamki386x06ef",
+   "id": "mybozl7b86jx2yx",
    "name": "x",
    "parts": [
     {
@@ -893,7 +893,7 @@
   "name": "a servo that is held still > gets the fix that lets it go, and no supply of its own, which would leave it held",
   "circuit": {
    "v": 1,
-   "id": "mybamnha9udr44w",
+   "id": "myboznvi9ul61s5",
    "name": "x",
    "parts": [
     {
@@ -966,7 +966,7 @@
   "name": "a motor driver on a 5 V pin that it overloads > gets a supply of its own, and the capacitor beside it goes along",
   "circuit": {
    "v": 1,
-   "id": "mybampknaqxyedh",
+   "id": "mybozpzvaqmgsi4",
    "name": "x",
    "parts": [
     {
@@ -1096,7 +1096,7 @@
   "name": "a motor driver on a 5 V pin that it overloads > with a pin for its logic keeps that one on the board and moves only the one for the motor",
   "circuit": {
    "v": 1,
-   "id": "mybamq22boloysh",
+   "id": "mybozqksbo2hmup",
    "name": "x",
    "parts": [
     {
@@ -1268,7 +1268,7 @@
   "name": "a motor driver on a 5 V pin that it overloads > is not offered one when the driver itself would still carry too much",
   "circuit": {
    "v": 1,
-   "id": "mybamq8hc6fk5ee",
+   "id": "mybozqv3c6ujdvz",
    "name": "x",
    "parts": [
     {
@@ -1398,7 +1398,7 @@
   "name": "looking for fixes with two loose ends on an Uno > is done well inside its time, with a fix for each of them",
   "circuit": {
    "v": 1,
-   "id": "mybamqn1dax7doe",
+   "id": "mybozrlze33gqe6",
    "name": "x",
    "parts": [
     {
@@ -1544,7 +1544,7 @@
   "name": "a fix that one tab offers is no dead end on another > a solenoid on a pin gets the same switch on the tab about burning as on the tab about working, with the supply of its own that ends it",
   "circuit": {
    "v": 1,
-   "id": "mybanai4ek1syb2",
+   "id": "mybp0at0fduhq8g",
    "name": "x",
    "parts": [
     {
@@ -1607,7 +1607,7 @@
   "name": "a fix that one tab offers is no dead end on another > a motor too heavy for a small transistor gets the MOSFET, with which it runs",
   "circuit": {
    "v": 1,
-   "id": "mybanq2rgdpgyz9",
+   "id": "mybp0qggh6ehmjd",
    "name": "x",
    "parts": [
     {
@@ -1675,7 +1675,7 @@
   "name": "a fix that one tab offers is no dead end on another > a small motor that a small transistor carries still gets that one",
   "circuit": {
    "v": 1,
-   "id": "mybaogatieooex4",
+   "id": "mybp1goaj7sq4ed",
    "name": "x",
    "parts": [
     {
@@ -1742,7 +1742,7 @@
   "name": "a fix that one tab offers is no dead end on another > a coin cell that feeds a motor through a step-up gets a supply with which both tests pass: on the tab work",
   "circuit": {
    "v": 1,
-   "id": "mybam1ffuwrn80",
+   "id": "myboz2xouqndxh",
    "name": "x",
    "parts": [
     {
@@ -1827,7 +1827,7 @@
   "name": "a fix that one tab offers is no dead end on another > AA cells that give too little for a motor held still get one as well",
   "circuit": {
    "v": 1,
-   "id": "mybaor28j41yz5j",
+   "id": "mybp1rmjjxoga6g",
    "name": "x",
    "parts": [
     {
@@ -1914,7 +1914,7 @@
   "name": "a fix that one tab offers is no dead end on another > a servo with its + on 3.3 V of an ESP32 board is moved off it, to a charger of its own, as the pin that gives 5 V cannot hold it",
   "circuit": {
    "v": 1,
-   "id": "mybaor3hj9hn63l",
+   "id": "mybp1rnbk2g9zn7",
    "name": "x",
    "parts": [
     {
@@ -1986,7 +1986,7 @@
   "name": "a fix that one tab offers is no dead end on another > a servo with its + on 3.3 V of a Pico is moved off it, to a charger of its own, as the pin that gives 5 V cannot hold it",
   "circuit": {
    "v": 1,
-   "id": "mybaorxxjmfxp4e",
+   "id": "mybp1shykfegjxf",
    "name": "x",
    "parts": [
     {
@@ -2059,7 +2059,7 @@
   "name": "a coin cell with a light that asks too much of it > gets one change that settles both findings, and it comes first: work",
   "circuit": {
    "v": 1,
-   "id": "mybaoz0ckknsc7k",
+   "id": "mybp1xykldajvc0",
    "name": "x",
    "parts": [
     {
@@ -2139,7 +2139,7 @@
   "name": "a coin cell with a light that asks too much of it > where no single change does it, each one says what is left after it, and the line above them says that more than one is needed",
   "circuit": {
    "v": 1,
-   "id": "mybaoz4nl0wsjxx",
+   "id": "mybp1y15lt44gdl",
    "name": "x",
    "parts": [
     {
@@ -2254,7 +2254,7 @@
   "name": "a relay that never pulls in > is the failure, and comes before the light behind its contacts, which names it",
   "circuit": {
    "v": 1,
-   "id": "mybaoz5alqa6wbo",
+   "id": "mybp1y1lmj094ql",
    "name": "x",
    "parts": [
     {
@@ -2367,7 +2367,7 @@
   "name": "no fix on the tab about working makes something burn without saying so > a stronger battery that only the burn test finds too much for the light is not offered: a larger resistor is",
   "circuit": {
    "v": 1,
-   "id": "mybap7v5nf7vhy6",
+   "id": "mybp25pwo8f3tqm",
    "name": "x",
    "parts": [
     {
@@ -2447,7 +2447,7 @@
   "name": "no fix on the tab about working makes something burn without saying so > what burns only with the fix in is said with it, and only a fix that makes something run for the first time may be such a one: a coin cell with a switch and a motor",
   "circuit": {
    "v": 1,
-   "id": "mybap7w6npmr2v9",
+   "id": "mybp25qooizak60",
    "name": "x",
    "parts": [
     {
@@ -2528,7 +2528,7 @@
   "name": "no fix on the tab about working makes something burn without saying so > what burns only with the fix in is said with it, and only a fix that makes something run for the first time may be such a one: a motor with one wire missing, behind a switch too small for it",
   "circuit": {
    "v": 1,
-   "id": "mybap7zpo3fj7hd",
+   "id": "mybp25sxowy34xp",
    "name": "x",
    "parts": [
     {
@@ -2606,7 +2606,7 @@
   "name": "no fix on the tab about working makes something burn without saying so > what burns only with the fix in is said with it, and only a fix that makes something run for the first time may be such a one: a light straight on a 9 V battery",
   "circuit": {
    "v": 1,
-   "id": "mybap81qodes9ph",
+   "id": "mybp25uap6qq41y",
    "name": "x",
    "parts": [
     {
@@ -2665,7 +2665,7 @@
   "name": "no fix on the tab about working makes something burn without saying so > what burns only with the fix in is said with it, and only a fix that makes something run for the first time may be such a one: a fuse too small for its motor",
   "circuit": {
    "v": 1,
-   "id": "mybap82goyrinry",
+   "id": "mybp25v1prul55c",
    "name": "x",
    "parts": [
     {
@@ -2747,7 +2747,7 @@
   "name": "no fix on the tab about working makes something burn without saying so > what burns only with the fix in is said with it, and only a fix that makes something run for the first time may be such a one: a motor too heavy for two cells",
   "circuit": {
    "v": 1,
-   "id": "mybap82up36vafa",
+   "id": "mybp25vhpwbslh2",
    "name": "x",
    "parts": [
     {
@@ -2830,7 +2830,7 @@
   "name": "a relay whose coil gets too little through a resistor in line with it > on 5 V the resistor comes out, and then both tests pass: with the light behind the contact that closes",
   "circuit": {
    "v": 1,
-   "id": "mybappx9r0tjr09",
+   "id": "mybp2lqfrtssrkr",
    "name": "x",
    "parts": [
     {
@@ -3002,7 +3002,7 @@
   "name": "a relay whose coil gets too little through a resistor in line with it > on 5 V the resistor comes out, and then both tests pass: with the light on the contact that is closed at rest",
   "circuit": {
    "v": 1,
-   "id": "mybappyjr8h38af",
+   "id": "mybp2lres1qzjzh",
    "name": "x",
    "parts": [
     {
@@ -3174,7 +3174,7 @@
   "name": "a relay whose coil gets too little through a resistor in line with it > on 9 V the coil needs some of it held back: a smaller resistor, not none",
   "circuit": {
    "v": 1,
-   "id": "mybappzmrgz28ex",
+   "id": "mybp2lsds9i44ns",
    "name": "x",
    "parts": [
     {
@@ -3346,7 +3346,7 @@
   "name": "a relay whose coil gets too little through a resistor in line with it > the smaller resistor comes in a size that stands the heat, where the one there would not",
   "circuit": {
    "v": 1,
-   "id": "mybapq1ys38rh0y",
+   "id": "mybp2luaswszj27",
    "name": "x",
    "parts": [
     {
@@ -3520,7 +3520,7 @@
   "name": "a relay whose coil gets too little through a resistor in line with it > the smaller resistor comes in a size that stands the heat, where the one there would not",
   "circuit": {
    "v": 1,
-   "id": "mybapq3bsbh0t1k",
+   "id": "mybp2lvmt4z7t48",
    "name": "x",
    "parts": [
     {
@@ -3694,7 +3694,7 @@
   "name": "a relay whose coil gets too little through a resistor in line with it > a resistor that gets too hot is offered the same size on both tabs: the smallest that uses no more than 80 % of what it can take in the burn test",
   "circuit": {
    "v": 1,
-   "id": "mybapq8gsjnzliy",
+   "id": "mybp2lz5tc0l7ou",
    "name": "x",
    "parts": [
     {
@@ -3866,7 +3866,7 @@
   "name": "a relay whose coil gets too little through a resistor in line with it > a resistor that gets too hot is offered the same size on both tabs: the smallest that uses no more than 80 % of what it can take in the burn test",
   "circuit": {
    "v": 1,
-   "id": "mybapqe3sr102ek",
+   "id": "mybp2m47tkja44r",
    "name": "x",
    "parts": [
     {
@@ -4039,7 +4039,7 @@
   "name": "a relay whose coil gets too little through a resistor in line with it > a resistor that gets too hot is offered the same size on both tabs: the smallest that uses no more than 80 % of what it can take in the burn test",
   "circuit": {
    "v": 1,
-   "id": "mybapqfwt2p1zun",
+   "id": "mybp2m5ttvdocb7",
    "name": "x",
    "parts": [
     {
@@ -4101,7 +4101,7 @@
   "name": "a change that makes something run, after which something else gets too much > comes with the second change that settles it, as one fix: a coin cell, a switch and a gear motor (gearmotor, on the tab work)",
   "circuit": {
    "v": 1,
-   "id": "mybapqkeu4uzsca",
+   "id": "mybp2m9nuxgz9fc",
    "name": "x",
    "parts": [
     {
@@ -4183,7 +4183,7 @@
   "name": "a change that makes something run, after which something else gets too much > a swap names what was there, also when read on the circuit that has the new part",
   "circuit": {
    "v": 1,
-   "id": "mybapqvywq9anb2",
+   "id": "mybp2mk9xjrppst",
    "name": "x",
    "parts": [
     {
@@ -4283,7 +4283,7 @@
   "name": "a fix of more than one change, as the page shows it > is a line for each thing to do and the reason after them, none longer than 220 characters with the names in: the longest that was found",
   "circuit": {
    "v": 1,
-   "id": "mybapqy1xjvlf6r",
+   "id": "mybp2mmiyctkgs7",
    "name": "x",
    "parts": [
     {
@@ -4354,7 +4354,7 @@
   "name": "a fix of more than one change, as the page shows it > names the + of the new supply in the change it goes with, without that line passing 220 characters",
   "circuit": {
    "v": 1,
-   "id": "mybaprphyxankio",
+   "id": "mybp2n9pzq6a5dz",
    "name": "x",
    "parts": [
     {
@@ -4408,6 +4408,1374 @@
      "id": "w1-0",
      "a": "m.2",
      "b": "u.gnd"
+    }
+   ],
+   "own": [],
+   "tests": {
+    "burn": {
+     "jam": true
+    },
+    "battery": {
+     "hoursPerDay": 1
+    }
+   }
+  }
+ },
+ {
+  "name": "what a mover says it did > in its own circuit, a pushing motor with more on it than its sheet allows is offered less to move, and never a wire from what drives it to minus",
+  "circuit": {
+   "v": 1,
+   "id": "mybp2qbu176w6jmg",
+   "name": "x",
+   "parts": [
+    {
+     "id": "u",
+     "kind": "uno",
+     "name": "",
+     "at": [
+      39,
+      5
+     ],
+     "turn": 0,
+     "values": {
+      "hz": 500,
+      "duty": 50,
+      "angle": 90
+     },
+     "options": {
+      "usb": "yes",
+      "by": "code"
+     },
+     "code": "const int one = 9;\nconst int two = 10;\n\nvoid setup() {\n  pinMode(one, OUTPUT);\n  pinMode(two, OUTPUT);\n}\n\nvoid loop() {\n  digitalWrite(one, HIGH);  // one way\n  delay(1000);\n  digitalWrite(one, LOW);\n  digitalWrite(two, LOW);\n  delay(2200);\n  digitalWrite(two, HIGH);  // the other way\n  delay(1000);\n  digitalWrite(one, LOW);\n  digitalWrite(two, LOW);\n  delay(2200);\n}\n"
+    },
+    {
+     "id": "b",
+     "kind": "bench",
+     "name": "",
+     "at": [
+      6,
+      0
+     ],
+     "turn": 0,
+     "values": {
+      "volts": 12,
+      "most": 0.28
+     },
+     "options": {}
+    },
+    {
+     "id": "c",
+     "kind": "cap",
+     "name": "",
+     "at": [
+      21,
+      -9
+     ],
+     "turn": 0,
+     "values": {
+      "farads": 0.00047,
+      "rated": 16
+     },
+     "options": {
+      "type": "can"
+     }
+    },
+    {
+     "id": "c2",
+     "kind": "cap",
+     "name": "",
+     "at": [
+      55,
+      0
+     ],
+     "turn": 0,
+     "values": {
+      "farads": 1e-7,
+      "rated": 25
+     },
+     "options": {
+      "type": "small"
+     }
+    },
+    {
+     "id": "d",
+     "kind": "driver2",
+     "name": "",
+     "at": [
+      21,
+      4
+     ],
+     "turn": 0,
+     "values": {},
+     "options": {}
+    },
+    {
+     "id": "m",
+     "kind": "own:pq12",
+     "name": "",
+     "at": [
+      39,
+      -17
+     ],
+     "turn": 0,
+     "values": {
+      "against": 50
+     },
+     "options": {
+      "jam": "no"
+     }
+    }
+   ],
+   "wires": [
+    {
+     "id": "w0-0",
+     "a": "b.plus",
+     "b": "d.vm"
+    },
+    {
+     "id": "w0-1",
+     "a": "d.vm",
+     "b": "c.1"
+    },
+    {
+     "id": "w1-0",
+     "a": "b.minus",
+     "b": "d.gnd"
+    },
+    {
+     "id": "w1-1",
+     "a": "d.gnd",
+     "b": "c.2"
+    },
+    {
+     "id": "w1-2",
+     "a": "c.2",
+     "b": "c2.2"
+    },
+    {
+     "id": "w1-3",
+     "a": "c2.2",
+     "b": "u.gnd"
+    },
+    {
+     "id": "w2-0",
+     "a": "u.5v",
+     "b": "d.vcc"
+    },
+    {
+     "id": "w2-1",
+     "a": "d.vcc",
+     "b": "d.stby"
+    },
+    {
+     "id": "w2-2",
+     "a": "d.stby",
+     "b": "d.pwma"
+    },
+    {
+     "id": "w2-3",
+     "a": "d.pwma",
+     "b": "c2.1"
+    },
+    {
+     "id": "w3-0",
+     "a": "u.d9",
+     "b": "d.ain1"
+    },
+    {
+     "id": "w4-0",
+     "a": "u.d10",
+     "b": "d.ain2"
+    },
+    {
+     "id": "w5-0",
+     "a": "d.ao1",
+     "b": "m.p1"
+    },
+    {
+     "id": "w6-0",
+     "a": "d.ao2",
+     "b": "m.p2"
+    }
+   ],
+   "own": [
+    {
+     "id": "pq12",
+     "name": "actuonix-pq12-63-12",
+     "sheet": "https://static.chipdip.ru/lib/707/DOC022707651.pdf",
+     "behaviour": "travels",
+     "pins": [
+      "1",
+      "2"
+     ],
+     "numbers": {
+      "maxVolts": 12,
+      "ohms": 57.14,
+      "henry": 0.02857,
+      "amps": 0.1627,
+      "maxAmps": 0,
+      "each": 600,
+      "keeps": 68.0580762,
+      "rub": 31.5,
+      "far": 20,
+      "load": 14,
+      "perWatt": 264.3,
+      "seconds": 91.57,
+      "hot": 130
+     }
+    }
+   ],
+   "tests": {
+    "burn": {
+     "jam": true
+    },
+    "battery": {
+     "hoursPerDay": 1
+    }
+   }
+  }
+ },
+ {
+  "name": "what a mover says it did > in its own circuit, a pushing motor with more on it than its sheet allows is offered less to move, and never a wire from what drives it to minus",
+  "circuit": {
+   "v": 1,
+   "id": "mybp2qbu176w6jmg",
+   "name": "x",
+   "parts": [
+    {
+     "id": "u",
+     "kind": "uno",
+     "name": "",
+     "at": [
+      39,
+      5
+     ],
+     "turn": 0,
+     "values": {
+      "hz": 500,
+      "duty": 50,
+      "angle": 90
+     },
+     "options": {
+      "usb": "yes",
+      "by": "code"
+     },
+     "code": "const int one = 9;\nconst int two = 10;\n\nvoid setup() {\n  pinMode(one, OUTPUT);\n  pinMode(two, OUTPUT);\n}\n\nvoid loop() {\n  digitalWrite(one, HIGH);  // one way\n  delay(1000);\n  digitalWrite(one, LOW);\n  digitalWrite(two, LOW);\n  delay(2200);\n  digitalWrite(two, HIGH);  // the other way\n  delay(1000);\n  digitalWrite(one, LOW);\n  digitalWrite(two, LOW);\n  delay(2200);\n}\n"
+    },
+    {
+     "id": "b",
+     "kind": "bench",
+     "name": "",
+     "at": [
+      6,
+      0
+     ],
+     "turn": 0,
+     "values": {
+      "volts": 12,
+      "most": 0.28
+     },
+     "options": {}
+    },
+    {
+     "id": "c",
+     "kind": "cap",
+     "name": "",
+     "at": [
+      21,
+      -9
+     ],
+     "turn": 0,
+     "values": {
+      "farads": 0.00047,
+      "rated": 16
+     },
+     "options": {
+      "type": "can"
+     }
+    },
+    {
+     "id": "c2",
+     "kind": "cap",
+     "name": "",
+     "at": [
+      55,
+      0
+     ],
+     "turn": 0,
+     "values": {
+      "farads": 1e-7,
+      "rated": 25
+     },
+     "options": {
+      "type": "small"
+     }
+    },
+    {
+     "id": "d",
+     "kind": "driver2",
+     "name": "",
+     "at": [
+      21,
+      4
+     ],
+     "turn": 0,
+     "values": {},
+     "options": {}
+    },
+    {
+     "id": "m",
+     "kind": "own:pq12",
+     "name": "",
+     "at": [
+      39,
+      -17
+     ],
+     "turn": 0,
+     "values": {
+      "against": 44
+     },
+     "options": {
+      "jam": "no"
+     }
+    }
+   ],
+   "wires": [
+    {
+     "id": "w0-0",
+     "a": "b.plus",
+     "b": "d.vm"
+    },
+    {
+     "id": "w0-1",
+     "a": "d.vm",
+     "b": "c.1"
+    },
+    {
+     "id": "w1-0",
+     "a": "b.minus",
+     "b": "d.gnd"
+    },
+    {
+     "id": "w1-1",
+     "a": "d.gnd",
+     "b": "c.2"
+    },
+    {
+     "id": "w1-2",
+     "a": "c.2",
+     "b": "c2.2"
+    },
+    {
+     "id": "w1-3",
+     "a": "c2.2",
+     "b": "u.gnd"
+    },
+    {
+     "id": "w2-0",
+     "a": "u.5v",
+     "b": "d.vcc"
+    },
+    {
+     "id": "w2-1",
+     "a": "d.vcc",
+     "b": "d.stby"
+    },
+    {
+     "id": "w2-2",
+     "a": "d.stby",
+     "b": "d.pwma"
+    },
+    {
+     "id": "w2-3",
+     "a": "d.pwma",
+     "b": "c2.1"
+    },
+    {
+     "id": "w3-0",
+     "a": "u.d9",
+     "b": "d.ain1"
+    },
+    {
+     "id": "w4-0",
+     "a": "u.d10",
+     "b": "d.ain2"
+    },
+    {
+     "id": "w5-0",
+     "a": "d.ao1",
+     "b": "m.p1"
+    },
+    {
+     "id": "w6-0",
+     "a": "d.ao2",
+     "b": "m.p2"
+    }
+   ],
+   "own": [
+    {
+     "id": "pq12",
+     "name": "actuonix-pq12-63-12",
+     "sheet": "https://static.chipdip.ru/lib/707/DOC022707651.pdf",
+     "behaviour": "travels",
+     "pins": [
+      "1",
+      "2"
+     ],
+     "numbers": {
+      "maxVolts": 12,
+      "ohms": 57.14,
+      "henry": 0.02857,
+      "amps": 0.1627,
+      "maxAmps": 0,
+      "each": 600,
+      "keeps": 68.0580762,
+      "rub": 31.5,
+      "far": 20,
+      "load": 14,
+      "perWatt": 264.3,
+      "seconds": 91.57,
+      "hot": 130
+     }
+    }
+   ],
+   "tests": {
+    "burn": {
+     "jam": true
+    },
+    "battery": {
+     "hoursPerDay": 1
+    }
+   }
+  }
+ },
+ {
+  "name": "on the tab about burning, what makes a part work comes first > on a supply of 7 V, where the two-motor driver would carry too much as well, it is the one with a limit, with the resistor that sets it",
+  "circuit": {
+   "v": 1,
+   "id": "mybp41ct19gaw88s",
+   "name": "x",
+   "parts": [
+    {
+     "id": "b",
+     "kind": "bench",
+     "name": "",
+     "at": [
+      0,
+      0
+     ],
+     "turn": 0,
+     "values": {
+      "volts": 7,
+      "most": 5
+     },
+     "options": {}
+    },
+    {
+     "id": "s",
+     "kind": "switch",
+     "name": "",
+     "at": [
+      0,
+      0
+     ],
+     "turn": 0,
+     "values": {},
+     "options": {
+      "closed": "yes",
+      "most": "3"
+     }
+    },
+    {
+     "id": "d",
+     "kind": "driver1",
+     "name": "",
+     "at": [
+      0,
+      0
+     ],
+     "turn": 0,
+     "values": {},
+     "options": {}
+    },
+    {
+     "id": "m",
+     "kind": "gearmotor",
+     "name": "",
+     "at": [
+      0,
+      0
+     ],
+     "turn": 0,
+     "values": {
+      "load": 20
+     },
+     "options": {
+      "model": "6 V",
+      "jam": "no"
+     }
+    }
+   ],
+   "wires": [
+    {
+     "id": "w0-0",
+     "a": "b.plus",
+     "b": "d.vcc"
+    },
+    {
+     "id": "w0-1",
+     "a": "d.vcc",
+     "b": "s.1"
+    },
+    {
+     "id": "w1-0",
+     "a": "s.2",
+     "b": "d.ia"
+    },
+    {
+     "id": "w2-0",
+     "a": "d.ib",
+     "b": "d.gnd"
+    },
+    {
+     "id": "w2-1",
+     "a": "d.gnd",
+     "b": "b.minus"
+    },
+    {
+     "id": "w3-0",
+     "a": "d.oa",
+     "b": "m.1"
+    },
+    {
+     "id": "w4-0",
+     "a": "d.ob",
+     "b": "m.2"
+    }
+   ],
+   "own": [],
+   "tests": {
+    "burn": {
+     "jam": true
+    },
+    "battery": {
+     "hoursPerDay": 1
+    }
+   }
+  }
+ },
+ {
+  "name": "on the tab about burning, what makes a part work comes first > a relay on a coin cell: the battery with which it pulls comes before the one that only stops the cell being overloaded, and before the diode",
+  "circuit": {
+   "v": 1,
+   "id": "mybp41qf1aaqwx4o",
+   "name": "x",
+   "parts": [
+    {
+     "id": "b",
+     "kind": "coin",
+     "name": "",
+     "at": [
+      0,
+      0
+     ],
+     "turn": 0,
+     "values": {
+      "charge": 100
+     },
+     "options": {}
+    },
+    {
+     "id": "s",
+     "kind": "switch",
+     "name": "",
+     "at": [
+      0,
+      0
+     ],
+     "turn": 0,
+     "values": {},
+     "options": {
+      "closed": "no",
+      "most": "0.3"
+     }
+    },
+    {
+     "id": "k",
+     "kind": "relay",
+     "name": "",
+     "at": [
+      0,
+      0
+     ],
+     "turn": 0,
+     "values": {},
+     "options": {}
+    },
+    {
+     "id": "r",
+     "kind": "resistor",
+     "name": "",
+     "at": [
+      0,
+      0
+     ],
+     "turn": 0,
+     "values": {
+      "ohms": 330
+     },
+     "options": {
+      "watts": "0.25"
+     }
+    },
+    {
+     "id": "l",
+     "kind": "led",
+     "name": "",
+     "at": [
+      0,
+      0
+     ],
+     "turn": 0,
+     "values": {},
+     "options": {
+      "colour": "red"
+     }
+    }
+   ],
+   "wires": [
+    {
+     "id": "w0-0",
+     "a": "b.plus",
+     "b": "s.1"
+    },
+    {
+     "id": "w0-1",
+     "a": "s.1",
+     "b": "k.com"
+    },
+    {
+     "id": "w1-0",
+     "a": "s.2",
+     "b": "k.c1"
+    },
+    {
+     "id": "w2-0",
+     "a": "k.c2",
+     "b": "b.minus"
+    },
+    {
+     "id": "w2-1",
+     "a": "b.minus",
+     "b": "l.k"
+    },
+    {
+     "id": "w3-0",
+     "a": "k.no",
+     "b": "r.1"
+    },
+    {
+     "id": "w4-0",
+     "a": "r.2",
+     "b": "l.a"
+    }
+   ],
+   "own": [],
+   "tests": {
+    "burn": {
+     "jam": true
+    },
+    "battery": {
+     "hoursPerDay": 1
+    }
+   }
+  }
+ },
+ {
+  "name": "a module whose supply gives way under it > the strip of 30 gets a supply of its own, and with that both tests pass",
+  "circuit": {
+   "v": 1,
+   "id": "mybp4clr1bo0g9g3",
+   "name": "x",
+   "parts": [
+    {
+     "id": "p",
+     "kind": "uno",
+     "name": "",
+     "at": [
+      0,
+      0
+     ],
+     "turn": 0,
+     "values": {
+      "hz": 500,
+      "duty": 50,
+      "angle": 90
+     },
+     "options": {
+      "usb": "yes",
+      "by": "code"
+     },
+     "code": "#include <Adafruit_NeoPixel.h>\nAdafruit_NeoPixel strip(30, 6, NEO_GRB + NEO_KHZ800);\nvoid setup() {\n  strip.begin();\n  for (int i = 0; i < 30; i++) strip.setPixelColor(i, 255, 255, 255);\n  strip.show();\n}\nvoid loop() { delay(100); strip.show(); }\n"
+    },
+    {
+     "id": "m",
+     "kind": "strip",
+     "name": "",
+     "at": [
+      0,
+      0
+     ],
+     "turn": 0,
+     "values": {
+      "count": 30
+     },
+     "options": {
+      "shape": "row"
+     }
+    },
+    {
+     "id": "r",
+     "kind": "resistor",
+     "name": "",
+     "at": [
+      0,
+      0
+     ],
+     "turn": 0,
+     "values": {
+      "ohms": 330
+     },
+     "options": {
+      "watts": "0.25"
+     }
+    }
+   ],
+   "wires": [
+    {
+     "id": "w0-0",
+     "a": "p.5v",
+     "b": "m.vcc"
+    },
+    {
+     "id": "w1-0",
+     "a": "p.gnd",
+     "b": "m.gnd"
+    },
+    {
+     "id": "w2-0",
+     "a": "p.d6",
+     "b": "r.1"
+    },
+    {
+     "id": "w3-0",
+     "a": "m.din",
+     "b": "r.2"
+    }
+   ],
+   "own": [],
+   "tests": {
+    "burn": {
+     "jam": true
+    },
+    "battery": {
+     "hoursPerDay": 1
+    }
+   }
+  }
+ },
+ {
+  "name": "a module whose supply gives way under it > a bench supply held to 1 A under 60 lights is let give more, and then both tests pass",
+  "circuit": {
+   "v": 1,
+   "id": "mybp4pws1cs1qg0s",
+   "name": "x",
+   "parts": [
+    {
+     "id": "p",
+     "kind": "uno",
+     "name": "",
+     "at": [
+      0,
+      0
+     ],
+     "turn": 0,
+     "values": {
+      "hz": 500,
+      "duty": 50,
+      "angle": 90
+     },
+     "options": {
+      "usb": "yes",
+      "by": "code"
+     },
+     "code": "#include <Adafruit_NeoPixel.h>\nAdafruit_NeoPixel strip(60, 6, NEO_GRB + NEO_KHZ800);\nvoid setup() {\n  strip.begin();\n  for (int i = 0; i < 60; i++) strip.setPixelColor(i, 255, 255, 255);\n  strip.show();\n}\nvoid loop() { delay(100); strip.show(); }\n"
+    },
+    {
+     "id": "m",
+     "kind": "strip",
+     "name": "",
+     "at": [
+      0,
+      0
+     ],
+     "turn": 0,
+     "values": {
+      "count": 60
+     },
+     "options": {
+      "shape": "row"
+     }
+    },
+    {
+     "id": "r",
+     "kind": "resistor",
+     "name": "",
+     "at": [
+      0,
+      0
+     ],
+     "turn": 0,
+     "values": {
+      "ohms": 330
+     },
+     "options": {
+      "watts": "0.25"
+     }
+    },
+    {
+     "id": "w",
+     "kind": "bench",
+     "name": "",
+     "at": [
+      0,
+      0
+     ],
+     "turn": 0,
+     "values": {
+      "volts": 5,
+      "most": 1
+     },
+     "options": {}
+    }
+   ],
+   "wires": [
+    {
+     "id": "w0-0",
+     "a": "p.gnd",
+     "b": "m.gnd"
+    },
+    {
+     "id": "w0-1",
+     "a": "m.gnd",
+     "b": "w.minus"
+    },
+    {
+     "id": "w1-0",
+     "a": "p.d6",
+     "b": "r.1"
+    },
+    {
+     "id": "w2-0",
+     "a": "m.din",
+     "b": "r.2"
+    },
+    {
+     "id": "w3-0",
+     "a": "w.plus",
+     "b": "m.vcc"
+    }
+   ],
+   "own": [],
+   "tests": {
+    "burn": {
+     "jam": true
+    },
+    "battery": {
+     "hoursPerDay": 1
+    }
+   }
+  }
+ },
+ {
+  "name": "a temperature probe with no resistor to hold its wire high > on a board with MicroPython the driver switches on the weak resistor of the pin: a warning, and the run reads the probe",
+  "circuit": {
+   "v": 1,
+   "id": "mybp51x71d1u5dhr",
+   "name": "x",
+   "parts": [
+    {
+     "id": "p",
+     "kind": "pico",
+     "name": "",
+     "at": [
+      0,
+      0
+     ],
+     "turn": 0,
+     "values": {
+      "hz": 500,
+      "duty": 50,
+      "angle": 90,
+      "metres": 0,
+      "walls": 0
+     },
+     "options": {
+      "usb": "yes",
+      "by": "code",
+      "radio": "no"
+     },
+     "code": "from machine import Pin, I2C, SPI, ADC, PWM, UART\nfrom time import sleep, sleep_ms, ticks_us, ticks_diff\n\nfrom onewire import OneWire\nfrom ds18x20 import DS18X20\n\nprobes = DS18X20(OneWire(Pin(2)))\nfound = probes.scan()\n\nwhile True:\n    probes.convert_temp()\n    # It needs this long for its finest measurement.\n    sleep_ms(750)\n    for probe in found:\n        print(probes.read_temp(probe))\n"
+    },
+    {
+     "id": "m",
+     "kind": "wire1",
+     "name": "",
+     "at": [
+      0,
+      0
+     ],
+     "turn": 0,
+     "values": {
+      "celsius": 22
+     },
+     "options": {
+      "pull": "no"
+     }
+    }
+   ],
+   "wires": [
+    {
+     "id": "w0-0",
+     "a": "p.3v3",
+     "b": "m.vcc"
+    },
+    {
+     "id": "w1-0",
+     "a": "p.gnd",
+     "b": "m.gnd"
+    },
+    {
+     "id": "w2-0",
+     "a": "p.gp2",
+     "b": "m.dq"
+    },
+    {
+     "id": "w3-0",
+     "a": "p.gp2",
+     "b": "m.dq"
+    }
+   ],
+   "own": [],
+   "tests": {
+    "burn": {
+     "jam": true
+    },
+    "battery": {
+     "hoursPerDay": 1
+    }
+   }
+  }
+ },
+ {
+  "name": "a module that is not what the code takes it for, or is set to what it cannot measure > a DHT11 read as a DHT22 on uno: the report says so, and the change that is offered makes it pass",
+  "circuit": {
+   "v": 1,
+   "id": "mybp54971dhmwxct",
+   "name": "x",
+   "parts": [
+    {
+     "id": "p",
+     "kind": "uno",
+     "name": "",
+     "at": [
+      0,
+      0
+     ],
+     "turn": 0,
+     "values": {
+      "hz": 500,
+      "duty": 50,
+      "angle": 90
+     },
+     "options": {
+      "usb": "yes",
+      "by": "code"
+     },
+     "code": "#include <DHT.h>\n\nDHT sensor(2, DHT22);\n\nvoid setup() {\n  Serial.begin(9600);\n  sensor.begin();\n}\n\nvoid loop() {\n  // It measures only once every two seconds.\n  delay(2000);\n  Serial.print(sensor.readTemperature());\n  Serial.print(\" C  \");\n  Serial.print(sensor.readHumidity());\n  Serial.println(\" %\");\n}\n"
+    },
+    {
+     "id": "m",
+     "kind": "dht",
+     "name": "",
+     "at": [
+      0,
+      0
+     ],
+     "turn": 0,
+     "values": {
+      "celsius": 22,
+      "damp": 45
+     },
+     "options": {
+      "type": "DHT11"
+     }
+    }
+   ],
+   "wires": [
+    {
+     "id": "w0-0",
+     "a": "p.5v",
+     "b": "m.vcc"
+    },
+    {
+     "id": "w1-0",
+     "a": "p.gnd",
+     "b": "m.gnd"
+    },
+    {
+     "id": "w2-0",
+     "a": "p.d2",
+     "b": "m.data"
+    }
+   ],
+   "own": [],
+   "tests": {
+    "burn": {
+     "jam": true
+    },
+    "battery": {
+     "hoursPerDay": 1
+    }
+   }
+  }
+ },
+ {
+  "name": "a module that is not what the code takes it for, or is set to what it cannot measure > a DHT11 read as a DHT22 on pico: the report says so, and the change that is offered makes it pass",
+  "circuit": {
+   "v": 1,
+   "id": "mybp5tra1dnswnkl",
+   "name": "x",
+   "parts": [
+    {
+     "id": "p",
+     "kind": "pico",
+     "name": "",
+     "at": [
+      0,
+      0
+     ],
+     "turn": 0,
+     "values": {
+      "hz": 500,
+      "duty": 50,
+      "angle": 90,
+      "metres": 0,
+      "walls": 0
+     },
+     "options": {
+      "usb": "yes",
+      "by": "code",
+      "radio": "no"
+     },
+     "code": "from machine import Pin, I2C, SPI, ADC, PWM, UART\nfrom time import sleep, sleep_ms, ticks_us, ticks_diff\n\nfrom dht import DHT22\n\nsensor = DHT22(Pin(2))\n\nwhile True:\n    # It measures only once every two seconds.\n    sleep(2)\n    sensor.measure()\n    print(sensor.temperature(), \"C \", sensor.humidity(), \"%\")\n"
+    },
+    {
+     "id": "m",
+     "kind": "dht",
+     "name": "",
+     "at": [
+      0,
+      0
+     ],
+     "turn": 0,
+     "values": {
+      "celsius": 22,
+      "damp": 45
+     },
+     "options": {
+      "type": "DHT11"
+     }
+    }
+   ],
+   "wires": [
+    {
+     "id": "w0-0",
+     "a": "p.3v3",
+     "b": "m.vcc"
+    },
+    {
+     "id": "w1-0",
+     "a": "p.gnd",
+     "b": "m.gnd"
+    },
+    {
+     "id": "w2-0",
+     "a": "p.gp2",
+     "b": "m.data"
+    }
+   ],
+   "own": [],
+   "tests": {
+    "burn": {
+     "jam": true
+    },
+    "battery": {
+     "hoursPerDay": 1
+    }
+   }
+  }
+ },
+ {
+  "name": "signals of 5 V into a module that stands less > a card reader straight on the pins of an Uno gets too much, and a level shifter in between makes both tests pass",
+  "circuit": {
+   "v": 1,
+   "id": "mybp68hg1fuydte0",
+   "name": "x",
+   "parts": [
+    {
+     "id": "p",
+     "kind": "uno",
+     "name": "",
+     "at": [
+      0,
+      0
+     ],
+     "turn": 0,
+     "values": {
+      "hz": 500,
+      "duty": 50,
+      "angle": 90
+     },
+     "options": {
+      "usb": "yes",
+      "by": "code"
+     },
+     "code": "#include <SPI.h>\n#include <MFRC522.h>\n\nMFRC522 reader(10, MFRC522::UNUSED_PIN);\n\nvoid setup() {\n  Serial.begin(9600);\n  SPI.begin();\n  reader.PCD_Init();\n}\n\nvoid loop() {\n  if (!reader.PICC_IsNewCardPresent() || !reader.PICC_ReadCardSerial()) return;\n  // Every card has a number of its own.\n  for (byte i = 0; i < reader.uid.size; i++) {\n    Serial.print(reader.uid.uidByte[i], HEX);\n    Serial.print(\" \");\n  }\n  Serial.println();\n  reader.PICC_HaltA();\n}\n"
+    },
+    {
+     "id": "m",
+     "kind": "rfid",
+     "name": "",
+     "at": [
+      0,
+      0
+     ],
+     "turn": 0,
+     "values": {},
+     "options": {
+      "held": "none"
+     }
+    }
+   ],
+   "wires": [
+    {
+     "id": "w0-0",
+     "a": "p.3v3",
+     "b": "m.vcc"
+    },
+    {
+     "id": "w0-1",
+     "a": "m.vcc",
+     "b": "m.rst"
+    },
+    {
+     "id": "w1-0",
+     "a": "p.gnd",
+     "b": "m.gnd"
+    },
+    {
+     "id": "w2-0",
+     "a": "p.d12",
+     "b": "m.miso"
+    },
+    {
+     "id": "w3-0",
+     "a": "m.sda",
+     "b": "p.d10"
+    },
+    {
+     "id": "w4-0",
+     "a": "m.mosi",
+     "b": "p.d11"
+    },
+    {
+     "id": "w5-0",
+     "a": "m.sck",
+     "b": "p.d13"
+    }
+   ],
+   "own": [],
+   "tests": {
+    "burn": {
+     "jam": true
+    },
+    "battery": {
+     "hoursPerDay": 1
+    }
+   }
+  }
+ },
+ {
+  "name": "signals of 5 V into a module that stands less > the weak resistor inside a pin of the board is no such signal: under 0.2 mA the input holds it",
+  "circuit": {
+   "v": 1,
+   "id": "mybp73xd1gyivai9",
+   "name": "x",
+   "parts": [
+    {
+     "id": "p",
+     "kind": "uno",
+     "name": "",
+     "at": [
+      0,
+      0
+     ],
+     "turn": 0,
+     "values": {
+      "hz": 500,
+      "duty": 50,
+      "angle": 90
+     },
+     "options": {
+      "usb": "yes",
+      "by": "code"
+     },
+     "code": "#include <TinyGPS++.h>\n#include <SoftwareSerial.h>\n\nTinyGPSPlus gps;\nSoftwareSerial wire(4, 3);\n\nvoid setup() {\n  Serial.begin(115200);\n  wire.begin(9600);\n}\n\nvoid loop() {\n  while (wire.available()) {\n    if (gps.encode(wire.read()) && gps.location.isUpdated()) {\n      Serial.print(gps.location.lat(), 5);\n      Serial.print(\" \");\n      Serial.println(gps.location.lng(), 5);\n    }\n  }\n}\n"
+    },
+    {
+     "id": "m",
+     "kind": "gps",
+     "name": "",
+     "at": [
+      0,
+      0
+     ],
+     "turn": 0,
+     "values": {
+      "north": 48.85837,
+      "east": 2.29448,
+      "speed": 0,
+      "course": 0
+     },
+     "options": {
+      "sky": "yes"
+     }
+    }
+   ],
+   "wires": [
+    {
+     "id": "w0-0",
+     "a": "p.5v",
+     "b": "m.vcc"
+    },
+    {
+     "id": "w1-0",
+     "a": "p.gnd",
+     "b": "m.gnd"
+    },
+    {
+     "id": "w2-0",
+     "a": "p.d4",
+     "b": "m.rx"
+    }
+   ],
+   "own": [],
+   "tests": {
+    "burn": {
+     "jam": true
+    },
+    "battery": {
+     "hoursPerDay": 1
+    }
+   }
+  }
+ },
+ {
+  "name": "what the live run shows and what the test says of a module > a sensor on its own battery is told as that, and joining the two minus sides is what is offered",
+  "circuit": {
+   "v": 1,
+   "id": "mybp8mb51pwntqi3",
+   "name": "x",
+   "parts": [
+    {
+     "id": "p",
+     "kind": "pico",
+     "name": "",
+     "at": [
+      0,
+      0
+     ],
+     "turn": 0,
+     "values": {
+      "hz": 500,
+      "duty": 50,
+      "angle": 90,
+      "metres": 0,
+      "walls": 0
+     },
+     "options": {
+      "usb": "yes",
+      "by": "code",
+      "radio": "no"
+     },
+     "code": "from machine import Pin, I2C, SPI, ADC, PWM, UART\nfrom time import sleep, sleep_ms, ticks_us, ticks_diff\n\nfrom bme280 import BME280\n\nsensor = BME280(i2c=I2C(0, sda=Pin(4), scl=Pin(5)))\n\nwhile True:\n    print(*sensor.values)\n    sleep(1)\n"
+    },
+    {
+     "id": "m",
+     "kind": "bme280",
+     "name": "",
+     "at": [
+      0,
+      0
+     ],
+     "turn": 0,
+     "values": {
+      "celsius": 22,
+      "damp": 45,
+      "hpa": 1013.25
+     },
+     "options": {
+      "address": "0x76"
+     }
+    },
+    {
+     "id": "b",
+     "kind": "aa",
+     "name": "",
+     "at": [
+      0,
+      0
+     ],
+     "turn": 0,
+     "values": {
+      "charge": 100
+     },
+     "options": {
+      "cells": "2"
+     }
+    }
+   ],
+   "wires": [
+    {
+     "id": "w0-0",
+     "a": "p.gp4",
+     "b": "m.sda"
+    },
+    {
+     "id": "w1-0",
+     "a": "p.gp5",
+     "b": "m.scl"
+    },
+    {
+     "id": "w2-0",
+     "a": "b.plus",
+     "b": "m.vcc"
+    },
+    {
+     "id": "w3-0",
+     "a": "b.minus",
+     "b": "m.gnd"
     }
    ],
    "own": [],

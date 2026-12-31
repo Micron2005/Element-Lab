@@ -21,8 +21,10 @@ describe("a robot in its room is told what really kept it from its job", () => {
     const ramp = await load(exampleOf("ramp", "ramp"));
     const { out, report } = run(touching({ ...ramp, body: { ...ramp.body, grams: 8000 } }, 9));
     expect(out.hits).toHaveLength(1);
-    expect([report.headline.key, report.where]).toEqual(["robot.fail.crawl", "body"]);
-    expect(report.findings.filter((item) => item.id.startsWith("stuck:")).map((item) => item.text.key)).toEqual(["robot.find.crawl", "robot.find.crawl"]);
+    // M1: 8 kg on 12° asks 0.28 N·m of each wheel, and the sheet of the motor says 0.078. The headline used to be "it only crawls", which
+    // rested on a simulated motor 4.5 times stronger than its sheet. Now the sheet decides, with both numbers, and still not the wall.
+    expect([report.headline.key, report.where]).toEqual(["robot.fail.heavySheet", "body"]);
+    expect(report.findings.filter((item) => item.id.startsWith("load:")).map((item) => item.level)).toEqual(["fail", "fail"]);
   }, 60_000);
   it("wheels that slip, though it touched a wall at the start", async () => {
     const ramp = await load(exampleOf("ramp", "ramp"));

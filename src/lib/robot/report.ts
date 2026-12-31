@@ -1,4 +1,3 @@
-import { GEAR_MOTORS, SMALL_MOTOR } from "../circuit/catalog";
 import { langOf } from "../code/boards";
 import { programOf } from "../code/brains";
 import { boards as boardsOf, usesOf, whyCode } from "../circuit/code";
@@ -8,25 +7,13 @@ import { brokeText } from "../circuit/limits";
 import { acts } from "../circuit/tests";
 import type { Trial } from "../circuit/trial";
 import { wayToWork } from "../circuit/whatIf";
-import { amount, msg, type Amount, type Circuit, type CircuitPart, type Msg } from "../circuit/types";
-import { isServo, moversOf } from "./parts";
+import { amount, msg, type Amount, type Circuit, type Msg } from "../circuit/types";
+import { fastest, isServo, moversOf, strongest } from "./parts";
 import type { Did, Trip } from "./sim";
-import { DEG, footOf, nearLine, onLine, touches, wallsOf } from "./world";
+import { DEG, footOf, isLoop, lineLong, nearLine, onLine, touches, wallsOf } from "./world";
 import type { Finding, Joint, Ran, Report, Robot, Where } from "./types";
 
-/** What a motor can turn with at most, at the voltage it is made for, in N·m. */
-export function strongest(part: CircuitPart, circuit: Circuit): number {
-  if (part.kind === "servo") return 0.176;
-  if (part.kind === "stepper") return 0.2;
-  if (part.kind === "motor") return SMALL_MOTOR.torque;
-  if (part.kind === "gearmotor") return GEAR_MOTORS[part.options.model]?.torque ?? 0;
-  const own = circuit.own.find((item) => OWN + item.id === part.kind);
-  if (!own) return 0;
-  const n = (key: string, or = 0) => own.numbers[key] || or;
-  if (own.behaviour === "servo") return n("stallNm");
-  const amps = own.behaviour === "turns" ? Math.min(n("maxVolts") / n("ohms", 1), n("maxAmps", Infinity)) : n("amps") * (own.behaviour === "three" ? 1.65 : 1.41);
-  return amps * n("each") * n("gear", 1) * (n("keeps", 100) / 100);
-}
+export { strongest };
 
 /** What has to be there before anything can be tried. */
 export function missing(robot: Robot): string | null {
@@ -139,27 +126,41 @@ export function reportOf(robot: Robot, trip: Trip): Report {
   const [low, high] = [leastFor(job.high), job.high + roomFor(job.high)];
   const level = !drone || (stay.low >= low && stay.high <= high);
   const stood = job.kind === "stay" && !trip.cut && trip.t > job.seconds - 0.01 && stay.off <= job.near / 1000 && level;
-  const good = (done || roamed || stood) && trip.tipped === null && !trip.breaks.length;
+  // What each joint of an arm and each driven wheel had to give, against what its motor can give by its data sheet. That sheet figure is what counts here, whatever the simulated motor did.
+  const loads = (arm ? trip.joints.map((joint) => ({ id: joint.id, needs: joint.needs, own: robot.joints.find((item) => item.id === joint.id) })) : kind === "wheels" ? did.map((item) => ({ id: item.id, needs: item.needs, own: robot.wheels.find((wheel) => wheel.id === item.id) })) : []).flatMap(({ id, needs, own }) => {
+    const motor = own && circuit?.parts.find((item) => item.id === own.motor);
+    if (!motor || !circuit) return [];
+    const most = strongest(motor, circuit) * own.gear;
+    return [{ id, needs, motor: motor.id, most, used: most ? needs / most : 0 }];
+  });
+  const over = loads.filter((item) => item.used > 1);
+  // The job is only done when no motor had to give more than it has: a real one would have stopped there.
+  const good = (done || roamed || stood) && trip.tipped === null && !trip.breaks.length && !over.length;
+  // Wheels that cannot be fast enough by their motor's data sheet, whatever the code does: its fastest with nothing to pull, through the gear, on this size of wheel.
+  const far = kind !== "wheels" ? 0 : job.kind === "spots" ? job.spots.reduce((sum, [x, y], k) => sum + Math.hypot(x - (job.spots[k - 1]?.[0] ?? robot.world.start.x), y - (job.spots[k - 1]?.[1] ?? robot.world.start.y)), 0) : job.kind === "line" ? (isLoop(robot.world.line) ? lineLong(robot.world.line) : (lineLong(robot.world.line) / 2 - robot.body.long / 1000) / 2) : 0;
+  const pace = Math.max(0, ...robot.wheels.flatMap((wheel) => { const motor = circuit?.parts.find((item) => item.id === wheel.motor); return motor && circuit && wheel.kind !== "ball" ? [((fastest(motor, circuit) / wheel.gear) * Math.PI * wheel.size) / 60000] : []; }));
 
   // ---- What went wrong, the worst first ----
-  let cause: { key: string; vars?: Msg["vars"]; where: Where } | null = null;
-  const blame = (where: Where, key: string, vars?: Msg["vars"]) => { cause ??= { key: `robot.fail.${key}`, vars, where }; };
+  type Cause = { key: string; vars?: Msg["vars"]; where: Where };
+  const causes: { first: Cause | null; sure: Cause | null } = { first: null, sure: null };
+  /** `sure` marks what is wrong even when the job got done: it comes with a finding that fails on its own. */
+  const blame = (where: Where, key: string, vars?: Msg["vars"], sure = false) => { causes.first ??= { key: `robot.fail.${key}`, vars, where }; if (sure) causes.sure ??= { key: `robot.fail.${key}`, vars, where }; };
   for (const item of trip.breaks) {
     findings.push(need("fail", `broke:${item.part}`, brokeText(item), { about: item.part, used: item.now / item.max }));
-    blame("circuit", "broke", { part: part(item.part) });
+    blame("circuit", "broke", { part: part(item.part) }, true);
   }
   for (const [id, brain] of trip.boards) {
     const { use } = brain;
-    if (use.fault) { findings.push(need("fail", `code:${id}`, msg("robot.find.fault", { part: part(id), line: use.fault.line, words: use.fault.words }), { about: id })); blame("code", "fault", { line: use.fault.line }); }
+    if (use.fault) { findings.push(need("fail", `code:${id}`, msg("robot.find.fault", { part: part(id), line: use.fault.line, words: use.fault.words }), { about: id })); blame("code", "fault", { line: use.fault.line }, true); }
     else if (use.absent?.needs) { findings.push(need("unknown", `absent:${id}`, msg("robot.find.absent", { what: use.absent.what, line: use.absent.line }))); blame("limit", "absent", { what: use.absent.what }); }
-    else if (use.dips) { findings.push(need("fail", `dips:${id}`, msg("robot.find.dips", { part: part(id), n: use.dips }), { about: id })); blame("circuit", "dips", { part: part(id) }); }
-    else if (use.crashes) { findings.push(need("fail", `crash:${id}`, msg("robot.find.crash", { part: part(id) }), { about: id })); blame("code", "crash", { part: part(id) }); }
+    else if (use.dips) { findings.push(need("fail", `dips:${id}`, msg("robot.find.dips", { part: part(id), n: use.dips }), { about: id })); blame("circuit", "dips", { part: part(id) }, true); }
+    else if (use.crashes) { findings.push(need("fail", `crash:${id}`, msg("robot.find.crash", { part: part(id) }), { about: id })); blame("code", "crash", { part: part(id) }, true); }
   }
-  if (circuit) for (const board of circuit.parts) if (runsCode(board) && !programOf(board)) { findings.push(need("fail", `bad:${board.id}`, msg("robot.find.bad", { part: part(board.id) }), { about: board.id })); blame("code", "bad", { part: part(board.id) }); }
+  if (circuit) for (const board of circuit.parts) if (runsCode(board) && !programOf(board)) { findings.push(need("fail", `bad:${board.id}`, msg("robot.find.bad", { part: part(board.id) }), { about: board.id })); blame("code", "bad", { part: part(board.id) }, true); }
   const driven = trip.t > 0.3 ? did : [];
   // A motor of a propeller that turns against its blades pushes down.
   const backwards = drone ? driven.filter((item) => item.back > 10 * (item.ahead + 1)) : [];
-  for (const item of backwards) { findings.push(need("fail", `propBack:${item.part}`, msg("robot.find.propBack", { part: part(item.part) }), { about: item.part })); blame("body", "propBack", { part: part(item.part) }); }
+  for (const item of backwards) { findings.push(need("fail", `propBack:${item.part}`, msg("robot.find.propBack", { part: part(item.part) }), { about: item.part })); blame("body", "propBack", { part: part(item.part) }, true); }
   const ways = drone ? robot.props.filter((prop) => prop.motor).reduce((sum, prop) => sum + (prop.way === "left" ? 1 : -1), 0) : 0;
   const whirls = !rolls && !arm && Math.abs(trip.round) > 270 && job.kind !== "roam";
   if (whirls) findings.push(need(good ? "warn" : "fail", "whirls", msg("robot.find.whirls", { n: Math.round(Math.abs(trip.round) / 36) / 10 })));
@@ -183,18 +184,32 @@ export function reportOf(robot: Robot, trip: Trip): Report {
   // Past the place by a hand's width, and only then into the wall: the miss is what went wrong first.
   const past = job.kind === "spots" && trip.nearest < 0.1 && trip.hits.length > 0 && trip.nearestAt < trip.hits[0].t;
   const wall = !arm && !past && !good && trip.hits.length > 0 && trip.against > 0.2 * (trip.t - trip.hits[0].t) && !(trip.lost !== null && trip.lost < trip.hits[0].t);
-  const kept = new Map(idle.flatMap((item) => { const why = !cause && circuit ? codeKeeps(circuit, trip, item.part) : null; return why ? [[item.part, why] as const] : []; }));
+  const kept = new Map(idle.flatMap((item) => { const why = !causes.first && circuit ? codeKeeps(circuit, trip, item.part) : null; return why ? [[item.part, why] as const] : []; }));
   const inCode = (item: Did) => kept.get(item.part)?.where === "code";
   for (const item of idle) { const why = kept.get(item.part); findings.push(need("fail", `idle:${item.part}`, why ? why.text : msg("robot.find.idle", { part: part(item.part) }), { about: item.part })); }
-  if (driven.length && idle.length === driven.length) { if (idle.every(inCode)) blame("code", "idleCode"); else blame("circuit", trip.boards.size ? "idle" : "idleNoCode"); }
+  if (driven.length && idle.length === driven.length) { if (idle.every(inCode)) blame("code", "idleCode", undefined, true); else blame("circuit", trip.boards.size ? "idle" : "idleNoCode", undefined, true); }
   for (const item of jammed) findings.push(need("fail", `stuck:${item.part}`, alone(item) ? msg("robot.find.stuck", { part: part(item.part), t: at(item.free.stuck) }) : msg("robot.find.stuckWall", { part: part(item.part), t: at(item.stuck) }), { about: item.part }));
   const held = jammed.find(alone);
-  if (held && !wall && !good) blame("body", arm ? "weak" : legs ? "weakLeg" : drone ? "weakProp" : "heavy", { part: part(held.part) });
+  const worst = [...over].sort((a, b) => b.used - a.used)[0];
+  // Said with both numbers: the simulated motor may have moved it all the same, and it is the data sheet that counts.
+  if (worst && trip.tipped === null) blame("body", arm ? "weak" : "heavySheet", { part: part(worst.motor), now: amount(worst.needs, "N·m"), max: amount(worst.most, "N·m") }, true);
+  // Only when time is what ran out: one that fell, hit something or lost its line has another cause.
+  const slowBuilt = !good && far > 0 && pace > 0 && pace * job.seconds < far && trip.tipped === null && !wall && !(job.kind === "line" && trip.lost !== null);
+  if (slowBuilt) {
+    const way = { speed: amount(pace, "m/s"), way: amount(pace * job.seconds, "m"), far: amount(far, "m"), t: at(job.seconds) };
+    findings.push(need("fail", "slowBuilt", msg("robot.find.slowBuilt", way)));
+    blame("body", "slowBuilt", way);
+  }
+  if (held && !wall) blame("body", arm ? "weak" : legs ? "weakLeg" : drone ? "weakProp" : "heavy", { part: part(held.part) }, true);
   // Its wheels turn, but so slowly that nearly all of the current only pushes: that is a load, not the code.
   const crawls = !rolls || !clear ? [] : driven.filter((item) => !jammed.includes(item) && item.free.crawl + item.free.stuck > 0.5 * item.free.fed && item.free.fed > 0.3 * free.t);
   if (!good) for (const item of crawls) findings.push(need("fail", `stuck:${item.part}`, msg("robot.find.crawl", { part: part(item.part), t: at(item.free.crawl) }), { about: item.part }));
   if (crawls.length && !wall && !good) blame("body", "crawl", { part: part(crawls[0].part) });
-  if (idle.length) { if (inCode(idle[0])) blame("code", "oneCode", { part: part(idle[0].part) }); else blame("circuit", "one", { part: part(idle[0].part) }); }
+  // Time ran out on motors that were asked for half or more of what their sheet gives. Such a motor turns at half its speed or less: that is the load, not the code.
+  const laden = [...loads].filter((item) => item.used >= 0.5 && item.used <= 1).sort((a, b) => b.used - a.used)[0];
+  if (kind === "wheels" && laden && !good && !slowBuilt && trip.tipped === null && !wall && trip.hits.length === 0 && trip.t >= job.seconds - 0.1 && (job.kind === "spots" || (job.kind === "line" && trip.lost === null)))
+    blame("body", "loaded", { part: part(laden.motor), now: amount(laden.needs, "N·m"), max: amount(laden.most, "N·m") });
+  if (idle.length) { if (inCode(idle[0])) blame("code", "oneCode", { part: part(idle[0].part) }, true); else blame("circuit", "one", { part: part(idle[0].part) }, true); }
 
   if (rolls && !good && job.kind !== "stay" && trip.tipped === null && !robot.wheels.some((wheel) => wheel.motor && wheel.rollers !== "none")) {
     const net = (item: Did) => item.ahead - item.back;
@@ -254,7 +269,9 @@ export function reportOf(robot: Robot, trip: Trip): Report {
     if (arm ? used > 0.9 && !good : !good && trip.tipped === null && joint.usual! > 0.7 * most) blame("body", arm ? "weak" : "weakLeg", { part: part(motor.id) });
     if (joint.ended && (arm || trip.tipped === null)) findings.push(need("warn", `ended:${joint.id}`, msg("robot.find.ended", { part: part(motor.id) }), { about: motor.id }));
   }
-  for (const item of did) if (item.hot > item.hotMax) findings.push(need("fail", `hot:${item.part}`, msg("robot.find.hot", { part: part(item.part), now: amount(item.hot, "°C"), max: amount(item.hotMax, "°C") }), { about: item.part, used: item.hot / item.hotMax }));
+  // Wheels: what the slope and the rolling ask of each motor at a steady speed. Below a quarter of what it has there is nothing to tell.
+  if (kind === "wheels") for (const { id, needs, motor, most, used } of loads) if (used > 0.25) findings.push(need(used > 1 ? "fail" : used > 0.5 ? "warn" : "ok", `load:${id}`, msg(used > 1 ? "robot.find.wheelOver" : "robot.find.wheelLoad", { part: part(motor), now: amount(needs, "N·m"), max: amount(most, "N·m") }), { used, about: motor }));
+  for (const item of did) if (item.hot > item.hotMax) { findings.push(need("fail", `hot:${item.part}`, msg("robot.find.hot", { part: part(item.part), now: amount(item.hot, "°C"), max: amount(item.hotMax, "°C") }), { about: item.part, used: item.hot / item.hotMax })); blame("circuit", "hot", { part: part(item.part), now: amount(item.hot, "°C"), max: amount(item.hotMax, "°C") }, true); }
     else if (item.hot > 0.8 * item.hotMax) findings.push(need("warn", `hot:${item.part}`, msg("robot.find.warm", { part: part(item.part), now: amount(item.hot, "°C"), max: amount(item.hotMax, "°C") }), { about: item.part, used: item.hot / item.hotMax }));
 
   if (!good) {
@@ -286,6 +303,7 @@ export function reportOf(robot: Robot, trip: Trip): Report {
 
   const notes = [msg(`robot.note.${kind}`)];
   if (arm && robot.hand) notes.push(msg("robot.note.hand"));
+  if (kind === "wheels" && loads.some((item) => item.used > 0.25)) notes.push(msg("robot.note.sheet"));
   if (rolls && robot.wheels.some((wheel) => wheel.motor && (wheel.kind === "track" || wheel.rollers !== "none"))) notes.push(msg("robot.note.special"));
   if (robot.eyes.some((eye) => eye.sees === "lean")) notes.push(msg("robot.note.lean"));
   if (!arm && robot.eyes.some((eye) => eye.sees === "ahead" && circuit?.parts.some((item) => item.id === eye.part && item.kind === "distance"))) notes.push(msg("robot.note.ahead"));
@@ -295,8 +313,11 @@ export function reportOf(robot: Robot, trip: Trip): Report {
   if (trip.cut) return { verdict: "unknown", where: "limit", headline: msg("robot.cut", { t: at(trip.t) }), findings, notes, numbers };
   const order = { fail: 0, unknown: 1, warn: 2, ok: 3 };
   findings.sort((a, b) => order[a.level] - order[b.level] || (b.used ?? 0) - (a.used ?? 0));
-  if (good) return { verdict: "pass", headline: msg(`robot.pass.${stood ? (drone ? "hover" : "stay") : arm && job.kind === "spots" ? "arm" : job.kind}`, roamed || stood ? { t: at(trip.t), way: amount(roamed ? trip.went : stay.off, "m") } : { t: at(trip.reached.at(-1)!) }), findings, notes, numbers };
-  const { key, vars, where } = cause!;
+  // Never a pass beside something that failed: the worst finding then says what is wrong.
+  const failed = findings.some((item) => item.level === "fail");
+  if (good && !failed) return { verdict: "pass", headline: msg(`robot.pass.${stood ? (drone ? "hover" : "stay") : arm && job.kind === "spots" ? "arm" : job.kind}`, roamed || stood ? { t: at(trip.t), way: amount(roamed ? trip.went : stay.off, "m") } : { t: at(trip.reached.at(-1)!) }), findings, notes, numbers };
+  // When the job itself got done, the headline is what failed all the same, not what merely came close to going wrong.
+  const { key, vars, where } = (good ? causes.sure : causes.first) ?? { key: "robot.fail.finding", where: "body" as Where };
   return { verdict: where === "limit" ? "unknown" : "fail", where, headline: msg(key, vars), findings, notes, numbers };
 }
 /** `again` tries the robot with one thing changed, to be sure of the cause before it is told. */

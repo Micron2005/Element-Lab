@@ -1,5 +1,5 @@
 import type { Limit, Running, Stamps, Thermal, View } from "./engine";
-import { Awake, between, BipolarModel, Coil, halfBridge, hum, Inputs, motor, rate, Reserve, ServoDrive, signals, sink, source, stampDiode, stampFet, stampGivesWay, supply, volts, type Bipolar, type Fet, type Junction, type MotorSpec, type Side } from "./models";
+import { Awake, between, BipolarModel, Coil, halfBridge, hum, Inputs, motor, motorKeeps, rate, Reserve, ServoDrive, signals, sink, source, stampDiode, stampFet, stampGivesWay, supply, volts, type Bipolar, type Fet, type Junction, type MotorSpec, type Side } from "./models";
 import { chipOf } from "../code/boards";
 import { AIR, METRES, WALLS } from "./airParts";
 import { LEVELS } from "./modules/levels";
@@ -396,11 +396,15 @@ const RAD = Math.PI / 180;
 const loads = [value("load", "%", 15, 0, 100, { live: true })];
 const jam: OptionDef = { key: "jam", values: ["no", "yes"], live: true };
 const motorRun = (spec: MotorSpec, most: number): PartDef["run"] => (part) => {
-  const run = motor(part.differs ? { ...spec, rpm: spec.rpm * off(part, "rpm"), stall: spec.stall * off(part, "stall"), idle: spec.idle * off(part, "idle") } : spec, () => part.values.load / 100, () => part.options.jam === "yes");
+  // One that differs from its sheet in speed or amps still has the gears of the sheet.
+  const run = motor(part.differs ? { ...spec, keeps: motorKeeps(spec), rpm: spec.rpm * off(part, "rpm"), stall: spec.stall * off(part, "stall"), idle: spec.idle * off(part, "idle") } : spec, () => part.values.load / 100, () => part.options.jam === "yes");
   return { ...run, limits: (view) => [volts(view, 0, 1, most, "volts", false)] };
 };
-/** The usual hobby motor with a 130-size can: Pololu item 1117. */
-export const SMALL_MOTOR: MotorSpec = { volts: 6, rpm: 11500, idle: 0.07, stall: 0.8, torque: 0.0035, gear: 1 };
+/**
+ * The usual hobby motor with a 130-size can: Pololu item 1117. Its page gives speed and currents and no turning force:
+ * the force here is what those three make, less its own friction, (6 V − 0.07 A × 7.5 Ω) ÷ 1204 rad/s × (0.8 A − 0.07 A).
+ */
+export const SMALL_MOTOR: MotorSpec = { volts: 6, rpm: 11500, idle: 0.07, stall: 0.8, torque: 0.0033, gear: 1 };
 /** The yellow 1:48 gear motor (Adafruit item 3777), and a small metal one for 12 V (Pololu item 3042). */
 export const GEAR_MOTORS: Record<string, MotorSpec & { most: number }> = {
   "6 V": { volts: 6, rpm: 200, idle: 0.15, stall: 1.5, torque: 0.078, gear: 48, most: 7.5 },
@@ -427,7 +431,7 @@ const MOVE: PartDef[] = [
       let real: ServoDrive | null = null;
       let share = 1;
       return {
-        shaft: () => (real ??= new ServoDrive(0.176, SERVO_SPEED * RAD, angle * RAD)),
+        shaft: () => (real ??= new ServoDrive(SERVO_TORQUE, SERVO_SPEED * RAD, angle * RAD)),
         stamp: (s, view) => {
           s.g(2, 1, 1e-5);
           if (real) return sink(s, view, 0, 1, (alive.on ? 0.01 + (up ? 0.64 * real.used * share : 0) : 0) + 1e-6);
@@ -458,7 +462,7 @@ const MOVE: PartDef[] = [
             }
             goal = next;
           }
-          share = Math.min(1.3, Math.max(0, view.v(0) - view.v(1)) / 5);
+          share = Math.min(1.3, Math.max(0, view.v(0) - view.v(1)) / SERVO_VOLTS);
           if (real) {
             real.go(view.dt, goal * RAD, up && told, share);
             travelled += Math.abs(real.at / RAD - angle);
@@ -478,7 +482,8 @@ const MOVE: PartDef[] = [
         limits: (view) => [...supply(view, 0, 1, 7), ...signals(view, [2], 1, 7)],
         // Told to stay where it already is, it holds that place.
         // Held still while it is told to go somewhere, it pushes against what holds it with all it has.
-        read: () => ({ angle, moved: travelled, holds: told && up && part.options.jam !== "yes" ? 1 : 0, jammed: !real && part.options.jam === "yes" && told && up && moving() ? 1 : 0, asked, kept, late, rushed, dips, needs: SERVO_LEAST }),
+        // `told`: it has power and its orders. `stuck`: it has both and cannot follow them. Then `holds` is 0, and `jammed` says that it strains towards an angle it is not at.
+        read: () => ({ angle, moved: travelled, told: told && up ? 1 : 0, stuck: told && up && (real ? real.used > 0.98 && !near() : part.options.jam === "yes") ? 1 : 0, holds: told && up && part.options.jam !== "yes" ? 1 : 0, jammed: !real && part.options.jam === "yes" && told && up && moving() ? 1 : 0, asked, kept, late, rushed, dips, needs: SERVO_LEAST }),
       };
     }, sheet: { label: "Tower Pro SG90", url: "https://www.towerpro.com.tw/product/sg90-7/" } },
   { kind: "solenoid", group: "move", pins: two, look: "solenoid", inside: ["Cu", "Fe"], output: true, coil: [["1", "2"]], values: [], options: [], thermal: heat(18, 100, 105),
@@ -529,8 +534,16 @@ const ON = 0.7;
 const OFF = 0.3;
 const share = (plus: number, minus: number, part: number) => (view: View) => part * Math.max(0.5, view.v(plus) - view.v(minus));
 /** The way straight through a module that raises the voltage: its diode, with the wire of its coil. */
-/** A small servo: degrees a second with nothing on it (0.12 s for 60°), the volts below which its chip stops, and how near an angle counts as there. */
-const [SERVO_SPEED, SERVO_LEAST, SERVO_NEAR] = [500, 3.5, 10];
+/**
+ * A small servo: degrees a second with nothing on it, the volts below which its chip stops, and how near an angle counts as there.
+ * Its sheet (Tower Pro SG90) gives 0.1 s for 60° and 1.8 kgf·cm held still, both at 4.8 V. It gives no current: the two below are what
+ * sellers of it list, 220 mA turning and 650 mA held still (from memory).
+ */
+const [SERVO_SPEED, SERVO_LEAST, SERVO_NEAR] = [600, 3.5, 10];
+/** What the small servo turns with when it is held still, in N·m: the 1.8 kgf·cm of its sheet, and the volts its sheet gives that and its speed for. */
+export const [SERVO_TORQUE, SERVO_VOLTS] = [0.176, 4.8];
+/** Seconds a program should leave it for every 60°: what its sheet gives, and a fifth more. */
+export const SERVO_TIME = (60 / SERVO_SPEED) * 1.2;
 /** What a small servo takes while it turns freely, and while it is held and pushes with all it has, in amperes. */
 export const [SERVO_FREE, SERVO_HELD] = [0.22, 0.65];
 const THROUGH: Junction = { is: DIODES["1N5819"].is, n: DIODES["1N5819"].n, rs: DIODES["1N5819"].rs + 0.1 };

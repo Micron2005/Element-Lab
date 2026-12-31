@@ -7,7 +7,9 @@ export function oled(rows: () => number, address: () => number): Device {
   let wants: number[] = [];
   let shown: Shown | undefined;
   let lit = 0;
-  const reset = () => { [on, pump, invert, all, mode, column, page, from, to, first, last, remap, down, start, offset, contrast] = [false, false, false, false, 2, 0, 0, 0, 127, 0, 7, false, false, 0, 0, 127]; wants = []; shown = undefined; };
+  /** The number of rows its code set it up for, or 0 while it has not. */
+  let rowsTold = 0;
+  const reset = () => { [on, pump, invert, all, mode, column, page, from, to, first, last, remap, down, start, offset, contrast] = [false, false, false, false, 2, 0, 0, 0, 127, 0, 7, false, false, 0, 0, 127]; wants = []; shown = undefined; rowsTold = 0; };
   const more: Record<number, number> = { 0x20: 1, 0x21: 2, 0x22: 2, 0x26: 6, 0x27: 6, 0x29: 5, 0x2a: 5, 0x81: 1, 0x8d: 1, 0xa3: 2, 0xa8: 1, 0xd3: 1, 0xd5: 1, 0xd9: 1, 0xda: 1, 0xdb: 1 };
   const command = (byte: number) => {
     shown = undefined;
@@ -21,6 +23,7 @@ export function oled(rows: () => number, address: () => number): Device {
       else if (what === 0x21) { [from, to] = [a & 127, b & 127]; column = from; } else if (what === 0x22) { [first, last] = [a & 7, b & 7]; page = first; } else if (what === 0x81) contrast = a;
       else if (what === 0x8d) pump = (a & 4) > 0;
       else if (what === 0xd3) offset = a & 63;
+      else if (what === 0xa8) rowsTold = (a & 63) + 1;
       return;
     }
     if (byte < 0x10) column = (column & 0xf0) | byte;
@@ -69,7 +72,7 @@ export function oled(rows: () => number, address: () => number): Device {
     power: (up) => { if (!up) reset(); else for (let k = 0; k < ram.length; k += 1) ram[k] = (k * 73 + (k >> 5) * 29) & 0xff; },
     // A screen full of light takes about 20 mA more than a dark one.
     amps: () => (on && pump ? 0.002 + 0.02 * (lit / (128 * rows())) * (0.3 + (0.7 * contrast) / 255) : 0.0003),
-    read: () => ({ lit: on && pump ? 1 : 0 }),
+    read: () => ({ lit: on && pump ? 1 : 0, ...(rowsTold ? { rowsTold } : {}) }),
     show: () => (shown ??= draw()),
     change: () => { shown = undefined; },
   };

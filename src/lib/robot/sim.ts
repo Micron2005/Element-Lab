@@ -3,7 +3,7 @@ import { Sim, Unsettled, type Shaft } from "../circuit/engine";
 import type { Circuit, CircuitPart } from "../circuit/types";
 import { Arm, Grip, type Carried } from "./arm";
 import { Drive } from "./drive";
-import { fitted, moversOf, ohmsOf, setting } from "./parts";
+import { fitted, moversOf, ohmsOf, setting, strongest } from "./parts";
 import { Stand } from "./stand";
 import type { Eye, Frame, Robot, Spot } from "./types";
 import { DEG, floorLight, isLoop, lampLight, lineLong, nearLine, onLine, rayTo, slopeAt, turnBy } from "./world";
@@ -33,6 +33,8 @@ export interface Did {
   temp: number;
   hot: number;
   hotMax: number;
+  /** For a driven wheel: the most it had to give at the wheel just to keep going, N·m, while its motor had current and the robot leaned against nothing. Slope and rolling, not speeding up. */
+  needs: number;
 }
 /** All that happened, for the report. */
 export interface Trip {
@@ -104,8 +106,13 @@ export function trip(robot: Robot, { end = Infinity, onFrames, seed = 1 }: { end
     ...(body instanceof Drive ? body.live.map((item) => [item.wheel.id, () => item.spin] as const) : body instanceof Stand ? body.live.map((item) => [item.id, () => item.speed] as const) : body.live.map((item) => [item.joint.id, () => item.speed] as const)),
     ["hand", () => fingers?.speed ?? 0],
   ]);
+  // The speed of the fingers is that of their motor already.
+  const gears = new Map(moved.map((item) => [item.id, item.id === "hand" ? 1 : Math.abs(item.gear) || 1]));
+  const loads = new Map(body instanceof Drive ? body.live.map((item) => [item.wheel.id, () => item.needs] as const) : []);
+  // What each joint of an arm can hold by its motor's data sheet. A place only counts while every joint can hold the arm there.
+  const holds = body instanceof Arm ? body.live.map(({ joint }) => { const motor = source.parts.find((part) => part.id === joint.motor); return motor ? strongest(motor, source) * joint.gear : Infinity; }) : [];
   const { world, job } = robot;
-  const did: Did[] = moved.filter((item) => item.motor).map((item) => ({ part: item.motor, id: item.id, fed: 0, stuck: 0, crawl: 0, ahead: 0, back: 0, most: 0, free: { fed: 0, stuck: 0, crawl: 0 }, temp: 25, hot: 25, hotMax: Infinity }));
+  const did: Did[] = moved.filter((item) => item.motor).map((item) => ({ part: item.motor, id: item.id, fed: 0, stuck: 0, crawl: 0, ahead: 0, back: 0, most: 0, free: { fed: 0, stuck: 0, crawl: 0 }, temp: 25, hot: 25, hotMax: Infinity, needs: 0 }));
   // Volts and amps of each motor, smoothed, as a driver switches them on and off all the time.
   const mean = did.map((item) => ({ volts: 0, amps: 0, ohms: ohmsOf(circuit.parts.find((part) => part.id === item.part)!, circuit) }));
   const supplies = circuit.parts.filter((part: CircuitPart) => ["aa", "coin", "nine", "lithium", "usb", "bench"].includes(part.kind)).map((part) => part.id);
@@ -198,7 +205,8 @@ export function trip(robot: Robot, { end = Infinity, onFrames, seed = 1 }: { end
         item.temp = Math.max(item.temp, state.temp);
         // A servo that only holds its place takes a little too.
         if (amps > 0.02) item.fed += h;
-        if (Math.abs(speed) < 0.02 && (state.read.jammed || (amps > 0.02 && Math.abs(state.volts[0] - state.volts[1]) > 0.5 && !("angle" in state.read && kinds.get(item.part) === "servo")))) item.stuck += h;
+        // Jammed is a motor that does not turn. Behind a high gear the wheel hardly moves while the motor runs freely.
+        if (Math.abs(speed) * gears.get(item.id)! < 0.02 && (state.read.jammed || (amps > 0.02 && Math.abs(state.volts[0] - state.volts[1]) > 0.5 && !("angle" in state.read && kinds.get(item.part) === "servo")))) item.stuck += h;
         else {
           const push = mean[n];
           push.volts += ((state.volts[0] - state.volts[1] - push.volts) * h) / 0.02;
@@ -206,6 +214,7 @@ export function trip(robot: Robot, { end = Infinity, onFrames, seed = 1 }: { end
           if (push.ohms && Math.abs(push.volts) > 0.5 && (push.amps * push.ohms) / push.volts > 0.9) item.crawl += h;
         }
         if (free) { item.free.fed += item.fed - fed; item.free.stuck += item.stuck - stuck; item.free.crawl += item.crawl - crawl; }
+        if (free && amps > 0.02) item.needs = Math.max(item.needs, loads.get(item.id)?.() ?? 0);
         if (speed > 0) item.ahead += speed * h; else item.back -= speed * h;
         item.most = Math.max(item.most, (Math.abs(speed) * 30) / Math.PI);
       }
@@ -258,7 +267,8 @@ export function trip(robot: Robot, { end = Infinity, onFrames, seed = 1 }: { end
         const there = robot.kind !== "drone" || stand!.height > 0.05;
         if (goal && there && off < out.nearest) [out.nearest, out.nearestAt] = [off, t];
         // An arm has to stay there for a moment. A robot on wheels only has to get there.
-        stayed = goal && there && off <= job.near / 1000 ? stayed + h : 0;
+        const able = !(body instanceof Arm) || body.live.every((item, n) => Math.abs(item.needs) <= holds[n]);
+        stayed = goal && there && able && off <= job.near / 1000 ? stayed + h : 0;
         if (stayed > (arm ? 0.1 : 0)) { out.reached.push(t); out.nearest = Infinity; stayed = 0; }
         if (out.reached.length === job.spots.length && t > (out.reached.at(-1) ?? 0) + 0.5) { film(); break; }
       }

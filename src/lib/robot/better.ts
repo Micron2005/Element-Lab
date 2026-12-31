@@ -88,7 +88,14 @@ export function ideas(robot: Robot, report: Report): Idea[] {
     const driven = wheels.filter((item) => item.motor);
     const [fell, away] = [key.endsWith("fell"), key.endsWith("away")];
     const wrong = away || key.endsWith("spins") || key.endsWith("back") || key.endsWith("backTold") || key.endsWith("against");
-    const [heavy, tips, slips] = [key.endsWith("heavy") || key.endsWith("crawl"), key.endsWith("tips") || key.endsWith("falls"), has("slips")];
+    const [heavy, tips, slips] = [key.endsWith("heavy") || key.endsWith("heavySheet") || key.endsWith("crawl") || key.endsWith("loaded"), key.endsWith("tips") || key.endsWith("falls"), has("slips")];
+    // The share of what the motors have that is asked of them. A motor asked for a share of its force turns that much slower than free.
+    const over = Math.max(0, ...report.findings.filter((item) => item.id.startsWith("load:")).map((item) => item.used ?? 0));
+    // Smaller wheels and more gears ask less and go slower by as much, so they are sized for half: there a motor gives the most power, and the robot goes as fast as this weight allows.
+    const ease = over > 0.5 ? over / 0.5 : 0;
+    // Less weight costs no speed. It is sized for three tenths, where the motors still turn at seven tenths of their speed, as a program written for a light robot expects.
+    const light = over > 0.3 ? 0.3 / over : 1;
+    const slow = key.endsWith("slowBuilt");
     if (driven.length) add(away || key.endsWith("back") || key.endsWith("backTold") ? 0 : 3, "flipAll", msg("robot.idea.flipAll"), wheel((item) => ({ flip: !item.flip })));
     for (const item of driven) add(key.endsWith("spins") || (key.endsWith("against") && report.findings.some((found) => found.id === "against" && found.about === item.motor)) ? 0 : 3.5, `flip:${item.id}`, msg("robot.idea.flip", { part: part(item.motor) }), wheel((other) => (other.id === item.id ? { flip: !item.flip } : {})));
     const size = driven[0]?.size ?? 65;
@@ -96,11 +103,14 @@ export function ideas(robot: Robot, report: Report): Idea[] {
     const alike = (of: (item: Wheel) => number) => driven.every((item) => of(item) === of(driven[0]));
     const sized = (times: number) => (alike((item) => item.size) ? msg("robot.idea.size", { mm: amount(tidy(size * times), "mm") }) : msg("robot.idea.sizeTimes", { n: times }));
     if (driven.length) {
-      add(heavy ? 0 : 2.5, "small", sized(0.6), wheel((item) => ({ size: tidy(item.size * 0.6) })));
-      add(key.endsWith("slow") || key.endsWith("near") ? 1.5 : 4, "large", sized(1.5), wheel((item) => ({ size: tidy(item.size * 1.5) })));
-      add(heavy ? 0.5 : 4, "gear", alike((item) => item.gear) ? msg("robot.idea.gear", { n: tidy(driven[0].gear * 3) }) : msg("robot.idea.gearTimes", { n: 3 }), wheel((item) => ({ gear: tidy(item.gear * 3) })));
+      const [less, geared] = [Math.min(0.6, ease ? 1 / ease : 1), Math.max(3, tidy(ease))];
+      add(heavy ? 0 : 2.5, "small", sized(tidy(less)), wheel((item) => ({ size: Math.max(5, tidy(item.size * less)) })));
+      add(slow ? 0 : key.endsWith("slow") || key.endsWith("near") ? 1.5 : 4, "large", sized(slow ? 3 : 1.5), wheel((item) => ({ size: tidy(item.size * (slow ? 3 : 1.5)) })));
+      add(heavy ? 0.5 : 4, "gear", alike((item) => item.gear) ? msg("robot.idea.gear", { n: tidy(driven[0].gear * geared) }) : msg("robot.idea.gearTimes", { n: geared }), wheel((item) => ({ gear: tidy(item.gear * geared) })));
+      if (slow && driven.some((item) => item.gear > 1)) add(0.2, "lessGear", alike((item) => item.gear) ? msg("robot.idea.gear", { n: tidy(Math.max(1, driven[0].gear / 3)) }) : msg("robot.idea.gearTimes", { n: tidy(1 / 3) }), wheel((item) => ({ gear: tidy(Math.max(1, item.gear / 3)) })));
     }
-    add(heavy || slips ? 1 : 3.5, "light", msg("robot.idea.light", { g: amount(tidy(body.grams * 0.6), "g") }), { ...robot, body: { ...body, grams: tidy(body.grams * 0.6) } });
+    const lighter = Math.min(0.6, light);
+    add(heavy || slips ? 1 : 3.5, "light", msg("robot.idea.light", { g: amount(tidy(body.grams * lighter), "g") }), { ...robot, body: { ...body, grams: tidy(body.grams * lighter) } });
     // In the middle of what it stands on, the weight tips over the least.
     const middle = Math.round(wheels.reduce((sum, item) => sum + item.x, 0) / Math.max(1, wheels.length));
     if (robot.kind === "balance") {

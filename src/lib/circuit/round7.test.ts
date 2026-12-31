@@ -6,6 +6,9 @@ import { FixItem } from "../../components/circuit/FixItem";
 import { build } from "../code/testing";
 import { brainsFor, programs } from "../code/brains";
 import { check } from "../python/check";
+import { fromItem } from "../motion/bought";
+import { emptyDesign } from "../motion/doc";
+import { easyJob } from "../motion/size";
 import { tr } from "../i18n";
 import { circuitEn, circuitEs } from "../i18n/messages/circuit";
 import { checkWiring } from "./check";
@@ -15,8 +18,10 @@ import { CATALOG, partDef } from "./catalog";
 import { wire } from "./doc";
 import { Sim } from "./engine";
 import { findFixes, fixesFor, keepCases } from "./casesTesting";
+import { ELECTRIC_ITEMS, fromMotion, wireUp } from "./fromMotion";
 import { makeSay } from "./format";
 import { graphOf } from "./graph";
+import { demo } from "./modules/demos";
 import { runTest } from "./tests";
 import type { Circuit, TestId } from "./types";
 import { asLoaded, fixHint, fixNote, testKey } from "./view";
@@ -1112,4 +1117,388 @@ describe("a fix on one tab, held against the tests of the other tabs", { timeout
   });
 });
 
+describe("what a mover says it did", { timeout: 120_000 }, () => {
+  /** A part of the library, as a part of a circuit, with what its sheet says. */
+  const bought = (id: string) => {
+    const item = ELECTRIC_ITEMS.find((entry) => entry.id === id)!;
+    const made = fromMotion(easyJob({ ...emptyDesign(id, "bought"), bought: fromItem(item) }));
+    if ("why" in made) throw new Error(made.why);
+    return { own: made.own, sheet: item.n };
+  };
+  it("a motor that a weight drags backwards has turned, and has not done its work", () => {
+    const { own, sheet } = bought("mabuchi-fk-180sh-14180");
+    const hung = (share: number): Circuit => wire("x", { b: ["bench", { volts: 12, most: 5 }], m: [`own:${own.id}`, { against: share * sheet.stallNm, pull: "weighs" }] }, ["b.plus m.p1", "b.minus m.p2"], [own]);
+    // A third more than it can hold: the weight wins, and the shaft goes the wrong way.
+    const dragged = new Sim(hung(1.3));
+    dragged.run(0.3);
+    const back = dragged.state("m")!.read;
+    expect(back.rpm).toBeLessThan(0);
+    expect(back.moved).toBeGreaterThan(20);
+    expect(back.did).toBe(0);
+    expect(failed(told(hung(1.3)))).toContain("tooHeavy:m");
+    // Half of it: it lifts the weight, and that is its work done.
+    const lifted = new Sim(hung(0.5));
+    lifted.run(0.3);
+    expect(lifted.state("m")!.read).toMatchObject({ did: 1 });
+    expect(lifted.state("m")!.read.rpm).toBeGreaterThan(0);
+    expect(lifted.state("m")!.read.moved).toBeGreaterThan(20);
+    expect(failed(told(hung(0.5)))).not.toContain("tooHeavy:m");
+  });
+  it("the turning force a motor shows is what comes out of it, as on its sheet, and not what its own friction eats as well", () => {
+    for (const id of ["adafruit-3777-tt", "pololu-3042-n20-150", "feetech-fs90r"]) {
+      const { own, sheet } = bought(id);
+      const sim = new Sim(wire("x", { b: ["bench", { volts: sheet.volts, most: 5 }], m: [`own:${own.id}`, { against: 0, jam: "yes" }] }, ["b.plus m.p1", "b.minus m.p2"], [own]));
+      sim.run(1);
+      expect(sim.state("m")!.read.torque / sheet.stallNm, id).toBeGreaterThan(0.95);
+      expect(sim.state("m")!.read.torque / sheet.stallNm, id).toBeLessThan(1.05);
+    }
+  });
+  // Its sheet (static.chipdip.ru/lib/707/DOC022707651.pdf): 15 mm/s with nothing on it, most power at 30 N and 8 mm/s, 45 N the most it
+  // may be loaded with, 210 mA held still at 12 V. The line through those speeds reaches standstill at 30 x 15 / 7 = 64 N. Before, the
+  // 210 mA were read as its current at full load: held still it took 0.28 A, and a load of 60 N was moved without a word.
+  it("a pushing motor held still pushes what the line of its sheet gives and takes the current of its sheet; more than its sheet allows on it is past a limit", () => {
+    const { own, sheet } = bought("actuonix-pq12-63-12");
+    expect([sheet.pushN, sheet.ampsLoad]).toEqual([45, 0.21]);
+    const with_ = (set: Set): Circuit => wire("x", { b: ["bench", { volts: 12, most: 5 }], m: [`own:${own.id}`, set] }, ["b.plus m.p1", "b.minus m.p2"], [own]);
+    const after = (set: Set): Record<string, number> => { const sim = new Sim(with_(set)); sim.run(1); return { ...sim.state("m")!.read, amps: Math.abs(sim.state("m")!.amps[0]) }; };
+    const held = after({ against: 0, jam: "yes" });
+    expect(held.push).toBeGreaterThan(61);
+    expect(held.push).toBeLessThan(67.5);
+    expect(held.amps).toBeGreaterThan(0.2);
+    expect(held.amps).toBeLessThan(0.22);
+    // Both figures stand on the page at all times, held or not: the most its sheet allows, and what it pushes held still at its full voltage.
+    const free = after({ against: 0 });
+    for (const read of [held, free]) {
+      expect(read.allowed).toBeCloseTo(45, 3);
+      expect(Math.abs(read.held - held.push)).toBeLessThan(1.5);
+    }
+    // What other pages plan with comes out of its numbers as the 45 N of its sheet.
+    const { each, amps, rub, keeps } = own.numbers;
+    expect((each * amps - rub) * (keeps / 100)).toBeCloseTo(45, 6);
+    // 44 N it moves, at about the 4.5 mm a second of its sheet's line, and that is within its sheet.
+    const loaded = after({ against: 44 });
+    expect(loaded.did).toBe(1);
+    expect(loaded.way).toBeGreaterThan(4);
+    expect(loaded.way).toBeLessThan(5.5);
+    expect(failed(told(with_({ against: 44 }))).filter((id) => /tooHeavy|:load$/.test(id))).toEqual([]);
+    // 50 N it still moves, slower, as it would on a bench. Its sheet does not allow it, and the test says so.
+    const over = after({ against: 50 });
+    expect(over.did).toBe(1);
+    expect(over.way).toBeGreaterThan(2.5);
+    expect(over.way).toBeLessThan(4);
+    const said = told(with_({ against: 50 }));
+    expect(failed(said)).toContain("limit:m:load");
+    expect(failed(said)).not.toContain("tooHeavy:m");
+    const text = said.findings.find((item) => item.id === "limit:m:load")!.text;
+    expect(text).toMatchObject({ key: "circuit.limit.load", vars: { now: { u: "N" }, max: { u: "N" } } });
+    expect((text.vars!.now as { n: number }).n).toBeCloseTo(50, 3);
+    expect((text.vars!.max as { n: number }).n).toBeCloseTo(45, 3);
+    // 70 N is more than it pushes at all: it stands.
+    expect(after({ against: 70 })).toMatchObject({ did: 0, jammed: 1 });
+    expect(failed(told(with_({ against: 70 })))).toEqual(expect.arrayContaining(["tooHeavy:m", "limit:m:load"]));
+  });
+  it("in its own circuit, a pushing motor with more on it than its sheet allows is offered less to move, and never a wire from what drives it to minus", async () => {
+    const item = ELECTRIC_ITEMS.find((entry) => entry.id === "actuonix-pq12-63-12")!;
+    const made = fromMotion(easyJob({ ...emptyDesign(item.id, "bought"), bought: fromItem(item) }));
+    if ("why" in made) throw new Error(made.why);
+    // A part gets a new name each time it is made. The list of kept circuits needs the same one every time.
+    const { circuit } = wireUp({ ...made, own: { ...made.own, id: "pq12" } }, "x")!;
+    await build(circuit.parts.find((part) => part.kind === "uno")!.code!);
+    const mover = circuit.parts.find((part) => part.kind === "own:pq12")!;
+    const loadedWith = (against: number): Circuit => ({ ...circuit, parts: circuit.parts.map((part) => (part === mover ? { ...part, values: { ...part.values, against } } : part)) });
+    expect(told(circuit).verdict).toBe("pass");
+    const heavy = loadedWith(50);
+    expect(failed(told(heavy))).toContain(`limit:${mover.id}:load`);
+    const fixes = offered(heavy);
+    expect(fixes.map((fix) => fix.key)).toEqual(["lighterTo"]);
+    for (const fix of fixes) {
+      expect(fix.after).toMatchObject({ verdict: "pass" });
+      expect(told(fix.circuit, "burn").verdict).toBe("pass");
+      expect(fix.circuit.parts.find((part) => part.id === mover.id)!.values.against).toBeLessThanOrEqual(45);
+    }
+    // 44 N is within its sheet, but the rests in this code were worked out for less: it gets too hot. Before, the answer to that was
+    // a wire from GND to one of the two pins that drive it, which shorts the driver each time it drives the other way.
+    const warm = loadedWith(44);
+    expect(failed(told(warm))).toEqual([`limit:${mover.id}:heat`]);
+    for (const fix of offered(warm)) {
+      expect(fix.key).not.toBe("joinPin");
+      const driver = fix.circuit.parts.find((part) => part.kind === "driver2")!;
+      const graph = graphOf(fix.circuit);
+      for (const pin of ["ao1", "ao2"]) for (const pole of ["vm", "gnd"]) expect(graph.netOf(driver.id, pin)).not.toBe(graph.netOf(driver.id, pole));
+    }
+  });
+  it("a servo that has its orders and cannot follow them says so, also when it is held where it already is", () => {
+    const hand = (angle: number): [string, Set] => ["uno", { by: "hand", usb: "yes", d9: "servo", angle }];
+    // The one of the catalog, held still at the angle it is told to keep: it strains at nothing, so `jammed` is 0, and it holds nothing.
+    const plain = (jam: string, signal = true) => W({ b: ["bench", { volts: 5, most: 5 }], u: hand(90), s: ["servo", { jam }] }, ["b.plus s.plus", "b.minus s.minus u.gnd", ...(signal ? ["u.d9 s.signal"] : [])]);
+    const read = (circuit: Circuit, id = "s") => { const sim = new Sim(circuit); sim.run(1); return sim.state(id)!.read; };
+    expect(read(plain("yes"))).toMatchObject({ told: 1, stuck: 1, holds: 0, jammed: 0 });
+    expect(read(plain("no"))).toMatchObject({ told: 1, stuck: 0, holds: 1, jammed: 0 });
+    // With no signal it has no orders, and it is not stuck either.
+    expect(read(plain("yes", false))).toMatchObject({ told: 0, stuck: 0, holds: 0 });
+    // One typed in from its sheet, with more on its arm than it turns: the same.
+    const { own, sheet } = bought("feetech-fs90");
+    const loaded = (share: number): Circuit => wire("x", { b: ["bench", { volts: sheet.volts, most: 5 }], u: hand(90), s: [`own:${own.id}`, { against: share * sheet.stallNm }] }, ["b.plus s.p1", "b.minus s.p2 u.gnd", "u.d9 s.p3"], [own]);
+    expect(read(loaded(1.2))).toMatchObject({ told: 1, stuck: 1, holds: 0, did: 0 });
+    expect(read(loaded(0.5))).toMatchObject({ told: 1, stuck: 0, holds: 1, did: 1 });
+    // And the page has words for it, in both languages.
+    expect(tr("en", "circuit.state.stuck")).toMatch(/cannot follow/);
+    expect(tr("es", "circuit.state.stuck")).toMatch(/no puede cumplirlas/);
+  });
+});
+
+describe("on the tab about burning, what makes a part work comes first", { timeout: 120_000 }, () => {
+  it("a small motor driver that carries too much with its motor held still gets a stronger one from the catalog, with a supply of its own", async () => {
+    const once = "from machine import Pin\nimport time\na = Pin(14, Pin.OUT)\nwhile True:\n    a.value(1)\n    time.sleep_ms(400)\n    a.value(0)\n    time.sleep_ms(400)\n";
+    const circuit = await coded(once, W({ u: picoUsb, d: ["driver1"], k: ["cap", { farads: 1e-4, type: "can" }], m: ["gearmotor", { model: "6 V", load: 30 }] }, ["u.vbus d.vcc k.1", "u.gp14 d.ia", "d.ib d.gnd u.gnd k.2", "d.oa m.1", "d.ob m.2"]));
+    const before = runTest(circuit, "burn");
+    expect(before.findings.filter((item) => item.level === "fail").map((item) => item.id)).toEqual(expect.arrayContaining(["limit:u:five", "limit:d:amps"]));
+    const fixes = fixesFor(circuit, "burn", before);
+    expect(fixes.map((fix) => fix.id)).toEqual(["limit:d:amps/strongerTwo+ownUsb"]);
+    const [fix] = fixes;
+    expect(fix.leaves).toBeUndefined();
+    expect(fix.circuit.parts.find((part) => part.id === "d")!.kind).toBe("driver2");
+    // Each wire is where the pin is that does the same, its logic is on the board's 3.3 V, and the motor's supply is off the board.
+    expect(together(fix.circuit, "d.ain1", "u.gp14")).toBe(true);
+    expect(together(fix.circuit, "d.ao1", "m.1")).toBe(true);
+    expect(together(fix.circuit, "d.ao2", "m.2")).toBe(true);
+    for (const pin of ["vcc", "stby", "pwma"]) expect(together(fix.circuit, `d.${pin}`, "u.3v3")).toBe(true);
+    expect(together(fix.circuit, "d.vm", "u.vbus")).toBe(false);
+    expect(together(fix.circuit, "d.vm", "k.1")).toBe(true);
+    expect([runTest(fix.circuit, "work").verdict, runTest(fix.circuit, "burn").verdict]).toEqual(["pass", "pass"]);
+    // Every line is there in both languages, and none is long.
+    const lines = fix.steps!.map((line) => line.key);
+    expect(lines).toEqual(["circuit.fix.swapDriver", "circuit.fix.pinsTwo", "circuit.fix.logicTwo", "circuit.fix.ownUsb"]);
+    for (const key of ["swapDriver", "pinsTwo", "logicTwo", "logicSame", "pinsLimit", "limitSet"] as const) {
+      const [en, es] = [circuitEn[`circuit.fix.${key}`], circuitEs[`circuit.fix.${key}`]];
+      expect(es.length).toBeLessThanOrEqual(220);
+      expect((es.match(/\{\w+\}/g) ?? []).sort()).toEqual((en.match(/\{\w+\}/g) ?? []).sort());
+    }
+  });
+  it("on a supply of 7 V, where the two-motor driver would carry too much as well, it is the one with a limit, with the resistor that sets it", () => {
+    const circuit = W({ b: ["bench", { volts: 7, most: 5 }], s: ["switch", { closed: "yes", most: "3" }], d: ["driver1"], m: ["gearmotor", { model: "6 V", load: 20 }] }, ["b.plus d.vcc s.1", "s.2 d.ia", "d.ib d.gnd b.minus", "d.oa m.1", "d.ob m.2"]);
+    const before = runTest(circuit, "burn");
+    const hot = before.findings.filter((item) => item.level === "fail" && item.part === "d");
+    expect(hot.length).toBeGreaterThan(0);
+    const fix = fixesFor(circuit, "burn", before).find((item) => item.finding === hot[0].id)!;
+    expect(fix.id).toBe(`${hot[0].id}/strongerLimit`);
+    expect(fix.circuit.parts.find((part) => part.id === "d")!.kind).toBe("driverLimit");
+    const [set] = added(circuit, fix.circuit, "resistor");
+    // The limit is one with which the motor itself does not get too hot when it is held still: lower than the most the driver could carry.
+    expect(set.values.ohms).toBeGreaterThan(22000);
+    expect(together(fix.circuit, `${set.id}.1`, "d.ilim") && together(fix.circuit, `${set.id}.2`, "d.gnd")).toBe(true);
+    expect(fix.steps!.map((line) => line.key)).toEqual(["circuit.fix.swapDriver", "circuit.fix.pinsLimit", "circuit.fix.limitSet"]);
+    expect([runTest(fix.circuit, "work").verdict, runTest(fix.circuit, "burn").verdict]).toEqual(["pass", "pass"]);
+  });
+  it("a resistor that holds a relay's coil back and gets too hot: the size that lets the relay pull comes before the size that only stands the heat", () => {
+    const circuit = W({ b: ["bench", { volts: 12, most: 1 }], s: ["switch"], r0: R(330), k: ["relay"], d: ["diode"], r: R(1000), l: ["led"] }, ["b.plus s.1 k.com", "s.2 r0.1", "r0.2 k.c1 d.k", "k.c2 d.a b.minus", "k.no r.1", "r.2 l.a", "l.k b.minus"]);
+    expect(failed(told(circuit, "work"))).toContain("neverPulls:k");
+    const fixes = fixesFor(circuit, "burn", runTest(circuit, "burn"));
+    expect(fixes.map((fix) => fix.id)).toEqual(["neverPulls:k/smallerResistorSize", "limit:r0:watts/watts"]);
+    expect([runTest(fixes[0].circuit, "work").verdict, runTest(fixes[0].circuit, "burn").verdict]).toEqual(["pass", "pass"]);
+    // It is the one the tab about working gives.
+    expect(JSON.stringify(fixes[0].text)).toBe(JSON.stringify(fixesFor(circuit, "work", runTest(circuit, "work"))[0].text));
+  });
+  it("a relay on a coin cell: the battery with which it pulls comes before the one that only stops the cell being overloaded, and before the diode", () => {
+    const circuit = W({ b: ["coin"], s: ["switch"], k: ["relay"], r: R(330), l: ["led"] }, ["b.plus s.1 k.com", "s.2 k.c1", "k.c2 b.minus l.k", "k.no r.1", "r.2 l.a"]);
+    expect(failed(told(circuit, "work"))).toContain("neverPulls:k");
+    const fixes = fixesFor(circuit, "burn", runTest(circuit, "burn"));
+    const works = fixes.map((fix) => runTest(fix.circuit, "work").verdict === "pass");
+    expect(works[0]).toBe(true);
+    expect([runTest(fixes[0].circuit, "work").verdict, runTest(fixes[0].circuit, "burn").verdict]).toEqual(["pass", "pass"]);
+    const diode = fixes.findIndex((fix) => fix.id === "noFlyback:k/addDiode");
+    expect(diode).toBeGreaterThan(0);
+    expect(works[diode]).toBe(false);
+    expect(fixes[diode].leaves!.length).toBeGreaterThan(0);
+  });
+});
+
 keepCases("round7");
+
+/** The nets of a circuit, each as the pins on it. */
+const netsOf = (circuit: Circuit) => graphOf(circuit).nets.map((nodes) => nodes.map((node) => `${node.part.id}.${node.pin.id}`));
+interface Shown { set?: Set; code?: (text: string) => string; nets?: (nets: string[][]) => string[][]; more?: Parts; /** Parts that are taken out. */ drop?: string[] }
+/** The example of a module, with board `p` and module `m`, changed as asked. */
+async function shown(kind: string, board: "uno" | "pico", { set = {}, code = (text) => text, nets = (all) => all, more = {}, drop = [] }: Shown = {}): Promise<Circuit> {
+  const from = demo(kind, board, kind)!;
+  const text = code(from.parts.find((part) => part.id === "p")!.code!);
+  programs.set(text, (board === "uno" ? await build(text) : check(text)).program!);
+  const parts = { ...Object.fromEntries(from.parts.filter((part) => !drop.includes(part.id)).map((part) => [part.id, [part.kind, { ...part.values, ...part.options, ...(part.id === "m" ? set : {}) }]])), ...more } as Parts;
+  const next = W(parts, nets(netsOf(from)).filter((net) => net.length > 1).map((net) => net.join(" ")));
+  return { ...next, parts: next.parts.map((part) => (part.id === "p" ? { ...part, code: text } : part)) };
+}
+/** What the board prints in a live run, line by line. */
+const printed = (circuit: Circuit, seconds = 4) => { const brains = brainsFor(circuit); new Sim(circuit, undefined, brains).run(seconds); return brains.get("p")!.hear().trim().split(/\r?\n/); };
+const POWER = ["m.vcc", "m.gnd"];
+/** The module fed by a battery of its own, with no minus in common with the board. */
+const ownBattery = (cells: string): Shown => ({ nets: (all) => [...all.map((net) => net.filter((ref) => !POWER.includes(ref))), ["b.plus", "m.vcc"], ["b.minus", "m.gnd"]], more: { b: ["aa", { cells }] } });
+/** The module fed by a bench supply that gives no more than this many amps. */
+const starved = (amps: number): Shown => ({ nets: (all) => [...all.map((net) => [...net.filter((ref) => ref !== "m.vcc"), ...(net.includes("p.gnd") ? ["w.minus"] : [])]), ["w.plus", "m.vcc"]], more: { w: ["bench", { volts: 5, most: amps }] } });
+const failing = (circuit: Circuit, test: "work" | "burn" = "work") => runTest(circuit, test).findings.filter((item) => item.level === "fail").map((item) => item.id);
+
+describe("a module whose supply gives way under it", { timeout: 300_000 }, () => {
+  const white = (n: number) => () => `#include <Adafruit_NeoPixel.h>\nAdafruit_NeoPixel strip(${n}, 6, NEO_GRB + NEO_KHZ800);\nvoid setup() {\n  strip.begin();\n  for (int i = 0; i < ${n}; i++) strip.setPixelColor(i, 255, 255, 255);\n  strip.show();\n}\nvoid loop() { delay(100); strip.show(); }\n`;
+  it.each([12, 30, 60])("a strip of %i lights at full white on the 5 V pin of an Uno: the pin that gives too much leads, and nothing is said of DIN or the code", async (count) => {
+    const circuit = await shown("strip", "uno", { set: { count }, code: white(count) });
+    const report = runTest(circuit, "work");
+    const bad = report.findings.filter((item) => item.level !== "ok");
+    expect(bad[0].id).toBe("limit:p:five");
+    expect(report.headline).toMatchObject({ key: "circuit.work.breaks", vars: { part: { part: "p" } } });
+    expect(bad.map((item) => item.id).filter((id) => !/^(limit:p:five|dropsOut:m)$/.test(id))).toEqual([]);
+    expect(bad.some((item) => item.where === "code" || item.pin === "din")).toBe(false);
+    // Nothing burns of a pulse that short, and the other tab says what it could not try.
+    if (count > 12) expect(runTest(circuit, "burn")).toMatchObject({ verdict: "pass", headline: { key: "circuit.burn.passCut", vars: { part: { part: "m" } } } });
+  });
+  it("the strip of 30 gets a supply of its own, and with that both tests pass", async () => {
+    const circuit = await shown("strip", "uno", { set: { count: 30 }, code: white(30) });
+    const fixes = offered(circuit);
+    expect(fixes.map((fix) => fix.key)).toContain("ownUsb");
+    const own = fixes.find((fix) => fix.key === "ownUsb")!;
+    expect(own.after.verdict).toBe("pass");
+    expect(told(own.circuit, "burn").verdict).toBe("pass");
+  });
+  it.each([["oled", 0.0008], ["sonar", 0.0008], ["sd", 0.0077]] as const)("%s on a supply that gives 40 %% of what it takes: the supply is named, not the wires or the code", async (kind, amps) => {
+    const report = runTest(await shown(kind, "uno", starved(amps)), "work");
+    expect(report.findings.filter((item) => item.level === "fail").map((item) => item.id)).toEqual(["dropsOut:m"]);
+    expect(report.headline).toMatchObject({ key: "circuit.work.breaks", vars: { part: { part: "w" } } });
+  });
+  it("a bench supply held to 1 A under 60 lights is let give more, and then both tests pass", async () => {
+    const circuit = await shown("strip", "uno", { set: { count: 60 }, code: white(60), nets: (all) => [...all.map((net) => [...net.filter((ref) => ref !== "m.vcc"), ...(net.includes("p.gnd") ? ["w.minus"] : [])]), ["w.plus", "m.vcc"]], more: { w: ["bench", { volts: 5, most: 1 }] } });
+    expect(failing(circuit)).toContain("dropsOut:m");
+    const fix = offered(circuit).find((one) => one.key === "benchAmps")!;
+    expect(fix.after.verdict).toBe("pass");
+    expect(told(fix.circuit, "burn").verdict).toBe("pass");
+  });
+});
+
+describe("a temperature probe with no resistor to hold its wire high", { timeout: 120_000 }, () => {
+  const bare = (pin: string): Shown => ({ drop: ["r"], nets: (all) => [...all.map((net) => net.filter((ref) => !ref.startsWith("r."))), [pin, "m.dq"]].map((net) => [...new Set(net)]) });
+  it("on a board with MicroPython the driver switches on the weak resistor of the pin: a warning, and the run reads the probe", async () => {
+    const circuit = await shown("wire1", "pico", bare("p.gp2"));
+    const report = runTest(circuit, "work");
+    expect(report.verdict).toBe("pass");
+    expect(report.findings.find((item) => item.id === "module.needsPull:m")).toMatchObject({ level: "warn", text: { key: "circuit.module.needsPullWeak" } });
+    expect(printed(circuit).at(-1)).toMatch(/^22\.0/);
+    expect(offered(circuit).find((fix) => fix.key === "pullWith")?.after.ids).toEqual([]);
+  });
+  it("on an Uno nothing holds it high: a failure, and the run reads nothing", async () => {
+    const circuit = await shown("wire1", "uno", bare("p.d2"));
+    expect(failing(circuit)).toEqual(["module.needsPull:m"]);
+    expect(printed(circuit).at(-1)).toMatch(/^-127/);
+  });
+});
+
+describe("a module that is not what the code takes it for, or is set to what it cannot measure", { timeout: 120_000 }, () => {
+  it.each(["uno", "pico"] as const)("a DHT11 read as a DHT22 on %s: the report says so, and the change that is offered makes it pass", async (board) => {
+    const circuit = await shown("dht", board, { set: { type: "DHT11" } });
+    const report = runTest(circuit, "work");
+    expect(report.headline.key).toBe("circuit.work.codeMistake");
+    expect(report.findings.filter((item) => item.level === "fail")).toMatchObject([{ id: "module.otherType:m", where: "code", text: { vars: { has: "DHT11", told: "DHT22" } } }]);
+    expect(printed(circuit).at(-1)).not.toMatch(/22\.0+ ?C\s+45\.0/);
+    expect(offered(circuit).find((fix) => fix.key === "partType")?.after.verdict).toBe("pass");
+  });
+  it("a DHT22 read as a DHT11 is told the same way", async () => {
+    expect(failing(await shown("dht", "uno", { code: (text) => text.replace(/DHT22/g, "DHT11") }))).toEqual(["module.otherType:m"]);
+  });
+  it("a screen of 32 rows started as one of 64", async () => {
+    expect(failing(await shown("oled", "pico", { set: { rows: "32" } }))).toEqual(["module.otherSize:m"]);
+    expect(failing(await shown("oled", "pico"))).toEqual([]);
+  });
+  it.each([["sonar", "pico", { cm: 450 }, "cm"], ["sonar", "uno", { cm: 450 }, "cm"], ["dht", "uno", { type: "DHT11", celsius: -10 }, "celsius"], ["scale", "uno", { kg: 30, cell: "20" }, "kg"]] as const)("%s on %s set beyond what it measures: a warning, and the headline says it", async (kind, board, set, key) => {
+    const code = kind === "dht" ? (text: string) => text.replace(/DHT22/g, "DHT11") : undefined;
+    const report = runTest(await shown(kind, board, { set, ...(code ? { code } : {}) }), "work");
+    expect(report.findings.filter((item) => item.level !== "ok")).toMatchObject([{ id: `module.range:m.${key}`, level: "warn", part: "m" }]);
+    expect(report).toMatchObject({ verdict: "pass", headline: { key: "circuit.work.range", vars: { part: { part: "m" } } } });
+  });
+  it("within what it measures nothing is said", async () => {
+    expect(runTest(await shown("sonar", "pico", { set: { cm: 399 } }), "work")).toMatchObject({ verdict: "pass", headline: { key: "circuit.code.runs" } });
+  });
+});
+
+describe("a signal of 3.3 V into a module fed with 5 V, through a resistor", { timeout: 120_000 }, () => {
+  const onFive: Shown = { nets: (all) => all.map((net) => (net.includes("m.vcc") ? ["p.vbus", "m.vcc"] : net)) };
+  it("the resistor in the wire does not hide it", async () => {
+    const report = runTest(await shown("strip", "pico", onFive), "work");
+    expect(report.findings.filter((item) => item.level !== "ok")).toMatchObject([{ id: "module.signalLow:m", level: "warn", pin: "din" }]);
+  });
+  it("fed with 3.3 V there is nothing to say", async () => {
+    expect(runTest(await shown("strip", "pico"), "work").findings.filter((item) => item.level !== "ok")).toEqual([]);
+  });
+});
+
+describe("signals of 5 V into a module that stands less", { timeout: 300_000 }, () => {
+  const direct: Shown = { drop: ["s"], nets: (all) => { const side = (pin: string) => all.find((net) => net.includes(pin)) ?? []; return [...all.filter((net) => !net.some((ref) => /^s\.[ab]\d$/.test(ref))).map((net) => net.filter((ref) => !ref.startsWith("s."))), ...Array.from({ length: 8 }, (_, k) => [...side(`s.a${k + 1}`), ...side(`s.b${k + 1}`)].filter((ref) => !ref.startsWith("s.")))]; } };
+  it("a card reader straight on the pins of an Uno gets too much, and a level shifter in between makes both tests pass", async () => {
+    const circuit = await shown("rfid", "uno", direct);
+    const report = runTest(circuit, "work");
+    expect(report.findings.filter((item) => item.level === "fail").map((item) => item.id)).toEqual(["limit:m:pinVolts"]);
+    expect(runTest(circuit, "burn").findings.filter((item) => item.level === "fail").map((item) => item.id)).toEqual(["limit:m:pinVolts"]);
+    const fix = fixesFor(circuit, "work", report).find((one) => one.id.endsWith("/shiftBetween"))!;
+    expect(fix.steps?.map((step) => step.key)).toEqual(["circuit.fix.shiftAdd", "circuit.fix.shiftPower", "circuit.fix.shiftWires"]);
+    expect([told(fix.circuit).verdict, told(fix.circuit, "burn").verdict]).toEqual(["pass", "pass"]);
+  });
+  it("the example with its level shifter passes both, and the receiver that takes a line of 5 V on its RX fails", async () => {
+    const whole = await shown("rfid", "uno");
+    expect([told(whole).verdict, told(whole, "burn").verdict]).toEqual(["pass", "pass"]);
+    const gps = await shown("gps", "uno", { code: (text) => text.replace("void setup() {", "void setup() {\n  pinMode(7, OUTPUT);\n  digitalWrite(7, HIGH);"), nets: (all) => [...all, ["p.d7", "m.rx"]] });
+    expect(failing(gps)).toEqual(["limit:m:pinVolts"]);
+  });
+  it("the weak resistor inside a pin of the board is no such signal: under 0.2 mA the input holds it", async () => {
+    const circuit = await shown("gps", "uno", { nets: (all) => all.map((net) => net.map((ref) => (ref === "m.tx" ? "m.rx" : ref))) });
+    const report = runTest(circuit, "work");
+    expect(report.findings.filter((item) => item.level !== "ok").map((item) => item.id)).toEqual(["loose:m.tx"]);
+    expect(report.findings[0]).toMatchObject({ id: "loose:m.tx", level: "fail" });
+    const fix = offered(circuit).find((one) => one.key === "moveWire")!;
+    expect(fix.after.verdict).toBe("pass");
+    expect(told(fix.circuit, "burn").verdict).toBe("pass");
+  });
+});
+
+describe("a motion sensor, which a real one cannot be trusted with in its first minute", { timeout: 60_000 }, () => {
+  it("the test says so in a note, in both languages", async () => {
+    const report = runTest(await shown("pir", "pico"), "work");
+    expect(report.notes.map((note) => note.key)).toContain("circuit.note.warmUp");
+    expect(runTest(await shown("sonar", "pico"), "work").notes.map((note) => note.key)).not.toContain("circuit.note.warmUp");
+    for (const all of [circuitEn, circuitEs] as Record<string, string>[]) expect(all["circuit.note.warmUp"]).toMatch(/minut/);
+  });
+});
+
+describe("what the live run shows and what the test says of a module", { timeout: 600_000 }, () => {
+  const VALID: Record<string, (line: string) => boolean> = {
+    sonar: (line) => Math.abs(parseFloat(line) - 60) < 3, dht: (line) => /22\.0+ ?C\s+45\.0/.test(line), wire1: (line) => /^22\.0/.test(line), bme280: (line) => /1013\.25/.test(line),
+    bh1750: (line) => /^300\.0+ lx/.test(line), gps: (line) => /48\.85837/.test(line), clock: (line) => /^2027/.test(line),
+  };
+  const broken = (board: "uno" | "pico"): [string, Shown | undefined][] => [
+    ["as it is", undefined],
+    ["on a battery of its own, with no minus shared", ownBattery(board === "uno" ? "3" : "2")],
+    ["with its minus wire taken away", { nets: (all) => all.map((net) => net.filter((ref) => ref !== "m.gnd")) }],
+    ["with its signal wires taken away", { nets: (all) => all.map((net) => net.filter((ref) => !ref.startsWith("m.") || POWER.includes(ref))) }],
+  ];
+  const cases = [...Object.keys(VALID).map((kind) => [kind, "pico", 4] as const), ...(["sonar", "bme280", "bh1750", "gps", "clock"] as const).map((kind) => [kind, "uno", 3] as const)];
+  it.each(cases)("%s on %s: the test passes exactly when the run shows the value the part is set to", async (kind, board, count) => {
+    for (const [name, change] of broken(board).slice(0, count)) {
+      const circuit = await shown(kind, board, change);
+      const [verdict, valid] = [runTest(circuit, "work").verdict, VALID[kind](printed(circuit).at(-1) ?? "")];
+      expect([name, verdict, valid]).toEqual([name, change ? "fail" : "pass", !change]);
+    }
+  });
+  it("a sensor on its own battery is told as that, and joining the two minus sides is what is offered", async () => {
+    const circuit = await shown("bme280", "pico", ownBattery("2"));
+    expect(failing(circuit)).toEqual(["noGround:p:m"]);
+    expect(offered(circuit).map((fix) => [fix.key, fix.after.verdict])).toContainEqual(["joinGround", "pass"]);
+  });
+  it("a motion sensor with no minus shared: what the board reads does not follow the sensor", async () => {
+    const said = await Promise.all((["yes", "no"] as const).map(async (moving) => printed(await shown("pir", "uno", { set: { moving }, ...ownBattery("3") })).at(-1)));
+    expect(said[0]).toBe(said[1]);
+  });
+});
+
+describe("the texts of this round", () => {
+  const KEYS = ["circuit.burn.passCut", "circuit.limit.load", "circuit.read.allowed", "circuit.read.held", "circuit.fix.shiftAdd", "circuit.fix.shiftPower", "circuit.fix.shiftWires", "circuit.fix.partType", "circuit.work.range", "circuit.work.starved", "circuit.module.needsPullWeak", "circuit.module.otherType", "circuit.module.otherSize", "circuit.module.range", "circuit.note.warmUp"];
+  it.each(KEYS)("%s is there in both languages, with the same blanks, and short in Spanish", (key) => {
+    const [en, es] = [(circuitEn as Record<string, string>)[key], (circuitEs as Record<string, string>)[key]];
+    const blanks = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map((found) => found[1]).sort();
+    expect(blanks(es)).toEqual(blanks(en));
+    expect(es.length).toBeLessThanOrEqual(220);
+  });
+});

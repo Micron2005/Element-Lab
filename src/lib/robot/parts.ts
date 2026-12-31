@@ -10,6 +10,29 @@ export const turns = (part: CircuitPart, circuit: Circuit) => ["motor", "gearmot
 export const isServo = (part: CircuitPart, circuit: Circuit) => part.kind === "servo" || behaviourOf(part, circuit) === "servo";
 export const motorsOf = (circuit: Circuit | null) => circuit?.parts.filter((part) => turns(part, circuit)) ?? [];
 
+/** What a motor can turn with at most by its data sheet, at the voltage it is made for, in N·m, after its own gears. This is what a load is judged against, whatever the simulated circuit gives. */
+export function strongest(part: CircuitPart, circuit: Circuit): number {
+  // 1.8 kgf·cm, the stall figure of the usual 9 g micro servo at 4.8 V (SG90 sheet, from memory).
+  if (part.kind === "servo") return 0.176;
+  if (part.kind === "stepper") return 0.2;
+  if (part.kind === "motor") return SMALL_MOTOR.torque;
+  if (part.kind === "gearmotor") return GEAR_MOTORS[part.options.model]?.torque ?? 0;
+  const own = circuit.own.find((item) => OWN + item.id === part.kind);
+  if (!own) return 0;
+  const n = (key: string, or = 0) => own.numbers[key] || or;
+  if (own.behaviour === "servo") return n("stallNm");
+  const amps = own.behaviour === "turns" ? Math.min(n("maxVolts") / n("ohms", 1), n("maxAmps", Infinity)) : n("amps") * (own.behaviour === "three" ? 1.65 : 1.41);
+  return amps * n("each") * n("gear", 1) * (n("keeps", 100) / 100);
+}
+/** The fastest its shaft turns with nothing on it by its data sheet, in turns a minute after its own gears. Infinity where the sheet has no such number: steppers, servos and motors a driver times. */
+export function fastest(part: CircuitPart, circuit: Circuit): number {
+  if (part.kind === "motor") return SMALL_MOTOR.rpm;
+  if (part.kind === "gearmotor") return GEAR_MOTORS[part.options.model]?.rpm ?? Infinity;
+  const own = circuit.own.find((item) => OWN + item.id === part.kind);
+  if (own?.behaviour !== "turns" || !(own.numbers.each > 0) || !(own.numbers.maxVolts > 0)) return Infinity;
+  return ((own.numbers.maxVolts / own.numbers.each) * 30) / Math.PI / (own.numbers.gear || 1);
+}
+
 /** What a sensor of the circuit can watch in the room. The first is what it is put to at first. */
 const WATCHES: Record<string, Sees[]> = {
   distance: ["ahead", "down", "nothing"], sonar: ["ahead", "down", "nothing"], mpu6050: ["lean", "nothing"], bme280: ["height", "nothing"], bh1750: ["light", "nothing"],

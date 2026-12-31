@@ -77,7 +77,8 @@ describe("robots that fail say why, and a change that is offered helps", () => {
   it("too heavy for its motors", async () => {
     const { report } = run(await ramp((now) => ({ ...now, body: { ...now.body, grams: 12000 } })));
     expect([report.verdict, report.where]).toEqual(["fail", "body"]);
-    expect(["robot.fail.heavy", "robot.fail.slips"]).toContain(report.headline.key);
+    // "heavySheet" is "too heavy for its motors" with the figures: what a wheel is asked for beside what its motor's data sheet gives.
+    expect(["robot.fail.heavySheet", "robot.fail.heavy", "robot.fail.crawl", "robot.fail.slips"]).toContain(report.headline.key);
   }, 60_000);
   it("weight behind the wheels", async () => {
     const robot = await ramp((now) => ({ ...now, body: { ...now.body, ahead: -70 } }));

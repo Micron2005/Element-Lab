@@ -58,6 +58,8 @@ export interface DeviceSpec {
   logic?: number;
   /** The most an input survives, and the least that surely counts as high. Without them: the supply, and 0.7 of it. */
   stand?: number;
+  /** Volts above its own supply that an input survives, where `stand` gives no fixed number. 0.6 when nothing is said. */
+  over?: number;
   sure?: (volts: number) => number;
   /** Resistors on the module that hold a line high. */
   pulls?: Record<string, number>;
@@ -144,6 +146,9 @@ export interface Module extends Running {
   starts: () => number;
 }
 
+/** The diode at an input: how far below the limit it starts to carry, the ohms it then has, and how round the bend is, in volts. */
+const [CLAMP_BELOW, CLAMP_OHMS, CLAMP_KNEE] = [0.2, 1000, 0.02];
+
 export function runDevice(spec: DeviceSpec): Module {
   const at = (id: string) => spec.pins.indexOf(id);
   const [plus, minus] = [at(spec.plus), at(spec.minus)];
@@ -152,10 +157,15 @@ export function runDevice(spec: DeviceSpec): Module {
   let volts = 0;
   let now = 0;
   let starts = 0;
+  // Power that goes and is back within half a second was not switched off: its supply gave way, and came back once this took nothing any more.
+  let [cuts, gone] = [0, -1];
   const high = (view: View) => Math.max(0.5, 0.52 * Math.min(view.v(plus) - view.v(minus), spec.logic ?? Infinity));
   const listens = spec.ins;
   const inputs = new Inputs(listens.map(at), minus, high, (view) => high(view) * 0.8);
   const outs = spec.outs ?? [];
+  // Inputs made to stand 5 V or more on a lower supply have no such diode.
+  const clamped = spec.stand === undefined || spec.stand < 5;
+  const idle = outs.filter((pin) => !listens.includes(pin) && !spec.pulls?.[pin]).map(at);
   const handled = new Set<string>();
   const loose = Object.keys(spec.pulls ?? {});
   const logic = (view: View) => Math.min(spec.logic ?? Infinity, view.v(plus) - view.v(minus));
@@ -172,6 +182,19 @@ export function runDevice(spec: DeviceSpec): Module {
       for (const pin of loose) { const k = at(pin); if (spec.logic) source(s, view, minus, k, Math.max(0, logic(view)), spec.pulls![pin]); else s.g(k, plus, 1 / spec.pulls![pin]); }
       for (const pin of outs) drive(s, view, pin, at(pin));
       for (const k of inputs.pins) s.g(k, minus, 2e-7);
+      // Where an input does not stand more than its chip's supply, a diode inside it starts to carry a little below that limit. A weak pull, as from a
+      // resistor inside a board, is held there and does no harm: 0.2 mA or less. What pushes harder gets past the limit, and that is what the limit is for.
+      if (clamped) {
+        const from = (spec.stand ?? Math.max(0, view.v(plus) - view.v(minus)) + (spec.over ?? 0.6)) - CLAMP_BELOW;
+        for (const k of inputs.pins) {
+          const v = view.v(k) - view.v(minus);
+          if (v < from - 0.25) continue;
+          const x = Math.min(40, (v - from) / CLAMP_KNEE);
+          s.curve(k, minus, v, (CLAMP_KNEE / CLAMP_OHMS) * Math.log1p(Math.exp(x)), 1 / CLAMP_OHMS / (1 + Math.exp(-x)));
+        }
+      }
+      // An output that is let go still leaks a little, as an input does. So a wire that nobody holds stays near minus, and is not taken for a signal of some volts.
+      for (const k of idle) s.g(k, minus, 2e-7);
       spec.extra?.(s, view, at);
     },
     flips: (view) => awake.on && listens.some((pin, i) => !handled.has(pin) && one(view, i) !== inputs.on[i]),
@@ -180,7 +203,11 @@ export function runDevice(spec: DeviceSpec): Module {
       volts = view.v(plus) - view.v(minus);
       const was = awake.on;
       awake.settle(view);
-      if (awake.on !== was) { if (awake.on) starts += 1; device.power?.(awake.on, view.t); if (!awake.on) inputs.on.fill(false); }
+      if (awake.on !== was) {
+        if (awake.on) { starts += 1; if (gone >= 0 && view.t - gone < 0.5) cuts += 1; } else gone = view.t;
+        device.power?.(awake.on, view.t);
+        if (!awake.on) inputs.on.fill(false);
+      }
       if (!awake.on) return;
       for (const pin of spec.senses ?? []) device.sense?.(pin, view.v(at(pin)) - view.v(minus), view.t);
       listens.forEach((pin, i) => {
@@ -195,8 +222,8 @@ export function runDevice(spec: DeviceSpec): Module {
     },
     next: (t) => (awake.on && device.next && (spec.slow || !outs.every((pin) => handled.has(pin))) ? device.next(t) : Infinity),
     heat: (view) => Math.max(0, (view.v(plus) - view.v(minus)) * (awake.on ? device.amps?.(now) ?? 0.001 : 0)),
-    limits: (view, i): Limit[] => [...supply(view, plus, minus, spec.most), ...signals(view, [...new Set([...listens, ...outs])].map(at), minus, spec.stand ?? Math.max(0, view.v(plus) - view.v(minus)) + 0.6), ...(spec.limits?.(view, i, at) ?? [])],
-    read: () => ({ on: awake.on ? 1 : 0, supply: volts, ...(awake.on ? device.read?.(now) : {}) }),
+    limits: (view, i): Limit[] => [...supply(view, plus, minus, spec.most), ...signals(view, [...new Set([...listens, ...outs])].map(at), minus, spec.stand ?? Math.max(0, view.v(plus) - view.v(minus)) + (spec.over ?? 0.6)), ...(spec.limits?.(view, i, at) ?? [])],
+    read: () => ({ on: awake.on ? 1 : 0, supply: volts, ...(cuts ? { cuts, needs: spec.least } : {}), ...(awake.on ? device.read?.(now) : {}) }),
     show: () => device.show?.(),
     change: device.change,
   };

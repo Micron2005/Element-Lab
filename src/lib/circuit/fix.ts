@@ -42,11 +42,28 @@ const text = (key: string, vars?: Msg["vars"]) => msg(`circuit.fix.${key}`, vars
  * A transistor between a pin and what it switches is said in two lines: the transistor at the pin, and then where its other leg goes.
  * As one line it ran far past what fits on a narrow screen once the names of the board, the pin and the part were in it.
  */
-const LINES: Record<string, [string, string]> = {
+const LINES: Record<string, string[]> = {
   npnLow: ["npn", "low"], npnLowDiode: ["npn", "lowDiode"], fetLow: ["fet", "low"], fetLowDiode: ["fet", "lowDiode"],
   npnBetween: ["npn", "between"], npnBetweenDiode: ["npn", "betweenDiode"], npnBetweenUp: ["npn", "betweenUp"], fetBetween: ["fet", "between"], fetBetweenDiode: ["fet", "betweenDiode"],
   npnLowAll: ["npnAll", "lowAll"], fetLowAll: ["fetAll", "lowAll"], npnLowEach: ["npnEach", "lowEach"],
+  // A stronger motor driver: which one, where its pins go, and what it needs that the old one did not.
+  // A level shifter between a board and a module: which one, what feeds it, and which wires go through it.
+  shiftBetween: ["shiftAdd", "shiftPower", "shiftWires"],
+  strongerTwo: ["swapDriver", "pinsTwo", "logicTwo"], strongerTwoSame: ["swapDriver", "pinsTwo", "logicSame"], strongerLimit: ["swapDriver", "pinsLimit", "limitSet"],
 };
+/**
+ * What can stand in for the small motor driver when its motor takes more than it can carry: the kind, the most it carries in amps, and
+ * for each pin of the small one the pin that does the same. The weaker of the two first: the one with a limit needs 6.5 V to wake up.
+ */
+const STRONGER: [kind: string, amps: number, pins: Record<string, string>][] = [
+  ["driver2", 1.2, { vcc: "vm", gnd: "gnd", ia: "ain1", ib: "ain2", oa: "ao1", ob: "ao2" }],
+  ["driverLimit", 3.6, { vcc: "vm", gnd: "gnd", ia: "in1", ib: "in2", oa: "out1", ob: "out2" }],
+];
+/**
+ * Resistors that set the limit of the driver that has one, the highest limit first: 22 kΩ lets 2.9 A through, under the 3.6 A it can carry.
+ * The others hold back more, 1.4 A, 0.94 A and 0.64 A, for a motor that would itself get too hot held still with all it can take.
+ */
+const LIMIT_OHMS = [22000, 47000, 68000, 100000];
 /** A change as it is said, a line for each thing to do. `leg` is the leg of the transistor that carries the load. */
 const lines = (key: string, vars?: Msg["vars"]): Msg[] => (key in LINES ? LINES[key].map((line) => text(line, { ...vars, leg: key.startsWith("npn") ? "C" : "D" })) : [text(key, vars)]);
 /** The coil of the relay in the catalog: 70 Ω, made for 5 V, so 71 mA. */
@@ -72,6 +89,11 @@ function inSeries(circuit: Circuit, ref: string, kind: string, more: Partial<Cir
   return join({ ...next, wires: next.wires.map((wire) => ({ ...wire, a: move(wire.a), b: move(wire.b) })) }, `${part.id}.2`, ref);
 }
 const swap = (circuit: Circuit, id: string, a: string, b: string): Circuit => swapRefs(circuit, `${id}.${a}`, `${id}.${b}`);
+/** Another kind of part in the place of one: every wire that went to a pin of the old one goes to the pin of the new one that does the same. */
+function inPlace(circuit: Circuit, id: string, kind: string, pins: Record<string, string>): Circuit {
+  const end = (ref: string) => { const [at, pin] = ref.split("."); return at === id && pins[pin] ? `${id}.${pins[pin]}` : ref; };
+  return { ...setPart(circuit, id, {}, {}, kind), wires: circuit.wires.map((wire) => ({ ...wire, a: end(wire.a), b: end(wire.b) })) };
+}
 /** Takes a part with two legs out and joins what went to its two legs. Null when one of them had nothing on it. */
 function leaveOut(circuit: Circuit, id: string): Circuit | null {
   const mine = (ref: string) => ref.startsWith(`${id}.`);
@@ -151,13 +173,16 @@ function missing(circuit: Circuit, finding: string, end: number, each: number): 
   const base = graph.nets.map((nodes) => nodes.some((node) => node.def.group === "switch" && node.pin.role === "in"));
   const signal = roles.map((has, net) => has.has("out") || has.has("pull") || graph.nets[net].some((node) => node.mode === "drive"));
   // What can only pull down needs a resistor to plus, never plus itself. And a signal does not go straight to the end of a transistor that has the load on it.
-  const { high } = polesOf(graph);
+  const { high, low } = polesOf(graph);
   const pulls = roles.map((has) => has.has("pull"));
+  // And what a chip drives both ways never goes straight to plus or minus: that is a short each time it drives the other way,
+  // though a motor on it then rests half the time and stays cool.
+  const outs = roles.map((has) => has.has("out"));
   const ends = graph.nets.map((nodes) => nodes.some((node) => node.def.group === "switch" && ["c", "d"].includes(node.pin.id)));
   // And what a part is fed from is never a pin that carries a signal.
   const fed = roles.map((has) => has.has("plus"));
   const io = graph.nets.map((nodes) => nodes.some((node) => node.def.group === "board" && node.pin.role === "both"));
-  const wrong = (i: number, k: number) => (pulls[i] && high.has(k)) || (ends[i] && signal[k]) || (ends[i] && base[k]) || (fed[i] && (io[k] || signal[k]) && !high.has(k));
+  const wrong = (i: number, k: number) => (pulls[i] && high.has(k)) || (ends[i] && signal[k]) || (ends[i] && base[k]) || (fed[i] && (io[k] || signal[k]) && !high.has(k)) || (outs[i] && (high.has(k) || low.has(k)));
   const rank = ([i, k]: readonly [number, number]) => (minus[i] && minus[k] ? -1 : wants[i] !== wants[k] ? 0 : wants[i] ? 1 : 2) + (roles[i].has("give") || roles[k].has("give") ? 0 : 0.5);
   for (const [i, k] of pairs.sort((a, b) => rank(a) - rank(b))) {
     if (clock.now() > end) return null;
@@ -476,7 +501,9 @@ function drafts(circuit: Circuit, finding: Finding, all: Finding[] = []): Draft[
       const net = graph.netOf(part.id, finding.pin);
       // So does the pin of a motor driver through which its motor is fed: the first of its supply pins. The one for its logic takes little and stays on the board.
       const drives = (node: (typeof graph.nets)[number][number]) => node.def.group === "drive" && !node.def.pins(node.part).some((pin) => pin.role === "give") && node.def.pins(node.part).find((pin) => pin.role === "plus")?.id === node.pin.id;
-      const hungry = (net === undefined ? [] : graph.nets[net]).filter((node) => node.part.id !== part.id && ((node.def.group === "move" && node.pin.role === "plus") || drives(node) || (node.def.coil ?? []).some((pair) => pair.includes(node.pin.id))));
+      // And so do many lights in a row: a strip of colour lights takes up to 60 mA for each of them, and a block of 64 as much as a small motor.
+      const lights = (node: (typeof graph.nets)[number][number]) => (node.def.kind === "strip" || node.def.kind === "matrix") && node.pin.role === "plus";
+      const hungry = (net === undefined ? [] : graph.nets[net]).filter((node) => node.part.id !== part.id && ((node.def.group === "move" && node.pin.role === "plus") || drives(node) || lights(node) || (node.def.coil ?? []).some((pair) => pair.includes(node.pin.id))));
       const ends = new Set(hungry.flatMap((node) => (node.def.coil ?? []).filter((pair) => pair.includes(node.pin.id)).map((pair) => graph.netOf(node.part.id, pair.find((id) => id !== node.pin.id)!))));
       // The diode or capacitor across a coil goes where the coil goes.
       const across = graph.parts.flatMap(({ part: other, def: kind, pins }) => (["diode", "schottky", "cap"].includes(kind.kind) && pins.length === 2 && pins.some((leg) => graph.netOf(other.id, leg.id) === net) && pins.some((leg) => graph.netOf(other.id, leg.id) !== net && ends.has(graph.netOf(other.id, leg.id))) ? [`${other.id}.${pins.find((leg) => graph.netOf(other.id, leg.id) === net)!.id}`] : []));
@@ -603,7 +630,11 @@ function drafts(circuit: Circuit, finding: Finding, all: Finding[] = []): Draft[
       if (pin && vcc) say("wake", { pin: { part: part.id, pin: pin.id } }, join(circuit, `${part.id}.${pin.id}`, vcc));
     }
     const against = def.values.find((item) => item.key === "against");
-    if ((what === "tooHeavy" || what === "slips") && against) for (const less of [0.3 * against.max, 0.5 * part.values.against, 0.1 * against.max].map((force) => Number(force.toPrecision(2)))) {
+    // With more on it than its sheet allows, the most its sheet allows comes first.
+    const most = (finding.text.vars?.max as { n: number } | undefined)?.n ?? 0;
+    const place = most > 0 ? 10 ** (2 - Math.floor(Math.log10(most))) : 1;
+    const allowed = what === "limit" && reason === "load" && most > 0 ? [Math.floor(most * (1 + 1e-6) * place) / place] : [];
+    if ((what === "tooHeavy" || what === "slips" || allowed.length) && against) for (const less of [...allowed, ...[0.3 * against.max, 0.5 * part.values.against, 0.1 * against.max].map((force) => Number(force.toPrecision(2)))]) {
       if (less > 0 && less < part.values.against) say("lighterTo", { ...me, now: amount(less, against.unit) }, setPart(circuit, part.id, { against: less }));
     }
     // Fed from a pin of a board that gives too little for it, as the 3.3 V does for a servo: its + goes to a pin that gives more.
@@ -616,7 +647,7 @@ function drafts(circuit: Circuit, finding: Finding, all: Finding[] = []): Draft[
     if (what === "lowSupply" || what === "headroom" || what === "tooHeavy" || what === "dim" || what === "tooLittle") higher();
     if ((what === "headroom" || overloaded) && def.kind === "reg5") say("buck", me, setPart(circuit, part.id, { volts: 5 }, {}, "buck"));
     if (what === "headroom" && def.kind === "reg5") say("boost", me, setPart(circuit, part.id, { volts: 5 }, {}, "boost"));
-    if (reason === "supply" || what === "tripped" || what === "sags" || what === "givesWay" || what === "fuse" || what === "code.dips" || what === "code.lowVolts") stronger();
+    if (reason === "supply" || what === "tripped" || what === "sags" || what === "givesWay" || what === "dropsOut" || what === "fuse" || what === "code.dips" || what === "code.lowVolts") stronger();
     // A supply asked for a few times what it can give by one or two lights: a larger resistor beside the light does it too, where a stronger supply would be too much for the light.
     if (reason === "supply" && (finding.used ?? 0) > 1) {
       const lit = graph.parts.filter((item) => item.def.kind === "led").flatMap((item) => { const beside = besideOf(item.part.id); return beside ? [beside.part] : []; });
@@ -629,6 +660,8 @@ function drafts(circuit: Circuit, finding: Finding, all: Finding[] = []): Draft[
     if (what === "module.crossed") say("swapPins", { a: { part: part.id, pin: "sda" }, b: { part: part.id, pin: "scl" } }, swap(circuit, part.id, "sda", "scl"));
     if (what === "module.shiftBus") say("shiftKind", { part: called(circuit, part.id), kind: msg("circuit.part.levels") }, setPart(circuit, part.id, {}, {}, "levels"));
     if (what === "module.shiftFast") say("shiftKind", { part: called(circuit, part.id), kind: msg("circuit.part.levelsFast") }, setPart(circuit, part.id, {}, {}, "levelsFast"));
+    // The part on the page is of another type than the code takes it for. Which of the two is right, only the person knows.
+    if (what === "module.otherType" || what === "module.otherSize") { const { told, has } = finding.text.vars as { told: string; has: string }; say("partType", { ...me, told, has }, setPart(circuit, part.id, {}, { [what === "module.otherType" ? "type" : "rows"]: told })); }
     if (what === "module.needsPull" && graph.netOf(part.id, "vcc") !== undefined) {
       const [next, pull] = add(circuit, "resistor", part.id, { values: { ohms: 4700 } });
       say("pullWith", { ohms: amount(4700, "Ω"), pin: { part: part.id, pin: "dq" }, to: { part: part.id, pin: "vcc" } }, join(join(next, `${pull.id}.1`, `${part.id}.dq`), `${pull.id}.2`, `${part.id}.vcc`));
@@ -640,6 +673,39 @@ function drafts(circuit: Circuit, finding: Finding, all: Finding[] = []): Draft[
       else for (const ohms of [47000, 100000]) {
         const [next, set] = add(circuit, "resistor", part.id, { values: { ohms } });
         say("limitAdd", { ...me, ohms: amount(ohms, "Ω"), amps: amount(64000 / ohms, "A") }, join(join(next, `${set.id}.1`, `${part.id}.ilim`), `${set.id}.2`, `${part.id}.gnd`));
+      }
+    }
+    // A small motor driver that carries more than it can take, or gets too hot of it, as with its motor held still: a stronger one from the catalog in its place.
+    if ((what === "limit" || what === "broke") && (reason === "amps" || reason === "heat") && def.kind === "driver1") for (const [kind, most, pins] of STRONGER) {
+      const next = inPlace(circuit, part.id, kind, pins);
+      const vars = { part: called(circuit, part.id), kind: msg(`circuit.part.${kind}`), amps: amount(most, "A") };
+      if (kind === "driver2") {
+        // Its logic has a pin of its own, and two more keep it awake and on. They go to the pin that feeds the board's own logic, where a board tells it what to do.
+        const board = ["ia", "ib"].flatMap((pin) => graph.nets[graph.netOf(part.id, pin) ?? -1] ?? []).find((node) => node.def.group === "board" && node.def.rail);
+        const to = board ? `${board.part.id}.${board.def.rail}` : `${part.id}.vm`;
+        const wired = ["vcc", "stby", "pwma"].reduce((made, pin) => join(made, `${part.id}.${pin}`, to), next);
+        say(board ? "strongerTwo" : "strongerTwoSame", board ? { ...vars, to: { part: board.part.id, pin: board.def.rail! } } : vars, wired, [part.id]);
+      } else for (const ohms of LIMIT_OHMS) {
+        const [made, set] = add(next, "resistor", part.id, { values: { ohms } });
+        say("strongerLimit", { ...vars, ohms: amount(ohms, "Ω"), most: amount(64000 / ohms, "A") }, join(join(made, `${set.id}.1`, `${part.id}.ilim`), `${set.id}.2`, `${part.id}.gnd`), [part.id]);
+      }
+    }
+    // A board that signals with more volts than an input of a module survives: a level shifter between the two, fed from both sides.
+    // The one with transistors carries the two-wire bus, the fast one what is quicker than that; whichever the test then passes is offered.
+    if (reason === "pinVolts" && overloaded && def.look === "module") {
+      const met = def.pins(part).filter((pin) => pin.role === "in" || pin.role === "both").flatMap((pin) => {
+        const from = graph.nets[graph.netOf(part.id, pin.id) ?? -1]?.find((node) => node.def.group === "board" && node.pin.role === "both" && (BOARDS[node.part.kind]?.logic ?? 0) > 3.6);
+        return from ? [{ pin, from }] : [];
+      });
+      const board = met[0]?.from.part;
+      const spec = board && BOARDS[board.kind];
+      if (board && spec?.five && met.every((one) => one.from.part.id === board.id)) for (const [kind, count] of [["levels", 4], ["levelsFast", 8]] as const) {
+        if (met.length > count) continue;
+        const [made, shift] = add(circuit, kind, part.id);
+        const loose = detach(made, graph, met.map(({ pin }) => `${part.id}.${pin.id}`));
+        const fed = [["hv", spec.five], ["lv", spec.three], ["gnd", spec.gnd]].reduce((next, [pin, to]) => join(next, `${shift.id}.${pin}`, `${board.id}.${to}`), loose);
+        const next = met.reduce((now, { pin, from }, k) => join(join(now, `${shift.id}.a${k + 1}`, `${part.id}.${pin.id}`), `${shift.id}.b${k + 1}`, from.ref), fed);
+        say("shiftBetween", { ...me, board: { part: board.id }, kind: msg(`circuit.part.${kind}`), hv: { part: board.id, pin: spec.five }, lv: { part: board.id, pin: spec.three }, gnd: { part: board.id, pin: spec.gnd } }, next, [part.id]);
       }
     }
     if (what === "jammed") say("unjam", me, setPart(circuit, part.id, {}, { jam: "no" }));
@@ -756,10 +822,19 @@ function search(circuit: Circuit, test: TestId, before: TestReport, milliseconds
   // Taking the power away helps against heat as well, but then nothing works any more.
   // Two findings about one loose pin ask for the same wires. What was tried once is not tried again.
   const known = new Map<string, TestReport>();
+  const same = (next: Circuit) => `${alike(next)}${JSON.stringify(next.parts.map((part) => part.code ?? ""))}`;
   const again = (next: Circuit, until: number) => {
-    const key = `${alike(next)}${JSON.stringify(next.parts.map((part) => part.code ?? ""))}`;
+    const key = same(next);
     const after = known.get(key) ?? tried(next, test, until);
     if (after) known.set(key, after);
+    return after;
+  };
+  // The same for the question whether it works, which the other tabs ask of what they find.
+  const knownWork = new Map<string, TestReport>();
+  const working = (next: Circuit) => {
+    const key = same(next);
+    const after = knownWork.get(key) ?? tried(next, "work", Math.min(end, clock.now() + Math.max(2000, 10 * usual)), false);
+    if (after) knownWork.set(key, after);
     return after;
   };
   // On the other tabs a fix is held against the question whether it works as well: what stops something burning and leaves it standing still is a dead end.
@@ -857,6 +932,7 @@ function search(circuit: Circuit, test: TestId, before: TestReport, milliseconds
         tries += 1;
         // What ran with the first change still has to, and nothing may fail that did not with the first change alone.
         const work = tried(both, "work", each(), false);
+        if (work) knownWork.set(same(both), work);
         if (!work || !within(running, work.findings)) continue;
         let stands: Finding[];
         let report: TestReport;
@@ -913,7 +989,7 @@ function search(circuit: Circuit, test: TestId, before: TestReport, milliseconds
       const left = fails(after);
       // Whether it works with this change, asked once and only when the answer is needed.
       let asked: TestReport | null | undefined;
-      const works = () => (asked === undefined ? (asked = tried(next, "work", Math.min(end, clock.now() + Math.max(2000, 10 * usual)), false)) : asked);
+      const works = () => (asked === undefined ? (asked = working(next)) : asked);
       const stirs = () => worked !== true && firstWork !== null && (works()?.findings ?? []).some((item) => item.id.startsWith("works:") && !worked.includes(item.id));
       // A transistor too small for its load, or a pin with too little voltage for what is moved to it, puts nothing right. Nor does a supply for something that is held still.
       if (about && left.some((item) => /^(tooLittle|neverPulls|jammed):/.test(item.id) && about.includes(item.part ?? ""))) continue;
@@ -1014,10 +1090,12 @@ function search(circuit: Circuit, test: TestId, before: TestReport, milliseconds
       // What this one newly pushes past a limit by making something run for the first time: at once, or when pushed to the worst.
       // Should it stay the best for this finding, a second change that settles that is looked for, to offer the two as one.
       const limits = wakes && (test === "work" || test === "burn") ? fresh.filter((item) => item.id.startsWith("limit:")) : [];
-      const extra = [...limits, ...sears];
+      // A stronger driver takes as much from its supply as the weak one did. Where that was too much for a pin of the board, it still is: the next thing to put right, as one fix with this.
+      const stale = /^stronger/.test(key) ? left.filter((item) => /^limit:/.test(item.id)) : [];
+      const extra = [...limits, ...sears, ...stale];
       second = !extra.length ? null : () => {
         const alone = test === "work" ? after : works();
-        const pair = alone ? paired(next, said, extra, [...after.findings, ...seen], left.filter((item) => !limits.includes(item)), alone) : null;
+        const pair = alone ? paired(next, said, extra, [...after.findings, ...seen], left.filter((item) => !limits.includes(item) && !stale.includes(item)), alone) : null;
         return pair && { id: `${finding.id}/${key}+${pair.key}`, finding: finding.id, text: pair.steps[0], steps: pair.steps, why: pair.why, circuit: pair.circuit, left: pair.left.length, idle: pair.idle, leaves: pair.left.map((item) => item.text) };
       };
       if (!rest && !warns && !burns?.() && !sears.length) break;
@@ -1028,6 +1106,16 @@ function search(circuit: Circuit, test: TestId, before: TestReport, milliseconds
       fixes[fixes.length - 1] = both;
       solved ||= !both.left && !both.idle;
       if (!both.left) tell?.(best());
+    }
+  }
+  // A tab that does not ask whether it works may stop something burning and leave it standing still: a size for the resistor that holds a relay's coil back,
+  // a diode across a motor that its battery cannot turn. Where nothing found here makes the circuit work, what the first tab would do comes first,
+  // as far as it puts this tab right as well. It is tried here like everything else.
+  if (test !== "work" && firstWork && stood.size > 0 && clock.now() < end) {
+    const runs = (next: Circuit) => { const then = working(next); return then !== null && !fails(then).length; };
+    if (!best().some((fix) => runs(fix.circuit))) {
+      const found = search(circuit, "work", runTest(circuit, "work"), Math.min(end - clock.now(), milliseconds / 3)).fixes;
+      fixes.unshift(...found.filter((fix) => { if (fix.leaves?.length || clock.now() >= end) return false; const then = again(fix.circuit, Math.min(end, clock.now() + Math.max(2000, 10 * usual))); return then !== null && !fails(then).length; }));
     }
   }
   const first = fails(before)[0];

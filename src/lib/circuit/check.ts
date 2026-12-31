@@ -2,7 +2,7 @@ import { hasRadio, usesAir } from "../air/room";
 import { chipOf } from "../code/boards";
 import { BOARDS, type PartDef } from "./catalog";
 import type { Node } from "./graph";
-import { graphOf, reach, runsCode, supplies, type Graph } from "./graph";
+import { apart, graphOf, reach, runsCode, supplies, type Graph } from "./graph";
 import { msg, type Circuit, type CircuitPart, type Finding } from "./types";
 
 const DIODES = ["diode", "schottky", "zener"];
@@ -144,7 +144,13 @@ export function checkWiring(circuit: Circuit, graph: Graph = graphOf(circuit)): 
         // Two legs of a knob make a resistor that can be turned.
         if (def.kind === "knob" && pin.id !== "wiper" && joined.length === 2) continue;
         if (pin.role === "in" && !pin.held) add(`floating:${part.id}.${pin.id}`, "fail", "floating", { pin: ref }, ref);
-        else add(`loose:${part.id}.${pin.id}`, pin.role === "out" || pin.role === "pull" || pin.role === "give" ? "warn" : "fail", "loose", { pin: ref }, ref);
+        else {
+          // A module with one way to answer, and that one joined to nothing, can tell nobody anything.
+          const lone = pin.role === "out" && def.look === "module" && pins.filter((one) => (one.role === "out" || one.role === "both") && !one.spare).length === 1;
+          // The wire that belongs on it is often on the pin beside it, as on RX in place of TX.
+          const beside = lone ? pins.find((one) => one.role === "in" && one.spare && graph.nets[graph.netOf(part.id, one.id) ?? -1]?.some((node) => node.def.group === "board" && node.pin.role === "both")) : undefined;
+          add(`loose:${part.id}.${pin.id}`, (pin.role === "out" && !lone) || pin.role === "pull" || pin.role === "give" ? "warn" : "fail", "loose", { pin: ref }, { ...ref, ...(beside ? { move: { from: beside.id, to: pin.id } } : {}) });
+        }
         continue;
       }
       const reads = (pin.role === "in" && !pin.held && def.kind !== "npn" && def.kind !== "pnp") || (def.group === "board" && pin.role === "both" && graph.modeOf(part, pin.id) === "read" && graph.nets[net].length > 1);
@@ -294,6 +300,12 @@ export function checkWiring(circuit: Circuit, graph: Graph = graphOf(circuit)): 
       || (area === from && item.def.group === "board" && !item.pins.some((other) => other.role === "minus" && graph.netOf(item.part.id, other.id) !== undefined) && item.pins.some((other) => (graph.modeOf(item.part, other.id) === "drive" || other.role === "give") && area.has(graph.netOf(item.part.id, other.id) ?? -1)))));
     const [a, b] = [feeds(from), switches ? feeds(home) : undefined];
     if (a && (b || !switches)) add(`noGround:${a.part.id}:${part.id}`, "fail", "noGround", { a: { part: a.part.id }, b: { part: b?.part.id ?? part.id } }, { part: part.id });
+  }
+  // And for a module that a board talks to over wires both ends can pull on, where nobody is seen to send.
+  for (const { part, def, pins } of graph.parts) if (def.look === "module") for (const board of graph.parts) if (board.def.group === "board") {
+    const talks = pins.some((pin) => (pin.role === "in" || pin.role === "out" || pin.role === "both") && graph.nets[graph.netOf(part.id, pin.id) ?? -1]?.some((node) => node.part.id === board.part.id && node.pin.role === "both"));
+    if (!talks || found.some((item) => item.id === `noGround:${board.part.id}:${part.id}` || item.id === `noGround:${part.id}:${board.part.id}`)) continue;
+    if (pins.some((pin) => pin.role === "minus" && graph.netOf(part.id, pin.id) !== undefined) && apart(graph, board.part.id, part.id)) add(`noGround:${board.part.id}:${part.id}`, "fail", "noGround", { a: { part: board.part.id }, b: { part: part.id } }, { part: part.id });
   }
   const rank = { fail: 0, unknown: 1, warn: 2, ok: 3 };
   // The resistor that holds its gate is in the wrong place only because the whole part is.

@@ -2,6 +2,7 @@ import { partDef } from "./catalog";
 import type { Shown } from "./modules/device";
 import { isShifter } from "./modules/levels";
 import { isModule, type Near } from "./modules/links";
+import { apart, graphOf, type Graph } from "./graph";
 import { findNets } from "./nets";
 import type { Circuit, CircuitPart } from "./types";
 import { clock } from "./clock";
@@ -186,6 +187,8 @@ const ZERO = -1;
 
 export interface Peak extends Limit {
   used: number;
+  /** The most it was for a moment, where what is judged is what it was over a while. */
+  top?: number;
 }
 export interface Break {
   part: string;
@@ -268,7 +271,9 @@ export class Sim {
   private end = Infinity;
   private each?: (switched: boolean) => void;
 
-  constructor(circuit: Circuit, private readonly most = 0.02, brains: ReadonlyMap<string, Brain> = new Map(), private readonly judges = 0) {
+  private graph?: Graph;
+  private readonly apartOf = new Map<string, boolean>();
+  constructor(private readonly circuit: Circuit, private readonly most = 0.02, brains: ReadonlyMap<string, Brain> = new Map(), private readonly judges = 0) {
     this.load(circuit);
     for (const [id, brain] of brains) this.employ(id, brain, circuit);
   }
@@ -300,6 +305,16 @@ export class Sim {
       draw: (amps) => { this.each?.(true); item.run.draw?.(amps); this.fresh = true; this.dt = 1e-6; },
     });
   }
+  /**
+   * A module and the board that talks to it, with no minus in common. What is said between them is then not followed word by word:
+   * the circuit works out what volts each end sees, and those mean nothing.
+   */
+  private lost(from: Held, end: Held): { apart?: true } {
+    if (!isModule(end.run)) return {};
+    const key = `${from.part.id} ${end.part.id}`;
+    if (!this.apartOf.has(key)) this.apartOf.set(key, apart((this.graph ??= graphOf(this.circuit)), from.part.id, end.part.id));
+    return this.apartOf.get(key) ? { apart: true } : {};
+  }
   private near(from: Held, pin: number, ground: number): Near[] {
     const node = from.nodes[pin];
     if (node === OPEN) return [];
@@ -309,13 +324,13 @@ export class Sim {
         const { run } = held;
         const other = run.shift.other(k);
         const wire = other === null ? OPEN : held.nodes[other];
-        return [{ run, pin: k, ohms: 0 }, ...(wire < 0 ? [] : on(wire, held).map((end): Near => ({ run: end.held.run, pin: end.pin, ohms: end.held.part.kind === "resistor" ? end.held.part.values.ohms : 0, via: { shift: run.shift, pin: other! }, ...(end.held.part.kind === "resistor" ? { far: () => { const at = end.held.nodes[1 - end.pin]; return (at >= 0 ? this.volts[at] : 0) - from.view.v(ground); } } : {}) })))];
+        return [{ run, pin: k, ohms: 0 }, ...(wire < 0 ? [] : on(wire, held).map((end): Near => ({ run: end.held.run, pin: end.pin, ohms: end.held.part.kind === "resistor" ? end.held.part.values.ohms : 0, via: { shift: run.shift, pin: other! }, ...this.lost(from, end.held), ...(end.held.part.kind === "resistor" ? { far: () => { const at = end.held.nodes[1 - end.pin]; return (at >= 0 ? this.volts[at] : 0) - from.view.v(ground); } } : {}) })))];
       }
-      if (held.part.kind !== "resistor") return [{ run: held.run, pin: k, ohms: 0 }];
+      if (held.part.kind !== "resistor") return [{ run: held.run, pin: k, ohms: 0, ...this.lost(from, held) }];
       const [far, ohms] = [held.nodes[1 - k], held.part.values.ohms];
       const beyond = on(far, held);
       const listens = beyond.length > 0 && beyond.every((end) => isModule(end.held.run) && end.held.run.spec.ins.includes(end.held.run.spec.pins[end.pin]) && !end.held.run.spec.outs?.includes(end.held.run.spec.pins[end.pin]));
-      return [{ run: held.run, pin: k, ohms, far: () => (far >= 0 ? this.volts[far] : 0) - from.view.v(ground) }, ...(listens ? beyond.map((end) => ({ run: end.held.run, pin: end.pin, ohms })) : [])];
+      return [{ run: held.run, pin: k, ohms, far: () => (far >= 0 ? this.volts[far] : 0) - from.view.v(ground) }, ...(listens ? beyond.map((end) => ({ run: end.held.run, pin: end.pin, ohms, ...this.lost(from, end.held) })) : [])];
     });
   }
 
@@ -645,15 +660,25 @@ export class Sim {
       const id = limit.pin === undefined ? limit.id : `${limit.id}:${limit.pin}`;
       // Current is judged over a tenth of a second: a pulse is not a load. Volts count at once, and on a chip's pin after a hundredth.
       let now = limit.now;
-      if (!limit.breaks) {
+      if (!limit.breaks && onPin(limit.id)) {
+        // What a pin stands can hang on the supply of its chip, and that can sink within the hundredth. So it is the share of what it stands that is followed,
+        // or the volts of a moment ago would be held against a supply that has given way since: a pin that was never above its supply would seem to be.
+        const [old, part] = [item.slow.get(id) ?? 0, limit.now / limit.max];
+        const share = old + (part - old) * (part > old ? soon : lasts);
+        item.slow.set(id, share);
+        judged.add(id);
+        now = share * limit.max;
+      } else if (!limit.breaks) {
         const old = item.slow.get(id) ?? 0;
-        now = old + (limit.now - old) * (onPin(limit.id) ? (limit.now > old ? soon : lasts) : faded);
+        now = old + (limit.now - old) * faded;
         item.slow.set(id, now);
         judged.add(id);
       }
       const used = now / limit.max;
       const peak = item.peaks.get(id);
-      if (!peak || used > peak.used) item.peaks.set(id, { ...limit, now, used });
+      const top = limit.breaks ? undefined : Math.max(peak?.top ?? 0, limit.now);
+      if (!peak || used > peak.used) item.peaks.set(id, { ...limit, now, used, ...(top === undefined ? {} : { top }) });
+      else if (top !== undefined) peak.top = top;
       if (limit.breaks && used > 1.0001) this.destroy(item, limit.id, limit.now, limit.max);
     }
     // What is over for now counts for less and less.
