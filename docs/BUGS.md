@@ -637,3 +637,18 @@ C9-13 [ ] LOW materialTests.ts stick test on finished pieces (superglue film ten
 C9-14 [ ] LOW run says gelatin film "dissolves" in water, the dissolve test says "swells, dissolves when warm"; quest "mix-vanishing-film" rewards it
 C9-15 [ ] LOW bench/custom.ts:228: own ingredients not cross-checked (1500 MPa with 2000 % stretch gives 10,000 MJ/m3 at confidence 85 %)
 C9-16 [ ] LOW texts: quest feedback "safest level" at skin 1; "mix-sticky-situation" reference not finished by its own result; compare view "why" line for a frozen run; "about 95 % ... about 95 %" twice; Spanish number styles mixed in the shoot test; empty "What happened" heading in the report
+
+## Round 9: Build and strength review
+
+B9-1 [ ] HIGH build/real.ts:198,290, making.ts:538: any threaded hole (tapped hole, nut) fails "Can it be made?" in every making ("only 0.022 mm thick", "no straight cutter reaches") with no fix; a square-form thread fails in PLA and aluminium
+B9-2 [ ] MED strong/bend.ts:63, report.ts:107: a long thin strip on two supports is told "Count on 0 kg" for a sideways collapse that cannot happen (2000 x 10 x 2 mm aluminium: hand 0.134 kg)
+B9-3 [ ] MED strong/judge.ts:107: the same bracket passes "Hung on a wall by its back" (22.6 kg) and fails "By its holes" (15.6 kg; hand breaking 45-48 kg is above its range); its note still names a wall that is not in that sum
+B9-4 [ ] MED build/load.ts:64 vs strong/limits.ts: sharp inside corner: formula and solver 2.5-2.7 times apart; a harmless 2 mm hole at the unloaded tip flips fail to pass
+B9-5 [ ] MED build/spray.ts:110,83: spray "best shot" recommends a 14.89 mm hole that empties the bottle in 0.02 s; drops of 28 mm at 16.7 m/s (largest stable about 2.6 mm)
+B9-6 [ ] LOW build/real.ts:59: a horizontal hole wider than about 4.3 mm in a print is told to use supports (fine to about 10 mm)
+B9-7 [ ] LOW build/making.ts:548: a part cut in two is blamed on the wrong step when the main piece is L-shaped
+B9-8 [ ] LOW build/spray.ts:63: "the air tears it into spray" said of an ordinary jet (limit taken at the first wind-induced regime)
+B9-9 [ ] LOW messages/build.ts:616: the layer note says "about a third" for ABS, whose own figure is 76 %
+B9-10 [ ] LOW SizesPanel.tsx:193, BuildDesk.tsx:355: weight and cost of a hollow-infill print are those of the solid part
+B9-11 [ ] LOW build/tried.ts:55: the test-strip warning fires below 12 thicknesses but says to use 16
+B9-12 [ ] LOW messages/strong.ts:63: headline "gives by" beside the row "Sags"
