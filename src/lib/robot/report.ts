@@ -8,9 +8,10 @@ import { acts } from "../circuit/tests";
 import type { Trial } from "../circuit/trial";
 import { wayToWork } from "../circuit/whatIf";
 import { amount, msg, type Amount, type Circuit, type Msg } from "../circuit/types";
+import { BARELY, climbOf, holdOf, legHold, pushOf, SPARE, squeezeOf, wrongRollers } from "./limits";
 import { fastest, isServo, moversOf, strongest } from "./parts";
 import type { Did, Trip } from "./sim";
-import { DEG, footOf, isLoop, lineLong, nearLine, onLine, touches, wallsOf } from "./world";
+import { DEG, footOf, isLoop, lineLong, nearLine, onLine, slopeAt, touches, turnBy, wallsOf } from "./world";
 import type { Finding, Joint, Ran, Report, Robot, Where } from "./types";
 
 export { strongest };
@@ -103,6 +104,25 @@ export function outOfReach({ kind, joints: all, job, circuit }: Robot): { spot: 
 }
 /** How wide the room is that it drove through, corner to corner. One that turns on the spot goes a long way and gets nowhere. */
 const roomOf = ({ frames }: Trip): number => { const [xs, ys] = [0, 1].map((k) => frames.map(({ at }) => at[k])); return Math.hypot(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)); };
+/**
+ * Seconds in which its plain wheels turned as four wheels with slanted rollers do to go sideways: on each side the one ahead and the one behind against
+ * each other, and crosswise the same way. It is how the wheels turned that counts, at more than three rounds a minute, whichever way their motors are joined.
+ */
+function crabFor(robot: Robot, { frames }: Trip): number {
+  const plain = robot.wheels.map((wheel, k) => ({ wheel, k })).filter(({ wheel }) => wheel.motor && wheel.kind !== "ball" && wheel.rollers === "none" && wheel.y !== 0);
+  if (robot.wheels.some((wheel) => wheel.motor && wheel.rollers !== "none")) return 0;
+  // The foremost and the hindmost on each side.
+  const ends = [1, -1].map((side) => { const mine = plain.filter(({ wheel }) => Math.sign(wheel.y) === side).sort((a, b) => b.wheel.x - a.wheel.x); return mine.length > 1 && mine[0].wheel.x > mine[mine.length - 1].wheel.x ? [mine[0], mine[mine.length - 1]] : null; });
+  if (!ends[0] || !ends[1]) return 0;
+  const [[frontLeft, backLeft], [frontRight, backRight]] = ends as [typeof plain, typeof plain];
+  let t = 0;
+  frames.forEach((frame, n) => {
+    const told = ({ k }: (typeof plain)[number]) => { const turns = frame.turns[k] ?? 0; return Math.abs(turns) > 3 ? Math.sign(turns) : 0; };
+    const [a, b, c, d] = [told(frontLeft), told(backLeft), told(frontRight), told(backRight)];
+    if (n && a && a === -b && c === -d && a === d) t += frame.t - frames[n - 1].t;
+  });
+  return t;
+}
 /** How far above and below its height a drone may be, in metres. */
 export const roomFor = (high: number) => Math.max(0.1, 0.25 * high);
 /** The lowest it may be. Standing on the floor never counts as flying. */
@@ -126,28 +146,47 @@ export function reportOf(robot: Robot, trip: Trip): Report {
   const [low, high] = [leastFor(job.high), job.high + roomFor(job.high)];
   const level = !drone || (stay.low >= low && stay.high <= high);
   const stood = job.kind === "stay" && !trip.cut && trip.t > job.seconds - 0.01 && stay.off <= job.near / 1000 && level;
-  // What each joint of an arm and each driven wheel had to give, against what its motor can give by its data sheet. That sheet figure is what counts here, whatever the simulated motor did.
-  const loads = (arm ? trip.joints.map((joint) => ({ id: joint.id, needs: joint.needs, own: robot.joints.find((item) => item.id === joint.id) })) : kind === "wheels" ? did.map((item) => ({ id: item.id, needs: item.needs, own: robot.wheels.find((wheel) => wheel.id === item.id) })) : []).flatMap(({ id, needs, own }) => {
+  // What each joint of an arm or a leg and each driven wheel had to give, against what its motor can give by its data sheet. That sheet figure is what counts here, whatever the simulated motor did.
+  const pieces = arm ? robot.joints : legs ? robot.legs.flatMap((leg) => leg.joints) : [];
+  // A leg that walks has to carry its share while another is in the air. That sum needs no program to try it, so it counts from the start.
+  const stands = new Map(legs && job.kind !== "stay" ? legHold(robot).map((item) => [item.id, item.needs]) : []);
+  const loads = (arm || legs ? trip.joints.map((joint) => ({ id: joint.id, needs: Math.max(joint.needs, stands.get(joint.id) ?? 0), own: pieces.find((item) => item.id === joint.id) })) : kind === "wheels" ? did.map((item) => ({ id: item.id, needs: item.needs, own: robot.wheels.find((wheel) => wheel.id === item.id) })) : []).flatMap(({ id, needs, own }) => {
     const motor = own && circuit?.parts.find((item) => item.id === own.motor);
     if (!motor || !circuit) return [];
     const most = strongest(motor, circuit) * own.gear;
     return [{ id, needs, motor: motor.id, most, used: most ? needs / most : 0 }];
   });
   const over = loads.filter((item) => item.used > 1);
+  // The fingers of a gripper: what each has to squeeze with so that the thing does not slip, hanging still and as it was moved, against what their motor gives them by its data sheet.
+  const squeezes = arm && job.kind === "carry" ? squeezeOf(robot) : null;
+  const asked = arm && job.kind === "carry" ? Math.max(holdOf(robot) ?? 0, carried?.needs ?? 0) : 0;
+  const grasp = squeezes !== null && squeezes > 0 && asked > 0 ? { needs: asked, most: squeezes, used: asked / squeezes } : null;
+  const slack = grasp !== null && grasp.used > 1;
+  // And what breaks under less than it takes to hold it still.
+  const frail = arm && job.kind === "carry" && (holdOf(robot) ?? 0) >= robot.item.breaks;
   // The job is only done when no motor had to give more than it has: a real one would have stopped there.
-  const good = (done || roamed || stood) && trip.tipped === null && !trip.breaks.length && !over.length;
+  const good = (done || roamed || stood) && trip.tipped === null && !trip.breaks.length && !over.length && !slack && !frail;
   // Wheels that cannot be fast enough by their motor's data sheet, whatever the code does: its fastest with nothing to pull, through the gear, on this size of wheel.
   const far = kind !== "wheels" ? 0 : job.kind === "spots" ? job.spots.reduce((sum, [x, y], k) => sum + Math.hypot(x - (job.spots[k - 1]?.[0] ?? robot.world.start.x), y - (job.spots[k - 1]?.[1] ?? robot.world.start.y)), 0) : job.kind === "line" ? (isLoop(robot.world.line) ? lineLong(robot.world.line) : (lineLong(robot.world.line) / 2 - robot.body.long / 1000) / 2) : 0;
   const pace = Math.max(0, ...robot.wheels.flatMap((wheel) => { const motor = circuit?.parts.find((item) => item.id === wheel.motor); return motor && circuit && wheel.kind !== "ball" ? [((fastest(motor, circuit) / wheel.gear) * Math.PI * wheel.size) / 60000] : []; }));
 
   // ---- What went wrong, the worst first ----
   type Cause = { key: string; vars?: Msg["vars"]; where: Where };
-  const causes: { first: Cause | null; sure: Cause | null } = { first: null, sure: null };
-  /** `sure` marks what is wrong even when the job got done: it comes with a finding that fails on its own. */
-  const blame = (where: Where, key: string, vars?: Msg["vars"], sure = false) => { causes.first ??= { key: `robot.fail.${key}`, vars, where }; if (sure) causes.sure ??= { key: `robot.fail.${key}`, vars, where }; };
+  const causes: { first: Cause | null; sure: Cause | null; limit: Cause | null } = { first: null, sure: null, limit: null };
+  /**
+   * `sure` marks what is wrong even when the job got done: it comes with a finding that fails on its own.
+   * `limit` marks what the body cannot do whatever its program says: a force, a grip, a push, a heat or a balance that a sum on paper or a measurement shows
+   * to be more than it has. Such a cause leads, before anything the code is blamed for. The code is only told to be the cause where no such limit was passed.
+   */
+  const blame = (where: Where, key: string, vars?: Msg["vars"], sure = false, limit = false) => {
+    const cause = { key: `robot.fail.${key}`, vars, where };
+    causes.first ??= cause;
+    if (sure) causes.sure ??= cause;
+    if (limit && where !== "code" && where !== "told") causes.limit ??= cause;
+  };
   for (const item of trip.breaks) {
     findings.push(need("fail", `broke:${item.part}`, brokeText(item), { about: item.part, used: item.now / item.max }));
-    blame("circuit", "broke", { part: part(item.part) }, true);
+    blame("circuit", "broke", { part: part(item.part) }, true, true);
   }
   for (const [id, brain] of trip.boards) {
     const { use } = brain;
@@ -160,7 +199,7 @@ export function reportOf(robot: Robot, trip: Trip): Report {
   const driven = trip.t > 0.3 ? did : [];
   // A motor of a propeller that turns against its blades pushes down.
   const backwards = drone ? driven.filter((item) => item.back > 10 * (item.ahead + 1)) : [];
-  for (const item of backwards) { findings.push(need("fail", `propBack:${item.part}`, msg("robot.find.propBack", { part: part(item.part) }), { about: item.part })); blame("body", "propBack", { part: part(item.part) }, true); }
+  for (const item of backwards) { findings.push(need("fail", `propBack:${item.part}`, msg("robot.find.propBack", { part: part(item.part) }), { about: item.part })); blame("body", "propBack", { part: part(item.part) }, true, true); }
   const ways = drone ? robot.props.filter((prop) => prop.motor).reduce((sum, prop) => sum + (prop.way === "left" ? 1 : -1), 0) : 0;
   const whirls = !rolls && !arm && Math.abs(trip.round) > 270 && job.kind !== "roam";
   if (whirls) findings.push(need(good ? "warn" : "fail", "whirls", msg("robot.find.whirls", { n: Math.round(Math.abs(trip.round) / 36) / 10 })));
@@ -173,7 +212,8 @@ export function reportOf(robot: Robot, trip: Trip): Report {
       if (away) blame("told", "away", { t: at(trip.tipped) });
     } else findings.push(need("fail", "tips", msg(drone ? "robot.find.flips" : legs ? "robot.find.fellLegs" : "robot.find.tips", { t: at(trip.tipped) })));
     if (drone && ways) blame("body", "ways");
-    if (!balance || driven.some((item) => item.fed >= 0.05)) blame(balance || drone ? "code" : "body", balance ? "fell" : drone ? "flips" : fell < 0.2 ? "falls" : "tips", { t: at(trip.tipped) });
+    // On wheels and on legs falling over is how the body is built. On two wheels and in the air staying up is the work of the program.
+    if (!balance || driven.some((item) => item.fed >= 0.05)) blame(balance || drone ? "code" : "body", balance ? "fell" : drone ? "flips" : fell < 0.2 ? "falls" : "tips", { t: at(trip.tipped) }, false, true);
   }
   const idle = driven.filter((item) => item.fed < 0.05);
   // What the motors did while it leaned against something is not their fault, so that is left out, unless next to nothing is left then.
@@ -192,26 +232,42 @@ export function reportOf(robot: Robot, trip: Trip): Report {
   const held = jammed.find(alone);
   const worst = [...over].sort((a, b) => b.used - a.used)[0];
   // Said with both numbers: the simulated motor may have moved it all the same, and it is the data sheet that counts.
-  if (worst && trip.tipped === null) blame("body", arm ? "weak" : "heavySheet", { part: part(worst.motor), now: amount(worst.needs, "N·m"), max: amount(worst.most, "N·m") }, true);
+  if (worst && trip.tipped === null) blame("body", arm ? "weak" : legs ? "legSheet" : "heavySheet", { part: part(worst.motor), now: amount(worst.needs, "N·m"), max: amount(worst.most, "N·m") }, true, true);
+  // The same for the fingers, in newtons on each of them.
+  const hold = grasp && { part: part(robot.hand!.motor), needs: amount(grasp.needs, "N"), max: amount(grasp.most, "N") };
+  if (grasp && hold && slack) {
+    findings.push(need("fail", "grasp", msg("robot.find.grasp", hold), { used: grasp.used, about: robot.hand!.motor }));
+    blame("body", "weakGrip", hold, true, true);
+  }
   // Only when time is what ran out: one that fell, hit something or lost its line has another cause.
   const slowBuilt = !good && far > 0 && pace > 0 && pace * job.seconds < far && trip.tipped === null && !wall && !(job.kind === "line" && trip.lost !== null);
   if (slowBuilt) {
     const way = { speed: amount(pace, "m/s"), way: amount(pace * job.seconds, "m"), far: amount(far, "m"), t: at(job.seconds) };
     findings.push(need("fail", "slowBuilt", msg("robot.find.slowBuilt", way)));
-    blame("body", "slowBuilt", way);
+    blame("body", "slowBuilt", way, false, true);
   }
-  if (held && !wall) blame("body", arm ? "weak" : legs ? "weakLeg" : drone ? "weakProp" : "heavy", { part: part(held.part) }, true);
+  if (held && !wall) blame("body", arm ? "weak" : legs ? "weakLeg" : drone ? "weakProp" : "heavy", { part: part(held.part) }, true, true);
   // Its wheels turn, but so slowly that nearly all of the current only pushes: that is a load, not the code.
   const crawls = !rolls || !clear ? [] : driven.filter((item) => !jammed.includes(item) && item.free.crawl + item.free.stuck > 0.5 * item.free.fed && item.free.fed > 0.3 * free.t);
   if (!good) for (const item of crawls) findings.push(need("fail", `stuck:${item.part}`, msg("robot.find.crawl", { part: part(item.part), t: at(item.free.crawl) }), { about: item.part }));
-  if (crawls.length && !wall && !good) blame("body", "crawl", { part: part(crawls[0].part) });
+  if (crawls.length && !wall && !good) blame("body", "crawl", { part: part(crawls[0].part) }, false, true);
   // Time ran out on motors that were asked for half or more of what their sheet gives. Such a motor turns at half its speed or less: that is the load, not the code.
   const laden = [...loads].filter((item) => item.used >= 0.5 && item.used <= 1).sort((a, b) => b.used - a.used)[0];
   if (kind === "wheels" && laden && !good && !slowBuilt && trip.tipped === null && !wall && trip.hits.length === 0 && trip.t >= job.seconds - 0.1 && (job.kind === "spots" || (job.kind === "line" && trip.lost === null)))
-    blame("body", "loaded", { part: part(laden.motor), now: amount(laden.needs, "N·m"), max: amount(laden.most, "N·m") });
+    blame("body", "loaded", { part: part(laden.motor), now: amount(laden.needs, "N·m"), max: amount(laden.most, "N·m") }, false, true);
   if (idle.length) { if (inCode(idle[0])) blame("code", "oneCode", { part: part(idle[0].part) }, true); else blame("circuit", "one", { part: part(idle[0].part) }, true); }
 
-  if (rolls && !good && job.kind !== "stay" && trip.tipped === null && !robot.wheels.some((wheel) => wheel.motor && wheel.rollers !== "none")) {
+  // Wheels with slanted rollers only work together in one pattern. One that is slanted the other way pushes against the other three, whatever the program does.
+  const odd = !good && trip.tipped === null ? wrongRollers(robot) : [];
+  for (const wheel of odd) findings.push(need("fail", `rollers:${wheel.id}`, msg("robot.find.rollers", { part: part(wheel.motor) }), { about: wheel.motor }));
+  if (odd.length) blame("body", odd.length > 1 ? "rollersAll" : "rollers", { part: part(odd[0].motor), n: odd.length }, false, true);
+  // Plain wheels that are told to turn as wheels with slanted rollers do to go sideways: on each side one ahead and one back, and crosswise. They only drag each other.
+  const crab = kind !== "wheels" || good || trip.tipped !== null ? 0 : crabFor(robot, trip);
+  if (crab > 0.5) {
+    findings.push(need("fail", "sideways", msg("robot.find.sideways", { t: at(crab) })));
+    blame("body", "plainSideways", undefined, false, true);
+  }
+  if (rolls && !good && job.kind !== "stay" && trip.tipped === null && !(crab > 0.5) && !robot.wheels.some((wheel) => wheel.motor && wheel.rollers !== "none")) {
     const net = (item: Did) => item.ahead - item.back;
     const side = (item: Did) => robot.wheels.find((wheel) => wheel.id === item.id)?.y ?? 0;
     const sum = (from: Did[]) => from.reduce((all, item) => all + net(item), 0) / Math.max(1, from.length);
@@ -229,17 +285,49 @@ export function reportOf(robot: Robot, trip: Trip): Report {
       if (told(driven.filter((item) => side(item) > 0)) * told(driven.filter((item) => side(item) < 0)) > 0) blame("body", "spins"); else blame("told", "spinsTold");
     } else if (left < -3 && right < -3) { findings.push(need("fail", "back", msg("robot.find.back"))); if (told(driven) < 0) blame("told", "backTold"); else blame("body", "back"); }
   }
-  if (wall && !(bumps && job.kind === "roam")) blame("code", "hit", { t: at(trip.hits[0].t) });
+  // Wheels that spin are told before what it ran into: one that cannot hold its way hits things, and no program keeps it from that.
   if (rolls && free.rolled > 0.05 && trip.tipped === null) {
     const share = free.slid / free.rolled;
+    // The sum on paper for the steepest place it stood on with its nose up or down the slope: what its driven wheels need to hold it there, straight on the slope,
+    // against what tyres and floor give. Standing across a slope is another sum, which is not made here.
+    let climb: ReturnType<typeof climbOf> = null;
+    if (kind === "wheels" && !good && share > 0.15) for (const frame of trip.frames) {
+      const [px, py] = slopeAt(robot.world, frame.at[0], frame.at[1]);
+      if (!px && !py) continue;
+      const pull = turnBy(px, py, -frame.at[2] * DEG);
+      const now = Math.abs(pull[0]) >= Math.abs(pull[1]) ? climbOf(robot, [Math.sign(pull[0]) * Math.hypot(px, py), 0]) : null;
+      if (now && (!climb || now.needs / now.has > climb.needs / climb.has)) climb = now;
+    }
+    if (climb && climb.needs > climb.has) {
+      const sum = { deg: amount(Math.round(climb.deg * 10) / 10, "°"), share: amount(Math.round(100 * climb.share), "%"), needs: Math.round(climb.needs * 1000) / 1000, has: Math.round(climb.has * 1000) / 1000 };
+      findings.push(need("fail", "climb", msg("robot.find.climb", sum), { used: climb.needs / climb.has }));
+      blame("body", "noClimb", sum, false, true);
+    }
     if (share > 0.15) findings.push(need(share > 0.4 && !good ? "fail" : "warn", "slips", msg("robot.find.slips", { share: amount(100 * Math.min(1, share), "%") })));
-    if (share > 0.4) blame("body", "slips");
+    if (share > 0.4) blame("body", "slips", undefined, false, true);
   }
+  if (wall && !(bumps && job.kind === "roam")) blame("code", "hit", { t: at(trip.hits[0].t) });
   if (!arm) for (const [k, hit] of trip.hits.entries()) if (k < 3) findings.push(need(bumps || good ? "warn" : "fail", `hit:${k}`, msg("robot.find.hit", { t: at(hit.t), x: amount(Math.max(0, Math.round(hit.x * 1000) / 1000), "m"), y: amount(Math.max(0, Math.round(hit.y * 1000) / 1000), "m") })));
   if (drone && driven.length && idle.length < driven.length) {
-    const weight = msg("robot.find.push", { most: amount(trip.lifts * robot.body.grams, "g"), weight: amount(robot.body.grams, "g") });
-    if (trip.highest < 0.03) { findings.push(need("fail", "push", weight)); if (trip.lifts < 1) blame("body", "noLift"); else blame("code", "noLift"); }
-    else findings.push(need(trip.lifts < 1.15 && !good ? "warn" : "ok", "push", weight));
+    const { grams } = robot.body;
+    const weight = msg("robot.find.push", { most: amount(trip.lifts * grams, "g"), weight: amount(grams, "g") });
+    // The most its propellers push by the data sheets of its motors, in grams as its weight is. And what they pushed while the program asked for all the battery gives.
+    const newtons = pushOf(robot);
+    const sheet = newtons === null ? null : (newtons / 9.81) * 1000;
+    const goal = SPARE * grams;
+    const under = sheet !== null && sheet < goal;
+    // Too low, and not because it turned over.
+    const down = trip.tipped === null && (trip.highest < 0.03 || (job.kind === "stay" && stay.high < low));
+    // A trip that was kept from before this was measured has none of it.
+    const full = trip.full ?? { t: 0, lifts: 0 };
+    // Measured, the bar is lower than on paper: a battery gives less than motors are made for, and one that still flies well is not to be called weak for that.
+    const starved = down && full.t > 0.2 && full.lifts < BARELY;
+    if (trip.highest < 0.03) { findings.push(need("fail", "push", weight)); blame(trip.lifts < 1 || starved || under ? "body" : "code", "noLift", undefined, false, true); }
+    else findings.push(need(starved ? "fail" : trip.lifts < BARELY && !good ? "warn" : "ok", "push", weight));
+    // Too little to spare is told as soon as the sheets say so. It is the cause when it flew too low, drifted off or turned over, and not when it went too high.
+    const weak = !good && !backwards.length && !(job.kind === "stay" && stay.high > high) && (under || starved);
+    if (under) findings.push(need(weak ? "fail" : "warn", "spare", msg("robot.find.spare", { most: amount(sheet!, "g"), weight: amount(grams, "g"), goal: amount(goal, "g"), times: SPARE }), { used: goal / sheet! }));
+    if (weak) blame("body", starved ? "weakPush" : "weakPushSheet", { most: amount(starved ? trip.lifts * grams : sheet!, "g"), weight: amount(grams, "g"), goal: amount(goal, "g") }, false, true);
   }
   if (drone && job.kind === "stay" && !good && trip.highest >= 0.03 && trip.tipped === null) {
     if (ways) blame("body", "ways");
@@ -249,29 +337,37 @@ export function reportOf(robot: Robot, trip: Trip): Report {
   if (job.kind === "stay" && !good && trip.tipped === null && stay.off > job.near / 1000) { findings.push(need("fail", "drifts", msg(drone ? "robot.find.driftsAir" : "robot.find.drifts", { way: amount(stay.off, "m"), near: amount(job.near, "mm") }))); blame("code", "drifts", { way: amount(stay.off, "m") }); }
   if (job.kind === "carry" && carried) {
     const squeeze = { most: amount(carried.most, "N"), needs: amount(carried.needs, "N"), max: amount(robot.item.breaks, "N") };
-    if (carried.state === "broken") { findings.push(need("fail", "crushed", msg("robot.find.crushed", squeeze))); blame("code", "crushed"); }
+    // A thing that breaks under less than it takes to hold it cannot be carried by these fingers, however gently the program closes them.
+    if (carried.state === "broken" || frail) {
+      if (carried.state === "broken") findings.push(need("fail", "crushed", msg("robot.find.crushed", squeeze)));
+      const sum = { needs: amount(holdOf(robot) ?? 0, "N"), max: squeeze.max };
+      if (frail) { findings.push(need("fail", "fragile", msg("robot.find.fragile", sum), { used: (holdOf(robot) ?? 0) / robot.item.breaks })); blame("body", "fragile", sum, true, true); }
+      else blame("code", "crushed");
+    }
     else if (carried.lost !== null) { findings.push(need("fail", "dropped", msg("robot.find.dropped", { t: at(carried.lost), ...squeeze }))); blame("body", "dropped", { t: at(carried.lost) }); }
-    else if (carried.taken !== null) findings.push(need(carried.most < 1.5 * carried.needs ? "warn" : "ok", "squeeze", msg("robot.find.squeeze", squeeze)));
+    // With fingers that cannot hold it by their data sheet, that is the one thing told about the squeeze.
+    else if (carried.taken !== null && !slack) findings.push(need(carried.most < 1.5 * carried.needs ? "warn" : "ok", "squeeze", msg("robot.find.squeeze", squeeze)));
     if (!good && carried.taken === null) {
       if (robot.item.wide >= robot.hand!.open) { findings.push(need("fail", "wide", msg("robot.find.wide", { wide: amount(robot.item.wide, "mm"), open: amount(robot.hand!.open, "mm") }))); blame("body", "wide"); }
-      if (carried.weak) { findings.push(need("fail", "weakGrip", msg("robot.find.weakGrip", squeeze))); blame("body", "weakGrip"); }
+      if (carried.weak) { if (!slack) findings.push(need("fail", "weakGrip", msg("robot.find.weakGrip", squeeze))); blame("body", "weakGrip", { part: part(robot.hand!.motor), needs: squeeze.needs, max: squeeze.most }); }
       else if (carried.missed !== null) { findings.push(need("fail", "missed", msg("robot.find.missed", { off: amount(carried.missed * 1000, "mm") }))); blame("code", "missed"); }
     }
   }
   if (arm || legs) for (const joint of trip.joints) {
-    const own = (arm ? robot.joints : robot.legs.flatMap((leg) => leg.joints)).find((item) => item.id === joint.id)!;
-    const motor = circuit?.parts.find((item) => item.id === own.motor);
-    if (!motor || !circuit) continue;
-    const most = strongest(motor, circuit) * own.gear;
-    const used = most ? joint.needs / most : 0;
-    // Feet that come down give short knocks that a motor need not hold, so for legs only a high load is told.
-    if (arm || used > 0.5) findings.push(need(used > 1 && arm ? "fail" : used > 0.5 ? "warn" : "ok", `load:${joint.id}`, msg(used > 1 && arm ? "robot.find.loadOver" : "robot.find.load", { part: part(motor.id), now: amount(joint.needs, "N·m"), max: amount(most, "N·m") }), { used, about: motor.id }));
+    const load = loads.find((item) => item.id === joint.id);
+    if (!load) continue;
+    const { most, used, needs } = load;
+    const motor = { id: load.motor };
+    // A leg is judged as an arm is: a servo that is asked for more than its data sheet gives does not hold, in a leg as little as in an arm. Below half of what it has there is nothing to tell for a leg.
+    if (arm || used > 0.5) findings.push(need(used > 1 ? "fail" : used > 0.5 ? "warn" : "ok", `load:${joint.id}`, msg(used > 1 ? "robot.find.loadOver" : "robot.find.load", { part: part(motor.id), now: amount(needs, "N·m"), max: amount(most, "N·m") }), { used, about: motor.id }));
     if (arm ? used > 0.9 && !good : !good && trip.tipped === null && joint.usual! > 0.7 * most) blame("body", arm ? "weak" : "weakLeg", { part: part(motor.id) });
     if (joint.ended && (arm || trip.tipped === null)) findings.push(need("warn", `ended:${joint.id}`, msg("robot.find.ended", { part: part(motor.id) }), { about: motor.id }));
   }
   // Wheels: what the slope and the rolling ask of each motor at a steady speed. Below a quarter of what it has there is nothing to tell.
   if (kind === "wheels") for (const { id, needs, motor, most, used } of loads) if (used > 0.25) findings.push(need(used > 1 ? "fail" : used > 0.5 ? "warn" : "ok", `load:${id}`, msg(used > 1 ? "robot.find.wheelOver" : "robot.find.wheelLoad", { part: part(motor), now: amount(needs, "N·m"), max: amount(most, "N·m") }), { used, about: motor }));
-  for (const item of did) if (item.hot > item.hotMax) { findings.push(need("fail", `hot:${item.part}`, msg("robot.find.hot", { part: part(item.part), now: amount(item.hot, "°C"), max: amount(item.hotMax, "°C") }), { about: item.part, used: item.hot / item.hotMax })); blame("circuit", "hot", { part: part(item.part), now: amount(item.hot, "°C"), max: amount(item.hotMax, "°C") }, true); }
+  // A motor that gets too hot is a failure of its own, whatever else went wrong. It only leads before the program where the robot neither fell nor stood
+  // against something: after a fall, and pushing at a wall, what its motors do is what the program made of it, and a better program keeps them cool.
+  for (const item of did) if (item.hot > item.hotMax) { findings.push(need("fail", `hot:${item.part}`, msg("robot.find.hot", { part: part(item.part), now: amount(item.hot, "°C"), max: amount(item.hotMax, "°C") }), { about: item.part, used: item.hot / item.hotMax })); blame("circuit", "hot", { part: part(item.part), now: amount(item.hot, "°C"), max: amount(item.hotMax, "°C") }, true, trip.tipped === null && !wall); }
     else if (item.hot > 0.8 * item.hotMax) findings.push(need("warn", `hot:${item.part}`, msg("robot.find.warm", { part: part(item.part), now: amount(item.hot, "°C"), max: amount(item.hotMax, "°C") }), { about: item.part, used: item.hot / item.hotMax }));
 
   if (!good) {
@@ -292,7 +388,8 @@ export function reportOf(robot: Robot, trip: Trip): Report {
   // Watts are measured, so how long a battery lasts can be told.
   const numbers: Report["numbers"] = [];
   const add = (key: string, value: Amount) => numbers.push({ label: msg(`robot.number.${key}`), value: msg("circuit.amount", { n: value }) });
-  if (trip.reached.length) add("time", at(trip.reached.at(-1)!));
+  // Only one that did its job is done. Of one that did not, this is when it got to the last place it reached.
+  if (trip.reached.length) add(done ? "time" : "lastAt", at(trip.reached.at(-1)!));
   if (!arm && job.kind !== "stay") { add("went", amount(trip.went, "m")); if (trip.t > 0.5) add("speed", amount(trip.went / trip.t, "m/s")); }
   if (job.kind === "stay" && trip.t > 0.5) add("off", amount(stay.off * 1000, "mm"));
   if (drone && trip.t > job.seconds / 2) add("high", amount(Math.max(0, stay.low + stay.high) / 2, "m"));
@@ -317,7 +414,10 @@ export function reportOf(robot: Robot, trip: Trip): Report {
   const failed = findings.some((item) => item.level === "fail");
   if (good && !failed) return { verdict: "pass", headline: msg(`robot.pass.${stood ? (drone ? "hover" : "stay") : arm && job.kind === "spots" ? "arm" : job.kind}`, roamed || stood ? { t: at(trip.t), way: amount(roamed ? trip.went : stay.off, "m") } : { t: at(trip.reached.at(-1)!) }), findings, notes, numbers };
   // When the job itself got done, the headline is what failed all the same, not what merely came close to going wrong.
-  const { key, vars, where } = (good ? causes.sure : causes.first) ?? { key: "robot.fail.finding", where: "body" as Where };
+  // The first thing that went wrong is the cause, with one exception: where that would be the program, or what the program told it to do, and the body was
+  // asked for more than it has, the body leads. A better program does not make it pass, so the program is not what to mend first.
+  const said = causes.first && (causes.first.where === "code" || causes.first.where === "told") ? causes.limit ?? causes.first : causes.first;
+  const { key, vars, where } = (good ? causes.sure : said) ?? { key: "robot.fail.finding", where: "body" as Where };
   return { verdict: where === "limit" ? "unknown" : "fail", where, headline: msg(key, vars), findings, notes, numbers };
 }
 /** `again` tries the robot with one thing changed, to be sure of the cause before it is told. */

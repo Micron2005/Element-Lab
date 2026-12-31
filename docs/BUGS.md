@@ -767,11 +767,11 @@ Z9-11 [ ] MED circuit: LED with a resistor of the wrong decade: the resistor is 
 Z9-12 [ ] LOW circuit: LCD on the Uno's 3V3 pin "gets 4.19 V" (a switched-off module draws 10 µA and the rail floats up)
 Z9-13 [ ] LOW circuit: every Uno burn headline "comes closest, at 91 %" is its own 5 V rail against 5.5 V
 Z9-14 [ ] LOW circuit: DS18B20 with a 100 ohm pull-up: 25 s then "could not follow"; LCD 16x2 with 20x4 code passes; NEO_RGB on a GRB strip no word; "gets 43.3 V at most. That is too little" (diode backwards); 4xAA shorted "723 °C" not called a short, no fix; solenoid kept on: no fix; NiMH cells and power banks that switch off not offered or said
-R9-1 [ ] MED robot/report.ts:127: legs: servos asked for more than their sheet torque only warn and the robot passes (198-208 mN·m asked, 176 given); an arm with the same shortfall fails
-R9-2 [ ] MED robot: a drone that is too heavy is blamed on the code (push 98.1 g, weight 95 g, motors at 146 °C: "It flies too low", code)
-R9-3 [ ] MED robot/report.ts:227: a wet 25° ramp it cannot climb is blamed on the code (hit blamed before slip; grip 0.405 against 0.6 needed)
-R9-4 [ ] MED robot: a gripper too slippery is blamed on the code (needs 5.06 N, fingers give 4.85 N)
-R9-5 [ ] MED robot: sideways wheels: a roller slanted the wrong way gets no finding (blamed on code); plain wheels with sideways code: "turns the wrong way" with an idea that fails
+R9-1 [x] MED robot/report.ts:127: legs: servos asked for more than their sheet torque only warn and the robot passes (198-208 mN·m asked, 176 given); an arm with the same shortfall fails — legs joints are judged by the servo sheet like arm joints: 700 g body fails, blamed on the body, with the figure (208 of 176 mN·m) and a lighter body tried
+R9-2 [x] MED robot: a drone that is too heavy is blamed on the code (push 98.1 g, weight 95 g, motors at 146 °C: "It flies too low", code) — too little push for its weight is a body cause (needs about 1.5 times its weight by the sheets)
+R9-3 [x] MED robot/report.ts:227: a wet 25° ramp it cannot climb is blamed on the code (hit blamed before slip; grip 0.405 against 0.6 needed) — a slope it cannot hold on is judged before any hit: grip needed 0.59, has 0.41
+R9-4 [x] MED robot: a gripper too slippery is blamed on the code (needs 5.06 N, fingers give 4.85 N) — fingers that cannot hold are a body cause with both forces; pads tried first
+R9-5 [x] MED robot: sideways wheels: a roller slanted the wrong way gets no finding (blamed on code); plain wheels with sideways code: "turns the wrong way" with an idea that fails — a wheel with rollers slanted the wrong way, and plain wheels asked to go sideways, are named with a tried fix
 
 ## Round 11: chemistry review
 
@@ -822,3 +822,4 @@ M11-5 [ ] LOW motionParts.ts:391,840: hobby brushless "max amps" are battery amp
 M11-6 [ ] LOW motion/turner.ts:132, mover.ts:77: a 1-turn motor or solenoid: "most" passes beside "may be on 0 % of the time"
 M11-7 [ ] LOW motion/mover.ts: headline leads with "slips back without power" instead of "not strong enough"
 M11-8 [ ] LOW motion not said: microstepping and the mid-speed band where steppers shake; pull-in against hold current; servo pulse range; four-bar linkages, ratchets, springs as parts
+R9-6 [ ] LOW robot leftovers after round 9: "all wheels driven" and "stronger motors" are named but cannot be tried; balancing robots have no hand sum (a heavy one that falls is still blamed on the code); arms, legs and fingers are judged on the measured peak, so a jerky program can get the body blamed; the simulated servo is stronger than its sheet (the report judges by the sheet); a drone between about 76 and 90 g is blamed on hot motors rather than push

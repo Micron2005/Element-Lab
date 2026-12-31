@@ -7,7 +7,12 @@ export type Ask = { run: number; robot: Robot; programs: Programs; trial: boolea
 export type Reply = { run: number; frames: Frame[] } | { run: number; ran: Ran; progress: number } | { run: number; fault: string };
 
 /** An idea that was tried: it does the job, or it only gets closer. */
-export interface Tried extends Idea { works: boolean; gain: number }
+export interface Tried extends Idea { works: boolean; gain: number; /** Its place among the ideas: the first is what the report thinks of first. */ order?: number }
+/**
+ * The order in which tried ideas are shown: those that do the job first, in the order in which they were thought of, so that what answers the cause comes
+ * before what only happens to work too. Then those that only get closer, the closest first. Which one was done trying first has no say.
+ */
+export const worthFirst = (a: Tried, b: Tried) => Number(b.works) - Number(a.works) || (a.works ? 0 : b.gain - a.gain) || (a.order ?? 0) - (b.order ?? 0);
 export interface Runner {
   run: (robot: Robot, programs: Programs) => void;
   /** Tries it several times, each time as one that was really built. */
@@ -40,12 +45,12 @@ export function startRunner(on: On): Runner {
   const tryAll = (mine: number, robot: Robot, programs: Programs, ran: Ran, base: number) => {
     const todo = ideas(robot, ran.report);
     const found: Tried[] = [];
-    const tell = (left: number) => on.tried(robot, [...found].sort((a, b) => Number(b.works) - Number(a.works) || b.gain - a.gain), left);
+    const tell = (left: number) => on.tried(robot, [...found].sort(worthFirst), left);
     tell(todo.length);
     pool(mine, todo.map((idea) => ({ robot: idea.robot })), programs, (k, reply, left) => {
       if (reply) {
         const works = reply.ran.report.verdict === "pass";
-        if (works || reply.progress > base + 0.05) found.push({ ...todo[k], works, gain: reply.progress });
+        if (works || reply.progress > base + 0.05) found.push({ ...todo[k], works, gain: reply.progress, order: k });
       }
       tell(left);
     });

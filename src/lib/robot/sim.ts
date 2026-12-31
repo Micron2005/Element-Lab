@@ -71,6 +71,8 @@ export interface Trip {
   /** Degrees it turned round, to the left, and the most its propellers pushed, as a share of its weight. */
   round: number;
   lifts: number;
+  /** For a flying robot: the seconds in which every propeller motor had nearly all that the battery gave, and the most they pushed then, as a share of its weight. More than that this body does not push, whatever the program asks. */
+  full: { t: number; lifts: number };
   /** On two wheels, metres they rolled towards the side it leaned to. Below 0 they ran away from under it. */
   chase: number;
   /** What became of the thing it was to carry, and how wide the fingers and how hard the squeeze were at the end. */
@@ -118,7 +120,7 @@ export function trip(robot: Robot, { end = Infinity, onFrames, seed = 1 }: { end
   const supplies = circuit.parts.filter((part: CircuitPart) => ["aa", "coin", "nine", "lithium", "usb", "bench"].includes(part.kind)).map((part) => part.id);
   const whole = lineLong(world.line);
   const loop = isLoop(world.line);
-  const out: Trip = { frames: [], said: [], reached: [], t: 0, cut: false, fault: "", unsettled: false, went: 0, late: 0, hits: [], against: 0, free: { t: 0, slid: 0, rolled: 0 }, tipped: null, along: 0, whole, lost: null, nearest: Infinity, nearestAt: 0, did, joints: [], stay: { off: 0, low: Infinity, high: -Infinity }, highest: 0, round: 0, lifts: 0, chase: 0, carried: null, watts: 0, joules: 0, breaks: sim.breaks, boards, circuit };
+  const out: Trip = { frames: [], said: [], reached: [], t: 0, cut: false, fault: "", unsettled: false, went: 0, late: 0, hits: [], against: 0, free: { t: 0, slid: 0, rolled: 0 }, tipped: null, along: 0, whole, lost: null, nearest: Infinity, nearestAt: 0, did, joints: [], stay: { off: 0, low: Infinity, high: -Infinity }, highest: 0, round: 0, lifts: 0, full: { t: 0, lifts: 0 }, chase: 0, carried: null, watts: 0, joules: 0, breaks: sim.breaks, boards, circuit };
 
   const seen = new Map<Eye, number>();
   const turnsOf = () => (body instanceof Drive ? body.live.map((item) => (item.spin * 30) / Math.PI) : body instanceof Stand ? body.turns() : body.live.map((item) => item.at / DEG));
@@ -218,8 +220,10 @@ export function trip(robot: Robot, { end = Infinity, onFrames, seed = 1 }: { end
         if (speed > 0) item.ahead += speed * h; else item.back -= speed * h;
         item.most = Math.max(item.most, (Math.abs(speed) * 30) / Math.PI);
       }
-      let watts = 0;
-      for (const id of supplies) { const { volts, amps } = sim.state(id)!; watts -= volts.reduce((all, v, pin) => all + v * amps[pin], 0); }
+      let [watts, top] = [0, 0];
+      for (const id of supplies) { const { volts, amps } = sim.state(id)!; watts -= volts.reduce((all, v, pin) => all + v * amps[pin], 0); top = Math.max(top, Math.max(...volts) - Math.min(...volts)); }
+      // With nine tenths of what the battery has now across every propeller motor, the program asks for all there is.
+      if (robot.kind === "drone" && stand && did.length && top > 0.5 && mean.every((push) => Math.abs(push.volts) > 0.9 * top)) { out.full.t += h; out.full.lifts = Math.max(out.full.lifts, stand.lifts); }
       sum += watts;
       since += 1;
       out.joules += watts * h;
