@@ -618,3 +618,22 @@ A12 [x] LOW board: no spacing-by-voltage rule and no text that says so — the c
 E17 [ ] MED project/tools.ts: the project runs the body tests without the new shape reading (factsOfDesign), so a part with a loose piece can still pass strength there by formula
 B11 [ ] LOW strong: a part held by a single screw is taken not to swing round it, and the page does not say so
 A13 [ ] LOW board/makers.ts: PCBWay's page disagrees with itself for 35 µm copper (standard table 0.1/0.1 mm and 0.15 mm drill; "normal process" table 0.13/0.15 mm and 0.20 mm drill): the looser set is in use; the per-copper leg-ring figures are in the table but no check uses them; one largest-board size per maker though the pages give smaller ones for some layer counts; a new PCBWay 105 µm board starts with a 0.2 mm gap and fails "too close" until the fix is pressed; Motors' finest() asks PCBWay only
+
+## Round 9: chemistry review
+
+C9-1 [ ] HIGH bench/simulate.ts:1207,1362: a little rubber in a stiff fibre multiplies stretch and toughness at unchanged strength (spider silk 40 + PIB 5.66: 481 MPa, 103 %, 165 MJ/m3; PIB 30: 498 MJ/m3, above any known fibre; no "does not mix" warning); the optimiser's first answer and the "mix-strand" quest reward it
+C9-2 [ ] MED simulate.ts:1348,1217: sulfur and latex cast as a film ignores the hard-rubber rule; a piece that is 99 % sulfur reads 31 MPa, 800 %; film 31.3 vs oven 30 MPa for the same rubber
+C9-3 [ ] MED bench/reactions.ts:123: rubber cures fully with sulfur alone in 10 minutes (hard step at exactly 10 min and 140 C), no over-cure at 200 C for 10 h
+C9-4 [ ] MED BenchTool.tsx:263, bench/optimize.ts:245: the optimiser shows "Targets met" on answers with a bad warning, still wet, or not a usable material (charred silk at 140 C, 0.5 % solids, slime of 0.00001 MPa, 0.5 % alginate thread)
+C9-5 [ ] MED hazard levels below the app's own scale: cobalt, selenium, tellurium (poison 3), neat hydrogen peroxide (skin 3, oxidiser warning); check transglutaminase against the other enzyme powders
+C9-6 [ ] MED simulate.ts:1217: excess link-making salt vanishes from the piece (alginate 0.05 / CaCl2 5 reads a 50 MPa solid; it is a salt crust)
+C9-7 [ ] MED bench/materialTests.ts:456,506: heat test on dry pieces: dry silk "softens at 60 C", dry gelatin film "melts at 35 C", vulcanised rubber "stable up to 250 C"
+C9-8 [ ] MED i18n/messages/lab.ts:25: Formula Lab calls 2 % borax "fine for toy slime handling"; that strength is above the EU toy limit for boron; Lab and Bench disagree in tone
+C9-9 [ ] MED reactions.ts:1050: "protease digestion: happened" with nothing to digest (trypsin in water; papain "cuts" PVA); quest "mix-enzyme-helper" rewards it
+C9-10 [ ] LOW shootTest.ts:139: shoot-test thickness ignores digestion, temperature and kind of polymer ("won't fire" beside "splashes")
+C9-11 [ ] LOW no least amount for a gel, slime or fizz (PVA 0.5 % slime, gelatin 0.004 % "thermo-gel happened", bicarbonate 0.01 % "fizz happened", alginate 0.5 % fibre)
+C9-12 [ ] LOW bench/scene.ts: scene labels and times do not match the run (raw seconds, "sets in ~60 s" for a 83-day cure, oven time counted twice, PU film shown as foam, blocked slime "sets in ~10 s")
+C9-13 [ ] LOW materialTests.ts stick test on finished pieces (superglue film ten times weaker than in a pot; dry films told to "press for 24 h")
+C9-14 [ ] LOW run says gelatin film "dissolves" in water, the dissolve test says "swells, dissolves when warm"; quest "mix-vanishing-film" rewards it
+C9-15 [ ] LOW bench/custom.ts:228: own ingredients not cross-checked (1500 MPa with 2000 % stretch gives 10,000 MJ/m3 at confidence 85 %)
+C9-16 [ ] LOW texts: quest feedback "safest level" at skin 1; "mix-sticky-situation" reference not finished by its own result; compare view "why" line for a frozen run; "about 95 % ... about 95 %" twice; Spanish number styles mixed in the shoot test; empty "What happened" heading in the report
