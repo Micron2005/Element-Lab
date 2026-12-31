@@ -145,7 +145,8 @@ export const benchPresets: BenchPreset[] = [
         ...DEFAULT_CONDITIONS,
         tempC: 150,
         mixRpm: 300,
-        cureMinutes: 30,
+        // With zinc oxide and no accelerator the cure takes about 3 hours at 140 °C, half of that at 150 °C: see cureSeconds.
+        cureMinutes: 90,
         forming: "heat-cure",
       },
     },

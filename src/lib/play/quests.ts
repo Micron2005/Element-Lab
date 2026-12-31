@@ -365,7 +365,7 @@ const mixQuests: MixQuest[] = [
           feedback: [tr(locale, "play.grade.sampleStretches", { value: Math.round(result.elongationPct) }), tr(locale, "play.grade.lowerSkinHazard")],
         };
       }
-      return { stars: 3, feedback: [tr(locale, "play.grade.formedGel"), tr(locale, "play.grade.stretchesWell"), tr(locale, "play.grade.safestSkin")] };
+      return { stars: 3, feedback: [tr(locale, "play.grade.formedGel"), tr(locale, "play.grade.stretchesWell"), tr(locale, "play.grade.safestSkin", { value: result.skin, limit: MIX_THRESHOLDS.skinSafeHazard })] };
     },
   },
   {
@@ -407,7 +407,7 @@ const mixQuests: MixQuest[] = [
     title: "Sticky situation",
     story: "A sample must hold two surfaces together without making the lab crew nervous.",
     goal: "Form an adhesive with useful tack and a low skin-hazard score.",
-    hint: "Mussel foot protein contains catechol groups that can form adhesive links. Air makes them slowly, and faster the more basic the mix: with baking soda (about pH 8) leave it four days (set the cure time to 5760 minutes).",
+    hint: "Mussel foot protein contains catechol groups that can form adhesive links. Air makes them slowly, and faster the more basic the mix: with baking soda (about pH 8) leave it a little over four days (set the cure time to 6000 minutes).",
     learn: "Catechol groups can oxidize into links that help some natural proteins adhere to surfaces.",
     starGoals: [
       "The product is an adhesive.",
@@ -418,8 +418,9 @@ const mixQuests: MixQuest[] = [
       { id: "mfp5", pct: 20 },
       { id: "water", pct: 78 },
       { id: "sodium-bicarbonate", pct: 2 },
-      // At the pH of baking soda (about 7.9) air needs about four days: see catecholPHSlowdown.
-    ], { cureMinutes: 5760 }),
+      // At the pH of baking soda (about 7.9) air needs 99 hours: see catecholPHSlowdown. C9-16: the time given is
+      // enough for the reference's own result to be finished.
+    ], { cureMinutes: 6000 }),
     grade: (_experiment, result, locale = DEFAULT_LOCALE) => {
       if (result.product !== "adhesive") {
         return { stars: 0, feedback: [tr(locale, "play.grade.notAdhesive")] };
@@ -497,6 +498,10 @@ const mixQuests: MixQuest[] = [
       { id: "sodium-bicarbonate", pct: 1 },
     ], { tempC: 37 }),
     grade: (run, result, locale = DEFAULT_LOCALE) => {
+      // C9-9: the story is a protein network and its enzyme. An enzyme with nothing to work on earns nothing.
+      if (!run.parts.some((part) => part.pct > 0 && benchById[part.id]?.category === "protein")) {
+        return { stars: 0, feedback: [tr(locale, "play.grade.noProteinForEnzyme")] };
+      }
       const enzymeIds = activeEnzymeIds(run, result);
       if (enzymeIds.length === 0) {
         return { stars: 0, feedback: [tr(locale, "play.grade.noEnzyme")] };

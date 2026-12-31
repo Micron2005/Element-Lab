@@ -113,24 +113,91 @@ function enough(
   };
 }
 
+/**
+ * The least of each that does what it is put in for, in parts of 100 of the mix. Below it the reaction line says why.
+ * Slime: chains have to overlap before borax can tie them into one net, at about 1 to 2 % for PVA of ordinary chain
+ * length (from memory); school slime uses about 4 %.
+ */
+export const SLIME_LEAST_PVA = 2;
+/** Gelatin sets to a gel from about 0.5 to 1 % (from memory). */
+export const GELATIN_LEAST = 1;
+/**
+ * Fizz: water holds about 1.45 g of carbon dioxide a litre at 25 °C under one atmosphere of it (0.033 mol; CRC
+ * Handbook figure, from memory). That is 0.145 parts of gas to 100 of water: baking soda that gives less makes no bubble.
+ */
+export const CO2_HELD_PER_100_WATER = 0.145;
+/** A thread needs chains enough in the dope to hold together as it leaves the nozzle: published dopes hold 2 to 8 % alginate, 3 to 5 % chitosan, 10 to 30 % silk (from memory). */
+export const THREAD_LEAST = 2;
+/** Carbon dioxide that the carbonates of this mix can give, in parts of 100: 44 g from 84 g of baking soda, or from 100 g of chalk. */
+export const gasFromCarbonates = (ctx: Pick<ReactionContext, "amount">): number => (ctx.amount("sodium-bicarbonate") * 44) / 84 + (ctx.amount("caco3") * 44) / 100;
 /** Parts of sulfur to a hundred of rubber below which there are too few links to count. The recipes that use least take about a third of a part. */
 export const SULFUR_LEAST = 0.25;
 /** Parts of sulfur to a hundred of rubber from which the rubber is fully linked. Ordinary recipes take 2 to 3.5, and those that save sulfur 1 to 1.7. */
 export const SULFUR_FULL = 2;
 const shareOf = (experiment: Experiment, id: string) => experiment.parts.reduce((sum, part) => sum + (part.id === id ? part.pct : 0), 0);
 type Rubber = Pick<ReactionContext, "experiment" | "present" | "cure">;
-/** Hot for long enough to link rubber, with or without enough sulfur for it. */
-export function hotEnough(ctx: Rubber): boolean {
-  const { tempC, cureMinutes } = ctx.experiment.conditions;
-  return ctx.present.has("sulfur") && tempC >= (ctx.present.has("zno") ? 120 : 140) && cureMinutes >= 10;
+/**
+ * Sulfur by itself links rubber slowly: about 5 hours at 140 °C (technical notes give 5 to 6 hours at 140 °C, and 5 to
+ * 15 hours between 130 and 160 °C; Wikipedia, "Sulfur vulcanization": "sulfur, by itself, is a slow vulcanizing
+ * agent"). Zinc oxide as activator brings it to about 3 hours (Coran, "Vulcanization", in The Science and Technology
+ * of Rubber: from memory). Minutes need an accelerator, and this bench has none: none is assumed.
+ */
+export const SULFUR_CURE_HOURS = 5;
+export const ZNO_CURE_HOURS = 3;
+/** The temperature those hours are for. */
+export const CURE_MEASURED_AT_C = 140;
+/** Each 10 °C more halves the time of a cure, and each 10 °C less doubles it: the rule of thumb of the rubber trade (from memory). */
+export const CURE_DOUBLES_EVERY_C = 10;
+/** How long sulfur needs at this heat until about 95 % of its links are there, in seconds. */
+export function cureSeconds(ctx: Rubber): number {
+  const hours = ctx.present.has("zno") ? ZNO_CURE_HOURS : SULFUR_CURE_HOURS;
+  return hours * 3600 * 2 ** ((CURE_MEASURED_AT_C - ctx.experiment.conditions.tempC) / CURE_DOUBLES_EVERY_C);
 }
-/** How much of the links that sulfur can make in rubber are made: 0 is none, 1 is all. It grows with the sulfur, from the least that links to the amount of an ordinary recipe. */
-export function cureShare(ctx: Rubber): number {
-  if (ctx.cure !== undefined) return ctx.cure;
-  if (!hotEnough(ctx)) return 0;
+/** How much of the links of a full cure the time at this heat has made, 0 to 1: fast at first and ever more slowly, like every reaction here. */
+export function cureTimeDone(ctx: Rubber): number {
+  const had = Math.max(0, ctx.experiment.conditions.cureMinutes) * 60;
+  const needs = cureSeconds(ctx);
+  if (had >= needs) return 1;
+  return had > 0 ? Math.min(1, (1 - 0.05 ** (had / needs)) / 0.95) : 0;
+}
+/**
+ * Until about a tenth of the links are there the rubber still flows: on a cure meter that point (t10) marks where the
+ * cure sets in (from memory). From there on it is a piece, weak at first.
+ */
+export const CURE_HOLDS_FROM = 0.1;
+/** Hot for long enough for the first sulfur links to hold the rubber, with or without enough sulfur for it. */
+export function hotEnough(ctx: Rubber): boolean {
+  return ctx.present.has("sulfur") && cureTimeDone(ctx) > CURE_HOLDS_FROM;
+}
+/** How much of a full recipe's sulfur is there: 0 at the least that links, 1 from the amount of an ordinary recipe. */
+export function sulfurShare(ctx: Rubber): number {
+  if (!ctx.present.has("sulfur")) return 0;
   const rubber = shareOf(ctx.experiment, "latex");
   return rubber <= 0 ? 1 : clamp01(((100 * shareOf(ctx.experiment, "sulfur")) / rubber - SULFUR_LEAST) / (SULFUR_FULL - SULFUR_LEAST));
 }
+/**
+ * How much of the links that sulfur can make in rubber are made: 0 is none, 1 is all. It grows with the sulfur, from
+ * the least that links to the amount of an ordinary recipe, and with the time in the heat, from the point where the
+ * rubber first holds to the full cure. Nothing in it steps.
+ */
+export function cureShare(ctx: Rubber): number {
+  if (ctx.cure !== undefined) return ctx.cure;
+  if (!hotEnough(ctx)) return 0;
+  return sulfurShare(ctx) * clamp01((cureTimeDone(ctx) - CURE_HOLDS_FROM) / (1 - CURE_HOLDS_FROM));
+}
+/**
+ * Left in the heat long after it is cured, natural rubber loses links again (reversion), the faster the hotter
+ * (Alam et al., Polymers 16(7), 876, 2024: "the reversion rates are increased with increasing vulcanization
+ * temperature"). How much is our own estimate: 15 % of the strength for each doubling of the time beyond twice the
+ * cure time, and at most 60 %. Returns the share of the strength that is left.
+ */
+export function overCureLeft(ctx: Rubber): number {
+  const had = Math.max(0, ctx.experiment.conditions.cureMinutes) * 60;
+  const times = had / Math.max(cureSeconds(ctx), 1);
+  return times <= 2 ? 1 : Math.max(0.4, 1 - 0.15 * Math.log2(times / 2));
+}
+/** From about this heat rubber itself breaks down in air (from memory: natural rubber softens and turns sticky near 200 °C). */
+export const RUBBER_BREAKS_DOWN_C = 200;
 /**
  * Sulfur links rubber only when it is hot for long enough, and when there is more of it than the least that links.
  * This is the one answer: the product, its label, the reaction line and every test ask it, so they all change at the same amount of sulfur.
@@ -153,6 +220,16 @@ export function cureActivity(ctx: Rubber): number {
 /** Rubber that has some of its links, but too few to be called cured. */
 export function partlyCured(ctx: Rubber): boolean {
   return statusForActivity(cureActivity(ctx)) === "partial";
+}
+/**
+ * Too little sulfur to be called cured, however long it is heated: none that links, or so little that the piece
+ * with every link it can get is still only partly cured. The line of the reaction and the warning both ask this,
+ * so they change at the same amount of sulfur.
+ */
+export function shortOfSulfur(ctx: Rubber): boolean {
+  if (!ctx.present.has("sulfur")) return false;
+  const share = sulfurShare(ctx);
+  return share <= 0 || statusForActivity(SETS_FROM + (1 - SETS_FROM) * share) === "partial";
 }
 /** Metals that weak acid eats at once, giving hydrogen. */
 export const ACID_METALS: readonly string[] = ["iron-powder", "element-zn", "element-mg", "element-mn"];
@@ -544,7 +621,8 @@ function oxidaseTargetFactor(ctx: ReactionContext): number {
 }
 
 function proteinaseTargetFactor(ctx: ReactionContext): number {
-  const protein = [...ctx.present].some(isProtein);
+  // A protease cuts protein chains and nothing else. Itself it does not count: alone in water it has nothing to cut.
+  const protein = [...ctx.present].some((id) => isProtein(id) && benchById[id]?.category !== "enzyme");
   const otherEnzyme = [...ctx.present].some(
     (id) => benchById[id]?.category === "enzyme" && !["trypsin", "papain", "proteinase-k"].includes(id),
   );
@@ -662,6 +740,8 @@ export const REACTIONS: Reaction[] = [
           ? 0
           : ctx.effectivePH - 7;
       const amount = enough(ctx, ["borax"], diolIds(ctx), 0.03);
+      // In water, too few chains make no net: see SLIME_LEAST_PVA.
+      if (ctx.waterPct >= 50 && diolIds(ctx).reduce((sum, id) => sum + ctx.amount(id), 0) < SLIME_LEAST_PVA) return { activity: 0, reasons: [tr("en", "bench.reaction.reason.slimeTooThin")] };
       return {
         activity: phFactor * amount.factor,
         reasons: phFactor === 0
@@ -900,6 +980,7 @@ export const REACTIONS: Reaction[] = [
       const temp = ctx.experiment.conditions.tempC;
       const alive = windowActivity(ctx.effectivePH, 3, 11, 1);
       if (alive === 0) return { activity: 0, reasons: [tr("en", "bench.reaction.reason.gelatinPH")] };
+      if (liquidShare(ctx) >= 0.5 && ctx.amount("gelatin") < GELATIN_LEAST) return { activity: 0, reasons: [tr("en", "bench.reaction.reason.gelatinTooThin")] };
       if (temp < 25) return { activity: 1, reasons: [tr("en", "bench.reaction.reason.coolingGel")] };
       if (temp > 35 && !covalentlyCrosslinked) {
         return {
@@ -1017,7 +1098,7 @@ export const REACTIONS: Reaction[] = [
     needs: (_exp, present) => present.has("latex"),
     fit: (ctx) => {
       // Any links at all count as links, whatever else is in the mix.
-      if (vulcanizes(ctx)) return { activity: cureActivity(ctx), reasons: [tr("en", "bench.reaction.reason.latexSulfur"), ...(partlyCured(ctx) ? [tr("en", "bench.reaction.reason.latexPartSulfur")] : [])] };
+      if (vulcanizes(ctx)) return { activity: cureActivity(ctx), reasons: [tr("en", "bench.reaction.reason.latexSulfur"), ...(shortOfSulfur(ctx) ? [tr("en", "bench.reaction.reason.latexPartSulfur")] : [])] };
       const { forming, bathId } = ctx.experiment.conditions;
       const acidBath = forming === "extrude-bath" && acidIds.includes(bathId ?? "");
       // Chalk is a common filler in rubber: only acid frees its calcium.
@@ -1033,7 +1114,7 @@ export const REACTIONS: Reaction[] = [
         return {
           activity: 0,
           // Hot for long enough already: then it is the sulfur that falls short.
-          reasons: [tr("en", hotEnough(ctx) ? "bench.reaction.reason.latexLittleSulfur" : "bench.reaction.reason.latexHeat")],
+          reasons: [tr("en", sulfurShare(ctx) <= 0 ? "bench.reaction.reason.latexLittleSulfur" : "bench.reaction.reason.latexHeat")],
         };
       }
       return { activity: 0, reasons: [tr("en", "bench.reaction.reason.latexNoCure")] };
@@ -1134,6 +1215,8 @@ export const REACTIONS: Reaction[] = [
     fit: (ctx) => {
       if (ctx.waterPct < 1 && !ctx.present.has("formic-acid")) return { activity: 0, reasons: [tr("en", "bench.reaction.reason.noWater")] };
       if (!ctx.present.has("sodium-bicarbonate") && chalkDissolved(ctx.experiment) === 0) return { activity: 0, reasons: [tr("en", "bench.reaction.reason.chalkNoAcid")] };
+      // The water keeps a little gas dissolved: see CO2_HELD_PER_100_WATER.
+      if (gasFromCarbonates(ctx) < (CO2_HELD_PER_100_WATER * ctx.waterPct) / 100) return { activity: 0, reasons: [tr("en", "bench.reaction.reason.fizzTooLittle")] };
       return { activity: 1, reasons: [tr("en", "bench.reaction.reason.carbonDioxideDefects")] };
     },
     network: 0,

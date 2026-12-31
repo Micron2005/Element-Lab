@@ -30,7 +30,7 @@ import {
   benchConfidenceLine,
   type IngredientFilter,
 } from "@/lib/bench/displayLabels";
-import { findBestMixesAsync } from "@/lib/bench/optimize";
+import { findBestMixesAsync, notUsable } from "@/lib/bench/optimize";
 import { benchPresets, localizeBenchPreset } from "@/lib/bench/presets";
 import { localizeReaction, localizeReactionEvent, REACTIONS } from "@/lib/bench/reactions";
 import { simulate } from "@/lib/bench/simulate";
@@ -294,6 +294,8 @@ function candidateTargetStatus(goal: Goal, result: RunResult, locale: "en" | "es
       need: tr(locale, BENCH_PRODUCT_LABEL_KEYS[goal.product]),
     }));
   }
+  // A result nobody would keep has met nothing: see notUsable.
+  for (const why of notUsable(goal, result)) misses.push(tr(locale, `bench.candidateNotUsable.${why}`));
   return {
     label: misses.length ? tr(locale, "bench.targetMisses", { misses: misses.join("; ") }) : tr(locale, "bench.targetsMet"),
     met: misses.length === 0,

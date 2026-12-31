@@ -118,13 +118,18 @@ describe("play quests", () => {
     expect(slime.grade(weakerSlime, run(weakerSlime)).stars).toBe(1);
 
     const film = questById("mix-vanishing-film") as MixQuest;
+    // C9-14: the weaker film was PVA with gelatin 30. A film that is mostly gelatin swells in cold water and does
+    // not dissolve, so it is no vanishing film at all (see below). A dear dissolving film stands here instead.
     const weakerFilm = mix([
       { id: "pva", pct: 12 },
-      { id: "gelatin", pct: 30 },
-      { id: "water", pct: 58 },
+      { id: "hyaluronic-acid", pct: 1 },
+      { id: "water", pct: 87 },
       // Y16: a cast layer takes a day to dry (two hours before), so the film is given its day.
     ], { forming: "cast-film", cureMinutes: 1440 });
     expect(film.grade(weakerFilm, run(weakerFilm)).stars).toBe(2);
+    const gelatinFilm = mix([{ id: "pva", pct: 12 }, { id: "gelatin", pct: 30 }, { id: "water", pct: 58 }], { forming: "cast-film", cureMinutes: 1440 });
+    expect(run(gelatinFilm).water).toBe("swells");
+    expect(film.grade(gelatinFilm, run(gelatinFilm)).stars).toBe(0);
 
     const sticky = questById("mix-sticky-situation") as MixQuest;
     const weakerGlue = mix([

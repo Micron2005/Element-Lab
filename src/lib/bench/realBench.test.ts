@@ -31,7 +31,8 @@ describe("what a real bench would say", () => {
     expect(run([["latex", 97], ["sulfur", 3]], { ...oven, tempC: -20 })).toMatchObject({ product: "nothing", frozen: true });
     expect(run([["latex", 97], ["sulfur", 3]], { ...oven, tempC: 5 }).product).toBe("solution");
     expect(run([["latex", 97], ["sulfur", 3]], { ...oven, tempC: 150, cureMinutes: 0 }).product).toBe("solution");
-    expect(run([["latex", 97], ["sulfur", 3]], { ...oven, tempC: 150 })).toMatchObject({ product: "solid", tensileMPa: 30 });
+    // C9-3: sulfur alone needs about 2.5 hours at 150 °C, so the piece is given 5. Before, ten minutes cured it.
+    expect(run([["latex", 97], ["sulfur", 3]], { ...oven, tempC: 150, cureMinutes: 300 })).toMatchObject({ product: "solid", tensileMPa: 30 });
     expect(run([["pu", 90], ["water", 10]], { atmosphere: "nitrogen" }).product).toBe("solid");
     expect(run([["cyanoacrylate", 95], ["formic-acid", 5]], { atmosphere: "nitrogen" }).product).toBe("solution");
   });
@@ -209,7 +210,8 @@ describe("acid, base and powder", () => {
     expect(run([["water", 80], ["citric-acid", 10], ["element-al", 10]]).events).toHaveLength(0);
   });
   it("makes soft rubber with a little sulfur and ebonite with a lot", () => {
-    const rubber = (sulfur: number) => run([["latex", 100], ["sulfur", sulfur]], { ...oven, tempC: 150, cureMinutes: 30 });
+    // C9-3: five hours, not the half hour of the old ten-minute rule: sulfur alone needs about 2.5 hours at 150 °C.
+    const rubber = (sulfur: number) => run([["latex", 100], ["sulfur", sulfur]], { ...oven, tempC: 150, cureMinutes: 300 });
     expect(rubber(2)).toMatchObject({ tensileMPa: 30, elongationPct: 800 });
     expect(rubber(40).elongationPct).toBeLessThan(10);
     expect(rubber(40).tensileMPa).toBeGreaterThan(40);

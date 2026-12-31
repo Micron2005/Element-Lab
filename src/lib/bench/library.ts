@@ -424,8 +424,11 @@ export const benchLibrary: BenchIngredient[] = [
   added("transglutaminase", "Microbial transglutaminase", "enzyme", "Enzyme", ["inert"], {
     density: 1.2,
     costPerKg: 100,
-    // C16: a food enzyme (used at up to about 1 %), so the mix stays food; its powder sensitises the airways as enzyme powders do (H334, from memory).
-    toxicity: 1,
+    // C16: a food enzyme (used at up to about 1 %), so the mix stays food.
+    // C9-5: its powder sensitises the airways as every enzyme powder does (H334, Resp. Sens. 1: the enzyme makers'
+    // association AMFEP classes all enzymes so; from memory). On the app's scale that is 2, as for trypsin, papain,
+    // tyrosinase and laccase: one rule for all enzyme powders.
+    toxicity: 2,
     skin: 0,
     edible: true,
     water: "dissolves",
@@ -557,8 +560,11 @@ export const benchLibrary: BenchIngredient[] = [
   added("hydrogen-peroxide", "Hydrogen peroxide", "additive", "H₂O₂", ["oxidizer"], {
     density: 1.45,
     costPerKg: 1,
+    // C9-5: the neat liquid burns skin (H314, 99.6 % of notifiers) and may cause fire or explosion (H271, 90.4 %);
+    // harmful if swallowed or inhaled (H302, H332): ECHA C&L, https://pubchem.ncbi.nlm.nih.gov/compound/784.
+    // Thinned, its skin level follows its strength: see PEROXIDE_SKIN in simulate.ts.
     toxicity: 2,
-    skin: 2,
+    skin: 3,
     water: "dissolves",
     biodegradable: true,
     notes: "HRP activity is reduced above 1% modeled mix share.",

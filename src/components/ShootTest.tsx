@@ -15,12 +15,13 @@ import {
   CARTRIDGE_B_STORAGE,
   DEFAULT_RATIO,
   parseStoredCartridgeB,
+  storedCartridgeBCount,
   tipOutcome,
   twoPartShoot,
   type TwoPartSetup,
 } from "@/lib/bench/twoPart";
 import type { Experiment, Part, RunResult } from "@/lib/bench/types";
-import { entries, keepUnread, readKept } from "@/lib/keep";
+import { keepUnread, readKept } from "@/lib/keep";
 import { useT } from "./LocaleProvider";
 import { BENCH_TEST_STATUS_LABEL_KEYS, noSetKey } from "@/lib/bench/displayLabels";
 import type { TestSummary } from "@/lib/labReport";
@@ -28,6 +29,7 @@ import JetViewer from "./JetViewer";
 import RangeNumberField from "./RangeNumberField";
 import { TEST_LIMITS } from "@/lib/bench/testSetups";
 import { useTestSetup } from "./useTestSetup";
+import { loadCustomIngredients } from "./useCustomIngredients";
 
 const controls: { key: keyof ShotSetup; label: string; unit: string }[] = [
   { key: "nozzleMm", label: "bench.test.nozzleDiameter", unit: "mm" },
@@ -208,10 +210,13 @@ export default function ShootTest({
       // Only the first time: the page stays here behind the others.
       if (!active || readOnce.current) return;
       readOnce.current = true;
+      // Own ingredients first: this runs before the Bench has read them (a child's effect comes before its
+      // parent's), and a part the library does not know yet would be dropped from cartridge B on every reload.
+      loadCustomIngredients();
       const stored = readKept(CARTRIDGE_B_STORAGE).value;
       const list = isRecord(stored) && Array.isArray(stored.parts) ? stored.parts : null;
       // What cannot be read is put aside, not thrown away.
-      keepUnread(CARTRIDGE_B_STORAGE, entries("parts"), list ? parseStoredCartridgeB(list).length : -1);
+      keepUnread(CARTRIDGE_B_STORAGE, storedCartridgeBCount, list ? parseStoredCartridgeB(list).length : -1);
       if (isRecord(stored)) {
         if (stored.mode === "single" || stored.mode === "two-part") setMode(stored.mode);
         if (isValidRatio(stored.ratio)) setRatio(stored.ratio);

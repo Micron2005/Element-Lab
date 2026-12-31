@@ -55,7 +55,9 @@ describe("what these really do", () => {
   });
   it("lye dissolves hair, and cured rubber is not sticky", () => {
     expect(simulate(mix({ keratin: 5, "sodium-hydroxide": 2, water: 93 })).product).toBe("solution");
-    expect(simulate(mix({ latex: 95, sulfur: 3, zno: 2 }, { forming: "heat-cure", tempC: 140, cureMinutes: 30 })).tack).toBeLessThan(1);
+    // C9-3: with zinc oxide the cure takes about 3 hours at 140 °C. The half hour that stood here was enough only
+    // under the old rule, which had rubber fully cured after ten minutes.
+    expect(simulate(mix({ latex: 95, sulfur: 3, zno: 2 }, { forming: "heat-cure", tempC: 140, cureMinutes: 180 })).tack).toBeLessThan(1);
   });
   it("no trace is more poisonous cured than it was wet", () => {
     const run = simulate(mix({ pib: 99.54, cyanoacrylate: 0.46 }));

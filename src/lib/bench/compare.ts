@@ -7,7 +7,7 @@ import { eventParticipantIds } from "./participants";
 import { localizeReactionEvent } from "./reactions";
 import { isNotSolid } from "./simulate";
 import { BENCH_REACTION_STATUS_LABEL_KEYS } from "./displayLabels";
-import type { BenchIngredient, EventStatus, Experiment, Forming, Product, RunResult } from "./types";
+import type { BenchIngredient, EventStatus, Experiment, Forming, RunResult } from "./types";
 
 export interface CompareInput {
   name: string;
@@ -278,23 +278,6 @@ function runLabel(run: CompareInput, index: number, locale: Locale): string {
     : tr(locale, "bench.model.compare.run", { name: String.fromCharCode(65 + index) });
 }
 
-const PRODUCT_LABEL_KEYS: Record<Product, MessageKey> = {
-  nothing: "bench.model.product.nothing",
-  solution: "bench.model.product.solution",
-  gel: "bench.model.product.gel",
-  slime: "bench.model.product.slime",
-  fiber: "bench.model.product.fiber",
-  film: "bench.model.product.film",
-  adhesive: "bench.model.product.adhesive",
-  solid: "bench.model.product.solid",
-  clumps: "bench.model.product.clumps",
-  dangerous: "bench.model.product.dangerous",
-};
-
-function productLabel({ product, uncured, partCured }: RunResult, locale: Locale): string {
-  return tr(locale, uncured ? "bench.model.product.solidUncured" : partCured ? "bench.model.product.solidPartCured" : PRODUCT_LABEL_KEYS[product]);
-}
-
 function makeWhy(
   runs: CompareInput[],
   ingredients: Comparison["ingredients"],
@@ -398,8 +381,9 @@ function makeWhy(
     if (base.result.product !== runs[index].result.product) {
       why.push(tr(locale, "bench.model.compare.whyProduct", {
         run: label,
-        before: productLabel(base.result, locale),
-        after: productLabel(runs[index].result, locale),
+        // C9-16: the run's own name for what it made, as the row above shows it ("Frozen", not "No useful solid").
+        before: base.result.productLabel,
+        after: runs[index].result.productLabel,
       }));
     }
 

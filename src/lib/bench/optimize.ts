@@ -5,9 +5,11 @@ import { benchLibrary } from "./library";
 import { benchPresets } from "./presets";
 import { eventParticipantIds, isNetworkFormer } from "./participants";
 import {
+  isNotSolid,
   matchingSolventIds,
   requiresSolutionSolvent,
   simulate,
+  SOFTENERS,
 } from "./simulate";
 import { localizeReactionEvent } from "./reactions";
 import { BENCH_REACTION_STATUS_LABEL_KEYS } from "./displayLabels";
@@ -266,6 +268,9 @@ function scoreCandidate(
   if (goal.water && goal.water !== "any" && candidate.water !== goal.water) score += 2;
   if (goal.product && goal.product !== "any" && candidate.product !== goal.product) score += 2;
   score += 0.5 * (1 - candidate.confidence);
+  // What is not usable ranks below every answer that is, however good its numbers look.
+  const unusable = notUsable(goal, candidate);
+  score += 3 * unusable.filter((why) => why !== "noPiece").length;
   if (["dangerous", "clumps", "nothing", "solution"].includes(candidate.product)) score += 3;
   if (!goal.allowExtremePH && (candidate.effectivePH < 3 || candidate.effectivePH > 11)) {
     score += 1;
@@ -273,7 +278,8 @@ function scoreCandidate(
   const participants = participatingIngredientIds(experiment, candidate);
   const solvents = requiredSolventIds(experiment, candidate);
   for (const part of experiment.parts) {
-    if (!isNetworkFormer(part.id) && !participants.has(part.id) && !solvents.has(part.id)) {
+    // A softener in a piece does a job though it takes part in no reaction: it is not counted as dead weight.
+    if (!isNetworkFormer(part.id) && !participants.has(part.id) && !solvents.has(part.id) && !softens(part.id, candidate)) {
       score += 0.2;
     }
   }
@@ -304,9 +310,29 @@ function scoreCandidate(
   return Math.round(score * 1_000_000) / 1_000_000;
 }
 
+/** Glycerol or sorbitol in what came out as a piece: it softens it (see SOFTENERS in the model). */
+const softens = (id: string, result: Candidate["result"]): boolean => SOFTENERS.includes(id) && !isNotSolid(result.product);
+
+/** Why a result is no answer to a search, whatever its numbers say. */
+export type NotUsable = "bad" | "wet" | "unfinished" | "noPiece";
+/**
+ * A mix whose result carries a danger warning, is still wet or still reacting when its time is up, or is no piece at
+ * all, has not met a target: its numbers are those of something nobody would keep. Only a search that asks for that
+ * very product (a solution, say) takes it as one.
+ */
+export function notUsable(goal: Goal, result: Candidate["result"]): NotUsable[] {
+  const why: NotUsable[] = [];
+  if (result.warnings.some((warning) => warning.level === "bad")) why.push("bad");
+  if (isNotSolid(result.product) && goal.product !== result.product) why.push("noPiece");
+  if (result.stillWet) why.push("wet");
+  if (result.partCured || result.events.some((event) => event.progress !== undefined && event.progress < 1)) why.push("unfinished");
+  return why;
+}
+
 /** Whether every number that was asked for is there. */
-function reaches(goal: Goal, { tensileMPa, elongationPct, tack, setSeconds, costPerKg, skin, curedToxicity, edible, water, product }: Candidate["result"]): boolean {
-  return tensileMPa >= (goal.minTensileMPa || 0) && elongationPct >= (goal.minElongationPct || 0) && tack >= (goal.minTack || 0) &&
+function reaches(goal: Goal, result: Candidate["result"]): boolean {
+  const { tensileMPa, elongationPct, tack, setSeconds, costPerKg, skin, curedToxicity, edible, water, product } = result;
+  return notUsable(goal, result).length === 0 && tensileMPa >= (goal.minTensileMPa || 0) && elongationPct >= (goal.minElongationPct || 0) && tack >= (goal.minTack || 0) &&
     (!goal.maxSetSeconds || setSeconds <= goal.maxSetSeconds) && (!goal.maxCostPerKg || costPerKg <= goal.maxCostPerKg) &&
     (!goal.skinSafe || (skin <= 1 && curedToxicity <= 1)) && (!goal.edible || edible) &&
     (!goal.water || goal.water === "any" || water === goal.water) &&
@@ -395,6 +421,8 @@ function explainCandidate(
       lines.push(tr(locale, "bench.model.optimize.participates", {
         ingredient: name, amount: part.pct, reaction: involved.join(", "),
       }));
+    } else if (softens(part.id, result)) {
+      lines.push(tr(locale, "bench.model.optimize.softens", { ingredient: name, amount: part.pct }));
     } else {
       lines.push(tr(locale, "bench.model.optimize.dilutes", { ingredient: name, amount: part.pct }));
     }
@@ -448,6 +476,60 @@ function createSearch(goal: Goal, options: FindOptions, locale: Locale): SearchS
   let currentScore = Number.POSITIVE_INFINITY;
   const restartEvery = Math.max(16, Math.floor(Math.sqrt(round) * 2));
 
+  /** Runs one mix and keeps it if it is the best yet of its ingredients. */
+  const consider = (trial: Experiment): number => {
+    const result = simulate(trial, locale);
+    const score = scoreCandidate(goal, result, trial);
+    const candidate: Candidate = {
+      experiment: trial,
+      result,
+      score,
+      why: explainCandidate(trial, result, locale),
+    };
+    const signature = ingredientSet(trial);
+    const previous = archive.get(signature);
+    const plausibleDefault =
+      !wholeLibrary ||
+      !defaultStrengthGoal ||
+      (
+        ["fiber", "film", "adhesive", "solid"].includes(result.product) &&
+        result.effectivePH >= 3 &&
+        result.effectivePH <= 11 &&
+        trial.parts.length <= 5 &&
+        result.skin <= 1 &&
+        result.curedToxicity <= 1
+      );
+    if (plausibleDefault && (!previous || score < previous.score)) {
+      archive.set(signature, candidate);
+    }
+    return score;
+  };
+  /**
+   * C9-1: where stretch is asked for and no mix found has it, the nearest pieces are tried again with a softener
+   * (glycerol or sorbitol) at a tenth to three tenths of the solids, as a person at the bench would. Random changes
+   * rarely get there: a little softener gains too little to be kept. The same mixes for the same search, every time.
+   */
+  const trySofteners = () => {
+    // One softener is tried, the first the search may use: the two do the same here, and both would fill the list with twins.
+    const softeners = SOFTENERS.filter((id) => pool.includes(id)).slice(0, 1);
+    if (!goal.minElongationPct || !softeners.length) return;
+    const nearest = [...archive.values()]
+      .filter((item) => !isNotSolid(item.result.product) && item.experiment.parts.filter((part) => !SOFTENERS.includes(part.id)).length < maxIngredients)
+      .sort((left, right) => left.score - right.score || ingredientSet(left.experiment).localeCompare(ingredientSet(right.experiment)))
+      .slice(0, 8);
+    for (const item of nearest) {
+      const rest = item.experiment.parts.filter((part) => !SOFTENERS.includes(part.id));
+      const formers = rest.reduce((sum, part) => sum + (isNetworkFormer(part.id) ? part.pct : 0), 0);
+      if (formers <= 0) continue;
+      for (const id of softeners) {
+        for (const share of [0.1, 0.16, 0.2, 0.25, 0.3]) {
+          const pct = Math.round((share / (1 - share)) * formers * 100) / 100;
+          consider({ parts: normalizeParts([...rest.map((part) => ({ ...part })), { id, pct }]), conditions: { ...item.experiment.conditions } });
+        }
+      }
+    }
+  };
+
   const step = (limit: number) => {
     const stopAt = Math.min(budget, evaluations + Math.max(1, limit));
     while (evaluations < stopAt && pool.length > 0) {
@@ -464,30 +546,7 @@ function createSearch(goal: Goal, options: FindOptions, locale: Locale): SearchS
       } else {
         trial = mutateExperiment(current, pool, maxIngredients, locked, random);
       }
-      const result = simulate(trial, locale);
-      const score = scoreCandidate(goal, result, trial);
-      const candidate: Candidate = {
-        experiment: trial,
-        result,
-        score,
-        why: explainCandidate(trial, result, locale),
-      };
-      const signature = ingredientSet(trial);
-      const previous = archive.get(signature);
-      const plausibleDefault =
-        !wholeLibrary ||
-        !defaultStrengthGoal ||
-        (
-          ["fiber", "film", "adhesive", "solid"].includes(result.product) &&
-          result.effectivePH >= 3 &&
-          result.effectivePH <= 11 &&
-          trial.parts.length <= 5 &&
-          result.skin <= 1 &&
-          result.curedToxicity <= 1
-        );
-      if (plausibleDefault && (!previous || score < previous.score)) {
-        archive.set(signature, candidate);
-      }
+      const score = consider(trial);
 
       if (restart || score <= currentScore || random() < 0.04) {
         current = trial;
@@ -495,7 +554,9 @@ function createSearch(goal: Goal, options: FindOptions, locale: Locale): SearchS
       }
       evaluations += 1;
     }
-    if (evaluations >= budget && budget < most && ![...archive.values()].some((item) => reaches(goal, item.result))) {
+    const reached = () => [...archive.values()].some((item) => reaches(goal, item.result));
+    if (evaluations >= budget && !reached()) trySofteners();
+    if (evaluations >= budget && budget < most && !reached()) {
       budget += round;
       random = mulberry32((options.seed ?? 1) + budget);
       current = undefined;
@@ -508,7 +569,9 @@ function createSearch(goal: Goal, options: FindOptions, locale: Locale): SearchS
     total: () => (pool.length ? budget : 0),
     candidates: () =>
       [...archive.values()]
-        .sort((left, right) => left.score - right.score || ingredientSet(left.experiment).localeCompare(ingredientSet(right.experiment)))
+        // C9-4: what nobody would keep (a danger warning, still wet, not finished, no piece) comes after every clean answer, whatever its score.
+        .sort((left, right) => Math.sign(notUsable(goal, left.result).length) - Math.sign(notUsable(goal, right.result).length) ||
+          left.score - right.score || ingredientSet(left.experiment).localeCompare(ingredientSet(right.experiment)))
         .slice(0, 5),
   };
 }

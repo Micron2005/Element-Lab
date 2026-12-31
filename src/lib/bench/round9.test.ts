@@ -192,7 +192,8 @@ describe("C17b: air oxidises a catechol faster the more basic the mix, with no s
     expect(run.tack).toBeGreaterThan(4.5);
     const quest = QUESTS.find((item) => item.id === "mix-sticky-situation") as MixQuest;
     const stars = (experiment: Experiment) => quest.grade(experiment, simulate(experiment), "en").stars;
-    expect(quest.reference.conditions.cureMinutes).toBe(5760);
+    // C9-16: 6000, a little over four days, so that the reference's own run is finished (it was 5760).
+    expect(quest.reference.conditions.cureMinutes).toBe(6000);
     expect(stars(quest.reference)).toBe(3);
     // The same mix left one night has not finished at pH 7.9: it does not earn them.
     expect(stars({ ...quest.reference, conditions: { ...quest.reference.conditions, cureMinutes: 1440 } })).toBeLessThan(3);

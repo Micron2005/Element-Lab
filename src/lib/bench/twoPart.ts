@@ -318,6 +318,16 @@ export function twoPartShoot(
   return twoPartShootCore(a, bParts, ratio, setup, locale);
 }
 
+/**
+ * How many parts a stored cartridge B holds, for comparing with how many could be read back. Its parts are a list,
+ * so this counts the list: counting it as the keys of an object gave no number, and then every load of the shoot
+ * test put the stored text aside as if it were damaged.
+ */
+export function storedCartridgeBCount(stored: unknown): number {
+  const parts = typeof stored === "object" && stored !== null ? (stored as { parts?: unknown }).parts : undefined;
+  return Array.isArray(parts) ? parts.length : NaN;
+}
+
 export function parseStoredCartridgeB(raw: unknown): Part[] {
   if (!Array.isArray(raw)) return [];
   const seen = new Set<string>();

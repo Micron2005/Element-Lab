@@ -62,7 +62,10 @@ describe("smaller things", () => {
   });
   it("tells warm latex with sulfur that it is not hot enough", () => {
     const said = (tempC: number) => JSON.stringify(simulate(mix({ latex: 90, sulfur: 10 }, { forming: "heat-cure", tempC, cureMinutes: 30 })).warnings);
-    expect(said(130)).toContain("Not hot enough");
-    expect(said(25)).toContain("room temperature");
+    // C9-3: there is no temperature below which nothing happens. At 130 °C the cure is slow, and the line says how
+    // far it got and how long it takes; at 25 °C it says how long sulfur alone would need. Before: "Not hot enough"
+    // below 140 °C and "room temperature" below 60 °C, with a full cure in ten minutes from 140 °C on.
+    expect(said(130)).toContain("about 14 % of the links have formed; about 95 % after 10.0 h");
+    expect(said(25)).toMatch(/Not cured: after 30 min at 25 °C about 0 % of the sulfur links are there\. Sulfur alone needs about \d+ days at this heat/);
   });
 });

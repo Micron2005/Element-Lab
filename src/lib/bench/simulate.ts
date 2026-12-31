@@ -14,12 +14,18 @@ import {
   statusForActivity,
   vulcanizes,
   vulcanized,
-  partlyCured,
-  hotEnough,
   cureShare,
+  cureSeconds,
+  cureTimeDone,
+  sulfurShare,
+  shortOfSulfur,
+  overCureLeft,
+  CURE_HOLDS_FROM,
+  RUBBER_BREAKS_DOWN_C,
   ACID_METALS,
   gassingMetals,
   sulfurPerRubber,
+  THREAD_LEAST,
   wetFactor,
   liquidShare,
   ownProtein,
@@ -97,6 +103,19 @@ const GEL_STRENGTH: Record<string, number> = { alginate: 50, chitosan: 20, "hyal
 const SHEET_FORMERS = ["cnf", "graphene-oxide"];
 /** Below about this much polymer in the liquid, no gel spans the whole of it. */
 const THINNEST_GEL_PCT = 0.5;
+/**
+ * The most of a linker that its chains can hold, in grams to a gram of chains. Beyond it the linker has found nothing
+ * to link and lies in the piece as salt or powder, like any other filler.
+ * Calcium: one Ca²⁺ ties two sugar units of alginate (the egg-box): 111 g of CaCl₂, or 100 g of chalk, to 2 × 198 g.
+ * Iron(III) takes three units (162 g to 3 × 198 g); zinc and copper two (136 g and 160 g to 396 g).
+ * Borax: 381 g holds four boron atoms, and each can tie two pairs of -OH, four units of PVA of 44 g: at most 0.54 g a gram.
+ * Zinc oxide is an activator, used at about 5 parts to 100 of rubber (from memory). Sulfur: see SULFUR_RUBBER_HOLDS.
+ */
+const HOLDS_AT_MOST: Record<string, number> = { cacl2: 0.28, caco3: 0.25, fecl3: 0.27, zncl2: 0.34, cuso4: 0.4, borax: 0.54, sulfur: 0.47, zno: 0.05 };
+/** For the linkers and salts with no fixed amount this is our own bound, so that a pot of salt with a pinch of polymer is not called polymer. */
+const HOLDS_OTHERWISE = 0.3;
+/** Ebonite, rubber with all its double bonds used, is C₅H₈S: 32 g of sulfur to 68 g of rubber, 47 parts to 100. Rubber holds no more. */
+export const SULFUR_RUBBER_HOLDS = 47;
 /** What has no liquid left in it. */
 export const DRY_PRODUCTS: readonly Product[] = ["film", "fiber", "solid"];
 /**
@@ -109,6 +128,8 @@ const NON_SOLID_PRODUCTS: readonly Product[] = ["solution", "nothing", "clumps",
 export function isNotSolid(product: Product): boolean {
   return NON_SOLID_PRODUCTS.includes(product);
 }
+/** Below about this heat nobody cures rubber with sulfur alone (latex goods are cured at 100 to 120 °C, with accelerators: Wikipedia, "Sulfur vulcanization"). */
+const CURE_KNOWN_FROM_C = 100;
 /** Nylon 6,6 melts at about this many °C. */
 const NYLON_MELTS_C = 265;
 export const evaporates = (id: string) => benchById[id]?.category === "solvent" || benchById[id]?.volatile === true;
@@ -116,6 +137,37 @@ export const evaporates = (id: string) => benchById[id]?.category === "solvent" 
 export const workShare = (rubbery: boolean) => (rubbery ? 1 / 3 : 2 / 3);
 const precise = (value: number) => Number(value.toPrecision(3));
 const solventExemptions = new Set(["latex", "pu", "cyanoacrylate", "pib"]);
+/**
+ * Chain formers that no liquid of the bench dissolves: they come as an oil, a gum or drops of rubber in water. Natural
+ * rubber and polyisobutylene are both hydrocarbon rubbers and are blended in the trade (from memory); the two glues
+ * stand alone.
+ */
+const OILY_KIND: Record<string, string> = { latex: "rubber", pib: "rubber", pu: "pu", cyanoacrylate: "superglue" };
+/**
+ * Whether two chain formers end up as one material. Two polymers almost never mix on their own: long chains gain next
+ * to nothing by mixing (Flory and Huggins; any polymer textbook). In this model they count as one material only where
+ * one liquid dissolves both, so that their chains can lie among each other, or where both are the same kind of rubber.
+ * For what the model does not know (an own ingredient) it does not judge.
+ */
+export function mixesWith(a: string, b: string): boolean {
+  if (a === b) return true;
+  const known = (id: string) => id in OILY_KIND || id in solutionSolvents;
+  if (!known(a) || !known(b)) return true;
+  if (a in OILY_KIND || b in OILY_KIND) return OILY_KIND[a] === OILY_KIND[b];
+  return solutionSolvents[a].some((liquid) => solutionSolvents[b].includes(liquid));
+}
+/**
+ * What is left of the strength of a material with bits in it that do not stick to it: 1 − 1.21 × share^(2/3)
+ * (Nicolais and Narkis, Polym. Eng. Sci. 11, 1971, for beads that do not bond to the matrix; shares by weight here,
+ * as the model has no volumes). At three quarters of bits nothing is left to carry a load.
+ */
+export const weakSpotFactor = (otherShare: number): number => Math.max(0, 1 - 1.21 * clamp(otherShare, 0, 1) ** (2 / 3));
+/**
+ * The toughest fibre known from nature: silk of Darwin's bark spider, about 350 MJ/m³ on average (Agnarsson, Kuntner
+ * and Blackledge, PLoS ONE 5(9): e11234, 2010; single threads up to 520). A few nanotube fibres made in laboratories
+ * lie above it (from memory). A result above this figure is beyond what the model can be held against.
+ */
+export const TOUGHEST_KNOWN_MJM3 = 350;
 
 export function matchingSolventIds(id: string, ph = 7): string[] {
   if (id === "chitosan" && ph > 6.5) return [];
@@ -324,9 +376,8 @@ function eventSetSeconds(
       // Stirred into water it has all the water it can use, as in saturated air: half the time of the data sheet.
       return reaction.setSeconds * warmth * (context.waterPct >= 1 ? 0.5 : puHumiditySlowdown(context.experiment.conditions.humidityPct));
     case "latex-cure":
-      return vulcanizes(context)
-        ? Math.max(reaction.setSeconds, context.experiment.conditions.cureMinutes * 60)
-        : reaction.setSeconds;
+      // Sulfur links take the hours of the cure at this heat: see cureSeconds. A clot of acid or salt takes the rule's ten minutes.
+      return vulcanizes(context) ? cureSeconds(context) : reaction.setSeconds;
     default:
       return scaled;
   }
@@ -554,9 +605,35 @@ function stillActivePct(id: string, pct: number, field: "toxicity" | "skin", ph:
   const pk = ACID_PK[id] ?? (field === "skin" ? ACID_ON_SKIN_PK[id] : undefined);
   return pk === undefined ? pct : pct / (1 + 10 ** (ph - pk));
 }
+/**
+ * Hydrogen peroxide on skin and eyes by its strength in the mix, in parts of 100: it burns from 50 (Skin Corr. 1B,
+ * 1A from 70), damages eyes from 8 (Eye Dam. 1) and irritates them from 5 (Eye Irrit. 2), as notified to ECHA under
+ * CLP (C&L inventory, notifications 53297/683465 and 53297/1720069). Below 5 it is the peroxide of the chemist's shop.
+ */
+export const PEROXIDE_SKIN: readonly (readonly [number, 1 | 2 | 3])[] = [[50, 3], [8, 2], [5, 1]];
+/** From this strength hydrogen peroxide is classed as an oxidising liquid that may cause fire or explosion (Ox. Liq. 1 from 70, 2 from 50: the second from memory). */
+export const PEROXIDE_OXIDISER_FROM_PCT = 50;
+/** What stays in a dry piece between its chains and softens it: more stretch, less strength. */
+export const SOFTENERS: readonly string[] = ["glycerol", "sorbitol"];
+/**
+ * The share of links formed, in whole parts of 100, for a reaction that is not finished: never the 95 that means
+ * finished, so the page cannot say "about 95 % have formed; about 95 % after ..." in one sentence.
+ */
+export function shownShare(progress: number): number {
+  return progress > 0 ? Math.max(1, Math.min(94, Math.round(progress * 100))) : 0;
+}
+/**
+ * The most boron that may come out of a liquid or sticky toy material such as slime, in mg per kg: EU Toy Safety
+ * Directive 2009/48/EC, Annex II, part III, point 13 (1 200 for dry or pliable material). Borax may damage fertility
+ * and the unborn child (Repr. 1B, H360FD).
+ */
+export const BORON_TOY_LIMIT_MG_KG = 300;
+/** Borax, Na₂B₄O₇·10H₂O, is 381.4 g/mol with four boron atoms of 10.81: 11.3 % boron. So 300 mg/kg is reached at 0.26 % borax. */
+export const BORON_IN_BORAX = (4 * 10.81) / 381.37;
 function highestHazard(experiment: Experiment, field: "toxicity" | "skin", ph?: number): 0 | 1 | 2 | 3 {
   return experiment.parts.reduce((highest, part) => {
     const ingredient = benchById[part.id];
+    if (ingredient && part.id === "hydrogen-peroxide" && field === "skin") return Math.max(highest, PEROXIDE_SKIN.find(([from]) => part.pct >= from)?.[1] ?? 0) as 0 | 1 | 2 | 3;
     return ingredient ? (Math.max(highest, hazardOf(part.id, stillActivePct(part.id, part.pct, field, ph), ingredient[field])) as 0 | 1 | 2 | 3) : highest;
   }, 0 as 0 | 1 | 2 | 3);
 }
@@ -590,9 +667,10 @@ function waterBehavior(
   if (partAmount(experiment, "keratin") > formers / 2 && effectivePH(experiment) >= 12) return { water: "dissolves", dissolveTime: tr(locale, "bench.model.water.minutesToHours") };
   if (looseSilk) return { water: "dissolves", dissolveTime: tr(locale, "bench.model.water.minutesToHours") };
   if (active.has("acid-curd") || active.has("heat-gel")) return { water: "swells", dissolveTime: tr(locale, "bench.model.water.swells") };
-  if (active.has("borax-pva") || partAmount(experiment, "gelatin") > formers * 0.3) {
-    return { water: "dissolves", dissolveTime: tr(locale, "bench.model.water.hoursOrLess") };
-  }
+  if (active.has("borax-pva")) return { water: "dissolves", dissolveTime: tr(locale, "bench.model.water.hoursOrLess") };
+  // Gelatin in ordinary cold water swells and stays; it dissolves only once the water is warm. The dissolve test says
+  // the same, with its temperature: one answer on the page.
+  if (partAmount(experiment, "gelatin") > formers * 0.3) return { water: "swells", dissolveTime: tr(locale, "bench.model.water.gelatinCold") };
   const structural = experiment.parts
     .map((part) => benchById[part.id])
     .filter((ingredient) => ingredient && ["protein", "polymer"].includes(ingredient.category));
@@ -754,7 +832,34 @@ function resultProduct(
   // Whatever it was when it landed, a thin strand left in the air long enough is dry: what holds it then is what is left of it.
   const active = new Set(evaluated.filter((event) => event.activity >= SETS_FROM).map((event) => event.reaction.id));
   const holds = experiment.parts.some((part) => ["protein", "polymer"].includes(benchById[part.id]?.category ?? ""));
+  // C9-11: a mix too thin to hold together as a jet (see THREAD_LEAST) left the nozzle as drops. Dry, they are specks, not a strand.
+  if (holds && tooThinToSpin(experiment, context)) return "clumps";
   return holds && !uncuredGlue(experiment, context, active) ? "solid" : wet;
+}
+/** A watery mix pushed out with fewer chains in it than a thread needs. Latex and polyurethane are no dissolved chains: the rule is not theirs. */
+function tooThinToSpin(experiment: Experiment, context: ReactionContext): boolean {
+  if (!experiment.conditions.forming.startsWith("extrude") || context.present.has("latex") || context.present.has("pu") || context.waterPct < 50) return false;
+  const mass = experiment.parts.reduce((sum, part) => sum + (["protein", "polymer"].includes(benchById[part.id]?.category ?? "") ? part.pct : 0), 0);
+  return mass > 0 && mass < THREAD_LEAST;
+}
+
+/**
+ * What a bath of ions can set into a thread: only the chains its ions link (calcium or a metal salt links alginate,
+ * citrate links chitosan). Other chains in the dope are carried along inside the gel and add nothing to the skin that
+ * holds the jet together, so they do not count toward the least amount (see THREAD_LEAST). Alcohol is different: most
+ * chains that dissolve in water come out of it in alcohol, so there every chain counts. Undefined: no such bath.
+ */
+function ionBathSets(experiment: Experiment, active: ReadonlySet<string>): string | undefined {
+  if (experiment.conditions.forming !== "extrude-bath") return undefined;
+  const bath = experiment.conditions.bathId ?? "";
+  if ((bath === "cacl2" && active.has("alginate-calcium")) || (["fecl3", "zncl2", "cuso4"].includes(bath) && active.has("alginate-fe-zn"))) return "alginate";
+  if (bath === "sodium-citrate" && active.has("chitosan-solubility")) return "chitosan";
+  return undefined;
+}
+/** Too little of the one polymer an ion bath sets, though the dope holds enough chains in all. */
+function tooLittleForBath(experiment: Experiment, context: ReactionContext, active: ReadonlySet<string>): string | undefined {
+  const sets = ionBathSets(experiment, active);
+  return sets && !context.present.has("latex") && context.amount(sets) < THREAD_LEAST ? sets : undefined;
 }
 
 /** Latex is rubber in water: the concentrate that is sold is about 60 % rubber by weight (from memory; fresh from the tree it is 30 to 40 %). */
@@ -805,7 +910,9 @@ function productWhileWet(
     const chitosanBath = bath === "sodium-citrate" && active.has("chitosan-solubility");
     // Rubber gloves and threads are made this way: salt or acid in the bath makes latex set.
     const latexBath = active.has("latex-cure") && !vulcanizes(context);
-    if (alginateBath || silkBath || chitosanBath || latexBath) return "fiber";
+    // A dope too thin to hold together leaves the nozzle as drops: what the bath sets are loose flakes of gel. See THREAD_LEAST.
+    // The same when the bath's ions find too little of the polymer they link, however much else is in the dope.
+    if (alginateBath || silkBath || chitosanBath || latexBath) return latexBath || (mass >= THREAD_LEAST && !tooLittleForBath(experiment, context, active)) ? "fiber" : "gel";
     // Silk that alcohol in the mix has folded is a gel before it reaches the bath, as it is in a pot: one answer.
     const alcoholInMix = experiment.parts.some((part) => ["ethanol", "methanol"].includes(part.id) && part.pct > 0);
     if (alcoholInMix && active.has("silk-beta-sheet") && !digested && context.waterPct + context.amount("formic-acid") >= 30) return "gel";
@@ -815,7 +922,7 @@ function productWhileWet(
   }
   if (experiment.conditions.forming === "extrude-air") {
     if (active.has("cyanoacrylate") && context.waterPct === 0) return "adhesive";
-    if (mass > 0 && !uncured && ((setSeconds > 0 && setSeconds <= 2) || evaporationFast)) return "fiber";
+    if (mass >= THREAD_LEAST && !uncured && ((setSeconds > 0 && setSeconds <= 2) || evaporationFast)) return "fiber";
     // Too slow to become a thread in the air, but it still sets where it lands.
   }
   if (active.has("cyanoacrylate")) return "adhesive";
@@ -860,12 +967,17 @@ export function simulate(experiment: Experiment, locale: Locale = DEFAULT_LOCALE
   // Worked out this way, not one of its values jumps as sulfur is added.
   const [none, full] = [0, 1].map((forced) => simulateAt(experiment, locale, forced).result);
   if (NOT_A_PIECE.includes(full.product) || none.product === "dangerous") return result;
+  // Where the rubber without its links would still be a liquid there is no piece to start from: the first links make
+  // a weak piece that stretches as far as the cured one, and its toughness follows from the two.
+  const fromLiquid = isNotSolid(none.product);
+  const tensileMPa = precise(between(none.tensileMPa, full.tensileMPa, cure));
+  const elongationPct = fromLiquid ? full.elongationPct : roundTo(between(none.elongationPct, full.elongationPct, cure), 2);
   return {
     ...result,
-    tensileMPa: precise(between(none.tensileMPa, full.tensileMPa, cure)),
-    elongationPct: roundTo(between(none.elongationPct, full.elongationPct, cure), 2),
+    tensileMPa,
+    elongationPct,
     tack: roundTo(between(none.tack, full.tack, cure), 2),
-    toughnessMJm3: precise(between(none.toughnessMJm3, full.toughnessMJm3, cure)),
+    toughnessMJm3: fromLiquid ? precise((tensileMPa * elongationPct * workShare(true)) / 100) : precise(between(none.toughnessMJm3, full.toughnessMJm3, cure)),
   };
 }
 
@@ -957,6 +1069,8 @@ function simulateAt(experiment: Experiment, locale: Locale, forcedCure?: number)
     if (id === "gelatin-thermogel") return true;
     if (id === "pu-moisture-cure" || id === "cyanoacrylate") return waterPct < 1;
     if (id === "silk-beta-sheet") return forming.startsWith("extrude");
+    // Sulfur links form in the heat the piece is left in, not while it is stirred.
+    if (id === "latex-cure" && vulcanizes(context)) return true;
     if (forming !== "extrude-bath" || !bathId || inputParts.some((part) => part.id === bathId)) return false;
     return eventParticipantIds(id, { ...partsExperiment, parts: [...partsExperiment.parts, { id: bathId, pct: 1 }] }).has(bathId);
   };
@@ -969,15 +1083,22 @@ function simulateAt(experiment: Experiment, locale: Locale, forcedCure?: number)
     if (event.activity <= 0 || event.setSeconds <= had || TIMED_IN_RULE.has(event.reaction.id)) continue;
     // Links form fast at first and ever more slowly: see shareDone. The time the reaction is given as needing is when about 95 % of them are there.
     event.progress = shareDone(had, event.setSeconds);
-    event.activity *= counted(event.progress);
+    // The cure of rubber has its time in the rule already (cureShare): it is said here, not counted twice. A run
+    // that asks what the piece would be with all or none of its links has no clock at all.
+    const sulfurCure = event.reaction.id === "latex-cure" && vulcanizes(context);
+    if (sulfurCure && forcedCure !== undefined) {
+      event.progress = 1;
+      continue;
+    }
+    if (!sulfurCure) event.activity *= counted(event.progress);
     // A glue curing in the air is a paste until enough links tie it into one net: see PU_HOLDS_FROM.
     if (event.reaction.id === "pu-moisture-cure" && !inPot) event.activity = event.full * counted(event.progress) ** (Math.log(SETS_FROM) / Math.log(PU_HOLDS_FROM));
-    event.status = event.progress > 0 ? "partial" : "blocked";
+    event.status = sulfurCure ? statusForActivity(event.activity) : event.progress > 0 ? "partial" : "blocked";
     const hadText = inPot && mixedFor > 0 ? tr(locale, "bench.model.time.mixedAndLeft", { time: fmtTime(had, locale) }) : givenText;
     clockText.set(event.reaction.id, hadText);
     const cuts = event.reaction.id === "protease-digestion";
     event.reasons.unshift(event.progress > 0
-      ? tr(locale, cuts ? "bench.model.reason.notDigested" : "bench.model.reason.notFinished", { given: hadText, percent: Math.max(1, Math.round(event.progress * 100)), time: fmtTime(event.setSeconds, locale) })
+      ? tr(locale, cuts ? "bench.model.reason.notDigested" : "bench.model.reason.notFinished", { given: hadText, percent: shownShare(event.progress), time: fmtTime(event.setSeconds, locale) })
       : tr(locale, cuts ? "bench.model.reason.noTimeToDigest" : "bench.model.reason.noTimeYet", { time: fmtTime(event.setSeconds, locale) }));
   }
   /** How far the cure of a glue has come: its strength in the library is that of the cured glue. */
@@ -1089,8 +1210,17 @@ function simulateAt(experiment: Experiment, locale: Locale, forcedCure?: number)
       text: tr(locale, "bench.model.warning.contactGel"),
     });
   }
-  if (inputParts.some((part) => part.id === "sulfur") && inputParts.some((part) => part.id === "latex") && conditions.tempC < (present.has("zno") ? 120 : 140)) {
-    warnings.push({ level: "warn", text: tr(locale, conditions.tempC < 60 ? "bench.model.warning.latexCold" : "bench.model.warning.latexCool") });
+  // Enough sulfur, but not hot for long enough for the first links to hold: said with the numbers of this run.
+  if (forcedCure === undefined && present.has("sulfur") && present.has("latex") && sulfurShare(context) > 0 && cureTimeDone(context) <= CURE_HOLDS_FROM) {
+    warnings.push({
+      level: "warn",
+      text: tr(locale, present.has("zno") ? "bench.model.warning.cureNotYetZinc" : "bench.model.warning.cureNotYet", {
+        given: fmtTime(Math.max(0, conditions.cureMinutes) * 60, locale),
+        temperature: fixed(conditions.tempC, 0, locale),
+        percent: Math.round(cureTimeDone(context) * 100),
+        time: fmtTime(cureSeconds(context), locale),
+      }),
+    });
   }
   if (
     evaluated.some((event) => event.reaction.id === "alginate-fe-zn" && event.activity > 0) &&
@@ -1103,10 +1233,11 @@ function simulateAt(experiment: Experiment, locale: Locale, forcedCure?: number)
     warnings.push({ level: "bad", text: metals.includes("iron-powder") ? tr(locale, "bench.model.warning.ironAcid") : tr(locale, "bench.model.warning.metalGas", { ingredient: metals.map((id) => localizeBenchIngredient(benchById[id], locale).name).join(", ") }) });
   }
   const sulfurPhr = vulcanizes(context) ? sulfurPerRubber(context) : 0;
-  if (sulfurPhr > 10) warnings.push({ level: "warn", text: tr(locale, "bench.model.warning.tooMuchSulfur") });
+  if (sulfurPhr > SULFUR_RUBBER_HOLDS) warnings.push({ level: "warn", text: tr(locale, "bench.model.warning.looseSulfur", { limit: SULFUR_RUBBER_HOLDS }) });
+  else if (sulfurPhr > 10) warnings.push({ level: "warn", text: tr(locale, "bench.model.warning.tooMuchSulfur") });
   const cure = cureShare(context);
-  // Hot for long enough, so what is missing is sulfur: none of the links, or only part of them.
-  if (present.has("latex") && hotEnough(context) && (partlyCured(context) || !vulcanizes(context))) warnings.push({ level: "warn", text: tr(locale, vulcanizes(context) ? "bench.model.warning.partSulfur" : "bench.model.warning.tooLittleSulfur") });
+  // What is missing is sulfur, however long it is heated: none of the links, or only part of them.
+  if (present.has("latex") && shortOfSulfur(context)) warnings.push({ level: "warn", text: tr(locale, sulfurShare(context) > 0 ? "bench.model.warning.partSulfur" : "bench.model.warning.tooLittleSulfur") });
   if (evaluated.some((event) => event.reaction.id === "bicarbonate-bubbles" && event.activity > 0) && !degassed) {
     warnings.push({ level: "warn", text: tr(locale, present.has("sodium-bicarbonate") ? "bench.model.warning.bubbles" : "bench.model.warning.chalkBubbles") });
   }
@@ -1128,6 +1259,14 @@ function simulateAt(experiment: Experiment, locale: Locale, forcedCure?: number)
   for (const { why, a, b } of clashes(experiment)) warnings.push({ level: "bad", text: tr(locale, `bench.model.warning.violent.${why}`, { a: named(a), b: named(b) }) });
   const rays = inputParts.filter(({ id }) => isRadioactive(id));
   if (rays.length) warnAlways({ level: "bad", text: tr(locale, "bench.model.warning.radioactive", { ingredient: rays.map(({ id }) => named(id)).join(", ") }) });
+  // Borax: one sentence for the Bench and the Lab, with this mix's own figure. See BORON_TOY_LIMIT_MG_KG.
+  const borax = partAmount(partsExperiment, "borax");
+  if (borax > 0) {
+    const boron = Number((borax * 10_000 * BORON_IN_BORAX).toPrecision(2));
+    warnings.push({ level: "warn", text: tr(locale, boron > BORON_TOY_LIMIT_MG_KG ? "bench.model.warning.boraxOverToy" : "bench.model.warning.boraxWithinToy", { boron: fixed(boron, 0, locale), limit: BORON_TOY_LIMIT_MG_KG }) });
+  }
+  const peroxide = partAmount(partsExperiment, "hydrogen-peroxide");
+  if (peroxide >= PEROXIDE_OXIDISER_FROM_PCT) warnAlways({ level: "bad", text: tr(locale, "bench.model.warning.strongPeroxide", { percent: fixed(peroxide, 0, locale) }) });
   // Mercury opens the skin of aluminium, and then the whole piece turns to powder.
   if (present.has("element-al") && present.has("element-hg")) warnAlways({ level: "bad", text: tr(locale, "bench.model.warning.amalgam") });
 
@@ -1189,6 +1328,7 @@ function simulateAt(experiment: Experiment, locale: Locale, forcedCure?: number)
   const proteaseStrengthFactor = proteaseEvent?.activity
     ? 1 - 0.85 * proteaseEvent.activity
     : 1;
+  const strands: { id: string; pct: number; tensile: number; stretch: number }[] = [];
   for (const part of inputParts) {
     const ingredient = benchById[part.id];
     if (!contributingIds.has(part.id)) continue;
@@ -1203,13 +1343,43 @@ function simulateAt(experiment: Experiment, locale: Locale, forcedCure?: number)
     // A glue is as strong as the library says once it has cured: part of the way there, it has part of that.
     if (ingredient.id === "pu") componentFactor *= cureProgress("pu-moisture-cure");
     if (ingredient.id === "cyanoacrylate") componentFactor *= cureProgress("cyanoacrylate");
-    tensileBase += part.pct * baseTensile * componentFactor;
-    elongationBase += part.pct * (product === "gel" ? GEL_STRETCH[ingredient.id] ?? 60 : (ingredient.elongationPct ?? 0) * (NATURAL_THREADS[ingredient.id]?.stretch ?? 1)) * (ingredient.category === "protein" ? proteaseStrengthFactor : 1);
+    strands.push({
+      id: part.id,
+      pct: part.pct,
+      tensile: baseTensile * componentFactor,
+      stretch: (product === "gel" ? GEL_STRETCH[ingredient.id] ?? 60 : (ingredient.elongationPct ?? 0) * (NATURAL_THREADS[ingredient.id]?.stretch ?? 1)) * (ingredient.category === "protein" ? proteaseStrengthFactor : 1),
+    });
     structuralWeight += part.pct;
   }
-  if (structuralWeight > 0) {
-    tensileBase /= structuralWeight;
-    elongationBase /= structuralWeight;
+  // A blend is one material only where its chains mix: see mixesWith. What does not mix lies in the piece as bits of
+  // its own, and each such material is reckoned by itself.
+  const phases: (typeof strands)[] = [];
+  for (const strand of strands) {
+    const joined = phases.filter((phase) => phase.some((other) => mixesWith(strand.id, other.id)));
+    const merged = [strand, ...joined.flat()];
+    for (const phase of joined) phases.splice(phases.indexOf(phase), 1);
+    phases.push(merged);
+  }
+  const reckoned = phases.map((phase) => {
+    const mass = phase.reduce((sum, strand) => sum + strand.pct, 0);
+    const load = phase.reduce((sum, strand) => sum + strand.pct * strand.tensile, 0);
+    // A piece breaks when what carries the load breaks. So the stretch of a blend is that of its parts by the load
+    // each carries, not by its weight: the work to break it is then the average of the work to break its parts, and a
+    // little rubber in a stiff thread cannot make it tougher than both. In a gel the water carries nothing and the
+    // chains share alike.
+    const stretch = product === "gel" || load <= 0
+      ? phase.reduce((sum, strand) => sum + strand.pct * strand.stretch, 0) / Math.max(mass, 1e-9)
+      : phase.reduce((sum, strand) => sum + strand.pct * strand.tensile * strand.stretch, 0) / load;
+    const left = weakSpotFactor(1 - mass / Math.max(structuralWeight, 1e-9));
+    return { phase, mass, tensile: load / Math.max(mass, 1e-9), stretch, left };
+  });
+  // The material that carries the load is the one with most strength left once the others are counted as weak spots in it.
+  const carrier = reckoned.reduce<(typeof reckoned)[number] | undefined>((best, next) => (!best || next.tensile * next.left > best.tensile * best.left ? next : best), undefined);
+  const apart = carrier ? reckoned.filter((entry) => entry !== carrier) : [];
+  if (carrier) {
+    tensileBase = carrier.tensile * carrier.left;
+    // Weak spots make it break earlier on the same pull curve: never later.
+    elongationBase = carrier.stretch * carrier.left;
   }
   // Once a film or a thread is dry, nobody can tell how thin the solution was.
   const solidsFraction = dry ? 1 : clamp(solidsPct / 100, 0, 1);
@@ -1224,21 +1394,25 @@ function simulateAt(experiment: Experiment, locale: Locale, forcedCure?: number)
     "latex-cure": ["sulfur", "zno", "cacl2", "caco3"],
     "bicarbonate-bubbles": ["sodium-bicarbonate"],
   };
+  // Only what the chains can hold counts as used: see HOLDS_AT_MOST. The amounts are in parts of the mix.
+  const chainsOfRule: Record<string, string[]> = { "alginate-calcium": ["alginate"], "alginate-fe-zn": ["alginate"], "borax-pva": ["pva"], "latex-cure": ["latex"] };
   for (const event of evaluated) {
     if (event.activity <= 0) continue;
+    const chains = chainsOfRule[event.reaction.id]?.reduce((sum, id) => sum + partAmount(partsExperiment, id), 0) ?? networkFormerMass;
     for (const id of consumedByRule[event.reaction.id] ?? []) {
-      consumedSolids.set(id, Math.max(consumedSolids.get(id) ?? 0, event.activity));
+      const held = Math.min(partAmount(partsExperiment, id), (HOLDS_AT_MOST[id] ?? HOLDS_OTHERWISE) * chains) * event.activity;
+      consumedSolids.set(id, Math.max(consumedSolids.get(id) ?? 0, held));
     }
   }
-  const nonNetworkSolids = inputParts.reduce((total, part) => {
-    if (evaporates(part.id) || contributingIds.has(part.id)) return total;
-    return total + part.pct * (1 - (consumedSolids.get(part.id) ?? 0));
-  }, 0);
-  const networkMassFraction = clamp(
-    networkFormerMass / Math.max(networkFormerMass + nonNetworkSolids, 0.01),
-    0.05,
-    1,
-  );
+  const looseIds = [...new Set(inputParts.map((part) => part.id))].filter((id) => !evaporates(id) && !contributingIds.has(id));
+  const nonNetworkSolids = looseIds.reduce((total, id) => total + Math.max(0, partAmount(partsExperiment, id) - (consumedSolids.get(id) ?? 0)), 0);
+  // What is not chains carries nothing: a pinch of polymer in a pot of salt is a salt crust, however well it is linked.
+  const networkMassFraction = clamp(networkFormerMass / Math.max(networkFormerMass + nonNetworkSolids, 0.01), 0, 1);
+  // A linker that found nothing to link, where it is a good part of the piece: said by name.
+  const looseLinker = [...consumedSolids.keys()]
+    .map((id) => ({ id, loose: partAmount(partsExperiment, id) - (consumedSolids.get(id) ?? 0) }))
+    .filter(({ id, loose }) => id !== "sulfur" && networkFormerMass > 0 && loose > 0.1 * (networkFormerMass + nonNetworkSolids))
+    .sort((a, b) => b.loose - a.loose)[0];
   const networkSum = evaluated.reduce((total, event) => {
     // The strength the library gives polyurethane is that of the cured rubber. Curing brings it there, not above it.
     if (event.reaction.id === "pu-moisture-cure") return total;
@@ -1246,7 +1420,17 @@ function simulateAt(experiment: Experiment, locale: Locale, forcedCure?: number)
     return total + network * event.activity;
   }, 0);
   let tensile = tensileBase * solidsFraction * networkMassFraction * (1 + networkSum);
-  const hasElastomer = inputParts.some((part) => benchById[part.id].tags.includes("elastomer"));
+  // In a wet gel or slime the salt is dissolved, not grains: the line is for the dry piece.
+  if (looseLinker && dry && !isNotSolid(product)) {
+    warnings.push({ level: "warn", text: tr(locale, "bench.model.warning.looseLinker", { ingredient: named(looseLinker.id), held: fixed(consumedSolids.get(looseLinker.id) ?? 0, 2, locale), amount: fixed(partAmount(partsExperiment, looseLinker.id), 2, locale), percent: Math.round((1 - networkMassFraction) * 100) }) });
+  }
+  if (carrier && apart.length && carrier.left < 0.995 && !isNotSolid(product)) {
+    const names = (group: typeof reckoned) => group.flatMap((entry) => entry.phase.map((strand) => named(strand.id))).join(", ");
+    warnings.push({ level: "warn", text: tr(locale, "bench.model.warning.doesNotMix", { carrier: names([carrier]), other: names(apart), percent: Math.round(carrier.left * 100) }) });
+  }
+  // C9-1: only rubber that carries the load spares the piece the stretch its links cost. Rubber that lies in it as
+  // bits of its own does not: before, any trace of it gave a stiff fibre two thirds more stretch.
+  const hasElastomer = (carrier ? carrier.phase.map((strand) => strand.id) : inputParts.map((part) => part.id)).some((id) => benchById[id].tags.includes("elastomer"));
   // Borate links let go and close again only while water is in it. Dried, they are links like any other: it stretches less, and it is not sticky.
   const boraxSlime = !dry && evaluated.some((event) => event.reaction.id === "borax-pva" && event.activity > 0);
   let elongation = elongationBase * (product === "gel" || product === "slime" ? 1 : solidsFraction);
@@ -1280,7 +1464,7 @@ function simulateAt(experiment: Experiment, locale: Locale, forcedCure?: number)
   if (vulcanizes(context) && evaluated.some((event) => event.reaction.id === "latex-cure" && event.activity >= SETS_FROM)) tack *= 0.1;
   const solidsDenominator = Math.max(solidsPct, 1);
   const plasticizerFraction = inputParts
-    .filter((part) => ["glycerol", "sorbitol"].includes(part.id))
+    .filter((part) => SOFTENERS.includes(part.id))
     .reduce((total, part) => total + part.pct, 0) / solidsDenominator;
   if (plasticizerFraction > 0) {
     tensile *= Math.max(0.15, 1 - 1.8 * plasticizerFraction);
@@ -1347,23 +1531,38 @@ function simulateAt(experiment: Experiment, locale: Locale, forcedCure?: number)
       nothingToSet = true;
     }
   }
+  // Cured rubber is cured rubber whether it came out of the oven as a block or was cast as a sheet: one strength for both.
   const latexVulcanized =
-    product === "solid" &&
+    !isNotSolid(product) && product !== "gel" && product !== "slime" &&
     evaluated.some((event) => event.reaction.id === "latex-cure" && event.activity >= 0.5) &&
     vulcanizes(context);
+  const overCure = latexVulcanized ? overCureLeft(context) : 1;
   if (!["solution", "nothing", "clumps", "dangerous"].includes(product)) {
     if (latexVulcanized) {
       tensile = Math.min(tensile, 30);
       // Between soft rubber and ebonite lies a leathery stretch that is weak at both ends.
-      if (sulfurPhr > 5) {
-        tensile *= sulfurPhr < 15 ? 1 - 0.06 * (sulfurPhr - 5) : Math.min(1.7, 0.4 + (1.3 * (sulfurPhr - 15)) / 15);
-        elongation *= clamp(1 - (sulfurPhr - 5) / 25, 0.008, 1);
+      // Rubber takes up no more sulfur than SULFUR_RUBBER_HOLDS: what is beyond it is loose powder, counted with the fillers above.
+      const heldPhr = Math.min(sulfurPhr, SULFUR_RUBBER_HOLDS);
+      if (heldPhr > 5) {
+        tensile *= heldPhr < 15 ? 1 - 0.06 * (heldPhr - 5) : Math.min(1.7, 0.4 + (1.3 * (heldPhr - 15)) / 15);
+        elongation *= clamp(1 - (heldPhr - 5) / 25, 0.008, 1);
+      }
+      // The cap above is that of the rubber itself: what is not rubber in the piece carries nothing.
+      tensile = Math.min(tensile, 30 * (heldPhr > 15 ? 1.7 : 1) * networkMassFraction);
+      if (overCure < 1) {
+        tensile *= overCure;
+        elongation *= overCure;
+        warnings.push({ level: "warn", text: tr(locale, "bench.model.warning.overCured", { times: fixed(Math.max(0, conditions.cureMinutes) * 60 / cureSeconds(context), 0, locale), percent: Math.round((1 - overCure) * 100) }) });
       }
     } else if (networkFormerMass > 0) {
+      // Links make a piece somewhat stronger than its chains alone, not many times: the bound is that of what carries the load.
       const strongestFormer = Math.max(
-        ...contributingParts.map((part) => (benchById[part.id].tensileMPa ?? 0) * (NATURAL_THREADS[part.id]?.[product === "fiber" ? "fiber" : "film"] ?? 1)),
-      );
-      tensile = Math.min(tensile, strongestFormer * 1.25, 1500);
+        ...(carrier?.phase ?? contributingParts).map((part) => (benchById[part.id].tensileMPa ?? 0) * (NATURAL_THREADS[part.id]?.[product === "fiber" ? "fiber" : "film"] ?? 1)),
+      ) * (carrier?.left ?? 1);
+      // A softener's cost comes off the bound too. Before, the bound hid it: a little glycerol gave a spun fibre more
+      // stretch at no loss of strength, which is free toughness again (C9-1).
+      const softened = plasticizerFraction > 0 ? Math.max(0.15, 1 - 1.8 * plasticizerFraction) : 1;
+      tensile = Math.min(tensile, strongestFormer * 1.25 * softened, 1500);
     }
     if (product === "gel" || product === "slime") {
       const covalentIds = new Set([
@@ -1390,6 +1589,24 @@ function simulateAt(experiment: Experiment, locale: Locale, forcedCure?: number)
   if (product === "dangerous") {
     warnings.push({ level: "bad", text: tr(locale, "bench.model.warning.dangerous") });
   }
+  // Too few chains for what was tried: said with the least amount and why.
+  const thinInWater = forcedCure === undefined && !frozen && !present.has("latex") && !present.has("pu") && structureMass > 0 && waterPct >= 50;
+  // C9-15: an own polymer makes a film from a liquid and a solid in the oven, but nothing with no liquid and no
+  // heat. The model cannot know why (powder, gum or melt), so it says that this is where the difference comes from.
+  const ownDry = isNotSolid(product) && product !== "dangerous" && liquidPct < SOLVENT_LEAST_PCT && conditions.forming !== "heat-cure"
+    ? inputParts.filter((part) => part.id.startsWith(CUSTOM_PREFIX) && ["protein", "polymer"].includes(benchById[part.id]?.category ?? "") && benchById[part.id]?.viscosityPas === undefined && part.pct >= 10)
+    : [];
+  if (ownDry.length) warnings.push({ level: "warn", text: tr(locale, "bench.model.warning.ownNoLiquid", { ingredient: namesOf(ownDry.map((part) => part.id)) }) });
+  if (thinInWater && product === "solution" && structureMass < THINNEST_GEL_PCT) warnings.push({ level: "warn", text: tr(locale, "bench.model.warning.tooThinToGel", { least: fixed(THINNEST_GEL_PCT, 1, locale) }) });
+  else if (thinInWater && conditions.forming.startsWith("extrude") && product !== "fiber" && structureMass < THREAD_LEAST) warnings.push({ level: "warn", text: tr(locale, "bench.model.warning.tooThinToSpin", { least: THREAD_LEAST }) });
+  else if (thinInWater && product !== "fiber") {
+    const short = tooLittleForBath(partsExperiment, context, new Set(evaluated.filter((event) => event.activity >= SETS_FROM).map((event) => event.reaction.id)));
+    if (short) warnings.push({ level: "warn", text: tr(locale, "bench.model.warning.tooLittleForBath", { name: namesOf([short]), least: THREAD_LEAST }) });
+  }
+  // The oven dries and sets a piece from ten minutes on (the model's own round figure): before that the step has its reason said.
+  if (forcedCure === undefined && product === "solution" && conditions.forming === "heat-cure" && conditions.tempC >= 50 && conditions.cureMinutes < 10 && structureMass > 0 && !frozen) {
+    warnings.push({ level: "warn", text: tr(locale, "bench.model.warning.ovenShort", { given: givenText }) });
+  }
   // What is still going on when the time is up, in plain words: the numbers are for the piece as it is then.
   const unfinished = evaluated.filter((event) => event.progress < 1 && event.full > 0 && event.reaction.id !== "protease-digestion").sort((a, b) => b.setSeconds - a.setSeconds)[0];
   // An enzyme that cuts chains is on its way too, and what it does is the opposite of linking.
@@ -1411,7 +1628,7 @@ function simulateAt(experiment: Experiment, locale: Locale, forcedCure?: number)
       text: tr(locale, `bench.model.warning.${unfinished.progress > 0 ? "notFinished" : "notStarted"}${product === "nothing" ? "NoPiece" : ""}`, {
         reaction: reactionName(unfinished.reaction.id, context, locale),
         given: clockText.get(unfinished.reaction.id) ?? givenText,
-        percent: Math.max(unfinished.progress > 0 ? 1 : 0, Math.round(unfinished.progress * 100)),
+        percent: shownShare(unfinished.progress),
         time: fmtTime(unfinished.setSeconds, locale),
       }),
     });
@@ -1471,6 +1688,21 @@ function simulateAt(experiment: Experiment, locale: Locale, forcedCure?: number)
   // Iron with catechol was measured up to pH 12 (see ironLinkShare): beyond that the answer is carried on, and said so.
   if (!frozenMix && context.effectivePH > IRON_MEASURED_TO_PH && activeEventIds.has("catechol-iron")) {
     outside.push(tr(locale, "bench.model.outside.ironHighPH"));
+  }
+  // The rule of thumb for the cure is for the heat rubber is cured at. Far below it, or where rubber itself breaks down, it is carried on and said so.
+  if (!frozenMix && present.has("latex") && present.has("sulfur") && sulfurShare(context) > 0) {
+    if (conditions.tempC < CURE_KNOWN_FROM_C) outside.push(tr(locale, "bench.model.outside.cureCold", { low: CURE_KNOWN_FROM_C, temperature: fixed(conditions.tempC, 0, locale) }));
+    else if (conditions.tempC >= RUBBER_BREAKS_DOWN_C) outside.push(tr(locale, "bench.model.outside.rubberBreaksDown", { high: RUBBER_BREAKS_DOWN_C }));
+  }
+  // Tougher than the toughest fibre known: there is nothing to hold the result against.
+  const toughnessShown = (tensile * elongation * workShare(hasElastomer || elongation >= 200)) / 100;
+  if (!isNotSolid(product) && toughnessShown > TOUGHEST_KNOWN_MJM3) outside.push(tr(locale, "bench.model.outside.beyondKnown", { toughness: fixed(Number(toughnessShown.toPrecision(3)), 0, locale), limit: TOUGHEST_KNOWN_MJM3 }));
+  // An own ingredient whose own figures are beyond any known material: the result rests on them, so it says so.
+  for (const part of contributingParts) {
+    const own = benchById[part.id];
+    if (!part.id.startsWith(CUSTOM_PREFIX)) continue;
+    const ownToughness = ((own.tensileMPa ?? 0) * (own.elongationPct ?? 0) * workShare((own.elongationPct ?? 0) >= 200)) / 100;
+    if (ownToughness > TOUGHEST_KNOWN_MJM3) outside.push(tr(locale, "bench.model.outside.ownBeyond", { ingredient: named(part.id), toughness: fixed(Number(ownToughness.toPrecision(3)), 0, locale), limit: TOUGHEST_KNOWN_MJM3 }));
   }
   const notModelled = product === "dangerous" ? unknownPairs : [...unknownPairs, ...outside, ...(frozenMix ? [] : timeNotes(partsExperiment, context, evaluated, madeByDrying, locale))];
   // That a frozen mix does nothing is sure. What is not known, what it is once thawed, is said in the note.
@@ -1636,13 +1868,21 @@ function simulateAt(experiment: Experiment, locale: Locale, forcedCure?: number)
   const HOLDS_A_GEL = ["alginate-calcium", "alginate-fe-zn", "chitosan-solubility", "heat-gel", "silk-beta-sheet", ...LINKS_FOR_GOOD];
   const meltingGel = product === "gel" && activeEventIds.has("gelatin-thermogel") && !evaluated.some((event) => event.activity >= SETS_FROM && HOLDS_A_GEL.includes(event.reaction.id));
   // Grains or pieces that nothing here dissolves or melts are not clots made by a reaction.
-  const loosePieces = product === "clumps" && missingSolvent;
+  const driedDrops = product === "clumps" && !missingSolvent && strandDry && tooThinToSpin(partsExperiment, context);
+  const loosePieces = product === "clumps" && (missingSolvent || driedDrops);
   const summary = tr(locale, uncured ? "bench.model.summary.solidUncured" : stillCuring ? "bench.model.summary.solidStillCuring" : partCured ? "bench.model.summary.solidPartCured" : driedStrand ? "bench.model.summary.strandDried"
     : product === "solid" && conditions.forming !== "heat-cure" ? "bench.model.summary.solidCured"
     : meltingGel ? "bench.model.summary.gelMelts"
+    : driedDrops ? "bench.model.summary.driedDrops"
     : loosePieces ? "bench.model.summary.loosePieces"
     : digested && product === "solution" ? "bench.model.summary.digested"
     : summaryKeys[product]);
+  // A piece that has dried is not a weak mix: little solid gives a thin piece, and the strength shown is the dry material's.
+  if (dry && !stillWet && ["film", "fiber", "solid"].includes(product)) {
+    const weak = tr(locale, "bench.model.warning.lowSolids");
+    const at = warnings.findIndex((warning) => warning.text === weak);
+    if (at >= 0) warnings[at] = { level: "warn", text: tr(locale, "bench.model.warning.lowSolidsDried") };
+  }
   const warningsDeduplicated = warnings.filter(
     (warning, index) => warnings.findIndex((item) => item.text === warning.text) === index,
   );

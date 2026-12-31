@@ -4,8 +4,8 @@ import { CUSTOM_PREFIX } from "./custom";
 import { atomicNumber, elementFacts } from "../inside/elements";
 import { ELEMENT_BENCH_ALIASES, elementSymbolOf, WATER_REACTIVE_METAL_IDS } from "./elementIngredients";
 import { benchById, localizeBenchIngredient } from "./library";
-import { fluidFromMix } from "./shootTest";
-import { HEAT_SETS, SETS_FROM, vulcanized } from "./reactions";
+import { fluidFromMix, SPLATS_FROM_PAS } from "./shootTest";
+import { HEAT_SETS, SETS_FROM, vulcanized, RUBBER_BREAKS_DOWN_C } from "./reactions";
 import { DRY_PRODUCTS, evaporates, MOSTLY_DONE, shareDone, workShare } from "./simulate";
 import { looseState } from "./state";
 import type { BenchIngredient, Experiment, RunResult } from "./types";
@@ -453,14 +453,19 @@ function heatTestCore(
   // Sulfur is only held where it linked the rubber. In latex that acid or calcium clumped it lies loose.
   const sulfurHeld = vulcanized(experiment);
   const gelatinPermanent = [...active].some((id) => PERMANENT_CROSSLINKS.has(id));
-  if (active.has("gelatin-thermogel") && !gelatinPermanent) {
-    add({
-      tempC: 35,
-      kind: "melt",
-      reversible: true,
-      text: "bench.model.material.gelatinMelt",
-    });
+  // A dry piece has no water in it: what a wet gel or a wet protein does when warmed, it does not.
+  const dryPiece = result.dried === true;
+  // What is a liquid already (too warm to gel, or cut up by an enzyme) has no gel in it to melt.
+  const liquidNow = result.product === "solution" || result.product === "nothing";
+  if (active.has("gelatin-thermogel") && !gelatinPermanent && !liquidNow) {
+    add(dryPiece
+      // Films of gelatin with the damp of the air in them melt at about 87 to 96 °C (Sobral and Habitante, Food
+      // Hydrocolloids 15, 2001, 377: from memory).
+      ? { tempC: DRY_GELATIN_SOFTENS_C, kind: "soften", reversible: true, text: "bench.model.material.dryGelatinSoftens" }
+      : { tempC: 35, kind: "melt", reversible: true, text: "bench.model.material.gelatinMelt" });
   }
+  // Rubber in air: see RUBBER_BREAKS_DOWN_C.
+  if (setup.atmosphere === "air" && parts.some(({ ingredient }) => ingredient.id === "latex")) add({ tempC: RUBBER_BREAKS_DOWN_C, kind: "soften", text: "bench.model.material.thermal.rubberAir" }, "latex");
   if (active.has("borax-pva")) {
     add({
       tempC: 50,
@@ -505,7 +510,9 @@ function heatTestCore(
     }
     if (ingredient.category === "protein") {
       // Casein has no folded shape to lose, gelatin lost it when it was made, and what was cooked once stays as it is.
-      if (!STAYS_WHEN_HOT.has(ingredient.id) && !(HEAT_SETS.includes(ingredient.id) && active.has("heat-gel"))) add(
+      // Dry silk keeps its strength far above the 60 °C at which a protein in water unfolds.
+      if (dryPiece && SILKS.has(ingredient.id)) add({ tempC: DRY_SILK_WEAKENS_C, kind: "soften", text: "bench.model.material.drySilkWeakens" }, ingredient.id);
+      if (!dryPiece && !STAYS_WHEN_HOT.has(ingredient.id) && !(HEAT_SETS.includes(ingredient.id) && active.has("heat-gel"))) add(
         {
           tempC: 60,
           kind: "denature",
@@ -728,6 +735,11 @@ function heatTestCore(
 
 /** Chalk gives off CO₂ in acid, and these metals give off hydrogen. */
 const STAYS_WHEN_HOT = new Set(["casein", "gelatin"]);
+const SILKS = new Set(["spider-silk", "silk-fibroin"]);
+/** Dry silk keeps its strength to about this heat; its sheets break down from about 250 to 280 °C (from memory). */
+export const DRY_SILK_WEAKENS_C = 220;
+/** A dry gelatin film softens from about here, not at the 35 °C of the wet gel (from memory: see the heat test). */
+export const DRY_GELATIN_SOFTENS_C = 90;
 const FIZZES_IN_ACID = new Set(["caco3", "iron-powder", "element-mg", "element-al", "element-zn", "element-mn", "element-cr", "element-sn", "element-ni", "element-co", "sodium-bicarbonate"]);
 
 /** Strong lye opens the oxide skin of these and gives off hydrogen too. Zinc takes far longer. */
@@ -1045,14 +1057,25 @@ function stickTestCore(
   };
   const grip = 0.01 * result.tack;
   const adhesive = result.product === "adhesive";
-  const cured = adhesive
-    ? (result.tack / 10) ** 2 * 20
-    : ["gel", "film", "solid", "fiber"].includes(result.product) && result.tack >= 3
-      ? (result.tack / 10) ** 2 * 2
-      : 0;
+  // A glue is a glue however the piece was made: superglue cast as a sheet bonds like superglue from a pot. It is
+  // what makes a pot of the mix an adhesive: see productWhileWet.
+  const activeIds = activeEvents(result);
+  const gluey = adhesive || activeIds.has("cyanoacrylate") || activeIds.has("catechol-oxidation") || activeIds.has("catechol-iron") ||
+    ((activeIds.has("phenol-oxidase") || activeIds.has("hrp-crosslinking")) && experiment.parts.some((part) => part.id === "dopamine" && part.pct > 0));
+  // A piece that is dry already and is no glue has nothing left to set on the surface: pressed on, it holds by its tack alone.
+  // A gum that was solid from the start is another thing: it is soft enough to flow onto the surface under the thumb,
+  // which is what a pressure-sensitive adhesive is (Dahlquist: softer than about 0.3 MPa; from memory). It keeps its bond.
+  const dryPiece = result.dried === true && !gluey && !result.nothingToSet;
+  const cured = dryPiece
+    ? 0
+    : gluey
+      ? (result.tack / 10) ** 2 * 20
+      : ["gel", "film", "solid", "fiber"].includes(result.product) && result.tack >= 3
+        ? (result.tack / 10) ** 2 * 2
+        : 0;
   // The bond builds as the glue sets: fast at first, ever slower at the end, like the links in the mix (see shareDone).
   // A gum that was solid from the start has nothing to wait for: it grips as well as it ever will at once.
-  const cureFrac = result.nothingToSet
+  const cureFrac = result.nothingToSet || dryPiece
     ? 1
     : result.setSeconds > 0
       ? Math.min(1, shareDone(setup.pressMinutes * 60, result.setSeconds) / MOSTLY_DONE)
@@ -1066,6 +1089,7 @@ function stickTestCore(
   // What is still a liquid, a powder, ice or a gas holds no weight, however tacky: a liquid wets the surface and
   // runs. The grip of a tacky liquid is no bond; its numbers are for the piece once it has set.
   const liquidNoStick = loose !== null;
+  const liquidNoStickEarly = liquidNoStick;
   const surface = tr(locale, STICK_SURFACE_LABEL_KEYS[setup.surface]);
   const runsOff = loose === "liquid" && result.tack >= 1
     ? tr(locale, "bench.model.material.stillLiquid", { surface })
@@ -1085,6 +1109,7 @@ function stickTestCore(
       tr(locale, "bench.model.material.pressSet", { time: fmtTime(result.setSeconds, locale) }),
     );
   }
+  if (dryPiece && !liquidNoStickEarly) notes.push(tr(locale, "bench.model.material.dryPiecePressed"));
   if (setup.surface === "ptfe") {
     notes.push(tr(locale, "bench.model.material.nonStickCoatings"));
   }
@@ -1170,7 +1195,8 @@ function dropTestCore(
     };
   }
   const g = 9.81;
-  const densityKgM3 = fluidFromMix(experiment, result, locale).densityKgM3;
+  const fluid = fluidFromMix(experiment, result, locale);
+  const densityKgM3 = fluid.densityKgM3;
   const impactSpeedMs = Math.sqrt(2 * g * setup.heightM);
   const massKg =
     densityKgM3 *
@@ -1188,8 +1214,10 @@ function dropTestCore(
   let headline: string;
   if (result.product === "solution" || result.product === "nothing") {
     const state = looseState(experiment);
-    verdict = state === "powder" || state === "gas" ? "scatters" : state === "frozen" ? "breaks" : "splashes";
-    headline = tr(locale, state === "liquid" ? "bench.model.material.splashes" : `bench.model.material.splashes.${state}`);
+    // One thickness for the drop and the shot: what is too thick to fire through a nozzle does not splash either.
+    const thick = state === "liquid" && (fluid.viscosityPas ?? 0) >= SPLATS_FROM_PAS;
+    verdict = state === "powder" || state === "gas" ? "scatters" : state === "frozen" ? "breaks" : thick ? "splats" : "splashes";
+    headline = tr(locale, thick ? "bench.model.material.splats" : state === "liquid" ? "bench.model.material.splashes" : `bench.model.material.splashes.${state}`);
   } else if (result.product === "clumps") {
     verdict = "scatters";
     headline = tr(locale, "bench.model.material.clumpsScatter");

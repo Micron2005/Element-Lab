@@ -141,7 +141,9 @@ describe("bench simulation", () => {
       { id: "sulfur", pct: 30 },
     ];
     const cold = simulate(experiment(parts, { tempC: 25, cureMinutes: 30 }));
-    const hot = simulate(experiment(parts, { tempC: 150, cureMinutes: 30, forming: "heat-cure" }));
+    // C9-3: five hours in the oven. Sulfur alone needs about 2.5 at 150 °C; the half hour that stood here was a
+    // full cure only under the old ten-minute rule.
+    const hot = simulate(experiment(parts, { tempC: 150, cureMinutes: 300, forming: "heat-cure" }));
     expect(cold.events.find((event) => event.id === "latex-cure")?.status).toBe("blocked");
     expect(hot.events.find((event) => event.id === "latex-cure")?.status).toBe("happened");
     expect(hot.tensileMPa).toBeGreaterThan(cold.tensileMPa);

@@ -55,8 +55,44 @@ export function formatBar(pressureBar: number, locale: Locale = DEFAULT_LOCALE):
   if (pressureBar >= 1e6) {
     return `${Number((pressureBar / 1e6).toPrecision(3)).toLocaleString(locale === "es" ? "es" : "en-US")} ${tr(locale, "bench.model.shoot.million")}`;
   }
-  return Math.round(pressureBar).toLocaleString(locale === "es" ? "es" : "en-US");
+  // C9-16: Spanish leaves four-digit numbers ungrouped ("6623"), which read oddly beside the "1.000 bar" of the
+  // same sentence. Group every thousand, as the sentence does.
+  const whole = String(Math.round(pressureBar));
+  return locale === "es" ? whole.replace(/\B(?=(\d{3})+$)/g, ".") : Math.round(pressureBar).toLocaleString("en-US");
 }
+
+/**
+ * How many parts in 100 of a dissolved polymer make the liquid ten times thicker, as it flows fast through a nozzle.
+ * There long chains line up and the liquid runs far thinner than at rest (2 parts of alginate: a few Pa·s at rest,
+ * some hundredths of a Pa·s in a jet). All from memory, good to the order of magnitude: 10 parts of PVA in water
+ * about 0.3 Pa·s (the rule for everything not named here); warm gelatin is a loose coil (10 parts about 0.02 Pa·s,
+ * 30 parts a few Pa·s); whey and soy proteins are compact balls (20 parts about 0.01 Pa·s); alginate, chitosan and
+ * hyaluronic acid are long stiff charged chains (2 parts about 0.02 Pa·s, 4 parts about 0.4, 8 parts a paste no
+ * pump of this test fires); latex is a milk of rubber droplets, not dissolved chains (the 60 % concentrate about 0.1 Pa·s).
+ */
+export const THICKENS: Record<string, number> = {
+  gelatin: 8, "whey-protein": 20, "soy-protein": 20, alginate: 1.5, chitosan: 1.5, "hyaluronic-acid": 1.5, latex: 30,
+};
+export const THICKENS_OTHERWISE = 4;
+/** A protein cut to short pieces by an enzyme thickens like a syrup of small molecules, not like a chain. */
+export const DIGESTED_THICKENS = 25;
+/**
+ * Water is 0.890 mPa·s at 25 °C, the Bench's room, 0.653 at 40 °C and 0.467 at 60 °C (CRC Handbook), so 0.73 and
+ * 0.52 times as thick. A watery mix follows it. An oven's heat is not the cartridge's: that mix is shot at room temperature.
+ */
+const ROOM_C = 25;
+export function warmthFactor(experiment: Experiment): number {
+  const { tempC, forming } = experiment.conditions;
+  if (forming === "heat-cure" || !Number.isFinite(tempC)) return 1;
+  const kelvin = Math.max(0, Math.min(100, tempC)) + 273.15;
+  return Math.exp(1900 * (1 / kelvin - 1 / (ROOM_C + 273.15)));
+}
+/**
+ * From about the thickness of honey (5 to 10 Pa·s; from memory) a dropped liquid lands as a blob and flows flat: it
+ * does not splash. It is also below the thickness from which the test's usual shot "won't fire" (about 8 Pa·s), so
+ * the two tests do not say "won't fire" and "splashes" of one mix.
+ */
+export const SPLATS_FROM_PAS = 5;
 
 /** Grams that go into one gram of cold water. The rest stays behind as grains. */
 const DISSOLVES: Record<string, number> = {
@@ -126,17 +162,17 @@ export function fluidFromMix(
       0,
     );
     viscosityPas = Math.exp(logViscosity / liquidWeight);
-    const thickenerPct = parts.reduce(
-      (sum, part) =>
-        sum +
-        (part.ingredient.viscosityPas === undefined &&
-        (part.ingredient.category === "polymer" ||
-          part.ingredient.category === "protein")
-          ? part.pct
-          : 0),
-      0,
-    );
-    viscosityPas *= 10 ** (thickenerPct / 4);
+    // C9-10: the thickness goes by the run. What an enzyme has cut is no long chain any more, a warm liquid is
+    // thinner than a cold one, and a coiled, a balled-up and a stiff chain do not thicken alike.
+    const digestion = result.events.find((event) => event.id === "protease-digestion" && event.status !== "blocked");
+    const cut = digestion ? Math.max(0, Math.min(1, digestion.activity * (digestion.progress ?? 1))) : 0;
+    const decades = parts.reduce((sum, part) => {
+      const { category, id } = part.ingredient;
+      if (part.ingredient.viscosityPas !== undefined || (category !== "polymer" && category !== "protein")) return sum;
+      const whole = part.pct / (THICKENS[id] ?? THICKENS_OTHERWISE);
+      return sum + (category === "protein" ? whole * (1 - cut) + (part.pct / DIGESTED_THICKENS) * cut : whole);
+    }, 0);
+    viscosityPas *= 10 ** decades * warmthFactor(experiment);
 
     const water = parts.reduce((sum, part) => sum + (part.ingredient.category === "solvent" || part.ingredient.id === "acetic-acid" ? part.weight : 0), 0);
     const dissolved = parts.reduce((sum, part) => sum + (part.ingredient.viscosityPas === undefined && part.ingredient.category !== "polymer" && part.ingredient.category !== "protein" ? part.weight - grains(part, water) : 0), 0);

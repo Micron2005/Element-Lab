@@ -236,7 +236,7 @@ export function analyze(parts: Part[], locale: Locale = DEFAULT_LOCALE, minutes:
   if (solid && holdsAfter(run) > 30) checks.push({ level: "warn", text: tr(locale, "formula.check.slowCure", { time: fmtTime(holdsAfter(run), locale) }) });
   // A tip like the others. The red lines on this page are the Bench's and no more.
   if (run.skin >= 3) checks.push({ level: "warn", text: tr(locale, "formula.check.skin") });
-  if (items.some((i) => i.ing.id === "borax")) checks.push({ level: "warn", text: tr(locale, "formula.check.borax") });
+  // What borax is and how to handle it is said by the Bench's own line (bench.model.warning.borax…), so both pages say the same.
   if (solid && run.water === "dissolves") {
     // Where something in it did link, a crosslinker is there already: borax lets go in plenty of water, and others did not form here.
     const linked = run.events.some((event) => event.activity >= SETS_FROM && CURE_OF_REACTION[event.id] === "covalent");
@@ -327,9 +327,10 @@ export const PRESETS = [
     // The air's moisture needs a day to cure it: after the hour it is still a paste.
     minutes: 1440,
     parts: [
-      { id: "pu", pct: 70 },
-      { id: "pib", pct: 25 },
-      { id: "cnf", pct: 5 },
+      // Polyisobutylene used to be in here as a tackifier: it does not mix with polyurethane (see mixesWith), so it only made weak spots.
+      // Two parts of fibre: with five the strand read 54 MPa, above the 20 to 50 MPa of polyurethane rubber.
+      { id: "pu", pct: 98 },
+      { id: "cnf", pct: 2 },
     ],
   },
   {

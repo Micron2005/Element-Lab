@@ -21,11 +21,28 @@ export const WATER_REACTIVE_METAL_IDS: readonly string[] = [
   ...WATER_REACTIVE.map((symbol) => `${PREFIX}${symbol.toLowerCase()}`),
 ];
 
-/** [poison, skin], for the element itself. Anything radioactive is 3, except bismuth. */
+/**
+ * [poison, skin], for the element itself, on the scale of src/lib/ingredients.ts. Anything radioactive is 3, except bismuth.
+ * C9-5: every element here was held against the EU classes as PubChem shows them (fetched): a class counts when it
+ * is harmonised (Regulation 1272/2008) or named by at least a third of the notifiers to ECHA's C&L inventory.
+ * Raised for that, with the page each rests on:
+ * cobalt may cause cancer and damage fertility (H350, H360: harmonised) and sensitises skin and airways (H317,
+ * H334): https://pubchem.ncbi.nlm.nih.gov/compound/104730;
+ * selenium is toxic if swallowed or inhaled (H301, H331: harmonised): https://pubchem.ncbi.nlm.nih.gov/compound/6326970;
+ * tellurium may damage the unborn child (H360: harmonised) and sensitises skin (H317, 46 % of notifiers):
+ * https://pubchem.ncbi.nlm.nih.gov/compound/6327182;
+ * boron is harmful if swallowed (H302, 46 %): https://pubchem.ncbi.nlm.nih.gov/compound/5462311;
+ * gallium burns skin (H314, 57 %): https://pubchem.ncbi.nlm.nih.gov/compound/5360835;
+ * strontium burns skin (H314, 52 %) and may damage fertility or the unborn child (H360, 48 %):
+ * https://pubchem.ncbi.nlm.nih.gov/compound/5359327;
+ * barium burns skin (H314, 36 %; toxic if swallowed, H301, 36 %): https://pubchem.ncbi.nlm.nih.gov/compound/5355457;
+ * ytterbium is harmful if swallowed, on the skin or inhaled (H302, H312, H332, 84 %): https://pubchem.ncbi.nlm.nih.gov/compound/23992.
+ * Where a figure here is above those classes (lithium, potassium, vanadium, indium, antimony, osmium and others) it was left as it was.
+ */
 const HAZARDS: Record<string, readonly [Hazard, Hazard]> = {
-  Li: [2, 3], Be: [3, 2], F: [3, 3], P: [3, 3], Cl: [3, 3], K: [2, 3], Ca: [1, 2], V: [2, 1], Co: [2, 2],
-  Ni: [2, 2], As: [3, 2], Se: [2, 2], Br: [3, 3], Rb: [2, 3], Sr: [1, 2], Cd: [3, 1], In: [2, 1], Sb: [2, 1],
-  Te: [2, 1], I: [2, 2], Cs: [2, 3], Ba: [3, 2], Os: [3, 2], Hg: [3, 2], Tl: [3, 3], Pb: [3, 1],
+  Li: [2, 3], Be: [3, 2], B: [2, 1], F: [3, 3], P: [3, 3], Cl: [3, 3], K: [2, 3], Ca: [1, 2], V: [2, 1], Co: [3, 2],
+  Ni: [2, 2], Ga: [1, 3], As: [3, 2], Se: [3, 2], Br: [3, 3], Rb: [2, 3], Sr: [3, 3], Cd: [3, 1], In: [2, 1], Sb: [2, 1],
+  Te: [3, 2], I: [2, 2], Cs: [2, 3], Ba: [3, 3], Yb: [2, 2], Os: [3, 2], Hg: [3, 2], Tl: [3, 3], Pb: [3, 1],
 };
 const BURNS = new Set(["H", "Mg", "P", "Ti", "Zr", "Hf"]);
 const OXIDIZERS = new Set(["O", "F", "Cl", "Br"]);

@@ -182,6 +182,8 @@ export function benchReport(
     },
     {
       heading: tr(locale, "report.whatHappened"),
+      // C9-16: a heading with nothing under it reads as a fault. Where nothing reacted, say so.
+      ...(result.events.length ? {} : { paragraph: tr(locale, "report.nothingHappened") }),
       bullets: result.events.map(
         (event) =>
           `${event.name} (${EVENT_STATUS_KEYS[event.status] ? tr(locale, EVENT_STATUS_KEYS[event.status]) : event.status}): ${event.mechanism}${event.reasons.length ? ` ${event.reasons.join("; ")}` : ""}`,

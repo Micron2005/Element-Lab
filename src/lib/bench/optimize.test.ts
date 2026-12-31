@@ -68,6 +68,12 @@ describe("best-mix optimizer", () => {
       expect(candidates.length).toBeGreaterThan(0);
       for (const candidate of candidates) {
         if (nonSolidProducts.has(candidate.result.product)) continue;
+        // Y16: a gum that is solid from the start has nothing to set, and its set time is 0 by that rule. Round 9
+        // changed the order of the answers, and one such piece (a polyisobutylene sheet) is now among them.
+        if (candidate.result.nothingToSet) {
+          expect(candidate.result.setSeconds).toBe(0);
+          continue;
+        }
         expect(Number.isFinite(candidate.result.setSeconds)).toBe(true);
         expect(candidate.result.setSeconds).toBeGreaterThan(0);
       }

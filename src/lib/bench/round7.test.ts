@@ -131,7 +131,8 @@ describe("U3: hot rubber with too little sulfur", () => {
     expect(line.reasons.join(" ")).toMatch(locale === "es" ? /muy poco azufre/ : /too little sulfur/);
   });
   it("still tells a cold mix that it needs heat", () => {
-    expect(event(mix({ latex: 93, sulfur: 2, zno: 5 }), "latex-cure")!.reasons.join(" ")).toMatch(/until heated/);
+    // C9-3: the reason now gives the time and the heat it takes, where it said "until heated".
+    expect(event(mix({ latex: 93, sulfur: 2, zno: 5 }), "latex-cure")!.reasons.join(" ")).toMatch(/not hot for long enough yet: sulfur alone needs about 5 hours at 140 °C \(about 3 with zinc oxide\)/);
   });
   it.each(LOCALES)("is not called cured when nothing cured, in %s", (locale) => {
     const cured = tr(locale, "bench.model.product.solid");
@@ -364,7 +365,9 @@ describe("U12: what the card of nobelium says about its charge", () => {
 });
 
 describe("Y1: rubber with a little sulfur says one thing everywhere", () => {
-  const hot = { tempC: 150, cureMinutes: 30, forming: "heat-cure" as const, mixRpm: 300 };
+  // C9-3: 90 minutes, the time the cure takes at 150 °C with zinc oxide (and the example's time). It was 30, which
+  // was a full cure only under the old ten-minute rule.
+  const hot = { tempC: 150, cureMinutes: 90, forming: "heat-cure" as const, mixRpm: 300 };
   const rubber = (phr: number, conditions: Partial<Conditions> = hot) => mix({ latex: 93, sulfur: 0.93 * phr, zno: 5 }, conditions);
   /** Every hundredth of a part up to three, without the threshold itself, where rounding decides. */
   const amounts = Array.from({ length: 301 }, (_, k) => k / 100).filter((phr) => Math.abs(phr - SULFUR_LEAST) > 1e-6);
@@ -489,7 +492,8 @@ describe("Y3: how much calcium the Lab asks for before alginate holds", () => {
     expect(analyze([{ id: "pva", pct: 8 }, { id: "borax", pct: 0.01 }, { id: "water", pct: 91.99 }]).water).toBe("dissolves");
     // Y12: genipin needs hours. In the hour this page stands for, so little of it has linked that water still dissolves the piece;
     // given a day on the Bench, it holds. Before, this line expected "swells" after the hour.
-    expect(analyze([{ id: "gelatin", pct: 10 }, { id: "genipin", pct: 0.01 }, { id: "water", pct: 89.99 }]).water).toBe("dissolves");
+    // C9-14: gelatin swells in cold water and dissolves only warm, linked or not, as the dissolve test says. Before, this line expected "dissolves".
+    expect(analyze([{ id: "gelatin", pct: 10 }, { id: "genipin", pct: 0.01 }, { id: "water", pct: 89.99 }]).water).toBe("swells");
     expect(simulate(mix({ gelatin: 10, genipin: 0.01, water: 89.99 }, { ...LAB_CONDITIONS, cureMinutes: 1440 })).water).toBe("swells");
     for (const parts of [[{ id: "pva", pct: 8 }, { id: "borax", pct: 0.01 }, { id: "water", pct: 91.99 }], [{ id: "gelatin", pct: 10 }, { id: "genipin", pct: 0.01 }, { id: "water", pct: 89.99 }]]) {
       expect(analyze(parts).checks.map(({ text }) => text).join(" ")).not.toMatch(/Too little/);
@@ -619,7 +623,9 @@ describe("Y6: the Lab and the Bench give one answer about water", () => {
     expect(simulate(mix({ gelatin: 10, transglutaminase: 0.1, water: 89.9 }, { tempC: 50, cureMinutes: 600 })).water).toBe("swells");
     expect(both({ chitosan: 3, genipin: 0.3, "acetic-acid": 96.7 })).toEqual(["resists", "resists"]);
     expect(simulate(benchPresets.find(({ id }) => id === "vulcanized-latex")!.experiment).water).toBe("resists");
-    expect(both({ gelatin: 10, water: 90 })).toEqual(["dissolves", "dissolves"]);
+    // C9-14: plain gelatin swells in cold water too (it dissolves from about 35 °C). Before: "dissolves" on both pages.
+    expect(both({ gelatin: 10, water: 90 })).toEqual(["swells", "swells"]);
+    expect(both({ pva: 8, water: 92 })).toEqual(["dissolves", "dissolves"]);
   });
   it("fibres that only swell do not dissolve, and with nothing to hold them the Lab no longer says they resist", () => {
     // C17: loose fibres are no piece, so neither page gives a water answer for them; the pot test still knows they only swell.
@@ -1578,8 +1584,11 @@ describe("Y12: what the pages say of a piece that is not finished", () => {
     expect(strand(1440).waitingFor).toBeUndefined();
     expect(strand(1440).productLabel).not.toBe(tr(locale, "bench.model.product.solidPartCured"));
     // Rubber short of sulfur keeps its own words.
-    const rubber = simulate(mix({ latex: 99.6, sulfur: 0.4 }, { forming: "heat-cure", tempC: 140, cureMinutes: 30 }), locale);
-    if (rubber.partCured) expect(rubber.summary).toBe(tr(locale, "bench.model.summary.solidPartCured"));
+    // C9-3: given the ten hours that sulfur alone needs at 140 °C. After the half hour that stood here the cure is
+    // not finished either, and the summary says that first.
+    const rubber = simulate(mix({ latex: 99.6, sulfur: 0.4 }, { forming: "heat-cure", tempC: 140, cureMinutes: 600 }), locale);
+    expect(rubber.partCured).toBe(true);
+    expect(rubber.summary).toBe(tr(locale, "bench.model.summary.solidPartCured"));
   });
   it.each(LOCALES)("says once on the Lab how far the slowest reaction has come, in %s", (locale) => {
     const budget = PRESETS.find(({ nameKey }) => nameKey === "formula.preset.budgetSilk")!.parts;
@@ -2020,9 +2029,13 @@ describe("Y15: one page gives one time for done", () => {
     expect(report.combined!.result.warnings.some(({ level }) => level === "good")).toBe(false);
     expect(tipOutcome(report.combined!.result)).toBe(tr("en", "bench.model.twoPart.tipOutcome"));
     expect(tipOutcome(simulate(report.combined!.experiment))).toBe(tr("en", "bench.model.twoPart.tipOutcome"));
-    // The picture shows the reaction for the minute it takes, not for the two hours of drying.
-    const scene = buildMixScene(chitosanFilm, left(120));
-    expect(scene.phases.find(({ id }) => id === "react")).toMatchObject({ realSeconds: 60 });
+    // C9-12: the picture's phase runs until the piece is done, and its label names both of the run's times: when
+    // it holds (the minute) and when it is done (the day). Before, the phase was the minute alone, labelled
+    // "sets in ~60 s" for a film that takes a day.
+    const day = { ...chitosanFilm, conditions: { ...chitosanFilm.conditions, cureMinutes: 1440 } };
+    const react = buildMixScene(day, left(1440)).phases.find(({ id }) => id === "react")!;
+    expect(react).toMatchObject({ realSeconds: 86400 });
+    expect(react.label).toContain("holds its shape after about 1 min, done after about 24.0 h");
   });
   it("tells the assistant both times", () => {
     const page = readFileSync("src/components/AssistantTool.tsx", "utf8");
@@ -2124,7 +2137,8 @@ describe("Y16: the timed routes take the time published work gives them", () => 
     expect(needs({ gelatin: 10, water: 90 }, { tempC: 5 })).toBe(600);
     expect(at({ "silk-fibroin": 20, water: 80 }, { forming: "extrude-air" }).holdsSeconds).toBe(30);
     // Vulcanising takes the time it is given in the oven.
-    expect(at({ latex: 93, sulfur: 2, zno: 5 }, { tempC: 150, cureMinutes: 30, forming: "heat-cure" })).toMatchObject({ product: "solid", setSeconds: 1800 });
+    // C9-3: the cure has its own time now, 90 minutes at 150 °C with zinc oxide, whatever the oven's clock says. Before: the 1800 s it was given.
+    expect(at({ latex: 93, sulfur: 2, zno: 5 }, { tempC: 150, cureMinutes: 30, forming: "heat-cure" })).toMatchObject({ product: "solid", setSeconds: 5400 });
   });
   it("gives warm gelatin no setting time of its own", () => {
     // Above 35 °C cooling sets nothing: gelatin alone stays a liquid and has no set time. It showed half an hour.
@@ -2326,7 +2340,8 @@ describe("Y16: the examples and the quests are given the time they now need", ()
     for (const id of ["mix-vanishing-film", "mix-sticky-situation"]) {
       const quest = quests.find((item) => item.id === id)!;
       // C17: with baking soda (pH 7.9) air needs four days for the mussel glue, not one night.
-      const minutes = id === "mix-sticky-situation" ? 5760 : 1440;
+      // C9-16: 6000 minutes, a little over the four days: after exactly 5760 the reference's own run was "not finished".
+      const minutes = id === "mix-sticky-situation" ? 6000 : 1440;
       expect(quest.reference.conditions.cureMinutes, id).toBe(minutes);
       expect(localizeQuest(quest, locale).hint, id).toContain(String(minutes));
       // Left for the hour the Bench starts with, it does not earn them: so the hint has to say it.
@@ -2354,7 +2369,9 @@ describe("Y17: the person chooses how long the Lab's strand is left", () => {
   it("shows the Bench's run for the time chosen: a paste after the hour is the cured strand after a day", () => {
     const rubber = preset("formula.preset.rubber").parts;
     expect(analyze(rubber, "en", 60)).toMatchObject({ solid: false, product: "solution", waitMinutes: 60 });
-    expect(analyze(rubber, "en", 1440)).toMatchObject({ solid: true, product: "solid", tensileMPa: 44, elongationPct: 530.53, tack: 6.45, cureSeconds: 86400, waitMinutes: 1440 });
+    // C9-1: the example lost its polyisobutylene, which does not mix with polyurethane (it was 70 / 25 / 5 with
+    // 44 MPa, 530.53 %, tack 6.45). It is polyurethane with two parts of fibre now.
+    expect(analyze(rubber, "en", 1440)).toMatchObject({ solid: true, product: "solid", tensileMPa: 48.6, elongationPct: 528, tack: 5.88, cureSeconds: 86400, waitMinutes: 1440 });
     for (const { parts } of PRESETS) for (const minutes of LAB_TIMES) {
       const run = simulate({ parts, conditions: { ...LAB_CONDITIONS, cureMinutes: minutes } });
       expect(labRun(parts, "en", minutes)).toEqual(run);

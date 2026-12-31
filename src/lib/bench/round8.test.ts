@@ -49,7 +49,7 @@ describe("C1 and C16: hazards follow the GHS classes, and food only up to an amo
       ["laccase", "toxicity", 2],
       ["tyrosinase", "toxicity", 2],
       ["hrp", "toxicity", 2], // H334
-      ["transglutaminase", "toxicity", 1],
+      ["transglutaminase", "toxicity", 2], // H334 like the other enzyme powders (C9-5): it was 1
       ["zncl2", "skin", 3], // H314: it was 2
       ["fecl3", "skin", 3], // H314
       ["methanol", "skin", 3], // H311: it was 1
@@ -381,7 +381,8 @@ describe("C13: the words fit a piece that cured in room air", () => {
     expect(strand.summary).toBe(tr(locale, key("bench.model.summary.solidCured")));
     expect(strand.summary).not.toMatch(/Heat|calor/i);
     // An oven keeps the sentence.
-    expect(at({ latex: 97, sulfur: 3 }, { forming: "heat-cure", tempC: 145, cureMinutes: 30 }, locale).summary).toBe(tr(locale, "bench.model.summary.solid"));
+    // C9-3: five hours, which sulfur alone needs at 145 °C (about 3.5). The half hour that stood here no longer cures it.
+    expect(at({ latex: 97, sulfur: 3 }, { forming: "heat-cure", tempC: 145, cureMinutes: 300 }, locale).summary).toBe(tr(locale, "bench.model.summary.solid"));
   });
   it.each(LOCALES)("does not say on the Lab that a strand has dried right through, in %s", (locale) => {
     for (const minutes of [60, 1440, 5760]) expect(labConditionsLine(minutes, locale)).not.toMatch(/dried right through|seco del todo/);
