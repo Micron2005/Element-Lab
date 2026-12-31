@@ -6,14 +6,16 @@ import type { Blame, Figure, Finding, Level, Msg, Opens, Project, ProjectReport,
 
 /** The last report of each project, kept in this browser beside the projects themselves. */
 export const REPORT_KEY = "elementlab.project.reports";
-/** Goes up when the test itself answers differently, so that an answer of the old test is never shown as today's. */
-const TEST_V = 1;
+/** How a kept report is written. Goes up only when that changes. Whether the test itself still answers the same is told by `build`. */
+const FORMAT_V = 1;
 /** Reports are long. Only the latest few are kept, so they never crowd out the designs. */
 export const KEPT_REPORTS = 10;
 
 export interface KeptReport {
   /** When the test ran. */
   at: number;
+  /** Which build of the app ran it. Empty: not known. Another build may answer differently, so its answer is shown as one of an earlier version. */
+  build: string;
   /** What it was run on, as stampOf gives it. Another stamp now means the answer is about how it was. */
   stamp: string;
   /** What the words of the report need: the unit of the body, and the circuit whose parts they name, as they were then. */
@@ -39,7 +41,7 @@ export const written = (project: Project): string => JSON.stringify(ordered(proj
  * The name of the project is left out, as it changes nothing about what a test finds.
  */
 export function stampOf(project: Project | null, body: Design | null, circuit: Circuit | null): string {
-  const text = JSON.stringify(ordered([TEST_V, project && { ...project, name: "" }, body, circuit]));
+  const text = JSON.stringify(ordered([FORMAT_V, project && { ...project, name: "" }, body, circuit]));
   // Two 32-bit sums side by side (cyrb53): far more than enough to tell "the same" from "changed".
   let [a, b] = [0xdeadbeef, 0x41c6ce57];
   for (let k = 0; k < text.length; k += 1) {
@@ -154,12 +156,14 @@ export function cleanReport(raw: unknown): ProjectReport | null {
 /** What was kept for one project, made safe, or null. Never throws. */
 export function cleanKept(raw: unknown): KeptReport | null {
   try {
-    if (!isRaw(raw) || raw.v !== TEST_V || typeof raw.at !== "number" || !Number.isFinite(raw.at) || raw.at <= 0) return null;
+    if (!isRaw(raw) || raw.v !== FORMAT_V || typeof raw.at !== "number" || !Number.isFinite(raw.at) || raw.at <= 0) return null;
     if (typeof raw.stamp !== "string" || !/^[a-z0-9.]{1,60}$/.test(raw.stamp) || (raw.unit !== "mm" && raw.unit !== "in")) return null;
     const circuit = raw.circuit === null ? null : cleanCircuit(raw.circuit);
     if (raw.circuit !== null && !circuit) return null;
     const report = cleanReport(raw.report);
-    return report ? { at: raw.at, stamp: raw.stamp, unit: raw.unit, circuit, report } : null;
+    // One that was kept before builds were told apart comes from an earlier one.
+    const build = typeof raw.build === "string" && /^[A-Za-z0-9._-]{1,64}$/.test(raw.build) ? raw.build : "";
+    return report ? { at: raw.at, build, stamp: raw.stamp, unit: raw.unit, circuit, report } : null;
   } catch {
     return null;
   }
@@ -191,7 +195,7 @@ export function saveReport(shelf: Shelf, id: string, kept: KeptReport, alive: re
     try { all = readAll(shelf); } catch (error) { if (!(error instanceof SyntaxError)) throw error; }
     const others = alive.filter((key) => key !== id).map((key) => [key, own(all, key)] as const).filter((item): item is readonly [string, Raw] => isRaw(item[1]));
     others.sort((a, b) => (Number(b[1].at) || 0) - (Number(a[1].at) || 0));
-    shelf.setItem(REPORT_KEY, JSON.stringify(Object.fromEntries([[id, { v: TEST_V, ...kept }], ...others.slice(0, KEPT_REPORTS - 1)]), write));
+    shelf.setItem(REPORT_KEY, JSON.stringify(Object.fromEntries([[id, { v: FORMAT_V, ...kept }], ...others.slice(0, KEPT_REPORTS - 1)]), write));
     return true;
   } catch {
     return false;

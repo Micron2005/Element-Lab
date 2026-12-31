@@ -25,7 +25,7 @@ const report = (): ProjectReport => ({
     ] },
   ],
 });
-const kept = (at = 1000): KeptReport => ({ at, stamp: "abc.def.9", unit: "in", circuit: circuit(), report: report() });
+const kept = (at = 1000): KeptReport => ({ at, build: "abc123def456", stamp: "abc.def.9", unit: "in", circuit: circuit(), report: report() });
 
 describe("stampOf", () => {
   it("is the same for the same project however it is written, and for another name", () => {
@@ -122,6 +122,16 @@ describe("a report that is kept", () => {
     expect(loadReport(store, "p1")).not.toBeNull();
     store.text.set(REPORT_KEY, "[1, 2]");
     expect(loadReport(store, "p1")).toBeNull();
+  });
+
+  it("remembers which build of the app made it, and takes one without a build for an earlier one", () => {
+    const store = shelf();
+    saveReport(store, "p1", { ...kept(), build: "local-mb1x2y3z" }, ["p1"]);
+    expect(loadReport(store, "p1")!.build).toBe("local-mb1x2y3z");
+    const good: Record<string, unknown> = { v: 1, ...structuredClone(kept()) };
+    // Kept before builds were told apart, or with something else in its place: still read, as one of a build that is not known.
+    for (const build of [undefined, "", 7, null, "<b>", "x".repeat(65), { id: 1 }]) expect(cleanKept({ ...good, build }), String(build)).toMatchObject({ build: "", stamp: "abc.def.9" });
+    expect(cleanKept({ ...good, build: "fa1eade47b73" })!.build).toBe("fa1eade47b73");
   });
 
   it("keeps the latest few, lets go of those of projects that are gone, and can be dropped", () => {

@@ -7,7 +7,9 @@ import { makeSay } from "@/lib/project/format";
 import { VERDICT_KEYS } from "@/lib/project/keys";
 import type { Level, Opens, Project } from "@/lib/project/types";
 import { useT } from "../LocaleProvider";
+import { APP_BUILD } from "@/lib/project/build";
 import Report from "./Report";
+import Technical from "./Technical";
 import type { ProjectTest } from "./useProjectTest";
 
 const LEVELS: Level[] = ["fail", "unknown", "warn", "ok"];
@@ -64,8 +66,13 @@ export default function TestPanel({ project, body, circuit, stamp, test, onOpen 
         </div>
       )}
       {running.at === "stopped" && <p className="build-hint" aria-hidden="true">{t("project.run.stopped")}</p>}
-      {running.at === "fault" && <p className="build-problem-box" role="alert">{t("project.run.fault", { detail: running.why })}</p>}
-      {tested && <Report report={tested.report} say={sayThen} summary={summary} when={when} stale={stale} busy={busy} headingRef={result} onOpen={onOpen} />}
+      {(running.at === "fault" || running.at === "unloaded") && (
+        <div className="build-problem-box project-fault">
+          <p role="alert">{t(running.at === "unloaded" ? "project.run.unloaded" : "project.run.fault")}</p>
+          <Technical text={running.why} />
+        </div>
+      )}
+      {tested && <Report report={tested.report} say={sayThen} summary={summary} when={when} stale={stale} earlier={tested.build !== APP_BUILD} busy={busy} headingRef={result} onOpen={onOpen} />}
     </section>
   );
 }

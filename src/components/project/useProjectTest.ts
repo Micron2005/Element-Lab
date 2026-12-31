@@ -6,7 +6,8 @@ import type { Circuit } from "@/lib/circuit/types";
 import { langOf } from "@/lib/code/boards";
 import { startCompiler, type Compiler } from "@/lib/code/compiler";
 import type { Program } from "@/lib/code/program";
-import { startProjectTester, type ProjectTester } from "@/lib/project/live";
+import { APP_BUILD } from "@/lib/project/build";
+import { didNotArrive, startProjectTester, type ProjectTester } from "@/lib/project/live";
 import type { Project, ProjectReport, Step } from "@/lib/project/types";
 
 /** What was tested, kept with the answer: the words of a report name parts of the circuit and use the unit of the body as they were then. */
@@ -18,6 +19,8 @@ export interface Tested {
   stamp: string;
   /** When the test ended. */
   at: number;
+  /** Which build of the app ran it. Another one than this may answer differently. */
+  build: string;
   /** Which test of this visit it was. 0: one from an earlier visit, read back from what the browser keeps. */
   n: number;
 }
@@ -27,6 +30,9 @@ export type Running =
   | { at: "code" }
   | { at: "test"; step: Step | null }
   | { at: "stopped" }
+  /** A file the test needs did not arrive: nothing ran, and it is worth trying again. `why` is what the engine said, if anything. */
+  | { at: "unloaded"; why: string }
+  /** The app itself went wrong. */
   | { at: "fault"; why: string };
 
 export interface ProjectTest {
@@ -40,7 +46,8 @@ export interface ProjectTest {
 }
 
 /** What an engine says when it falls over can run on for lines. The start of it is enough to report the fault by. */
-const short = (why: string): string => (why.length > 140 ? `${why.slice(0, 140).trimEnd()}…` : why);
+const short = (why: string): string => (why.length > 240 ? `${why.slice(0, 240).trimEnd()}…` : why);
+const online = (): boolean => typeof navigator === "undefined" || navigator.onLine !== false;
 
 /**
  * Builds the programs of the circuit and then runs the whole test in a worker, so the page stays alive and the test can be stopped.
@@ -98,7 +105,7 @@ export function useProjectTest(first: () => Tested | null, keep: (id: string, te
           const was = asked.current;
           if (!was) return;
           asked.current = null;
-          const done: Tested = { report, unit: was.unit, circuit: was.circuit, stamp: was.stamp, at: Date.now(), n: was.n };
+          const done: Tested = { report, unit: was.unit, circuit: was.circuit, stamp: was.stamp, at: Date.now(), build: APP_BUILD, n: was.n };
           setTested(done);
           setRunning({ at: "idle" });
           kept.current(was.id, done);
@@ -108,12 +115,21 @@ export function useProjectTest(first: () => Tested | null, keep: (id: string, te
           asked.current = null;
           setRunning({ at: "fault", why: short(why) });
         },
+        unloaded: (why) => {
+          if (!asked.current) return;
+          asked.current = null;
+          setRunning({ at: "unloaded", why: short(why) });
+        },
       });
       tester.current.test({ project, body, circuit, programs: [...programs] as Programs, broken });
     })().catch((error: unknown) => {
       if (!still()) return;
       asked.current = null;
-      setRunning({ at: "fault", why: short(error instanceof Error ? error.message : String(error)) });
+      // The compiler and the reader of Python are fetched when first needed, and that is what fails without a connection.
+      const why = error instanceof Error ? error.message : String(error);
+      // "worker" is all the compiler can say of a thread that ended without a word, which is one whose own file did not arrive.
+      if (why === "worker") return setRunning({ at: "unloaded", why: "" });
+      setRunning({ at: didNotArrive(`${error instanceof Error ? error.name : ""} ${why}`, online()) ? "unloaded" : "fault", why: short(why) });
     });
   }, [end]);
 

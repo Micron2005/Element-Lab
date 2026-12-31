@@ -11,6 +11,7 @@ import type { Circuit } from "@/lib/circuit/types";
 import { handOver } from "@/lib/handover";
 import { cleanProject, newProject } from "@/lib/project/clean";
 import { dropReport, loadReport, saveReport, stampOf, written, type KeptReport } from "@/lib/project/kept";
+import { didNotArrive } from "@/lib/project/live";
 import type { ExampleId } from "@/lib/project/keys";
 import { hollowsOf } from "@/lib/project/hollows";
 import { moversOf } from "@/lib/project/movers";
@@ -88,7 +89,7 @@ export default function ProjectDesk() {
   const [making, setMaking] = useState(false);
   const keep = useCallback((id: string, tested: Tested) => {
     // A report that cannot be kept is only missing after a reload: nothing to stop for.
-    saveReport(deviceShelf(), id, { at: tested.at, stamp: tested.stamp, unit: tested.unit, circuit: tested.circuit, report: tested.report }, idsOf());
+    saveReport(deviceShelf(), id, { at: tested.at, build: tested.build, stamp: tested.stamp, unit: tested.unit, circuit: tested.circuit, report: tested.report }, idsOf());
   }, []);
   const [opened] = useState(() => ({ last: lastOf(project?.id), text: project ? textOf(project) : null }));
   const test = useProjectTest(() => opened.last, keep);
@@ -98,8 +99,21 @@ export default function ProjectDesk() {
   // The same project can be open in a second tab. What this tab last read or wrote is remembered, so a newer version from there is noticed and never written over without a word.
   const base = useRef<string | null>(opened.text);
   const [theirs, setTheirs] = useState<Project | null>(null);
+  /** The open project is no longer among the saved ones: another tab deleted it. */
+  const [lost, setLostNow] = useState(false);
   const waiting = useRef(false);
+  const gone = useRef(false);
   const setOther = useCallback((other: Project | null) => { waiting.current = Boolean(other); setTheirs(other); }, []);
+  const setLost = useCallback((now: boolean) => { gone.current = now; setLostNow(now); }, []);
+  /** Whether a project that this tab knows as saved is missing from what is saved. Never true when the browser will not let the app look. */
+  const missing = useCallback((id: string): boolean => {
+    try {
+      deviceShelf().getItem(PROJECT_KEY);
+    } catch {
+      return false;
+    }
+    return base.current !== null && !projects.load(deviceShelf(), id);
+  }, []);
   /** What is saved for this project when it is neither what this tab last knew nor what it shows now. */
   const elsewhere = useCallback((mine: Project): Project | null => {
     const stored = projects.load(deviceShelf(), mine.id);
@@ -121,9 +135,12 @@ export default function ProjectDesk() {
     const again = () => {
       const now = latest.current;
       setKept(look(now));
-      if (!now) return setOther(null);
-      if (!waiting.current) return setOther(elsewhere(now));
-      // A choice is still waited for. It is only settled without one when what is saved has become what is shown here.
+      if (!now) { setLost(false); return setOther(null); }
+      const wasGone = gone.current;
+      setLost(missing(now.id));
+      if (gone.current) return setOther(null);
+      if (!waiting.current && !wasGone) return setOther(elsewhere(now));
+      // A choice is still waited for, or the project that was deleted elsewhere was put back there. It is only settled without a choice when what is saved is what is shown here.
       const stored = projects.load(deviceShelf(), now.id);
       if (stored && textOf(stored) === textOf(now)) { base.current = textOf(now); setOther(null); } else if (stored) setOther(stored);
     };
@@ -138,7 +155,7 @@ export default function ProjectDesk() {
       window.removeEventListener("storage", other);
       window.removeEventListener("focus", again);
     };
-  }, [elsewhere, setOther]);
+  }, [elsewhere, setOther, missing, setLost]);
 
   const failed = useCallback((how: SaveResult) => setNotice({ text: t(`project.save.${how}`), bad: true }), [t]);
   /** A change to the open project: shown, and saved at once. */
@@ -146,9 +163,12 @@ export default function ProjectDesk() {
     const was = latest.current;
     setProject(next);
     latest.current = next;
-    // While another tab's newer version waits for a choice, nothing is written here.
+    // A project that another tab deleted is not quietly saved again, and while another tab's newer version waits for a choice, nothing is written here.
     const other = waiting.current ? projects.load(deviceShelf(), next.id) : elsewhere(was?.id === next.id ? was : next);
-    if (other) setOther(other);
+    const isGone = missing(next.id);
+    setLost(isGone);
+    if (isGone) setOther(null);
+    else if (other) setOther(other);
     else {
       const how = safeSave(next);
       if (how !== "saved") failed(how);
@@ -159,8 +179,8 @@ export default function ProjectDesk() {
       }
     }
     setKept((now) => (was && was.body === next.body && was.circuit === next.circuit ? { ...now, list: projects.list(deviceShelf()) } : look(next)));
-  }, [failed, elsewhere, setOther]);
-  const { restore } = test;
+  }, [failed, elsewhere, setOther, missing, setLost]);
+  const { restore, tested: shownReport } = test;
   /** Shows another project, or none. It is one that was just read or written, so it is what this tab knows to be saved. */
   const show = useCallback((next: Project | null, to: Spot) => {
     restore(lastOf(next?.id));
@@ -168,10 +188,26 @@ export default function ProjectDesk() {
     latest.current = next;
     base.current = next ? textOf(next) : null;
     setOther(null);
+    setLost(false);
     noteOpen(next?.id ?? null);
     setKept(look(next));
     go(to);
-  }, [restore, setOther, go]);
+  }, [restore, setOther, setLost, go]);
+  /** "Keep it here": the project that another tab deleted is saved again as it is shown, with the report that is shown. */
+  const keepLost = useCallback(() => {
+    const now = latest.current;
+    if (!now) return setLost(false);
+    const how = safeSave(now);
+    if (how !== "saved") return failed(how);
+    base.current = textOf(now);
+    setLost(false);
+    noteOpen(now.id);
+    if (shownReport) keep(now.id, shownReport);
+    setKept(look(now));
+    go("made");
+  }, [failed, setLost, shownReport, keep, go]);
+  /** "Close it": nothing is saved, and the page goes back to its start. */
+  const closeLost = useCallback(() => show(null, "start"), [show]);
   const takeTheirs = useCallback(() => {
     const now = latest.current;
     const newest = now && projects.load(deviceShelf(), now.id);
@@ -228,7 +264,9 @@ export default function ProjectDesk() {
       setNotice({ text: t("project.example.made", { name: made.project.name }) });
       show(made.project, "made");
     } catch (error) {
-      setNotice({ text: t("project.run.fault", { detail: error instanceof Error ? error.message.slice(0, 160) : String(error).slice(0, 160) }), bad: true });
+      // The examples are fetched when first asked for: without a connection that is what fails.
+      const why = error instanceof Error ? `${error.name} ${error.message}` : String(error);
+      setNotice({ text: t(didNotArrive(why, typeof navigator === "undefined" || navigator.onLine !== false) ? "project.run.unloaded" : "project.example.fault"), bad: true });
       go("notice");
     } finally {
       setMaking(false);
@@ -251,17 +289,17 @@ export default function ProjectDesk() {
     if (latest.current?.id === id) show(null, "undo");
     else { setKept(look(latest.current)); go("undo"); }
   }, [t, failed, show, go]);
-  const gone = notice?.undo;
+  const undo = notice?.undo;
   const putBack = useCallback(() => {
-    if (!gone) return;
-    const how = safeSave(gone.project);
+    if (!undo) return;
+    const how = safeSave(undo.project);
     if (how !== "saved") return failed(how);
-    if (gone.report) saveReport(deviceShelf(), gone.project.id, gone.report, idsOf());
-    setNotice({ text: t("project.files.back", { name: gone.project.name.trim() || t("project.untitled") }) });
+    if (undo.report) saveReport(deviceShelf(), undo.project.id, undo.report, idsOf());
+    setNotice({ text: t("project.files.back", { name: undo.project.name.trim() || t("project.untitled") }) });
     // With nothing open it is opened again. Otherwise the open one stays, and this one is back in the list.
-    if (!latest.current) show(gone.project, "notice");
+    if (!latest.current) show(undo.project, "notice");
     else { noteOpen(latest.current.id); setKept(look(latest.current)); go("notice"); }
-  }, [gone, t, failed, show, go]);
+  }, [undo, t, failed, show, go]);
 
   const { body, circuit } = kept;
   const resolved = useMemo(() => { try { return body ? resolveDesign(body) : null; } catch { return null; } }, [body]);
@@ -283,7 +321,7 @@ export default function ProjectDesk() {
       {notice && (
         <p className={notice.bad ? "build-problem-box project-notice" : "project-notice"} role="status" tabIndex={-1} ref={spot("notice")}>
           <span>{notice.text}</span>
-          {gone && <button type="button" className="button button-secondary" ref={spot("undo")} onClick={putBack}>{t("project.files.undo")}</button>}
+          {undo && <button type="button" className="button button-secondary" ref={spot("undo")} onClick={putBack}>{t("project.files.undo")}</button>}
         </p>
       )}
       {theirs && project && (
@@ -291,6 +329,13 @@ export default function ProjectDesk() {
           <span>{t("project.other")}</span>
           <button type="button" className="button button-primary" onClick={takeTheirs}>{t("project.other.load")}</button>
           <button type="button" className="button button-secondary" onClick={keepMine}>{t("project.other.keep")}</button>
+        </div>
+      )}
+      {lost && project && (
+        <div className="project-notice project-other project-lost" role="alert">
+          <span>{t("project.lost")}</span>
+          <button type="button" className="button button-primary" onClick={keepLost}>{t("project.lost.keep")}</button>
+          <button type="button" className="button button-secondary" onClick={closeLost}>{t("project.lost.close")}</button>
         </div>
       )}
       {!project ? <Start busy={making} onNew={start} onExample={(id) => void example(id)} headingRef={spot("start")} /> : (

@@ -13,15 +13,22 @@ const ready = Module().then((m) => {
 
 port.onmessage = ({ data: { run, project, body, circuit, programs: made, broken } }) => {
   void (async () => {
+    const said = (error: unknown) => (error instanceof Error ? error.message : String(error)).slice(0, 300);
+    let tools: Awaited<typeof ready>;
     try {
-      const tools = await ready;
+      tools = await ready;
+    } catch (error) {
+      // Starting the engines is fetching their file and nothing else, so this is a file that did not arrive.
+      return port.postMessage({ run, unloaded: said(error) });
+    }
+    try {
       programs.clear();
       for (const [code, program] of made) programs.set(code, program);
       const report = await testProject(project, body, circuit, { ...tools, tell: (step) => port.postMessage({ run, step }) }, { broken });
       port.postMessage({ run, report });
     } catch (error) {
-      // The test itself turns what goes wrong into findings. This is for the engines not starting at all.
-      port.postMessage({ run, fault: error instanceof Error ? error.message.slice(0, 200) : String(error).slice(0, 200) });
+      // The test itself turns what goes wrong into findings. This is for what it could not.
+      port.postMessage({ run, fault: said(error) });
     }
   })();
 };
