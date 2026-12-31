@@ -177,7 +177,7 @@ function finish(design: Design, target: ResolvedPart, stock: Stock, named: Msg, 
   const tooReal = kg > realKg * (1 + 1e-9);
   const passes = worst.used <= 1 + 1e-9 && !tooReal;
   const sagKg = upTo.find((item) => item.id === "droop")?.kg ?? Infinity;
-  // The headline gives the weight to count on, and says which limit sets it.
+  // The headline gives the weight to count on, and says which limit sets it. What the other limit would allow goes in a note, to keep it short.
   const lowest = realKg < byMargin ? "real" : sagKg < holdsKg * 0.995 ? "sag" : "margin";
   const limit = (after: "breaks" | "real"): Msg => msg(`build.load.limit.${after === "breaks" ? lowest : lowest === "real" ? "count" : "countSag"}`, { holds: holdsKg, safe: safeKg, kg });
   const off = bendsOff(stock, staysOn);
@@ -190,8 +190,8 @@ function finish(design: Design, target: ResolvedPart, stock: Stock, named: Msg, 
   }));
   if (lowest === "real") {
     findings.push({ id: "real", level: tooReal ? "fail" : "ok", used: kg / Math.max(1e-12, realKg), part: target.id, place: worst.place, text: msg("build.load.check.real", { safe: realKg }) });
-    if (!tooReal && !breaks) notes.push(msg("build.load.note.realLimits", { safe: safeKg, holds: byMargin }));
-  }
+    notes.push(msg("build.load.note.realLimits", { safe: safeKg, holds: byMargin }));
+  } else if (lowest === "sag" && breaks) notes.push(msg("build.load.note.sagLimits", { safe: safeKg, holds: holdsKg }));
   if (stock.grade.stiffnessGPa === null) findings.push({ id: "droop-unknown", level: "unknown", text: msg("build.load.droopUnknown", { material: stock.name }), part: target.id });
   if (worst.weak && !passes) notes.push(msg(stock.family === "wood" ? "build.load.note.grain" : "build.pressure.note.layers"));
   if (staysOn && stock.longTermGuess) notes.push(msg("build.note.lastingGuess"));

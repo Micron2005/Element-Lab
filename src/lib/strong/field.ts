@@ -26,8 +26,6 @@ export interface Job {
   twist?: boolean;
   /** Limits, to know where to look closer. */
   limits: Limits;
-  /** What it will be loaded with, N or N·mm, so that own weight counts by its share. */
-  about: number;
   /** Points allowed in the finest go. */
   most?: number;
 }
@@ -145,38 +143,79 @@ export function sizeFor(tri: Triangles, bricks: number): number {
 
 const add = (a: ArrayLike<number>, b: ArrayLike<number>, k: number): number[] => Array.from(a, (v, i) => v * k + b[i]);
 
-/** Its own weight is next to nothing beside most pushes, and then need not be known as closely. */
-const lightly = ({ own, force }: Setup, about: number): number => { const size = (v: Float64Array) => Math.sqrt(v.reduce((sum, n) => sum + n * n, 0)); return Math.min(0.02, Math.max(1e-3, (1e-3 * size(force) * about) / (size(own) || 1))); };
+/**
+ * The largest push that keeps this at 1 or under: 0 when it is over with no push at all, Infinity when no push gets it there.
+ * `used` must not fall as the push grows.
+ */
+export function most(used: (force: number) => number): number {
+  if (used(0) > 1) return 0;
+  let high = 1;
+  while (used(high) <= 1) { high *= 4; if (high > 1e15) return Infinity; }
+  let low = high / 4;
+  if (high === 1) low = 0;
+  for (let i = 0; i < 50; i += 1) { const mid = (low + high) / 2; if (used(mid) <= 1) low = mid; else high = mid; }
+  return low;
+}
+
+/**
+ * The same over many places at once: the largest push at which none of them is over 1. A place that is still under 1 at a larger push cannot be
+ * the first to give way at a smaller one, so after the first look only the few that are over are followed. `near`: a guess to start from.
+ */
+function mostOf<T>(all: readonly T[], used: (item: T, force: number) => number, near = 0.8): number {
+  const over = (list: readonly T[], force: number) => list.filter((item) => used(item, force) > 1);
+  if (over(all, 0).length) return 0;
+  let high = Number.isFinite(near) && near > 0 ? near * 1.25 : 1;
+  let low = 0;
+  let left = over(all, high);
+  while (!left.length) { low = high; high *= 4; if (high > 1e15) return Infinity; left = over(all, high); }
+  for (let i = 0; i < 50; i += 1) { const mid = (low + high) / 2; const still = over(left, mid); if (still.length) { high = mid; left = still; } else low = mid; }
+  return low;
+}
+
+/** The push to look at a part under: the one that breaks it. With no such push its own weight alone is looked at, or one N when it weighs nothing. */
+const judgedAt = (breaks: number): number => (Number.isFinite(breaks) ? breaks : 1);
+
+/** Its own weight is next to nothing beside most pushes that break a part, and then need not be known as closely. `about`: that push. */
+const lightly = ({ own, force }: Setup, about: number): number => { const size = (v: Float64Array) => Math.sqrt(v.reduce((sum, n) => sum + n * n, 0)); return Math.min(0.02, Math.max(1e-3, (1e-3 * size(force) * Math.min(about, 1e15)) / (size(own) || 1))); };
 
 /** `quick`: a rough look with few bricks, to see whether a full one is worth its time. */
 export function run(job: Job, told: (share: number) => void = () => {}, quick = false): Answer {
   const tri = trianglesOf(job.mesh);
   if (!(tri.volume > 0)) throw new CannotRun("thin");
   const size = sizeFor(tri, quick ? 200 : 420);
-  const most = quick ? 3500 : job.most ?? 11_000;
+  const allowed = quick ? 3500 : job.most ?? 11_000;
   let near: { at: Vec; size: Vec }[] = [];
-  let before = 0;
+  let before: { push: boolean; v: number } | null = null;
   let change = 1;
   let last: { setup: Setup; load: Float64Array; own: Float64Array; a: Stretch; b: Stretch; spots: Spot[] } | null = null;
   for (let go = 0; go < (quick ? 2 : 4); go += 1) {
     // Finer bricks run right through the part, so when there would be too many, all of them are made a little larger.
-    for (let tries = 0; go > 0 && tries < 8 && 9 * cutUp(tri, { size, near }).bricks.length > most; tries += 1) near = near.map((spot) => ({ at: spot.at, size: spot.size.map((v) => v * 1.25) as Vec }));
+    for (let tries = 0; go > 0 && tries < 8 && 9 * cutUp(tri, { size, near }).bricks.length > allowed; tries += 1) near = near.map((spot) => ({ at: spot.at, size: spot.size.map((v) => v * 1.25) as Vec }));
     const setup = setUp(job, tri, { size, near });
     const { solid } = setup;
     const solve = solver(solid.stiff, solid.ways);
     const load = solve.solve(setup.force);
     if (load.left > 0.02) { if (last) break; throw new CannotRun("loose"); }
-    const own = job.density > 0 ? solve.solve(setup.own, lightly(setup, job.about)).x : new Float64Array(solid.count * 3);
-    const [a, b] = [stretch(solid, load.x), stretch(solid, own)];
-    const spots = worstSpots(job, tri, setup, a, b);
-    const top = Math.max(...spots.map((spot) => usedAt(job.limits, spot, job.about).used), 1e-30);
-    change = Math.abs(top / Math.max(before, 1e-30) - 1);
-    before = top;
+    const a = stretch(solid, load.x);
+    // Nothing here may hang on the push somebody typed: the same answer serves every push. So everything is weighed at the push that breaks the part.
+    const places = skinStress(job, setup, a);
+    const alone = mostOf(places, (place, f) => job.limits.used(place.load.map((v) => v * f)).used);
+    const own = job.density > 0 ? solve.solve(setup.own, lightly(setup, alone)).x : new Float64Array(solid.count * 3);
+    const b = stretch(solid, own);
+    const spots = worstSpots(job, tri, setup, a, b, places, alone);
+    const topAt = (f: number) => spots.reduce((top, spot) => Math.max(top, usedAt(job.limits, spot, f).used), 0);
+    const breaks = most(topAt);
+    const at = judgedAt(breaks);
+    // How far the answer still moved: the push that breaks it, or what its own weight uses when that alone is too much or no push matters.
+    const now = breaks > 0 && Number.isFinite(breaks) ? { push: true, v: 1 / breaks } : { push: false, v: Math.max(topAt(at), 1e-30) };
+    change = before && before.push === now.push ? Math.abs(now.v / before.v - 1) : 1;
+    before = now;
+    const top = Math.max(topAt(at), 1e-30);
     last = { setup, load: load.x, own, a, b, spots };
     told((go + 1) / 4);
-    if (go > 0 && (change < 0.03 || solid.count > most * 0.8)) break;
+    if (go > 0 && (change < 0.03 || solid.count > allowed * 0.8)) break;
     // Smaller bricks round the places that matter most.
-    const chosen = spots.slice(0, 3).filter((spot) => usedAt(job.limits, spot, job.about).used > 0.6 * top);
+    const chosen = spots.slice(0, 3).filter((spot) => usedAt(job.limits, spot, at).used > 0.6 * top);
     const cell = (at: Vec) => Math.min(...solid.grid.planes.map((list, i) => { const k = Math.max(1, list.findIndex((v) => v >= at[i] - 1e-9)); return list[k] - list[k - 1]; }));
     const next = near.slice();
     for (const spot of chosen) {
@@ -216,30 +255,47 @@ export function usedAt(limits: Limits, spot: Omit<Spot, "at" | "out" | "thick">,
   return count < skin.used ? { used: count, way: inside.way } : skin;
 }
 
-function worstSpots(job: Job, tri: Triangles, { solid, skin, held, pushed }: Setup, a: Stretch, b: Stretch): Spot[] {
+interface Place { q: Skin; found: NonNullable<ReturnType<typeof findBrick>>; load: number[] }
+
+/** What one N (or N·mm) does at each place on the skin that is free to be judged. */
+function skinStress(job: Job, { solid, skin, held, pushed }: Setup, a: Stretch): Place[] {
   // Right under a clamp or a push the sums say little: what counts is beside it.
   const touched = new Set([...held, ...pushed]);
   const free = skin.filter((q) => !touched.has(q));
-  const all = (free.length ? free : skin).flatMap((q) => {
+  return (free.length ? free : skin).flatMap((q) => {
     const found = findBrick(solid, q.at, q.out);
-    if (!found) return [];
-    const load = stressOf(solid.stuff, stretchAt(a, found));
-    const own = stressOf(solid.stuff, stretchAt(b, found));
-    return [{ q, load, own, used: job.limits.used(add(load, own, job.about)).used }];
-  }).sort((p, q) => q.used - p.used);
+    return found ? [{ q, found, load: stressOf(solid.stuff, stretchAt(a, found)) }] : [];
+  });
+}
+
+/** How many places are looked at closely: the weakest at the push that breaks the part, and the weakest under its own weight alone. */
+const LOOKED = { breaking: 24, own: 6 };
+
+function worstSpots(job: Job, tri: Triangles, { solid, held, pushed }: Setup, a: Stretch, b: Stretch, places: Place[], alone: number): Spot[] {
+  const all = places.map(({ q, found, load }) => ({ q, load, own: stressOf(solid.stuff, stretchAt(b, found)) }));
+  const usedBy = (place: (typeof all)[number], f: number) => job.limits.used(add(place.load, place.own, f)).used;
+  // The weakest places are picked at the push that breaks the part, whatever push is asked about later.
+  const at = judgedAt(mostOf(all, usedBy, alone));
+  const ranked = (f: number) => all.map((place) => ({ place, used: usedBy(place, f) })).sort((p, q) => q.used - p.used).map((item) => item.place);
   const wide = Math.max(...tri.high.map((v, i) => v - tri.low[i]));
   // How a clamp or a push really bites is not known, so the sums start a little way beside it. A screw in its hole is known.
   const beside = [...(job.hold.some((region) => region.kind === "bores") ? [] : held), ...(job.push.some((region) => region.kind === "bores") ? [] : pushed)];
   const clear = 0.3 * Math.min((2 * tri.volume) / tri.area, wide / 10);
-  const kept: typeof all = [];
-  for (const spot of all) {
-    if (kept.length >= 24) break;
-    if (kept.some((other) => far(other.q.at, spot.q.at) <= wide * 0.02) || beside.some((other) => far(other.at, spot.q.at) < clear)) continue;
-    kept.push(spot);
-  }
-  if (!kept.length) kept.push(all[0]);
+  const kept: { place: (typeof all)[number]; at: number }[] = [];
+  const keep = (list: typeof all, f: number, room: number) => {
+    for (const place of list) {
+      if (kept.length >= room) break;
+      if (kept.some((other) => far(other.place.q.at, place.q.at) <= wide * 0.02) || beside.some((other) => far(other.at, place.q.at) < clear)) continue;
+      kept.push({ place, at: f });
+    }
+  };
+  const first = ranked(at);
+  keep(first, at, LOOKED.breaking);
+  // With a small push its own weight may count most, somewhere else.
+  if (job.density > 0 && at > 0) keep(ranked(0), 0, kept.length + LOOKED.own);
+  if (!kept.length && first.length) kept.push({ place: first[0], at });
   const stressAt = (at: Vec, from: number[], own: number[]): [number[], number[]] => { const found = findBrick(solid, at, [0, 0, 0]); return found ? [stressOf(solid.stuff, stretchAt(a, found)), stressOf(solid.stuff, stretchAt(b, found))] : [from, own]; };
-  return kept.map(({ q, load, own }) => {
+  return kept.map(({ place: { q, load, own }, at: judged }) => {
     const step = 1e-4 * wide;
     const inwards = q.out.map((v) => -v) as Vec;
     const from = q.at.map((v, i) => v + inwards[i] * step) as Vec;
@@ -259,9 +315,9 @@ function worstSpots(job: Job, tri: Triangles, { solid, skin, held, pushed }: Set
       return [{ at: q.at, out: q.out, thick, load, own, deep: deep / thick, loadIn, ownIn, loadMid, ownMid }];
     });
     const plain = looked[0];
-    const best = looked.reduce((m, n) => (usedAt(job.limits, n, job.about).used < usedAt(job.limits, m, job.about).used ? n : m));
+    const best = looked.reduce((m, n) => (usedAt(job.limits, n, judged).used < usedAt(job.limits, m, judged).used ? n : m));
     return { ...best, thick: plain.thick, loadMid: plain.loadMid, ownMid: plain.ownMid };
-  }).sort((p, q) => usedAt(job.limits, q, job.about).used - usedAt(job.limits, p, job.about).used);
+  }).sort((p, q) => usedAt(job.limits, q, at).used - usedAt(job.limits, p, at).used);
 }
 
 /** The skin cut into small enough triangles to show how the stress runs over it, still without any stress. */

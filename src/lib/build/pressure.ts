@@ -209,7 +209,7 @@ export function testPressure(design: Design, resolved: Resolved): PressureReport
   const printed = involved.some((target) => target.part.making === "printed");
   const notes: Msg[] = [msg("build.pressure.note.estimate")];
   if (worst.weak && !passes) notes.push(msg("build.pressure.note.layers"));
-  if (real && passes) notes.push(msg("build.pressure.note.realLimits", { safe: safeBar, holds: byMargin }));
+  if (real) notes.push(msg("build.pressure.note.realLimits", { safe: safeBar, holds: byMargin }));
   if (printed) notes.push(msg("build.pressure.note.seep"));
   if (vessel.nozzle) notes.push(msg("build.pressure.note.plugged"));
   if (vessel.ports.length) notes.push(msg("build.pressure.note.ports"));

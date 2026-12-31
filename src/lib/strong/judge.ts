@@ -101,7 +101,7 @@ export function askFor(design: Design, target: ResolvedPart, mesh: MeshData): As
   return {
     target, long: size[long], stock, force: forceOf(load), known, soft: stock.known === "tpu", lasting, rests,
     job: {
-      mesh, stuff, density: stock.density ?? 0, down, hold, push, rests, limits: limitsOf(stock, target.part, lasting), about: Math.max(1e-6, forceOf(load)),
+      mesh, stuff, density: stock.density ?? 0, down, hold, push, rests, limits: limitsOf(stock, target.part, lasting),
       way: way === "in" || way === "out" || way === "twist" ? null : inPart(TOWARD[way]), pull: way === "out", twist: way === "twist",
       // Half the square of how full it is: fits strips of PLA pulled at 10 to 90 % filled (Ahmed and Susmel, 2018).
       ...(printedHollow && filled < 0.999 ? { hollow: { skin: target.part.walls ?? INFILL.walls, stiff: Math.max(0.002, filled ** 2 / 2), heavy: filled } } : {}),

@@ -1,7 +1,7 @@
 import { makingsOf, stockOf } from "./mixes";
 import { flatsFor, ROUND, STROKE, wide } from "./detail";
 import { boxOfLoop, loopOf } from "./outline";
-import { applyPose, compose, invert, nozzleEntry, SAME_MM, type Resolved, type ResolvedPart, type ResolvedStep } from "./resolve";
+import { applyPose, compose, invert, nozzleEntry, SAME_MM, type Pose, type Resolved, type ResolvedPart, type ResolvedStep } from "./resolve";
 import { axisOf } from "./strength";
 import { AXES, msg, type Design, type Finding, type TestReport, type Vec } from "./types";
 
@@ -111,7 +111,22 @@ function wholeBox(adds: readonly ResolvedStep[]): [Vec, Vec] {
   return [low, high];
 }
 
-/** A cut with a hollow shape leaves a loose plug behind, and the tank is as open as with a solid one. */
+/** The space a part takes as seen from somewhere else: the lowest and highest corner of everything added to it, along the directions of `from`. */
+export function boxSeenFrom(part: ResolvedPart, from: Pose): [Vec, Vec] {
+  const low: Vec = [Infinity, Infinity, Infinity];
+  const high: Vec = [-Infinity, -Infinity, -Infinity];
+  for (const step of part.steps) {
+    if (step.op === "cut") continue;
+    const ends = boundsOf(step);
+    const seen = compose(invert(from), compose(part.pose, step.pose));
+    for (let corner = 0; corner < 8; corner += 1) {
+      applyPose(seen, [0, 1, 2].map((i) => ends[(corner >> i) & 1][i]) as Vec).forEach((n, i) => { low[i] = Math.min(low[i], n); high[i] = Math.max(high[i], n); });
+    }
+  }
+  return [low, high];
+}
+
+/** A cut with a hollow shape that goes through the wall leaves a loose plug behind, and the tank is as open as with a solid one. */
 const SOLID = ["hole", "screwhole", "bar", "plate", "ball", "cone", "polygon", "tube", "ring", "box", "drawn"];
 /** Spots along a line from end to end. */
 const alongLine = (from: Vec, to: Vec, steps: number): Vec[] => Array.from({ length: steps + 1 }, (_, n) => from.map((at, k) => at + ((to[k] - at) * n) / steps) as Vec);
@@ -134,27 +149,31 @@ function spotsIn(cut: ResolvedStep): Vec[][] {
   /**
    * Round about its own direction `i`, between two heights. `from` and `to` are how far out it reaches at each, along the two other directions.
    * `flats` is how many corners it has on the way round. `full`: its flat ends are solid, not the mouth of a hollow.
+   * `hole`: the share of its width that is empty in the middle, as in a ring. Then nothing in the middle is in the cut: only its wall is followed,
+   * outside, inside and half way.
    */
-  const round = (i: number, ends: [number, number], from: [number, number], to: [number, number], flats: number, full: boolean, turned = 0): Vec[] => {
+  const round = (i: number, ends: [number, number], from: [number, number], to: [number, number], flats: number, full: boolean, turned = 0, hole = 0): Vec[] => {
     const rim = (end: number, wide: [number, number], n: number, part = 1): Vec => {
       const angle = (2 * Math.PI * (n + turned)) / flats;
       return middle.map((at, k) => (k === i ? ends[end] : at + part * (k === (i + 1) % 3 ? wide[0] * Math.cos(angle) : wide[1] * Math.sin(angle)))) as Vec;
     };
-    const out = alongLine(rim(0, from, 0, 0), rim(1, to, 0, 0), 200);
+    const out = hole > 0 ? [] : alongLine(rim(0, from, 0, 0), rim(1, to, 0, 0), 200);
     // With few corners its sides are wide and flat, so those are followed too.
     const between = Math.max(1, Math.ceil(GRID / flats));
+    const inwards = (spot: Vec, part: number): Vec => spot.map((at, k) => (k === i ? at : middle[k] + part * (at - middle[k]))) as Vec;
     for (let n = 0; n < flats; n += 1) for (let step = 0; step < between; step += 1) {
       const side = [0, 1].map((end) => { const [a, b] = [rim(end, end ? to : from, n), rim(end, end ? to : from, n + 1)]; return a.map((at, k) => at + ((b[k] - at) * step) / between) as Vec; });
       out.push(...alongLine(side[0], side[1], 20));
-      if (full) for (const part of [0.25, 0.5, 0.75]) out.push(...side.map((spot) => spot.map((at, k) => (k === i ? at : middle[k] + part * (at - middle[k]))) as Vec));
+      if (hole > 0) for (const part of [hole, (1 + hole) / 2]) out.push(...alongLine(inwards(side[0], part), inwards(side[1], part), 20));
+      else if (full) for (const part of [0.25, 0.5, 0.75]) out.push(...side.map((spot) => inwards(spot, part)));
     }
     return out;
   };
   const same = (r: number): [number, number] => [r, r];
   const whole = (i: number): [number, number] => [low[i], high[i]];
   /** Standing up, with its top and bottom edges softened: full width between them, and that much narrower at its two ends. */
-  const softened = (r: number, less: number, flats: number, full: boolean, turned = 0): Vec[] =>
-    [...round(2, [low[2] + v.edge, high[2] - v.edge], same(r), same(r), flats, false, turned), ...round(2, whole(2), same(r - (v.edge > 0 ? less : 0)), same(r - (v.edge > 0 ? less : 0)), flats, full, turned)];
+  const softened = (r: number, less: number, flats: number, full: boolean, turned = 0, hole = 0): Vec[] =>
+    [...round(2, [low[2] + v.edge, high[2] - v.edge], same(r), same(r), flats, false, turned, hole), ...round(2, whole(2), same(r - (v.edge > 0 ? less : 0)), same(r - (v.edge > 0 ? less : 0)), flats, full, turned, hole && Math.min(0.999, (hole * r + (v.edge > 0 ? less : 0)) / (r - (v.edge > 0 ? less : 0))))];
   switch (cut.kind) {
     case "hole": return [round(lies, whole(lies), same(v.across / 2), same(v.across / 2), flatsFor(v.across), true)];
     case "screwhole": {
@@ -163,8 +182,13 @@ function spotsIn(cut: ResolvedStep): Vec[][] {
       return [[...round(lies, whole(lies), same(v.across / 2), same(v.across / 2), flatsFor(v.head), true),
         ...round(lies, [-sunk, 0], same(options.sink === "round" ? v.head / 2 : v.across / 2), same(v.head / 2), flatsFor(v.head), true)]];
     }
-    case "tube": return [round(2, whole(2), same(v.outside / 2), same(v.outside / 2), flatsFor(v.outside), false)];
-    case "ring": return [softened(v.outside / 2, v.edge, flatsFor(v.outside), false)];
+    case "tube": {
+      // A tube takes away its wall and its floor, not what is inside it: one that goes round a tank without touching it opens nothing.
+      const [r, flats, top] = [v.outside / 2, flatsFor(v.outside), Math.min(high[2], low[2] + Math.max(0, v.floor))];
+      const hole = Math.max(0, 1 - (2 * v.wall) / v.outside);
+      return [[...(v.floor > 0 ? round(2, [low[2], top], same(r), same(r), flats, true) : []), ...round(2, [top, high[2]], same(r), same(r), flats, false, 0, hole)]];
+    }
+    case "ring": return [softened(v.outside / 2, v.edge, flatsFor(v.outside), false, 0, Math.max(0, Math.min(0.999, v.inside / v.outside)))];
     case "cone": return [round(2, whole(2), same(v.across / 2), same(v.top / 2), flatsFor(Math.max(v.across, v.top)), true)];
     case "polygon": return [softened(v.across / 2 / Math.cos(Math.PI / v.sides), v.edge / Math.cos(Math.PI / v.sides), Math.round(v.sides), true, 0.5)];
     case "ball": {
@@ -187,6 +211,8 @@ function spotsIn(cut: ResolvedStep): Vec[][] {
         const inset = up >= v.edge ? 0 : bevel ? v.edge - up : v.edge - Math.sqrt(Math.max(0, v.edge ** 2 - (v.edge - up) ** 2));
         const r = Math.max(0, corner - inset);
         const [x, y] = [Math.abs(p[0] - middle[0]) - (half[0] - inset - r), Math.abs(p[1] - middle[1]) - (half[1] - inset - r)];
+        // A box takes away its walls and its floor, not the room inside it.
+        if (cut.kind === "box" && p[2] - low[2] > v.floor + 1e-9 && Math.abs(p[0] - middle[0]) < half[0] - v.wall - 1e-9 && Math.abs(p[1] - middle[1]) < half[1] - v.wall - 1e-9) return false;
         return up > -1e-9 && x <= r + 1e-9 && y <= r + 1e-9 && (x <= 0 || y <= 0 || Math.hypot(x, y) <= r + 1e-9);
       };
       const spots: Vec[] = [];
@@ -207,9 +233,73 @@ function spotsIn(cut: ResolvedStep): Vec[][] {
       }
       return [spots.filter(inside)];
     }
-    // A drawing can be any shape, so only its middle is followed, each way on its own.
+    case "drawn": return [drawnSpots(cut)];
     default: return [0, 1, 2].map((i) => across(i, middle));
   }
+}
+
+/**
+ * Spots in a drawn cut: all over its outline and all over what the outline holds, at many heights, or many angles when it is spun.
+ * What a line holds is in one piece, so there is a way in the cut from any spot to any other.
+ */
+function drawnSpots(cut: ResolvedStep): Vec[] {
+  const { v, options } = cut;
+  const spun = options.made === "spun";
+  const drawn = loopOf(cut.outline ?? [], options.line === "smooth");
+  // Spun, nothing lies left of the line it turns about.
+  const loop = spun ? drawn.map(([x, y]): [number, number] => [Math.max(0, x), y]) : drawn;
+  if (loop.length < 3) return [];
+  const [low, high] = boxOfLoop(loop);
+  const size = Math.max(high[0] - low[0], high[1] - low[1], 1e-9);
+  const far = (p: readonly number[], a: readonly number[], b: readonly number[]): number => {
+    const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+    const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / Math.max(1e-18, dx * dx + dy * dy)));
+    return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy);
+  };
+  const within = (p: readonly number[]): boolean => {
+    let inside = false;
+    for (let n = 0; n < loop.length; n += 1) {
+      const [a, b] = [loop[n], loop[(n + 1) % loop.length]];
+      if ((a[1] > p[1]) !== (b[1] > p[1]) && p[0] < a[0] + ((p[1] - a[1]) * (b[0] - a[0])) / (b[1] - a[1])) inside = !inside;
+    }
+    return inside;
+  };
+  // Softened edges make it narrower towards its two ends. Between them it is as wide as it was drawn.
+  const edge = spun ? 0 : Math.max(0, v.edge ?? 0);
+  const rim: [number, number][] = [];
+  for (let n = 0; n < loop.length; n += 1) {
+    const [a, b] = [loop[n], loop[(n + 1) % loop.length]];
+    const parts = Math.max(1, Math.ceil((Math.hypot(b[0] - a[0], b[1] - a[1]) / size) * 100));
+    for (let k = 0; k < parts; k += 1) rim.push([a[0] + ((b[0] - a[0]) * k) / parts, a[1] + ((b[1] - a[1]) * k) / parts]);
+  }
+  /** Spots that the outline holds, with how far each is from the line. */
+  const held: { p: [number, number]; in: number }[] = [];
+  for (let n = 0; n <= 2 * GRID; n += 1) for (let m = 0; m <= 2 * GRID; m += 1) {
+    const p: [number, number] = [low[0] + ((high[0] - low[0]) * n) / (2 * GRID), low[1] + ((high[1] - low[1]) * m) / (2 * GRID)];
+    if (within(p)) held.push({ p, in: Math.min(...loop.map((a, k) => far(p, a, loop[(k + 1) % loop.length]))) });
+  }
+  const out: Vec[] = [];
+  if (spun) {
+    const whole = v.round >= 360;
+    const turns = Math.max(2, Math.ceil((Math.min(360, v.round) / 360) * 48));
+    for (let n = 0; n <= turns - Number(whole); n += 1) {
+      const angle = (Math.min(360, v.round) * Math.PI * n) / (180 * turns);
+      for (const [r, up] of [...rim, ...held.map((spot) => spot.p)]) out.push([r * Math.cos(angle), r * Math.sin(angle), up]);
+    }
+    return out;
+  }
+  const HEIGHTS = 40;
+  const bevel = options.edges === "bevel";
+  const levels = new Set(Array.from({ length: HEIGHTS + 1 }, (_, n) => (v.height * n) / HEIGHTS));
+  if (edge > 0) for (const up of [edge, v.height - edge]) if (up > 0 && up < v.height) levels.add(up);
+  for (const up of levels) {
+    const angle = ((v.twist ?? 0) * Math.PI * up) / (180 * Math.max(1e-9, v.height));
+    const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+    const end = Math.min(up, v.height - up);
+    const less = end >= edge - 1e-9 ? 0 : bevel ? edge - end : edge - Math.sqrt(Math.max(0, edge ** 2 - (edge - end) ** 2));
+    for (const [x, y] of [...(less > 0 ? [] : rim), ...held.filter((spot) => spot.in > less + 1e-6).map((spot) => spot.p)]) out.push([x * cos - y * sin, x * sin + y * cos, up]);
+  }
+  return out;
 }
 
 /** How wide the widest cut is that goes through the wall of a tank to the room inside, mm. 0 when it is closed all round. */

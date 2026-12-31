@@ -115,13 +115,36 @@ export function usedNumber(typed: string, min: number, max: number, whole = fals
   const { value } = readNumber(typed, locale);
   return value === undefined || value < min || value > max ? undefined : whole ? Math.round(value) : value;
 }
+/** A number inside a sum as somebody types it: digits with points and commas, not part of a name. */
+const TYPED_NUMBER = /(?<![\w.,])(?:\d[\d.,]*|[.,]\d[\d.,]*)(?:[eE][-+]?\d+)?(?![\w.,])/g;
+/** A number inside a sum as the design keeps it: a point for the decimals and nothing between thousands. */
+const KEPT_NUMBER = /(?<![\w.,])(?:\d+\.\d*|\.\d+)(?![\w.,])/g;
+
 /**
- * A size is a sum kept in the design, the same in every language, so a point is always its decimal sign. Whoever writes thousands with a point
- * means something else by "2.000": this finds such a number, so that the box can say how it was read. Only one that ends in a zero, as above.
+ * What is typed in a size box, as the sum the design keeps. A size is a sum, the same for everyone who opens the design: a point for the
+ * decimals, nothing between thousands. In Spanish each number in it is read as the number boxes read one: "1.000.000" is a million, "2.000"
+ * two thousand, "2,5" and "2.5" two and a half, and "2,500" is asked about. Names, signs and brackets stay as typed, and so does a number
+ * that cannot be read, so that the box can say what is wrong with it. In English the sum is kept as typed. In both, one number alone may
+ * have spaces between its thousands, as in the number boxes.
  */
-export function pointedThousands(text: string): { found: string; value: number } | undefined {
-  const found = text.match(/(?<![\w.,])[1-9]\d{0,2}\.\d\d0(?![\w.,])/)?.[0];
-  return found ? { found, value: Number(found) } : undefined;
+export function readSum(typed: string, locale: NumberLocale): { text: string; error?: undefined } | { text?: undefined; error: Msg } {
+  const alone = SPACED_GROUPS.test(typed.trim()) ? typed.trim().replace(GROUP_SPACES, "") : typed;
+  if (locale !== "es") return { text: alone };
+  let error: Msg | undefined;
+  const text = alone.replace(TYPED_NUMBER, (found) => {
+    const [digits, power = ""] = found.split(/(?=[eE])/);
+    const read = readNumber(digits, locale);
+    if (read.error) { if (read.error.key === "build.expr.unclear") error ??= read.error; return found; }
+    if (GROUPED[locale].test(digits)) return digits.replaceAll(".", "").replace(",", ".") + power;
+    return digits.replace(",", ".") + power;
+  });
+  return error ? { error } : { text };
+}
+
+/** A sum from the design as its box shows it: in Spanish with a comma for the decimals, and never in a form that would be asked about. */
+export function showSum(kept: string, locale: NumberLocale): string {
+  if (locale !== "es") return kept;
+  return kept.replace(KEPT_NUMBER, (found) => (TRAP.en.test(found) ? writeNumber(Number(found), locale) : found.replace(".", ",")));
 }
 
 export function evaluate(raw: string, names: ReadonlyMap<string, Evaluated>): Evaluated {

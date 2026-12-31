@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { changeUnit, cleanDesign, fromFile, LIMITS, toFile } from "@/lib/build/clean";
 import { newDesign, newId } from "@/lib/build/doc";
 import { addPart, patchPart } from "@/lib/build/edits";
@@ -236,8 +236,58 @@ export default function BuildDesk() {
   /** Whether the last thing was done with keys. Faces are chosen by tapping the picture, so it is only brought into view for someone who taps. */
   const byKeys = useRef(false);
   const chooseBar = useRef<HTMLDivElement>(null);
+  const middle = useRef<HTMLDivElement>(null);
+  /** What a key was last pressed on, and how far down the window it was then. */
+  const keyed = useRef<{ on: HTMLElement; top: number } | null>(null);
+  const desk = useRef<HTMLDivElement>(null);
+  // Choosing, and a result that comes or goes, change what is shown above the settings. For someone using keys, what they are on stays
+  // where it was in the window: some browsers see to that themselves, Safari does not.
+  const steady = useCallback(() => {
+    const was = keyed.current;
+    if (!byKeys.current || !was || !was.on.isConnected || document.activeElement !== was.on) return;
+    const moved = was.on.getBoundingClientRect().top - was.top;
+    if (Math.abs(moved) > 1) window.scrollBy({ top: moved, behavior: "instant" });
+  }, []);
+  useLayoutEffect(steady, [choosing, steady]);
   useEffect(() => {
-    if (choosing && !byKeys.current) chooseBar.current?.scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "start" });
+    const all = desk.current;
+    if (!all || typeof ResizeObserver === "undefined") return;
+    // Whatever gets taller or shorter makes the whole desk do so, and this is told before the page is drawn again.
+    const watch = new ResizeObserver(steady);
+    watch.observe(all);
+    // After scrolling, where it is now is where it should stay.
+    const scrolled = () => { const was = keyed.current; if (was?.on.isConnected) was.top = was.on.getBoundingClientRect().top; };
+    window.addEventListener("scroll", scrolled, { passive: true });
+    return () => { watch.disconnect(); window.removeEventListener("scroll", scrolled); };
+  }, [steady]);
+  useEffect(() => {
+    if (!choosing) return;
+    const bar = chooseBar.current;
+    // On a narrow page the bar lies over the bottom of the window instead of pushing the page down. Nothing in use may end up under it.
+    // It stands a little above the bottom of the window: what it takes away from the window is counted from its top down.
+    const over = bar && getComputedStyle(bar).position === "fixed" ? Math.max(bar.offsetHeight, window.innerHeight - bar.getBoundingClientRect().top) + 24 : 0;
+    if (!bar || !over) {
+      if (!byKeys.current) middle.current?.scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "start" });
+      return;
+    }
+    const [page, body] = [document.documentElement, document.body];
+    page.style.scrollPaddingBottom = `${over}px`;
+    // Room below the last thing on the page, so that it too can be brought up from under the bar.
+    body.style.paddingBottom = `${(parseFloat(getComputedStyle(body).paddingBottom) || 0) + over}px`;
+    const clear = (on: EventTarget | null) => {
+      if (!(on instanceof HTMLElement) || on === body || bar.contains(on)) return;
+      const [it, covered] = [on.getBoundingClientRect(), bar.getBoundingClientRect()];
+      if (it.bottom > covered.top - 8 && it.top < covered.bottom) window.scrollBy({ top: it.bottom - covered.top + 16, behavior: calm ? "auto" : "smooth" });
+    };
+    const onFocus = (event: FocusEvent) => clear(event.target);
+    document.addEventListener("focusin", onFocus);
+    if (!byKeys.current) middle.current?.scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "start" });
+    else clear(document.activeElement);
+    return () => {
+      document.removeEventListener("focusin", onFocus);
+      page.style.scrollPaddingBottom = "";
+      body.style.paddingBottom = "";
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [choosing]);
   /** Ends the choosing from beside the picture, and goes back to where it was started. The button that was pressed goes away, so what is in use moves first. */
@@ -323,7 +373,7 @@ export default function BuildDesk() {
   );
 
   return (
-    <div className="build" onPointerDownCapture={() => { byKeys.current = false; }} onKeyDownCapture={() => { byKeys.current = true; }}>
+    <div className="build" ref={desk} onPointerDownCapture={() => { byKeys.current = false; }} onKeyDownCapture={(event) => { byKeys.current = true; if (event.target instanceof HTMLElement) keyed.current = { on: event.target, top: event.target.getBoundingClientRect().top }; }}>
       {notice && (
         <div className={`share-banner${notice.bad ? " share-banner-invalid" : ""}`} role="status">
           <div className="share-banner-copy"><p>{t(notice.key, { name: notice.name ?? "" })}</p></div>
@@ -363,7 +413,11 @@ export default function BuildDesk() {
           <button type="button" className="button button-primary" aria-expanded={picking} onClick={() => setPicking(!picking)}>{t(picking ? "build.add.close" : "build.add")}</button>
           <button type="button" className="button button-secondary" disabled={!history.past.length} onClick={() => setHistory(undo)}>{t("build.undo")}</button>
           <button type="button" className="button button-secondary" disabled={!history.future.length} onClick={() => setHistory(redo)}>{t("build.redo")}</button>
-          <span className={`build-saved${saved.how === "saved" ? "" : " is-bad"}`} role="status">{saving ? t("build.saving") : saved.how === "saved" ? t("build.saved") : t(`build.save.${saved.how}`)}</span>
+          {/* Both usual lines lie on top of each other, so the room is the same whichever shows and nothing below moves when one takes the other's place. */}
+          <span className={`build-saved${saved.how === "saved" ? "" : " is-bad"}`}>
+            {saved.how === "saved" && ["build.saving", "build.saved"].map((key) => <span key={key} className="build-saved-room" aria-hidden="true">{t(key)}</span>)}
+            <span role="status">{saving ? t("build.saving") : saved.how === "saved" ? t("build.saved") : t(`build.save.${saved.how}`)}</span>
+          </span>
         </div>
       )}
       {picking && design.parts.length > 0 && <section className="panel" aria-label={t("build.add")}>{picker}</section>}
@@ -381,7 +435,7 @@ export default function BuildDesk() {
       ) : (
         <>
           <div className="build-layout">
-            <div className="build-middle">
+            <div className="build-middle" ref={middle}>
               {choosing && (
                 <div className="build-choose" ref={chooseBar}>
                   <p className="build-hint">{t("build.test.pick.below", { part: resolved.byId.get(loaded ?? "")?.part.name ?? "" })} {t("build.test.pick.count", { n: load[choosing === "held" ? "heldAt" : "whereAt"]?.length ?? 0 })}</p>

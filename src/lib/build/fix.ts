@@ -1,11 +1,12 @@
 import { tidy } from "./doc";
 import { closureGap } from "./fit";
 import { evaluate, resolveNames } from "./expr";
+import { boundsOf, boxSeenFrom } from "./making";
 import { makingsOf } from "./mixes";
 import { kindDef, sizeName } from "./parts";
-import { compose, isSound, MM_PER, resolveDesign, type ResolvedStep } from "./resolve";
+import { applyPose, compose, invert, isSound, MM_PER, resolveDesign, SAME_MM, type Resolved, type ResolvedPart, type ResolvedStep } from "./resolve";
 import type { SprayReport } from "./spray";
-import { axisOf } from "./strength";
+import { axisOf, dot } from "./strength";
 import { runTest } from "./tests";
 import { findVessel } from "./vessel";
 import { AXES, msg, type Design, type JoinKind, type Msg, type Part, type TestId, type TestReport, type Vec } from "./types";
@@ -46,6 +47,37 @@ function placeAt(design: Design, partId: string, to: Vec): Design {
   return withPart(design, partId, { at });
 }
 
+/** The same for one step of a part: its place is counted from the part. */
+function placeStepAt(design: Design, partId: string, stepId: string, to: Vec): Design {
+  const now = resolveDesign(design).byId.get(partId)?.steps.find((step) => step.id === stepId)?.pose.t;
+  if (!now || now.every((n, i) => Math.abs(n - to[i]) < 1e-3)) return design;
+  return withPart(design, partId, { steps: design.parts.find((part) => part.id === partId)!.steps.map((step) => (step.id !== stepId ? step
+    : { ...step, at: step.at.map((text, i) => (Math.abs(now[i] - to[i]) < 1e-3 ? text : tidy(to[i] / MM_PER[design.unit]))) as typeof step.at })) });
+}
+
+/**
+ * When the floor of a tube or box gets thicker and the room above it stays, the room goes up, and with it all that stands in it:
+ * other parts, and later steps of the same part. That is whatever fits inside the room across, reaches above the floor, starts below
+ * the top, and does not come out through the underside. `half` is how far the room reaches from its middle, `top` where it ends.
+ * A place that follows the floor by its own sum is left as it is written.
+ */
+function liftRoom(was: Resolved, next: Design, body: ResolvedPart, step: ResolvedStep, half: [number, number], top: number, more: number): Design {
+  const stands = ([low, high]: [Vec, Vec]): boolean => [0, 1].every((i) => low[i] >= -half[i] - SAME_MM && high[i] <= half[i] + SAME_MM)
+    && low[2] > SAME_MM && high[2] > step.v.floor + SAME_MM && low[2] < top - SAME_MM;
+  const full = compose(body.pose, step.pose);
+  const up = axisOf(full, "z");
+  let out = was.parts.reduce((design, part) => (part === body || part.part.seat || part.placeError || !part.steps.length || !stands(boxSeenFrom(part, full)) ? design
+    : placeAt(design, part.id, part.pose.t.map((n, i) => n + more * up[i]) as Vec)), next);
+  const own = axisOf(step.pose, "z");
+  for (const later of body.steps.slice(body.steps.indexOf(step) + 1)) {
+    const [ends, seen] = [boundsOf(later), compose(invert(step.pose), later.pose)];
+    const corners = Array.from({ length: 8 }, (_, corner) => applyPose(seen, [0, 1, 2].map((i) => ends[(corner >> i) & 1][i]) as Vec));
+    const box: [Vec, Vec] = [[0, 1, 2].map((i) => Math.min(...corners.map((p) => p[i]))) as Vec, [0, 1, 2].map((i) => Math.max(...corners.map((p) => p[i]))) as Vec];
+    if (later.kind !== "part" && stands(box)) out = placeStepAt(out, body.id, later.id, later.pose.t.map((n, i) => n + more * own[i]) as Vec);
+  }
+  return out;
+}
+
 /** The ends of a tank or tube are part of its length: when they get thicker it gets longer, so the room inside stays. */
 function keepRoom(before: Design, next: Design, step: ResolvedStep): Design {
   const ends = (design: Design) => (step.kind === "tank" ? 2 * sizeOf(design, step.id, "wall") : sizeOf(design, step.id, "floor"));
@@ -53,14 +85,11 @@ function keepRoom(before: Design, next: Design, step: ResolvedStep): Design {
   const long = step.v.length + more;
   const out = Math.abs(sizeOf(next, step.id, "length") - long) > 1e-3 ? setSize(next, step.id, "length", long) : next;
   if (step.kind !== "tube" || Math.abs(more) < 1e-6) return out;
-  // A piston stands some way above the floor. It goes up as far as the floor does, unless its place is written so that it follows by itself.
+  // A piston stands some way above the floor, and a rod or another piston may stand on it. They all go up as far as the floor does.
   const was = resolveDesign(before);
   const body = was.parts.find((part) => part.steps[0]?.id === step.id);
-  const found = body && findVessel(before, was, body.id);
-  if (!body || !found || !("vessel" in found)) return out;
-  const up = axisOf(compose(body.pose, step.pose), "z");
-  return found.vessel.ends.filter((end) => end.kind === "piston" && end.where === "top")
-    .reduce((design, end) => placeAt(design, end.part.id, end.part.pose.t.map((n, i) => n + more * up[i]) as Vec), out);
+  const inner = step.v.outside / 2 - step.v.wall;
+  return body ? liftRoom(was, out, body, step, [inner, inner], step.v.length, more) : out;
 }
 
 /** Thicker walls grow outwards, so what is inside still fits. Closures as wide as the tube stay as wide. */
@@ -94,9 +123,14 @@ export function setBoxWall(design: Design, partId: string, step: ResolvedStep, w
     const want = sizeOf(design, lid.id, "inset") + more;
     if (Math.abs(sizeOf(next, lid.id, "inset") - want) > 1e-3) next = setSize(next, lid.id, "inset", want);
   }
-  // A floor that has the wall's name gets thicker with it. The box gets taller by as much, so it stays as deep inside.
-  const tall = step.v.height + sizeOf(next, step.id, "floor") - step.v.floor;
-  return Math.abs(sizeOf(next, step.id, "height") - tall) > 1e-3 ? setSize(next, step.id, "height", tall) : next;
+  // A floor that has the wall's name gets thicker with it. The box gets taller by as much, so it stays as deep inside, and what stands in it goes up.
+  const higher = sizeOf(next, step.id, "floor") - step.v.floor;
+  const tall = step.v.height + higher;
+  if (Math.abs(sizeOf(next, step.id, "height") - tall) > 1e-3) next = setSize(next, step.id, "height", tall);
+  if (Math.abs(higher) < 1e-6) return next;
+  const was = resolveDesign(design);
+  const body = was.byId.get(partId);
+  return body ? liftRoom(was, next, body, step, [step.v.length / 2 - step.v.wall, step.v.width / 2 - step.v.wall], step.v.height, higher) : next;
 }
 
 interface Lever {
@@ -117,7 +151,7 @@ function leversFor(design: Design, test: TestId, finding: { id: string; part?: s
     const vessel = "vessel" in found ? found.vessel : undefined;
     const piston = vessel?.ends.find((end) => end.kind === "piston" && end.part.id === part.id);
     /** A piston gets thicker away from the room. `share` is how much of the growth is on the side of the room, which it is moved back by. */
-    const thicker = (key: "floor" | "length", share: number, also?: "length"): Lever[] => single(key).map((lever) => ({ ...lever, set: (d, mm) => {
+    const thicker = (key: "floor" | "length" | "height", share: number, also?: "length"): Lever[] => single(key).map((lever) => ({ ...lever, set: (d, mm) => {
       const now = resolveDesign(d).byId.get(part.id)!;
       const more = mm - now.steps[0].v[key];
       const up = axisOf(compose(vessel!.body.pose, vessel!.step.pose), "z").map((n) => n * (piston!.where === "top" ? 1 : -1));
@@ -140,8 +174,9 @@ function leversFor(design: Design, test: TestId, finding: { id: string; part?: s
       }
       case "plug": return single("wall");
       case "floor": return floor();
-      // A bar gets longer at both ends.
-      case "face": return piston ? thicker("length", 0.5) : [];
+      // A bar gets longer at both ends. A cone that is one stands on its own zero and gets taller from there: towards the room when that end is away from it.
+      case "face": return !piston ? [] : step.kind !== "cone" ? thicker("length", 0.5)
+        : thicker("height", dot(axisOf(compose(part.pose, step.pose), "z"), axisOf(compose(vessel!.body.pose, vessel!.step.pose), "z")) * (piston.where === "top" ? 1 : -1) > 0 ? 0 : 1);
       case "closure": return single("thick");
       case "glue": case "thread": return single("plug");
       default: return [];
@@ -193,8 +228,8 @@ function strengthen(design: Design, test: TestId, first: TestReport): Design | n
 /** Passes, or would if the liquid were known to be harmless. A size cannot settle that. */
 const settled = (report: TestReport): boolean => report.verdict === "pass" || Boolean(report.strong);
 
-/** Lists every size that differs, by part. */
-export function describe(before: Design, after: Design): Msg[] {
+/** Lists every size that differs, by part. `moved` is the sentence for a part that was put somewhere else. */
+export function describe(before: Design, after: Design, moved: "build.fix.moved" | "build.fix.lifted" = "build.fix.moved"): Msg[] {
   const [a, b] = [resolveDesign(before), resolveDesign(after)];
   const out: Msg[] = [];
   for (const part of after.parts) {
@@ -208,10 +243,15 @@ export function describe(before: Design, after: Design): Msg[] {
           out.push(msg("build.fix.size", { part: msg("build.plainText", { text: part.name }), what: msg(sizeName(step.kind, size.key)), from: { mm: was.v[size.key] }, to: { mm: step.v[size.key] } }));
         }
       }
+      // A step that was put higher because the floor under it got thicker.
+      const [from, typed] = [was && Math.hypot(...step.pose.t.map((n, i) => n - was.pose.t[i])), [part, old.part].map((of) => of.steps.find((item) => item.id === step.id)?.at)];
+      if (from && from > 1e-3 && typed[0] && typed[1] && typed[0].some((text, i) => text !== typed[1]![i])) {
+        out.push(msg("build.fix.stepLifted", { part: msg("build.plainText", { text: part.name }), what: msg(`build.kind.${step.kind}`), by: { mm: from } }));
+      }
     }
     // Only a place that was rewritten is told of. What follows a size by its own sum has not been changed.
-    const moved = Math.hypot(...next.pose.t.map((n, i) => n - old.pose.t[i]));
-    if (moved > 1e-3 && part.at.some((text, i) => text !== old.part.at[i])) out.push(msg("build.fix.moved", { part: msg("build.plainText", { text: part.name }), by: { mm: moved } }));
+    const far = Math.hypot(...next.pose.t.map((n, i) => n - old.pose.t[i]));
+    if (far > 1e-3 && part.at.some((text, i) => text !== old.part.at[i])) out.push(msg(moved, { part: msg("build.plainText", { text: part.name }), by: { mm: far } }));
   }
   return out;
 }

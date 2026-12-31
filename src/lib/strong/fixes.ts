@@ -99,7 +99,7 @@ export function tryFixes(k: Kernel, design: Design, partId: string, report: Stro
       const found = good(next);
       if (!found) break;
       if (found.verdict === "pass") {
-        if (makes(next)) { offer(`size-${step.id}-${key}`, "stronger", next, describe(design, next)); stouter += 1; }
+        if (makes(next)) { offer(`size-${step.id}-${key}`, "stronger", next, describe(design, next, "build.fix.lifted")); stouter += 1; }
         break;
       }
       const now = Math.max(...found.findings.map((item) => (item.level === "fail" ? item.used ?? 1 : 0)), 1.001);
@@ -119,7 +119,7 @@ export function tryFixes(k: Kernel, design: Design, partId: string, report: Stro
       const next = together.reduce((now, { step, key }) => sized(now, step, key, rounded(step.v[key] * by)), design);
       if (!isSound(resolveDesign(next).byId.get(partId)!)) break;
       const found = good(next);
-      if (found?.verdict === "pass") { if (makes(next)) offer("size-all", "stronger", next, describe(design, next)); break; }
+      if (found?.verdict === "pass") { if (makes(next)) offer("size-all", "stronger", next, describe(design, next, "build.fix.lifted")); break; }
       by *= Math.max(1.08, Math.cbrt(Math.max(1, ...(found?.findings ?? []).map((item) => (item.level === "fail" ? item.used ?? 1 : 0)))) * 1.05);
     }
   }

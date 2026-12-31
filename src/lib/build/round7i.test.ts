@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { typedNumber } from "../bench/custom";
 import { tr } from "../i18n";
 import { newDesign, newPart, newStep } from "./doc";
-import { pointedThousands, readNumber, usedNumber, writeNumber, type NumberLocale } from "./expr";
+import { readNumber, readSum, usedNumber, writeNumber, type NumberLocale } from "./expr";
 import { suggestFixes } from "./fix";
 import { makeSay, nice, showLength } from "./format";
 import { testLoad, type LoadReport } from "./load";
@@ -76,10 +76,10 @@ describe("a number box reads numbers the way its language writes them (I1)", () 
   it("still asks about \"1,000\" in a size, which is kept in the design and has no language", () => {
     expect(asks("1,000")).toBe("build.expr.comma");
     expect(value("2.000")).toBe(2);
-    // So a Spanish reader who types thousands with a point into a size is told how it was read.
-    expect(pointedThousands("2.000")).toEqual({ found: "2.000", value: 2 });
-    expect(pointedThousands("width + 12.500")).toEqual({ found: "12.500", value: 12.5 });
-    for (const plain of ["2.5", "2.001", "1.375", "20.5", "0.250", "width * 2"]) expect(pointedThousands(plain), plain).toBeUndefined();
+    // A Spanish reader's thousands never reach the design with their points in: the box turns them into the design's form first (W10).
+    expect(readSum("2.000", "es")).toEqual({ text: "2000" });
+    expect(readSum("width + 12.500", "es")).toEqual({ text: "width + 12500" });
+    for (const plain of ["2.5", "2.001", "1.375", "20.5", "0.250", "width * 2"]) expect(readSum(plain, "en"), plain).toEqual({ text: plain });
   });
 
   const SPREAD = [0, 0.001, 0.004, 0.05, 0.0625, 0.125, 0.5, 0.999, 1, 1.375, 2, 2.5, 9.99, 12.7, 25.4, 99.95, 100, 123.456, 999, 999.999, 1000, 1234.5, 2000, 2500, 9999.99, 10_000, 16_817.18, 123_456.789, 200_000, 999_999, 1_000_000, 1_234_567.891, 25_400_000, 1e9];

@@ -2,7 +2,7 @@ import { applyPose, type ResolvedPart } from "../build/resolve";
 import { bendsOff, between, givesWay } from "../build/tried";
 import { msg, type Design, type Finding, type Msg, type TestReport, type Vec } from "../build/types";
 import type { Trouble } from "./field";
-import { usedAt } from "./field";
+import { most, usedAt } from "./field";
 import { forceOf, GRAVITY, INFILL, type Asked, type Strong } from "./judge";
 import type { Way } from "./limits";
 
@@ -20,17 +20,6 @@ export interface StrongReport extends TestReport {
 const BIG_BEND = 0.12;
 /** Still moving by more than this when the bricks were made finer. */
 const UNSETTLED = 0.12;
-
-/** The largest push for which `used` stays at 1 or below. It grows with the push. */
-function most(used: (force: number) => number): number {
-  if (used(0) > 1) return 0;
-  let high = 1;
-  while (used(high) <= 1) { high *= 4; if (high > 1e15) return Infinity; }
-  let low = high / 4;
-  if (high === 1) low = 0;
-  for (let i = 0; i < 50; i += 1) { const mid = (low + high) / 2; if (used(mid) <= 1) low = mid; else high = mid; }
-  return low;
-}
 
 /** Where a curve through these steps first reaches a value; Infinity when it never does. */
 function reaches(steps: { force: number; v: number }[], value: number): number {
@@ -117,7 +106,7 @@ export function strongReport(design: Design, asked: Asked, strong: Strong): Stro
   const safe = Math.min(byMargin, realAt);
   const fails = { strength: used > 1 + 1e-9, sideways: over > 1 + 1e-9, droop: known && !twisted && droop > allowed * (1 + 1e-9), away: findings.some((item) => item.id === "runs-away"), real: force > realAt * (1 + 1e-9) };
   const broke = fails.strength || fails.sideways || fails.away;
-  // The headline gives the load to count on, and says which limit sets it.
+  // The headline gives the load to count on, and says which limit sets it. What the other limit would allow goes in a note, to keep it short.
   const lowest = realAt < byMargin ? "real" : sagsAt < holdsAll * 0.995 ? "sag" : "margin";
   const countOn = (after: "breaks" | "real"): Msg => msg(`build.strong.limit.${after === "breaks" ? lowest : lowest === "real" ? "count" : "countSag"}`, { holds: amount(holdsAll), safe: amount(safe), load: amount(force) });
 
@@ -126,8 +115,8 @@ export function strongReport(design: Design, asked: Asked, strong: Strong): Stro
   if (sideways < 100 * Math.max(force, holds)) findings.push({ id: "sideways", level: fails.sideways ? "fail" : "ok", used: over, part: target.id, place: inDesign(furthest(strong, force)), text: msg("build.strong.check.sideways", { load: amount(sideways) }) });
   if (lowest === "real") {
     findings.push({ id: "real", level: fails.real ? "fail" : "ok", used: force / Math.max(1e-12, realAt), part: target.id, place: inDesign(place), text: msg("build.strong.check.real", { safe: amount(realAt) }) });
-    if (!fails.real && !broke) notes.push(msg("build.strong.note.realLimits", { safe: amount(safe), holds: amount(byMargin) }));
-  }
+    notes.push(msg("build.strong.note.realLimits", { safe: amount(safe), holds: amount(byMargin) }));
+  } else if (lowest === "sag" && broke) notes.push(msg("build.strong.note.sagLimits", { safe: amount(safe), holds: amount(holdsAll) }));
   if (!known) findings.push({ id: "droop-unknown", level: "unknown", text: msg("build.load.droopUnknown", { material: stock.name }), part: target.id });
 
   // What is held and pushed is only a picture of the real thing.

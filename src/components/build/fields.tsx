@@ -1,12 +1,15 @@
 "use client";
 
 import { useId, useState } from "react";
-import { pointedThousands, readNumber, usedNumber, writeNumber } from "@/lib/build/expr";
+import { readNumber, readSum, showSum, usedNumber, writeNumber } from "@/lib/build/expr";
 import { makeSay, nice, showLength } from "@/lib/build/format";
 import type { Unit } from "@/lib/build/types";
 import { useT } from "../LocaleProvider";
 
-/** A size typed as a number, a name or a sum. What is typed is kept even while it is wrong. */
+/**
+ * A size typed as a number, a name or a sum. What is typed is kept even while it is wrong. The design keeps the sum in one form for everyone
+ * (a point for the decimals); the box shows and reads it as the reader's language writes numbers, and asks when a number could be two.
+ */
 export function SizeField({ label, value, mm, unit, problem, step, least, suffix, onChange }: {
   label: string;
   value: string;
@@ -21,25 +24,35 @@ export function SizeField({ label, value, mm, unit, problem, step, least, suffix
 }) {
   const { locale, t } = useT();
   const id = useId();
+  // What was typed stays in the box for as long as it is what the design holds, or what was asked about.
+  const [draft, setDraft] = useState<{ text: string; kept: string; locale: string; ask?: string } | null>(null);
+  const mine = draft && draft.kept === value && draft.locale === locale ? draft : null;
   const typed = readNumber(value).value;
-  const plain = typed !== undefined;
+  const plain = typed !== undefined && !mine?.ask;
   const current = typed ?? 0;
   const nudge = (by: number) => onChange(String(Number(Math.max(least, current + by).toFixed(4))));
-  // A size is a sum kept in the design, so its decimal sign is a point in every language. In Spanish a point also parts thousands.
-  const pointed = locale === "es" && !problem ? pointedThousands(value) : undefined;
+  const shown = showSum(value, locale);
+  // A number that could be two is not used: the size stays as it was until it is typed one way or the other.
+  const wrong = mine?.ask ? t("build.number.notUsed", { why: mine.ask, value: shown }) : problem;
+  const type = (text: string) => {
+    const read = readSum(text, locale);
+    if (read.error) return setDraft({ text, kept: value, locale, ask: makeSay(t, locale === "es" ? "es" : "en-US", "mm")(read.error) });
+    setDraft({ text, kept: read.text, locale });
+    if (read.text !== value) onChange(read.text);
+  };
   return (
     <div className="build-field">
       <label htmlFor={id}>{label}</label>
       <div className="build-size">
         {plain && <button type="button" className="build-nudge" aria-label={t("build.sizes.less", { what: label })} onClick={() => nudge(-step)}><span aria-hidden="true">−</span></button>}
-        <input id={id} className="input" type="text" autoComplete="off" autoCapitalize="none" spellCheck={false} value={value} maxLength={120}
-          aria-invalid={problem ? true : undefined} aria-describedby={problem ? `${id}-problem` : pointed ? `${id}-read` : plain ? undefined : `${id}-is`} onChange={(event) => onChange(event.target.value)} />
+        <input id={id} className="input" type="text" autoComplete="off" autoCapitalize="none" spellCheck={false} value={mine ? mine.text : shown} maxLength={120}
+          aria-invalid={wrong ? true : undefined} aria-describedby={wrong ? `${id}-problem` : plain ? undefined : `${id}-is`} onChange={(event) => type(event.target.value)}
+          onBlur={() => { if (!mine?.ask) setDraft(null); }} />
         <span className="build-suffix" aria-hidden="true">{suffix ?? unit}</span>
         {plain && <button type="button" className="build-nudge" aria-label={t("build.sizes.more", { what: label })} onClick={() => nudge(step)}><span aria-hidden="true">+</span></button>}
       </div>
-      {!plain && !problem && mm !== undefined && <span className="build-hint" id={`${id}-is`}>{t("build.sizes.is", { size: suffix !== undefined ? `${nice(mm, locale)}${suffix}` : showLength(mm, unit, locale) })}</span>}
-      {pointed && <span className="build-hint" id={`${id}-read`} role="status">{t("build.sizes.pointRead", { found: pointed.found, value: writeNumber(pointed.value, "es"), thousands: writeNumber(pointed.value * 1000, "es") })}</span>}
-      {problem && <span className="build-problem" id={`${id}-problem`}>{problem}</span>}
+      {!plain && !wrong && mm !== undefined && <span className="build-hint" id={`${id}-is`}>{t("build.sizes.is", { size: suffix !== undefined ? `${nice(mm, locale)}${suffix}` : showLength(mm, unit, locale) })}</span>}
+      {wrong && <span className="build-problem" id={`${id}-problem`} role={mine?.ask ? "alert" : undefined}>{wrong}</span>}
     </div>
   );
 }
