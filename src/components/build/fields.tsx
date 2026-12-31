@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useState } from "react";
-import { readNumber, usedNumber } from "@/lib/build/expr";
+import { pointedThousands, readNumber, usedNumber, writeNumber } from "@/lib/build/expr";
 import { makeSay, nice, showLength } from "@/lib/build/format";
 import type { Unit } from "@/lib/build/types";
 import { useT } from "../LocaleProvider";
@@ -25,17 +25,20 @@ export function SizeField({ label, value, mm, unit, problem, step, least, suffix
   const plain = typed !== undefined;
   const current = typed ?? 0;
   const nudge = (by: number) => onChange(String(Number(Math.max(least, current + by).toFixed(4))));
+  // A size is a sum kept in the design, so its decimal sign is a point in every language. In Spanish a point also parts thousands.
+  const pointed = locale === "es" && !problem ? pointedThousands(value) : undefined;
   return (
     <div className="build-field">
       <label htmlFor={id}>{label}</label>
       <div className="build-size">
         {plain && <button type="button" className="build-nudge" aria-label={t("build.sizes.less", { what: label })} onClick={() => nudge(-step)}><span aria-hidden="true">−</span></button>}
         <input id={id} className="input" type="text" autoComplete="off" autoCapitalize="none" spellCheck={false} value={value} maxLength={120}
-          aria-invalid={problem ? true : undefined} aria-describedby={problem ? `${id}-problem` : plain ? undefined : `${id}-is`} onChange={(event) => onChange(event.target.value)} />
+          aria-invalid={problem ? true : undefined} aria-describedby={problem ? `${id}-problem` : pointed ? `${id}-read` : plain ? undefined : `${id}-is`} onChange={(event) => onChange(event.target.value)} />
         <span className="build-suffix" aria-hidden="true">{suffix ?? unit}</span>
         {plain && <button type="button" className="build-nudge" aria-label={t("build.sizes.more", { what: label })} onClick={() => nudge(step)}><span aria-hidden="true">+</span></button>}
       </div>
       {!plain && !problem && mm !== undefined && <span className="build-hint" id={`${id}-is`}>{t("build.sizes.is", { size: suffix !== undefined ? `${nice(mm, locale)}${suffix}` : showLength(mm, unit, locale) })}</span>}
+      {pointed && <span className="build-hint" id={`${id}-read`} role="status">{t("build.sizes.pointRead", { found: pointed.found, value: writeNumber(pointed.value, "es"), thousands: writeNumber(pointed.value * 1000, "es") })}</span>}
       {problem && <span className="build-problem" id={`${id}-problem`}>{problem}</span>}
     </div>
   );
@@ -48,16 +51,16 @@ export function NumberField({ label, value, min, max, onChange, hint, whole }: {
   const [draft, setDraft] = useState<{ text: string; used: number } | null>(null);
   // Undo, a fix or another design can change the value from outside. Then the old typing no longer counts.
   const text = draft && draft.used === value ? draft.text : null;
-  const read = text === null ? { value } : readNumber(text);
+  const read = text === null ? { value } : readNumber(text, locale);
   const why = read.error ? makeSay(t, locale === "es" ? "es" : "en-US", "mm")(read.error)
     : read.value < min || read.value > max ? t("build.number.range", { min: nice(min, locale), max: nice(max, locale) }) : "";
   const problem = why && t("build.number.notUsed", { why, value: nice(value, locale) });
   return (
     <div className="build-field">
       <label htmlFor={id}>{label}</label>
-      <input id={id} className="input" type="text" inputMode="decimal" autoComplete="off" value={text ?? String(Number(value.toPrecision(6)))} aria-invalid={problem ? true : undefined} aria-describedby={[problem && `${id}-problem`, hint && `${id}-hint`].filter(Boolean).join(" ") || undefined}
+      <input id={id} className="input" type="text" inputMode="decimal" autoComplete="off" value={text ?? writeNumber(value, locale)} aria-invalid={problem ? true : undefined} aria-describedby={[problem && `${id}-problem`, hint && `${id}-hint`].filter(Boolean).join(" ") || undefined}
         onChange={(event) => {
-          const next = usedNumber(event.target.value, min, max, whole);
+          const next = usedNumber(event.target.value, min, max, whole, locale);
           setDraft({ text: event.target.value, used: next ?? value });
           if (next !== undefined) onChange(next);
         }}
@@ -74,19 +77,22 @@ export function ReadField({ label, hint, value, limits, onChange }: { label: str
   const id = useId();
   const [draft, setDraft] = useState<{ text: string; used: number | undefined } | null>(null);
   const text = draft && draft.used === value ? draft.text : null;
-  const typed = text?.trim() ? readNumber(text).value : undefined;
+  const read = text?.trim() ? readNumber(text, locale) : undefined;
+  const typed = read?.value;
   const bad = !!text?.trim() && (typed === undefined || typed < limits[0] || typed > limits[1]);
+  // What is wrong with the typing itself comes before the range it has to be in.
+  const why = read?.error ? makeSay(t, locale === "es" ? "es" : "en-US", "mm")(read.error) : t("build.number.range", { min: nice(limits[0], locale), max: nice(limits[1], locale) });
   return (
     <div className="build-field">
       <label htmlFor={id}>{label}</label>
-      <input id={id} className="input" type="text" inputMode="decimal" autoComplete="off" value={text ?? (value === undefined ? "" : String(Number(value.toPrecision(6))))} aria-invalid={bad || undefined} aria-describedby={[bad && `${id}-problem`, hint && `${id}-hint`].filter(Boolean).join(" ") || undefined}
+      <input id={id} className="input" type="text" inputMode="decimal" autoComplete="off" value={text ?? (value === undefined ? "" : writeNumber(value, locale))} aria-invalid={bad || undefined} aria-describedby={[bad && `${id}-problem`, hint && `${id}-hint`].filter(Boolean).join(" ") || undefined}
         onChange={(event) => {
-          const next = event.target.value.trim() ? readNumber(event.target.value).value : undefined;
+          const next = event.target.value.trim() ? readNumber(event.target.value, locale).value : undefined;
           const good = next === undefined ? !event.target.value.trim() : next >= limits[0] && next <= limits[1];
           setDraft({ text: event.target.value, used: good ? next : value });
           if (good) onChange(next);
         }} onBlur={() => { if (!bad) setDraft(null); }} />
-      {bad && <span className="build-problem" id={`${id}-problem`} role="alert">{t("build.number.range", { min: nice(limits[0], locale), max: nice(limits[1], locale) })}</span>}
+      {bad && <span className="build-problem" id={`${id}-problem`} role="alert">{why}</span>}
       {hint && <span className="build-hint" id={`${id}-hint`}>{hint}</span>}
     </div>
   );

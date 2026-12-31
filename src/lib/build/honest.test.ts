@@ -253,9 +253,12 @@ describe("what gives way first", () => {
   it("tells how much it holds and when it sags too far as two limits", () => {
     const report = testLoad(bar(2), resolveDesign(bar(2)));
     expect(report.headline.key).toBe("build.load.fail.root");
-    const holds = report.headline.vars!.safe as number;
-    const sags = report.notes.find((note) => note.key === "build.load.note.sagsFirst")!.vars!.safe as number;
+    // The headline gives the weight to count on, which is the lower of the two, and names both limits.
+    const told = report.headline.vars!.limit as { key: string; vars: Record<"holds" | "safe", number> };
+    expect(told.key).toBe("build.load.limit.sag");
+    const [holds, sags] = [told.vars.holds, told.vars.safe];
     expect(sags).toBeLessThan(holds);
+    expect([report.headline.vars!.safe, report.safeKg]).toEqual([sags, sags]);
     expect(testLoad(bar(sags * 0.99), resolveDesign(bar(sags * 0.99))).verdict).toBe("pass");
     const near = testLoad(bar(holds * 0.99), resolveDesign(bar(holds * 0.99)));
     expect(near.headline.key).toBe("build.load.fail.droop");

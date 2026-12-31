@@ -26,6 +26,7 @@ import { takeOver } from "@/lib/handover";
 import { insideOf, replaced } from "@/lib/replaced";
 import { useT } from "../LocaleProvider";
 import { useMeanwhile } from "../useMeanwhile";
+import { useReducedMotion } from "../useReducedMotion";
 import ShareButton from "../ShareButton";
 import BuildView from "./BuildView";
 import { PAINTS } from "./paint";
@@ -231,6 +232,21 @@ export default function BuildDesk() {
   const [asking, setChoosing] = useState<"held" | "where" | null>(null);
   const { load } = design.tests;
   const choosing = test === "load" && asking && load[asking] === "picked" ? asking : null;
+  const calm = useReducedMotion();
+  /** Whether the last thing was done with keys. Faces are chosen by tapping the picture, so it is only brought into view for someone who taps. */
+  const byKeys = useRef(false);
+  const chooseBar = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (choosing && !byKeys.current) chooseBar.current?.scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "start" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [choosing]);
+  /** Ends the choosing from beside the picture, and goes back to where it was started. The button that was pressed goes away, so what is in use moves first. */
+  const doneChoosing = () => {
+    const back = document.getElementById(`build-pick-${choosing}`);
+    setChoosing(null);
+    back?.focus({ preventScroll: true });
+    back?.scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "center" });
+  };
   const errors = useMemo(() => {
     const out: Record<string, Msg> = {};
     for (const part of shapes?.parts ?? []) Object.assign(out, part.errors);
@@ -307,7 +323,7 @@ export default function BuildDesk() {
   );
 
   return (
-    <div className="build">
+    <div className="build" onPointerDownCapture={() => { byKeys.current = false; }} onKeyDownCapture={() => { byKeys.current = true; }}>
       {notice && (
         <div className={`share-banner${notice.bad ? " share-banner-invalid" : ""}`} role="status">
           <div className="share-banner-copy"><p>{t(notice.key, { name: notice.name ?? "" })}</p></div>
@@ -366,6 +382,12 @@ export default function BuildDesk() {
         <>
           <div className="build-layout">
             <div className="build-middle">
+              {choosing && (
+                <div className="build-choose" ref={chooseBar}>
+                  <p className="build-hint">{t("build.test.pick.below", { part: resolved.byId.get(loaded ?? "")?.part.name ?? "" })} {t("build.test.pick.count", { n: load[choosing === "held" ? "heldAt" : "whereAt"]?.length ?? 0 })}</p>
+                  <button type="button" className="button button-primary" onClick={doneChoosing}>{t("build.test.pick.back")}</button>
+                </div>
+              )}
               <BuildView parts={viewParts} selected={current.part} onSelect={pickPart} onSpot={choosing ? ({ part, at }) => {
                 const shape = shapes?.parts.find((item) => item.id === part);
                 const key = choosing === "held" ? "heldAt" : "whereAt";

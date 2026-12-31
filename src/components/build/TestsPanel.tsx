@@ -171,9 +171,11 @@ function Settings({ design, resolved, test, edit, choosing, onChoose }: { design
       const count = load[key]?.length ?? 0;
       return load[what] === "picked" && (
         <div className="build-field build-pick">
-          <button type="button" className={`button ${choosing === what ? "button-primary" : "button-secondary"}`} aria-pressed={choosing === what} onClick={() => onChoose(choosing === what ? null : what)}>{t(choosing === what ? "build.test.pick.done" : `build.test.pick.${what}`)}</button>
+          <button type="button" id={`build-pick-${what}`} aria-describedby={`build-pick-${what}-keys`} className={`button ${choosing === what ? "button-primary" : "button-secondary"}`} aria-pressed={choosing === what} onClick={() => onChoose(choosing === what ? null : what)}>{t(choosing === what ? "build.test.pick.done" : `build.test.pick.${what}`)}</button>
           <span className="build-hint" role="status">{choosing === what ? `${t("build.test.pick.on", { part: target?.part.name ?? "" })} ` : ""}{t("build.test.pick.count", { n: count })}</span>
-          {count > 0 && <button type="button" className="button button-secondary" onClick={() => set("load", { [key]: undefined })}>{t("build.test.pick.clear")}</button>}
+          {/* This button goes away with the last face, so what is in use moves to the one beside it first. */}
+          {count > 0 && <button type="button" className="button button-secondary" onClick={() => { document.getElementById(`build-pick-${what}`)?.focus(); set("load", { [key]: undefined }); }}>{t("build.test.pick.clear")}</button>}
+          <span className="build-hint" id={`build-pick-${what}-keys`}>{t("build.test.pick.keys")}</span>
         </div>
       );
     };

@@ -185,9 +185,14 @@ export function testPressure(design: Design, resolved: Resolved): PressureReport
   }
 
   const mpa = bar / 10;
-  const checks = checksFor(vessel, stocks, staysOn).map((check) => ({ ...check, used: (mpa * check.per * margin) / check.holds }));
+  // A real one most likely gives way in a band around what the sums say. Nothing is called safe above the low end of that band, so a small safety
+  // margin counts as at least what the band asks for. Each part has the band of its own material.
+  const band = (check: { part: ResolvedPart }) => givesWay(stocks.get(check.part.id)!, check.part.part, false, staysOn);
+  const checks = checksFor(vessel, stocks, staysOn).map((check) => { const needs = Math.max(margin, 1 / band(check)[0]); return { ...check, needs, used: (mpa * check.per * needs) / check.holds }; });
   const worst = checks.reduce((a, b) => (b.used > a.used ? b : a));
-  const safeBar = (Math.min(...checks.map((check) => check.holds / check.per)) / margin) * 10;
+  const safeBar = Math.min(...checks.map((check) => check.holds / check.per / check.needs)) * 10;
+  const byMargin = (Math.min(...checks.map((check) => check.holds / check.per)) / margin) * 10;
+  const real = safeBar < byMargin * (1 - 1e-9);
   const passes = worst.used <= 1 + 1e-9;
   const findings: Finding[] = checks.map((check) => ({
     id: check.id,
@@ -204,6 +209,7 @@ export function testPressure(design: Design, resolved: Resolved): PressureReport
   const printed = involved.some((target) => target.part.making === "printed");
   const notes: Msg[] = [msg("build.pressure.note.estimate")];
   if (worst.weak && !passes) notes.push(msg("build.pressure.note.layers"));
+  if (real && passes) notes.push(msg("build.pressure.note.realLimits", { safe: safeBar, holds: byMargin }));
   if (printed) notes.push(msg("build.pressure.note.seep"));
   if (vessel.nozzle) notes.push(msg("build.pressure.note.plugged"));
   if (vessel.ports.length) notes.push(msg("build.pressure.note.ports"));
@@ -219,13 +225,13 @@ export function testPressure(design: Design, resolved: Resolved): PressureReport
     ...(verdict === "pass" ? {} : { blame: verdict === "fail" ? "design" as const : "limit" as const }),
     ...(verdict === "unknown" ? { strong: true } : {}),
     headline: !passes
-      ? msg(`build.pressure.fail.${worst.id}`, { part: msg("build.plainText", { text: worst.part.part.name }), bar, safe: safeBar })
-      : ruined ? ruined.text : doubt ? msg("build.pressure.strongBut", { bar, why: doubt.text }) : msg("build.pressure.pass", { bar, spare: margin / worst.used }),
+      ? msg(`build.pressure.fail.${worst.id}`, { part: msg("build.plainText", { text: worst.part.part.name }), bar, safe: safeBar, limit: msg(`build.pressure.limit.${real ? "real" : "margin"}`, { holds: byMargin, safe: safeBar, bar }) })
+      : ruined ? ruined.text : doubt ? msg("build.pressure.strongBut", { bar, why: doubt.text }) : msg("build.pressure.pass", { bar, spare: worst.needs / worst.used }),
     findings: [...findings.sort((a, b) => b.used! - a.used!), ...attack],
     notes,
     numbers: [
       { label: msg("build.number.safe"), value: msg("build.unit.bar", { n: safeBar }) },
-      { label: msg("build.number.gives"), value: between(safeBar * margin, givesWay(stocks.get(worst.part.id)!, worst.part.part, false, staysOn), "bar") },
+      { label: msg("build.number.gives"), value: between((worst.holds / worst.per) * 10, band(worst), "bar") },
       { label: msg("build.number.holds"), value: msg("build.unit.ml", { n: vessel.volumeMl }) },
     ],
     safeBar, worst, vessel,

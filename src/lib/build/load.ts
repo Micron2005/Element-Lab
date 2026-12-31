@@ -159,18 +159,27 @@ function finish(design: Design, target: ResolvedPart, stock: Stock, named: Msg, 
   const { kg, staysOn } = design.tests.load;
   const checks = checksAt(kg);
   const worst = checks.reduce((a, b) => (b.used > a.used ? b : a));
-  const passes = worst.used <= 1 + 1e-9;
   // Sagging is only the news when nothing breaks.
   const breaks = checks.filter((check) => check.id !== "droop" && check.used > 1 + 1e-9).sort((a, b) => b.used - a.used)[0];
   // Everything grows in step with the load, on top of what the part's own weight already uses. The first check to run out sets the limit.
   const own = checksAt(0);
   const upTo = checksAt(1).map((check, i) => ({ id: check.id, kg: Math.max(0, (1 - own[i].used) / Math.max(1e-12, check.used - own[i].used)) }));
-  const safeKg = Math.min(...upTo.map((item) => item.kg));
+  const byMargin = Math.min(...upTo.map((item) => item.kg));
   // What breaks it and what bends it too far are two limits. Each is told with its own weight.
   const holdsKg = Math.min(...upTo.filter((item) => item.id !== "droop").map((item) => item.kg));
   // And without anything held back, where it really gives way. Going over sideways is worked out from how stiff it is.
   const { margin } = design.tests.load;
   const breaksKg = Math.min(...checksAt(1).flatMap((check, i) => (check.id === "droop" ? [] : [Math.max(0, (margin - own[i].used) / Math.max(1e-12, check.used - own[i].used))])));
+  // A real one most likely gives way somewhere in a band around that. Nothing is called safe that lies above the low end of the app's own band.
+  const band = givesWay(stock, target.part, true, staysOn);
+  const realKg = breaksKg * band[0];
+  const safeKg = Math.min(byMargin, realKg);
+  const tooReal = kg > realKg * (1 + 1e-9);
+  const passes = worst.used <= 1 + 1e-9 && !tooReal;
+  const sagKg = upTo.find((item) => item.id === "droop")?.kg ?? Infinity;
+  // The headline gives the weight to count on, and says which limit sets it.
+  const lowest = realKg < byMargin ? "real" : sagKg < holdsKg * 0.995 ? "sag" : "margin";
+  const limit = (after: "breaks" | "real"): Msg => msg(`build.load.limit.${after === "breaks" ? lowest : lowest === "real" ? "count" : "countSag"}`, { holds: holdsKg, safe: safeKg, kg });
   const off = bendsOff(stock, staysOn);
   const droop = checks.find((check) => check.id === "droop");
   const findings: Finding[] = checks.map((check) => ({
@@ -179,9 +188,12 @@ function finish(design: Design, target: ResolvedPart, stock: Stock, named: Msg, 
       : check.id === "sideways" ? msg("build.load.check.sideways")
       : msg(`build.load.check.${check.id}`, { stress: check.value, holds: check.limit, spare: check.limit / Math.max(1e-9, check.value) }),
   }));
+  if (lowest === "real") {
+    findings.push({ id: "real", level: tooReal ? "fail" : "ok", used: kg / Math.max(1e-12, realKg), part: target.id, place: worst.place, text: msg("build.load.check.real", { safe: realKg }) });
+    if (!tooReal && !breaks) notes.push(msg("build.load.note.realLimits", { safe: safeKg, holds: byMargin }));
+  }
   if (stock.grade.stiffnessGPa === null) findings.push({ id: "droop-unknown", level: "unknown", text: msg("build.load.droopUnknown", { material: stock.name }), part: target.id });
   if (worst.weak && !passes) notes.push(msg(stock.family === "wood" ? "build.load.note.grain" : "build.pressure.note.layers"));
-  if (breaks && safeKg < holdsKg * 0.995) notes.push(msg("build.load.note.sagsFirst", { safe: safeKg }));
   if (staysOn && stock.longTermGuess) notes.push(msg("build.note.lastingGuess"));
   if (stock.grade.acrossGuess && worst.weak) notes.push(msg("build.note.layerGuess"));
   if (target.part.making === "moulded") notes.push(msg("build.note.moulded"));
@@ -191,13 +203,15 @@ function finish(design: Design, target: ResolvedPart, stock: Stock, named: Msg, 
   return {
     verdict,
     ...(verdict === "pass" ? {} : { blame: verdict === "fail" ? "design" as const : "limit" as const }),
-    headline: !passes ? msg(`build.load.fail.${(breaks ?? worst).id}`, { part: named, kg, safe: breaks ? holdsKg : safeKg, droop: { mm: droop?.value ?? 0 } })
+    headline: breaks ? msg(`build.load.fail.${breaks.id}`, { part: named, kg, safe: safeKg, limit: limit("breaks") })
+      : tooReal ? msg("build.load.fail.real", { part: named, kg, real: realKg, safe: safeKg, limit: limit("real") })
+      : !passes ? msg(`build.load.fail.${worst.id}`, { part: named, kg, safe: safeKg, droop: { mm: droop?.value ?? 0 } })
       : verdict === "unknown" ? msg("build.load.halfKnown", { kg, material: stock.name }) : msg("build.load.pass", { part: named, kg, droop: { mm: droop!.value } }),
     findings: findings.sort((a, b) => (b.used ?? 0) - (a.used ?? 0)),
     notes: [msg("build.load.note.estimate"), ...notes],
     numbers: [
       { label: msg("build.number.safeLoad"), value: msg("build.unit.kg", { n: safeKg }) },
-      { label: msg("build.number.breaks"), value: between(breaksKg, givesWay(stock, target.part, true, staysOn), "kg") },
+      { label: msg("build.number.breaks"), value: between(breaksKg, band, "kg") },
       ...(droop ? [{ label: msg("build.number.droop"), value: msg("build.unit.length", { n: { mm: droop.value } }) }, { label: msg("build.number.droopReal"), value: msg("build.between", { low: msg("build.unit.length", { n: { mm: droop.value * (1 - off) } }), high: msg("build.unit.length", { n: { mm: droop.value * (1 + off) } }) }) }] : []),
     ],
     worst, target, safeKg,

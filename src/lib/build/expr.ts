@@ -56,19 +56,72 @@ function parse(text: string, lookup: (name: string) => number): number {
 /** "1,000" is a thousand to some people and one to others, so it is asked about, never guessed. */
 const UNCLEAR = /(?<![\d.,])[1-9]\d{0,2}(?:,\d{3})+(?![\d,])/;
 
-/** A plain typed number, or what is wrong with it. */
-export function readNumber(raw: string): Evaluated {
-  const text = raw.trim();
+/** The language a number is typed in. */
+export type NumberLocale = "en" | "es";
+const GROUP_SPACES = /[ \u00a0\u2009\u202f]/g;
+const SPACED_GROUPS = /^[-+]?[1-9]\d{0,2}(?:[ \u00a0\u2009\u202f]\d{3})+(?:[.,]\d*)?$/;
+const ONE_SIGN = /^[-+]?(\d+[.,]?\d*|[.,]\d+)(e[-+]?\d+)?$/i;
+/** Thousands parted by one sign, and after them the decimals behind the other. */
+const GROUPED = { en: /^[-+]?[1-9]\d{0,2}(?:,\d{3})+(?:\.\d*)?$/, es: /^[-+]?[1-9]\d{0,2}(?:\.\d{3})+(?:,\d*)?$/ } as const;
+/**
+ * Three decimals that end in a zero, behind one to three digits: "2.000" in English, "2,500" in Spanish. Nobody needs that zero for a decimal,
+ * and it is how the other language writes thousands. The app itself never prints one, so what it prints is never asked about.
+ */
+const TRAP = { en: /^[-+]?[1-9]\d{0,2}\.\d\d0$/, es: /^[-+]?[1-9]\d{0,2},\d\d0$/ } as const;
+
+/** A number the way the boxes show it: plain digits, six that count, no sign between thousands, and a comma for the decimals in Spanish. */
+export function writeNumber(value: number, locale: NumberLocale = "en"): string {
+  if (!Number.isFinite(value)) return "";
+  const six = Number(value.toPrecision(6));
+  const size = Math.abs(six);
+  // Very small and very large numbers would come out as "1e-7".
+  const text = size !== 0 && size < 1e-6 ? six.toFixed(Math.min(100, 5 - Math.floor(Math.log10(size)))).replace(/\.?0+$/, "") : size >= 1e21 ? BigInt(six).toString() : String(six);
+  return locale === "es" ? text.replace(".", ",") : text;
+}
+
+/**
+ * A plain typed number, or what is wrong with it.
+ * With a language it is read as that language writes it, and as the app prints it there. English: a point for the decimals, commas between
+ * thousands ("1,000" is a thousand). Spanish: a comma for the decimals, points between thousands ("2.000" is two thousand). In both a space
+ * may part groups of three, and where a sign cannot be between thousands it is the decimal sign ("2,5" in English, "0.5" in Spanish).
+ * A form that could well be meant the other way round is asked about, never guessed.
+ * Without a language it is a number as a size is written in a design, which is the same for everyone: there "1,000" is asked about.
+ * The Bench reads its boxes by the same rule (`typedNumber` in bench/custom.ts), only without asking; a test holds the two together.
+ */
+export function readNumber(raw: string, locale?: NumberLocale): Evaluated {
+  let text = raw.trim();
   if (!text) return { error: msg("build.expr.empty") };
-  const unclear = text.match(UNCLEAR);
-  if (unclear) return { error: msg("build.expr.comma", { found: unclear[0] }) };
-  const value = /^[-+]?(\d+[.,]?\d*|[.,]\d+)(e[-+]?\d+)?$/i.test(text) ? Number(text.replace(",", ".")) : NaN;
-  return Number.isFinite(value) ? { value } : { error: msg("build.expr.notNumber") };
+  const done = (value: number): Evaluated => (Number.isFinite(value) ? { value } : { error: msg("build.expr.notNumber") });
+  if (!locale) {
+    const unclear = text.match(UNCLEAR);
+    if (unclear) return { error: msg("build.expr.comma", { found: unclear[0] }) };
+    return done(ONE_SIGN.test(text) ? Number(text.replace(",", ".")) : NaN);
+  }
+  if (text.search(GROUP_SPACES) >= 0) {
+    if (!SPACED_GROUPS.test(text)) return { error: msg("build.expr.notNumber") };
+    text = text.replace(GROUP_SPACES, "");
+  }
+  const [group, decimal] = locale === "es" ? [".", ","] : [",", "."];
+  if (GROUPED[locale].test(text)) return done(Number(text.replaceAll(group, "").replace(decimal, ".")));
+  if (!ONE_SIGN.test(text)) return { error: msg("build.expr.notNumber") };
+  const value = Number(text.replace(",", "."));
+  if (TRAP[locale].test(text) && Number.isFinite(value)) {
+    return { error: msg("build.expr.unclear", { found: text, one: writeNumber(value, locale), other: writeNumber(value * 1000, locale) }) };
+  }
+  return done(value);
 }
 /** What is used of a typed number: nothing when it is no number or out of range, and the nearest whole one for things that are counted. */
-export function usedNumber(typed: string, min: number, max: number, whole = false): number | undefined {
-  const { value } = readNumber(typed);
+export function usedNumber(typed: string, min: number, max: number, whole = false, locale?: NumberLocale): number | undefined {
+  const { value } = readNumber(typed, locale);
   return value === undefined || value < min || value > max ? undefined : whole ? Math.round(value) : value;
+}
+/**
+ * A size is a sum kept in the design, the same in every language, so a point is always its decimal sign. Whoever writes thousands with a point
+ * means something else by "2.000": this finds such a number, so that the box can say how it was read. Only one that ends in a zero, as above.
+ */
+export function pointedThousands(text: string): { found: string; value: number } | undefined {
+  const found = text.match(/(?<![\w.,])[1-9]\d{0,2}\.\d\d0(?![\w.,])/)?.[0];
+  return found ? { found, value: Number(found) } : undefined;
 }
 
 export function evaluate(raw: string, names: ReadonlyMap<string, Evaluated>): Evaluated {
