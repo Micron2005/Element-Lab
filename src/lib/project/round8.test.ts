@@ -152,7 +152,7 @@ describe("E2 and E10: a mover with a signal wire that is never told where to go"
     // Attached and sent to 0 degrees once. It used to read "still holds the way out open, 5.8 s, 72.4 mL" though it never opens anything.
     const made = examples.soap(say);
     const circuit = setCode(wired("hitec-hs-422", "Thing"), "#include <Servo.h>\nServo s;\nvoid setup() { s.attach(9); s.write(0); }\nvoid loop() {}\n");
-    const { report } = await run(made.design, circuit, joined(made.design, circuit, [{ mover: moverId(circuit), does: "valve", part: made.design.parts[0].id }]));
+    const { report } = await run(made.design, circuit, joined(made.design, circuit, [{ mover: moverId(circuit), does: "valve", part: made.design.parts[0].id, keeps: "steady" }]));
     const link = find(report, "link.m")!;
     expect(link).toMatchObject({ level: "fail", blame: "code", open: "circuits", text: { key: "project.valve.still" } });
     expect(figureOf(link, "n.dose")).toBeUndefined();
@@ -249,7 +249,7 @@ describe("E5: a mover with a signal wire that opens the way out", () => {
     // At 12.5 mL a second that is 6 to 9 mL. It used to count the 2.5 s at rest as open: 2.65 s and 33 mL, "still open at the end".
     const made = examples.soap(say);
     const circuit = setCode(wired("hitec-hs-422", "Thing"), "#include <Servo.h>\nServo s;\nvoid setup() { s.attach(9); s.write(0); }\nvoid loop() { s.write(90); delay(500); s.write(0); delay(2500); }\n");
-    const { report } = await run(made.design, circuit, joined(made.design, circuit, [{ mover: moverId(circuit), does: "valve", part: made.design.parts[0].id }]));
+    const { report } = await run(made.design, circuit, joined(made.design, circuit, [{ mover: moverId(circuit), does: "valve", part: made.design.parts[0].id, keeps: "steady" }]));
     const link = find(report, "link.m")!;
     expect(link).toMatchObject({ level: "ok", text: { key: "project.valve.dose" } });
     expect(figureOf(link, "n.rest")).toBe(0);
@@ -265,7 +265,7 @@ describe("E5: a mover with a signal wire that opens the way out", () => {
   const sweep = (code: string, shut?: number) => {
     const made = examples.soap(say);
     const circuit = setCode(wired("hitec-hs-422", "Thing"), `#include <Servo.h>\nServo s;\nvoid setup() { s.attach(9); }\nvoid loop() { ${code} }\n`);
-    return { design: made.design, circuit, project: joined(made.design, circuit, [{ mover: moverId(circuit), does: "valve", part: made.design.parts[0].id, ...(shut === undefined ? {} : { shut }) }]) };
+    return { design: made.design, circuit, project: joined(made.design, circuit, [{ mover: moverId(circuit), does: "valve", part: made.design.parts[0].id, keeps: "steady", ...(shut === undefined ? {} : { shut }) }]) };
   };
   const EVEN = "s.write(20); delay(1000); s.write(160); delay(1000);";
   /** The angles are those of the shaft. This servo's shaft goes through 120 degrees for the 180 a program writes: 20 is 13.3 degrees, 160 is 106.7. To the degree. */
@@ -305,7 +305,7 @@ describe("E5: a mover with a signal wire that opens the way out", () => {
     // Counted as a stay like the others, that wait would be "as long" as the rest, and the answer would be "cannot tell".
     const made = examples.soap(say);
     const circuit = setCode(wired("hitec-hs-422", "Thing"), "#include <Servo.h>\nServo s;\nvoid setup() { s.attach(9); s.write(90); delay(2000); }\nvoid loop() { s.write(0); delay(2500); s.write(180); delay(500); }\n");
-    const { report } = await run(made.design, circuit, joined(made.design, circuit, [{ mover: moverId(circuit), does: "valve", part: made.design.parts[0].id }]));
+    const { report } = await run(made.design, circuit, joined(made.design, circuit, [{ mover: moverId(circuit), does: "valve", part: made.design.parts[0].id, keeps: "steady" }]));
     const link = find(report, "link.m")!;
     expect(link).toMatchObject({ level: "ok", text: { key: "project.valve.dose" } });
     expect(figureOf(link, "n.rest")).toBe(0);
@@ -441,7 +441,7 @@ describe("E7: a mover that pushes faster than the way out passes", () => {
   // E15: the case of the review itself, with its hand sum. The syringe example at 0.5 bar, a NEMA 17 stepper on a screw, a piston of 15 mm.
   // The sum is done here from the figures the circuit and the report themselves give, and not from numbers typed in: the pace this motor
   // is run at comes from the Motors model, which is set against makers' curves now and then (131.9 turns a minute at the review, 138.7
-  // since round 9), and the sum has to hold for whichever pace that is.
+  // since round 9, 163 with round 10), and the sum has to hold for whichever pace that is.
   const NEMA = "stepperonline-17hs19-2004s1";
   const AREA = (Math.PI / 4) * 15 ** 2;
   /** The turns a minute the circuit was made for: its program steps at that pace. A figure Circuits keeps with the mover. */
@@ -464,8 +464,11 @@ describe("E7: a mover that pushes faster than the way out passes", () => {
   };
 
   it("the review's own case, screw of 20 mm a turn: its pace takes more pressure than the container is safe for", async () => {
-    // Today: 138.7 turns a minute x 20 mm = 46.1 mm a second x 176.7 mm² = 8.15 mL a second. The way out passes 4.29 mL a second at 0.5 bar,
-    // so it takes 0.5 x (8.15 / 4.29)² = 1.80 bar to get that out. A stepper keeps its pace up to there: held still it would make 2.2 bar.
+    // At 138.7 turns a minute: x 20 mm = 46.1 mm a second x 176.7 mm² = 8.15 mL a second. The way out passes 4.29 mL a second at 0.5 bar,
+    // so it takes 0.5 x (8.15 / 4.29)² = 1.80 bar to get that out. Held still it makes 2.2 bar, so it keeps its pace up to there: too fast, and it bursts.
+    // At 163 turns a minute (the stepper model of round 10): 9.57 mL a second, which takes 0.5 x (9.57 / 4.29)² = 2.49 bar. That is more than the
+    // 2.2 bar it makes held still: it gives up on the way there, a little under that, which is still more than the container is safe for.
+    // Which of the two it is follows from the motor's own figures, and so does what is expected here.
     const made = syringe(NEMA, 20, 0.5);
     const { report } = await run(made.design, made.circuit, made.project);
     const link = find(report, "link.m")!;
@@ -473,27 +476,44 @@ describe("E7: a mover that pushes faster than the way out passes", () => {
     const needs = (0.5 * 0.1 * AREA * 0.02) / (2 * Math.PI * SCREW_KEEPS);
     expect(figureOf(link, "n.needs")).toBeCloseTo(needs, 9);
     const fast = find(report, "link.m.fast")!;
-    expect(fast).toMatchObject({ level: "warn", blame: "code", open: "circuits", text: { key: "project.squeeze.fast" } });
     const [flow, passes] = [pushed(fast, made.circuit, 20), passesAt(report)];
     expect(flow).toBeGreaterThan(passes);
-    // The spray test of Build finds the pressure that pace takes, and it lands within 4% of the sum by the square of the flow.
+    // What the pace takes, by the square of the flow, against what it makes held still: as many times the 0.5 bar as it gives times what 0.5 bar takes.
     const square = 0.5 * (flow / passes) ** 2;
-    const needed = figureOf(fast, "n.barNeeded")!;
-    expect(Math.abs(needed - square) / square).toBeLessThan(0.04);
-    const { low, bar: high } = fast.text.vars as { low: number; bar: number };
-    expect(high).toBeLessThanOrEqual(needed);
-    expect(high).toBeGreaterThan(0.9 * needed);
-    // Both ends of what was found lie above what the container is safe for: it does not hold, and it is the pace that has to change.
-    const pressure = find(report, "link.m.pressure")!;
-    const safe = figureOf(pressure, "build.number.safe")!;
-    expect(low).toBeGreaterThan(safe);
-    expect(pressure).toMatchObject({ level: "fail", blame: "code", open: "circuits", text: { key: "project.squeeze.bursts", vars: { bar: high } } });
-    expect(safe).toBeGreaterThan(1.25);
-    expect(safe).toBeLessThan(1.4);
-    // Held still it makes as many times the 0.5 bar as it gives times what 0.5 bar takes. That is more than its pace takes, so it keeps its pace.
     const blocked = figureOf(fast, "n.blocked")!;
     expect(blocked).toBeCloseTo((figureOf(link, "n.gives")! / needs) * 0.5, 6);
-    expect(blocked).toBeGreaterThan(needed);
+    // The spray test of Build finds the pressure the pace takes within a few per cent of that square. Only where the two lie closer together than that is either answer right.
+    if (Math.abs(square - blocked) / blocked > 0.06) expect(fast.text.key).toBe(square > blocked ? "project.squeeze.stalls" : "project.squeeze.fast");
+    const pressure = find(report, "link.m.pressure")!;
+    const safe = figureOf(pressure, "build.number.safe")!;
+    expect(safe).toBeGreaterThan(1.25);
+    expect(safe).toBeLessThan(1.4);
+    if (fast.text.key === "project.squeeze.fast") {
+      expect(fast).toMatchObject({ level: "warn", blame: "code", open: "circuits" });
+      // The pressure that pace takes lands within 4% of the sum by the square of the flow.
+      const needed = figureOf(fast, "n.barNeeded")!;
+      expect(Math.abs(needed - square) / square).toBeLessThan(0.04);
+      const { low, bar: high } = fast.text.vars as { low: number; bar: number };
+      expect(high).toBeLessThanOrEqual(needed);
+      expect(high).toBeGreaterThan(0.9 * needed);
+      // Both ends of what was found lie above what the container is safe for: it does not hold, and it is the pace that has to change.
+      expect(low).toBeGreaterThan(safe);
+      expect(pressure).toMatchObject({ level: "fail", blame: "code", open: "circuits", text: { key: "project.squeeze.bursts", vars: { bar: high } } });
+      // Held still it makes more than its pace takes, so it keeps its pace.
+      expect(blocked).toBeGreaterThan(needed);
+    } else {
+      expect(fast).toMatchObject({ level: "fail", blame: "code", open: "circuits", text: { key: "project.squeeze.stalls" } });
+      const { bar, low, most } = fast.text.vars as { bar: number; low: number; most: number };
+      // The pressure its pace would take: Build lets a faster stream through a little more easily than the plain square says, so a few per cent under it.
+      expect(bar).toBeLessThanOrEqual(square);
+      expect((square - bar) / square).toBeLessThan(0.06);
+      // It cannot press that hard: it gives up somewhere under what it makes held still, and that is still more than the container is safe for.
+      expect(blocked).toBeLessThan(bar);
+      expect(most).toBeLessThanOrEqual(blocked);
+      expect(low).toBeGreaterThan(safe);
+      expect(low).toBeLessThanOrEqual(most);
+      expect(pressure).toMatchObject({ level: "fail", open: "circuits", text: { key: "project.squeeze.bursts" } });
+    }
     expect(report.verdict).toBe("fail");
   }, SLOW);
 

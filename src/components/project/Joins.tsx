@@ -9,7 +9,7 @@ import type { Circuit } from "@/lib/circuit/types";
 import { linkOf, NEEDS, setLink } from "@/lib/project/clean";
 import type { Hollow } from "@/lib/project/hollows";
 import type { Mover } from "@/lib/project/movers";
-import { DOES, WAYS, type Does, type Link, type Project, type Through, type Way } from "@/lib/project/types";
+import { DOES, KEEPS, WAYS, type Does, type Keeps, type Link, type Project, type Through, type Way } from "@/lib/project/types";
 import { Choice, ReadField } from "../build/fields";
 import { useT } from "../LocaleProvider";
 
@@ -84,6 +84,14 @@ function MoverRow({ mover, name, link, body, targets, vessels, onLink }: {
         )}
         {needs.includes("arm") && !direct && (!either || by === "lever") && <Length label={t("project.link.arm", { unit })} hint={t("project.link.arm.hint")} mm={link.arm} unit={unit} limits={[0, 5000]} onChange={(arm) => onLink({ ...link, arm, ...(either ? { by } : {}) })} />}
         {needs.includes("lead") && !direct && (!either || by === "screw") && <Length label={t("project.link.lead", { unit })} hint={t("project.link.lead.hint")} mm={link.lead} unit={unit} limits={[0, 500]} onChange={(lead) => onLink({ ...link, lead, ...(either ? { by } : {}) })} />}
+        {needs.includes("keeps") && (
+          <Choice<Keeps | ""> label={t("project.link.keeps")} value={link.keeps ?? ""} hint={t("project.link.keeps.hint")} onChange={(keeps) => onLink({ ...link, keeps: keeps || undefined, ...(keeps === "air" ? {} : { air: undefined }) })}
+            options={[{ value: "", label: t("project.link.keeps.unsaid") }, ...KEEPS.map((value) => ({ value, label: t(value === "air" ? "project.link.keeps.air" : "project.link.keeps.steady") }))]} />
+        )}
+        {needs.includes("air") && link.keeps === "air" && <ReadField label={t("project.link.air")} hint={t("project.link.air.hint")} value={link.air} limits={[1, 99]} onChange={(air) => onLink({ ...link, air })} />}
+        {needs.includes("hose") && <Length label={t("project.link.hose", { unit })} hint={t("project.link.hose.hint")} mm={link.hose} unit={unit} limits={[1, 100000]} onChange={(hose) => onLink({ ...link, hose, ...(hose === undefined ? { hoseWide: undefined, bends: undefined } : {}) })} />}
+        {needs.includes("hoseWide") && link.hose !== undefined && <Length label={t("project.link.hoseWide", { unit })} hint={t("project.link.hoseWide.hint")} mm={link.hoseWide} unit={unit} limits={[0.1, 500]} onChange={(hoseWide) => onLink({ ...link, hoseWide })} />}
+        {needs.includes("bends") && link.hose !== undefined && <ReadField label={t("project.link.bends")} hint={t("project.link.bends.hint")} value={link.bends} limits={[0, 100]} onChange={(bends) => onLink({ ...link, bends })} />}
       </div>
       {needs.includes("arm") && direct && <p className="build-hint">{t(link.does === "twist" ? "project.link.direct.turn" : "project.link.direct.push", { mover: name })}</p>}
     </fieldset>

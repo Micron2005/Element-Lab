@@ -28,7 +28,18 @@ export interface Link {
   by?: Through;
   /** For a mover that turns to an angle and opens the way out: the angle, in degrees, at which the way out is shut. Left out: the angle it stays at longest. */
   shut?: number;
+  /** For a mover that opens the way out: what keeps the pressure in the container up while it empties. Left out: not said, and the answer says that it rests on it. */
+  keeps?: Keeps;
+  /** With air shut in: how much of the container is air, in percent. Left out: half of it. */
+  air?: number;
+  /** A hose between the container and the way out: how long it is and how wide inside, in mm, and how many bends it has. Left out: the way out sits on the container. */
+  hose?: number;
+  hoseWide?: number;
+  bends?: number;
 }
+/** `steady`: something outside the project keeps it up (a hand, a spring, a regulator). `air`: air shut in with the liquid, which swells as it empties. */
+export type Keeps = "steady" | "air";
+export const KEEPS: Keeps[] = ["steady", "air"];
 export type Through = "lever" | "screw";
 export const THROUGH: Through[] = ["lever", "screw"];
 
@@ -98,6 +109,8 @@ export interface Track {
   most: Reading;
   last: Reading;
   mostAmps: number;
+  /** While it had current: how long in all, and the longest it had it without a break, in seconds. Left out by a follower that does not count it. */
+  fed?: { total: number; longest: number };
   /** It got current, or for one with a signal wire: it was told where to go. */
   on: boolean;
   /** Each time it was pulled in: from when to when, in seconds. Null: it still was at the end. */

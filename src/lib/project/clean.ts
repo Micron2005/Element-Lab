@@ -1,4 +1,4 @@
-import { DOES, THROUGH, WAYS, type Does, type Link, type Project, type Through, type Way } from "./types";
+import { DOES, KEEPS, THROUGH, WAYS, type Does, type Keeps, type Link, type Project, type Through, type Way } from "./types";
 
 export const LIMITS = { name: 60, links: 30 };
 
@@ -14,7 +14,7 @@ export const newId = (): string => `${Date.now().toString(36)}${(count += 1).toS
 export const newProject = (name: string): Project => ({ v: 1, id: newId(), name, body: null, circuit: null, sits: null, links: [] });
 
 /** Which of the boxes each job needs: a page shows only these. Anything else is dropped, so an old lever does not act on a new job. */
-export const NEEDS: Record<Does, (keyof Link)[]> = { free: [], push: ["part", "way", "arm", "lead", "by"], twist: ["part", "arm"], squeeze: ["part", "bore", "arm", "lead", "by"], valve: ["part", "shut"] };
+export const NEEDS: Record<Does, (keyof Link)[]> = { free: [], push: ["part", "way", "arm", "lead", "by"], twist: ["part", "arm"], squeeze: ["part", "bore", "arm", "lead", "by", "hose", "hoseWide", "bends"], valve: ["part", "shut", "keeps", "air", "hose", "hoseWide", "bends"] };
 
 function cleanLink(raw: Raw): Link | null {
   if (!isId(raw.mover) || !DOES.includes(raw.does as Does)) return null;
@@ -32,6 +32,14 @@ function cleanLink(raw: Raw): Link | null {
   if (keeps.includes("by") && THROUGH.includes(raw.by as Through)) link.by = raw.by as Through;
   const shut = size(raw.shut, 0, 180);
   if (keeps.includes("shut") && shut !== undefined) link.shut = shut;
+  if (keeps.includes("keeps") && KEEPS.includes(raw.keeps as Keeps)) link.keeps = raw.keeps as Keeps;
+  const air = size(raw.air, 1, 99);
+  if (keeps.includes("air") && link.keeps === "air" && air !== undefined) link.air = air;
+  // A hose is all three of its sizes or none: a length without a width is no hose.
+  const [hose, hoseWide, bends] = [size(raw.hose, 1, 100000), size(raw.hoseWide, 0.1, 500), size(raw.bends, 0, 100)];
+  if (keeps.includes("hose") && hose !== undefined) link.hose = hose;
+  if (keeps.includes("hoseWide") && hoseWide !== undefined) link.hoseWide = hoseWide;
+  if (keeps.includes("bends") && bends !== undefined && link.hose !== undefined) link.bends = Math.round(bends);
   return link;
 }
 

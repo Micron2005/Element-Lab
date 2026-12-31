@@ -205,7 +205,8 @@ describe("the examples", () => {
     expect(figureOf(link, "n.needs")).toBeCloseTo(0.009375, 6);
     expect(figureOf(link, "n.gives")!).toBeGreaterThan(0.015);
     const slow = find(report, "link.m.slow")!;
-    expect(slow).toMatchObject({ level: "warn", blame: "circuit", text: { key: "project.squeeze.drips" } });
+    // A stepper goes as fast as its program steps it: its pace is the program's to change (round 9, E9-10). It read "circuit".
+    expect(slow).toMatchObject({ level: "warn", blame: "code", text: { key: "project.squeeze.drips" } });
     expect(figureOf(slow, "n.flow")!).toBeGreaterThan(0.005);
     expect(figureOf(slow, "n.flow")!).toBeLessThan(0.02);
     // Hours: the 9.9 mL of the barrel at that flow.

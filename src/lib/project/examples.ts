@@ -62,7 +62,7 @@ function soap(say: Say): Made {
   const code = sketch(sketches.soap, [say("project.code.dose"), say("project.code.once")]);
   const circuit = rebuilt(wired("sol-adafruit-413-12v", design.name), "p.plus", "p.minus", { p: ["lithium", { cells: "3", ah: 2, most: 4 }], k: ["button"] }, ["p.plus u.vin", "u.d2 k.1", "k.2 u.gnd2"], code, { usb: "no" });
   const mover = circuit.parts.find((part) => part.kind.startsWith(OWN))!.id;
-  const project: Project = { ...newProject(design.name), body: design.id, circuit: circuit.id, sits: box.id, links: [{ mover, does: "valve", part: bottle.id }] };
+  const project: Project = { ...newProject(design.name), body: design.id, circuit: circuit.id, sits: box.id, links: [{ mover, does: "valve", part: bottle.id, keeps: "steady" }] };
   return { design, circuit, project };
 }
 

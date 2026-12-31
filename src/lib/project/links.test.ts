@@ -152,7 +152,8 @@ describe("a mover that presses on a liquid", () => {
     expect(figureOf(link, "n.gives")!).toBeGreaterThan(figureOf(link, "n.needs")!);
     // The screw moves the plunger so slowly that next to no pressure builds up: the liquid drips out. That is the mover's doing.
     const slow = find(report, "link.m.slow")!;
-    expect(slow).toMatchObject({ level: "warn", blame: "circuit", text: { key: "project.squeeze.drips" } });
+    // A stepper goes as fast as its program steps it: its pace is the program's to change (round 9, E9-10). It read "circuit".
+    expect(slow).toMatchObject({ level: "warn", blame: "code", text: { key: "project.squeeze.drips" } });
     const [speed, flow] = [figureOf(slow, "n.speed")!, figureOf(slow, "n.flow")!];
     expect(speed).toBeGreaterThan(0.02);
     expect(speed).toBeLessThan(0.2);

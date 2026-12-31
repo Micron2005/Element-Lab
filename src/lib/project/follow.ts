@@ -49,7 +49,9 @@ export function followCircuit(circuit: Circuit, seconds: number = FOLLOW_S, { bu
   const sim = new Sim(at([]), 0.02, brains);
   const movers = moversOf(circuit);
   const supplies = circuit.parts.filter((part) => isSupply(circuit, part.kind)).map((part) => part.id);
-  const tracks = new Map<string, Track>(movers.map((mover) => [mover.id, { t: [], read: [], amps: [], most: {}, last: {}, mostAmps: 0, on: false, pulls: [] }]));
+  const tracks = new Map<string, Track>(movers.map((mover) => [mover.id, { t: [], read: [], amps: [], most: {}, last: {}, mostAmps: 0, fed: { total: 0, longest: 0 }, on: false, pulls: [] }]));
+  /** How long each has had current without a break, up to now. */
+  const stretch = new Map<string, number>();
   let joules = 0;
   let before = 0;
   let finished = true;
@@ -71,6 +73,10 @@ export function followCircuit(circuit: Circuit, seconds: number = FOLLOW_S, { bu
       for (const [key, value] of Object.entries(read)) track.most[key] = Math.max(track.most[key] ?? -Infinity, value);
       track.mostAmps = Math.max(track.mostAmps, amps);
       if (amps > LEAK_A && !state.broken) track.on = true;
+      // Counted at every step of the sums, and not only when a moment is kept: a mover that is on for a fiftieth of a second is seen too.
+      const run = amps > LEAK_A && !state.broken ? (stretch.get(mover.id) ?? 0) + dt : 0;
+      stretch.set(mover.id, run);
+      if (run > 0) { track.fed!.total += dt; track.fed!.longest = Math.max(track.fed!.longest, run); }
       const open = track.pulls[track.pulls.length - 1];
       if (read.pulled === 1 && (!open || open[1] !== null)) track.pulls.push([sim.t, null]);
       else if (read.pulled !== 1 && open && open[1] === null) open[1] = sim.t;

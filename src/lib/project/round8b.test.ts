@@ -131,7 +131,7 @@ describe("E16: a mover with a signal wire that opens the way out", () => {
   const valve = (setup: string, loop: string, shut?: number) => {
     const made = examples.soap(say);
     const circuit = setCode(wired("hitec-hs-422", "Thing"), `#include <Servo.h>\nServo s;\nvoid setup() { s.attach(9); ${setup} }\nvoid loop() { ${loop} }\n`);
-    return { design: made.design, circuit, project: joined(made.design, circuit, [{ mover: moverId(circuit), does: "valve", part: made.design.parts[0].id, ...(shut === undefined ? {} : { shut }) }]) };
+    return { design: made.design, circuit, project: joined(made.design, circuit, [{ mover: moverId(circuit), does: "valve", part: made.design.parts[0].id, keeps: "steady", ...(shut === undefined ? {} : { shut }) }]) };
   };
   const isAt = (angle: unknown, at: number) => expect(Math.abs(Number(angle) - at)).toBeLessThanOrEqual(1);
 
