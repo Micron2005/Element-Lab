@@ -1,0 +1,119 @@
+import type { Design, Length, TestId as BodyTestId, TestReport as BodyReport } from "../build/types";
+import type { Amount, Circuit, Ref, TestId as CircuitTestId, TestReport as CircuitReport } from "../circuit/types";
+
+/** What a mover does to the body: nothing, pushes on a part, turns a part, presses on what is in a container, or opens its way out. */
+export type Does = "free" | "push" | "twist" | "squeeze" | "valve";
+export const DOES: Does[] = ["free", "push", "twist", "squeeze", "valve"];
+
+/** How one mover of the circuit belongs to the body. Lengths are in mm. */
+export interface Link {
+  /** The id of a part of the circuit. */
+  mover: string;
+  does: Does;
+  /** The id of a part of the body. */
+  part?: string;
+  /** For squeeze: how far across the piston is. */
+  bore?: number;
+  /** For a turning mover that pushes, or a pushing one that turns: the length of the lever or the radius of the drum. */
+  arm?: number;
+  /** For a turning mover that pushes through a screw: how far the nut goes in one turn. */
+  lead?: number;
+}
+
+/** A body from Build and a circuit from Circuits, kept by their ids, so a change in either is tested the next time. */
+export interface Project {
+  v: 1;
+  id: string;
+  name: string;
+  body: string | null;
+  circuit: string | null;
+  /** The part of the body the electronics sit in. Null: outside the body. */
+  sits: string | null;
+  links: Link[];
+}
+
+/** Text to show later in the reader's language. It can hold what the messages of Build and of Circuits hold. */
+export interface Msg {
+  key: string;
+  vars?: Record<string, string | number | Msg | Length | Amount | Ref>;
+}
+export const msg = (key: string, vars?: Msg["vars"]): Msg => (vars ? { key, vars } : { key });
+
+export type Level = "ok" | "warn" | "fail" | "unknown";
+/** Which piece to change. "limit": the app cannot tell. "fault": the app itself went wrong. */
+export type Blame = "body" | "circuit" | "code" | "joined" | "limit" | "fault";
+/** The tool that changes it. */
+export type Opens = "build" | "circuits" | "project";
+export interface Figure { label: Msg; value: Msg }
+
+export interface Finding {
+  id: string;
+  level: Level;
+  text: Msg;
+  blame?: Blame;
+  open?: Opens;
+  numbers?: Figure[];
+  /** What this answer leaves out or takes for granted. */
+  notes?: Msg[];
+}
+export type SectionId = "body" | "circuit" | "together";
+export interface Section { id: SectionId; findings: Finding[] }
+export interface ProjectReport {
+  verdict: "pass" | "fail" | "unknown";
+  sections: Section[];
+}
+
+/** What a mover read at one moment. Keys are those the circuit's own parts give: did, pulled, push, needs, rpm, torque, angle, holds and so on. */
+export type Reading = Record<string, number>;
+/** One mover over the time it was followed. */
+export interface Track {
+  /** The moments looked at, in seconds, and what it read then. */
+  t: number[];
+  read: Reading[];
+  /** Amps through it at those moments. */
+  amps: number[];
+  /** The largest of each reading at any moment in between as well, and what it read at the end. */
+  most: Reading;
+  last: Reading;
+  mostAmps: number;
+  /** It got current, or for one with a signal wire: it was told where to go. */
+  on: boolean;
+  /** Each time it was pulled in: from when to when, in seconds. Null: it still was at the end. */
+  pulls: [from: number, to: number | null][];
+}
+export interface Followed {
+  /** How long it was followed, in seconds. */
+  seconds: number;
+  /** False when it was too much work to follow to the end, or the sums had no answer. */
+  finished: boolean;
+  movers: Record<string, Track>;
+  /** Average amps out of each supply. */
+  drawn: Record<string, number>;
+  /** Average watts out of all supplies, and average watts that became heat in every part by its id. */
+  watts: number;
+  heat: Record<string, number>;
+  /** When the push buttons went down and up again, in seconds. Null when there are none. */
+  pressed: [from: number, to: number] | null;
+  /** How long one round of the slowest program took, in seconds. Null without a program, or when it never got round. */
+  round: number | null;
+  /** A board runs a program, and whether that ever set a pin high. */
+  coded: boolean;
+  drove: boolean;
+  /** Parts that broke while it ran. */
+  broke: string[];
+}
+
+/** Which step runs now, for the page to show. */
+export interface Step { at: SectionId; text: Msg; n: number; of: number }
+
+/** The slow engines. The page runs them in workers; tests call them directly. */
+export interface Tools {
+  /** One of Build's five tests, with contacts and the strength solver where they are needed. */
+  bodyTest: (design: Design, id: BodyTestId) => Promise<BodyReport>;
+  circuitTest: (circuit: Circuit, id: CircuitTestId) => Promise<CircuitReport>;
+  /** Runs the circuit with its code. */
+  follow: (circuit: Circuit, seconds: number) => Promise<Followed>;
+  /** The volume of each part of the body in mm³, as Build's engine gives it. Left out for a part that cannot be built. */
+  volumes: (design: Design) => Promise<Record<string, number>>;
+  tell?: (step: Step) => void;
+}

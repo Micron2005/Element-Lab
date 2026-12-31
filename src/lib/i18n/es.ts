@@ -16,6 +16,7 @@ import { machineEs } from "./messages/machine";
 import { robotEs } from "./messages/robot";
 import { airEs } from "./messages/air";
 import { strongEs } from "./messages/strong";
+import { projectEs } from "./messages/project";
 import { modulesEs } from "./messages/modules";
 import { makeElementEs } from "./messages/makeElement";
 
@@ -841,6 +842,7 @@ export const es: Record<MessageKey, string> = {
   ...modulesEs,
   ...airEs,
   ...strongEs,
+  ...projectEs,
   ...makeElementEs,
   ...buildEs,
   ...circuitEs,
