@@ -64,7 +64,8 @@ export interface OwnPart {
 
 export interface TestSettings {
   burn: { jam: boolean };
-  battery: { hoursPerDay: number };
+  /** `usb`: leave the cable of each board as it is. Without it the test pulls the cable out, since it asks how long the batteries last. */
+  battery: { hoursPerDay: number; usb?: boolean };
 }
 
 export interface Circuit {

@@ -187,7 +187,8 @@ const BASIC: PartDef[] = [
   { kind: "knob", group: "basic", pins: fixed(pin("1", "end"), pin("wiper", "end"), pin("2", "end")), look: "knob", inside: ["C"], values: [value("ohms", "Ω", 10000, 10, 1e6), value("turn", "%", 50, 0, 100, { live: true })], options: [], thermal: heat(300, 20, 100),
     run: (part) => {
       const share = () => [part.values.turn, 100 - part.values.turn].map((n) => 1 / Math.max(1, (part.values.ohms * n) / 100));
-      return { stamp: (s) => { const [a, b] = share(); s.g(0, 1, a); s.g(1, 2, b); }, limits: (view, i) => [amps(Math.max(...[0, 1, 2].map((k) => Math.abs(i[k]))), Math.sqrt(0.2 / part.values.ohms), "track")] };
+      // Where its middle leg stands against each end: the tests turn it from end to end and look whether that moves.
+      return { stamp: (s) => { const [a, b] = share(); s.g(0, 1, a); s.g(1, 2, b); }, limits: (view, i) => [amps(Math.max(...[0, 1, 2].map((k) => Math.abs(i[k]))), Math.sqrt(0.2 / part.values.ohms), "track")], read: (view) => ({ wiperA: view.v(1) - view.v(0), wiperB: view.v(1) - view.v(2) }) };
     } },
   { kind: "cap", group: "basic", pins: (part) => (part.options.type === "can" ? [pin("1", "end", "+"), pin("2", "end", "−")] : two()), look: "cap", inside: ["Al"], values: [value("farads", "F", 1e-7, 1e-12, 0.1), value("rated", "V", 25, 2.5, 100)], options: [{ key: "type", values: ["small", "can"] }],
     run: (part) => {
@@ -269,6 +270,11 @@ export const ledCurve = (colour: string, more = 0): Junction => {
   return { is: 0.02 / Math.exp((LED_VOLTS[colour] + more - 0.02 * rs) / (n * 0.02585)), n, rs };
 };
 export const LED_MOST = 0.02;
+/**
+ * What an LED stands in pulses. Kingbright WP7113ID, a common 5 mm one: 30 mA steady and 160 mA at its peaks, with a tenth of the time on
+ * and pulses of 0.1 ms. Held to the same two thirds as the steady figure here.
+ */
+export const LED_PEAK = 0.1;
 const diodeRun = (spec: (part: CircuitPart) => DiodeSpec): PartDef["run"] => (part) => ({
   stamp: (s, view) => stampDiode(s, view, 0, 1, spec(part)),
   limits: (view, i) => [amps(Math.max(0, i[0]), spec(part).most), { id: "backVolts", now: Math.max(0, view.v(1) - view.v(0)), max: spec(part).back! }],
@@ -278,7 +284,7 @@ const LIGHT: PartDef[] = [
   { kind: "led", group: "light", pins: LEGS, look: "led", inside: ["Ga", "As"], output: true, values: [], options: [{ key: "colour", values: ["red", "yellow", "green", "blue", "white"] }], thermal: heat(300, 1, 110),
     run: (part) => ({
       stamp: (s, view) => stampDiode(s, view, 0, 1, ledCurve(part.options.colour, part.differs?.volts)),
-      limits: (view, i) => [amps(i[0], LED_MOST), { id: "backVolts", now: Math.max(0, view.v(1) - view.v(0)), max: 5 }],
+      limits: (view, i) => [{ ...amps(i[0], LED_MOST), peak: LED_PEAK }, { id: "backVolts", now: Math.max(0, view.v(1) - view.v(0)), max: 5 }],
       read: (_, i) => ({ light: Math.max(0, i[0]) / LED_MOST }),
     }) },
   { kind: "rgb", group: "light", pins: fixed(pin("r", "end", "R"), pin("k", "end", "−"), pin("g", "end", "G"), pin("b", "end", "B")), look: "led", inside: ["Ga", "N"], output: true, values: [], options: [], thermal: heat(250, 1, 110),
@@ -286,7 +292,7 @@ const LIGHT: PartDef[] = [
       const colours = [[0, "red"], [2, "green"], [3, "blue"]] as const;
       return {
         stamp: (s, view) => { for (const [k, colour] of colours) stampDiode(s, view, k, 1, ledCurve(colour, part.differs?.volts)); },
-        limits: (view, i) => colours.flatMap(([k]) => [amps(i[k], LED_MOST, "amps", k), { id: "backVolts", now: Math.max(0, view.v(1) - view.v(k)), max: 5, pin: k }]),
+        limits: (view, i) => colours.flatMap(([k]) => [{ ...amps(i[k], LED_MOST, "amps", k), peak: LED_PEAK }, { id: "backVolts", now: Math.max(0, view.v(1) - view.v(k)), max: 5, pin: k }]),
         read: (_, i) => ({ red: Math.max(0, i[0]) / LED_MOST, green: Math.max(0, i[2]) / LED_MOST, blue: Math.max(0, i[3]) / LED_MOST, light: Math.max(0, i[0], i[2], i[3]) / LED_MOST }),
       };
     } },
@@ -307,15 +313,17 @@ const BIPOLARS: Record<string, BipolarSpec> = {
   "2N3906": { is: 1.4e-15, beta: 150, knee: 0.06, rc: 2.5, most: 0.2, volts: 40, perWatt: 200 },
   PN2907A: { is: 6e-16, beta: 150, knee: 0.3, rc: 0.8, most: 0.6, volts: 60, perWatt: 200 },
 };
-interface FetSpec extends Fet { most: number; gate: number; full: number; perWatt: number; seconds: number; max: number }
+interface FetSpec extends Fet { most: number; /** For a moment. */ pulse: number; gate: number; full: number; perWatt: number; seconds: number; max: number }
 /** `threshold` is the worst one the maker allows for the big parts. `full` is the gate voltage it is specified to be fully on at. */
 export const FETS: Record<string, FetSpec> = {
-  "2N7000": { threshold: 1.8, rd: 4.5, k: 0.24, back: 60, most: 0.2, gate: 20, full: 4.5, perWatt: 312, seconds: 8, max: 150 },
-  IRLZ44N: { threshold: 2, rd: 0.018, k: 31, back: 55, most: 25, gate: 16, full: 4, perWatt: 62, seconds: 60, max: 175 },
-  IRFZ44N: { threshold: 4, rd: 0.012, k: 30, back: 55, most: 25, gate: 20, full: 10, perWatt: 62, seconds: 60, max: 175 },
-  AO3400A: { threshold: 1.45, rd: 0.022, k: 36, back: 30, most: 5, gate: 12, full: 2.5, perWatt: 125, seconds: 10, max: 150 },
-  AO3401A: { threshold: 1.3, rd: 0.045, k: 21, back: 30, most: 4, gate: 12, full: 2.5, perWatt: 125, seconds: 10, max: 150 },
-  IRF9540N: { threshold: 4, rd: 0.09, k: 6, back: 100, most: 15, gate: 20, full: 10, perWatt: 62, seconds: 60, max: 175 },
+  // `pulse` is the "pulsed drain current" of each sheet. 2N7000: onsemi 2N7000/2N7002/NDS7002A, 200 mA continuous and 500 mA pulsed.
+  // The others are from memory of their sheets (IRLZ44N and IRFZ44N 160 A, AO3400A and AO3401A 30 A, IRF9540N 76 A): far above anything built here.
+  "2N7000": { threshold: 1.8, rd: 4.5, k: 0.24, back: 60, most: 0.2, pulse: 0.5, gate: 20, full: 4.5, perWatt: 312, seconds: 8, max: 150 },
+  IRLZ44N: { threshold: 2, rd: 0.018, k: 31, back: 55, most: 25, pulse: 160, gate: 16, full: 4, perWatt: 62, seconds: 60, max: 175 },
+  IRFZ44N: { threshold: 4, rd: 0.012, k: 30, back: 55, most: 25, pulse: 160, gate: 20, full: 10, perWatt: 62, seconds: 60, max: 175 },
+  AO3400A: { threshold: 1.45, rd: 0.022, k: 36, back: 30, most: 5, pulse: 30, gate: 12, full: 2.5, perWatt: 125, seconds: 10, max: 150 },
+  AO3401A: { threshold: 1.3, rd: 0.045, k: 21, back: 30, most: 4, pulse: 30, gate: 12, full: 2.5, perWatt: 125, seconds: 10, max: 150 },
+  IRF9540N: { threshold: 4, rd: 0.09, k: 6, back: 100, most: 15, pulse: 76, gate: 20, full: 10, perWatt: 62, seconds: 60, max: 175 },
 };
 function bipolar(sign: 1 | -1): PartDef["run"] {
   return (part) => {
@@ -333,7 +341,8 @@ function bipolar(sign: 1 | -1): PartDef["run"] {
         stampGivesWay(s, view, sign > 0 ? 1 : 2, sign > 0 ? 2 : 1, 7, 5);
       },
       settle: (_, i) => model.settle(i[0]),
-      limits: (view, i) => [amps(i[0], spec().most), volts(view, 0, 2, spec().volts), amps(i[1], spec().most / 4, "base")],
+      // Their sheets give one figure for the collector, "continuous", and none for pulses (onsemi 2N3903/2N3904: 200 mAdc). So that is also what a pulse may reach.
+      limits: (view, i) => [{ ...amps(i[0], spec().most), peak: spec().most }, volts(view, 0, 2, spec().volts), amps(i[1], spec().most / 4, "base")],
       read: (view, i) => ({ on: Math.abs(i[0]) > 1e-5 ? 1 : 0, drop: Math.abs(view.v(0) - view.v(2)) }),
     };
   };
@@ -345,7 +354,7 @@ function fet(sign: 1 | -1): PartDef["run"] {
     const spec = () => made ?? FETS[part.options.model];
     return {
       stamp: (s, view) => stampFet(s, view, 1, 0, 2, spec(), sign),
-      limits: (view, i) => [amps(i[1], spec().most), volts(view, 1, 2, spec().back), volts(view, 0, 2, spec().gate, "gate")],
+      limits: (view, i) => [{ ...amps(i[1], spec().most), peak: spec().pulse }, volts(view, 1, 2, spec().back), volts(view, 0, 2, spec().gate, "gate")],
       read: (view, i) => ({ on: Math.abs(i[1]) > 1e-5 ? 1 : 0, drain: Math.abs(i[1]), drop: Math.abs(view.v(1) - view.v(2)), gate: sign * (view.v(0) - view.v(2)) }),
     };
   };
@@ -828,6 +837,17 @@ export const BOARDS: Record<string, BoardSpec> = {
 const BEHIND_DIODE = 4.7;
 /** NCP1117 and LP2985, the Uno's own regulators, by their data sheets. */
 const [DROP5, DROP33] = [1.1, 0.2];
+/**
+ * What a board's own regulator may turn into heat, in watts: (what comes in − what it makes) × all the current that goes through it.
+ * - Uno: NCP1117 in SOT-223 makes its 5 V. Its sheet (onsemi NCP1117/D): 160 °C/W from junction to air on the smallest pad, 15 °C/W to its
+ *   tab, a junction of 125 °C at most in use, and it switches itself off at about 175 °C. On the copper of an Uno it is about 100 °C/W
+ *   (between the sheet's two figures; the board itself is not measured there), so (125 − 25) ÷ 100 = 1 W in a room of 25 °C.
+ * - ESP32 boards: AMS1117-3.3 in SOT-223. Its sheet: 90 °C/W to air (46 to over 90 with the copper), 125 °C, off at 165 °C: 1.1 W.
+ * - Pico: a switching converter (RT6150, by the Pico's data sheet) that loses about a tenth, whatever comes in. It has no such limit.
+ */
+export const REGULATOR: Record<string, { watts: number; makes: number } | undefined> = { uno: { watts: 1, makes: 5 }, esp32: { watts: 1.1, makes: 3.3 } };
+/** An Uno takes its power from VIN and lets go of USB once VIN is above this: its comparator holds half of VIN against its 3.3 V (Uno R3 schematic; from memory). */
+const VIN_WINS = 6.6;
 export const PIN_MODES = ["read", "high", "low", "pwm", "servo"] as const;
 function board(kind: string): PartDef {
   const spec = BOARDS[kind];
@@ -850,7 +870,13 @@ function board(kind: string): PartDef {
       const told = new Uint8Array(numbered.length);
       // Which pin feeds the board while the USB cable is out.
       let by: "feed" | "five" | "three" | null = null;
-      const usb = () => part.options.usb === "yes";
+      const cable = () => part.options.usb === "yes";
+      /** With enough on VIN an Uno runs from that and not from its cable, as the real one does. */
+      let vinUp = false;
+      const usb = () => cable() && !(uno && vinUp);
+      const regulator = REGULATOR[kind];
+      /** The volts its regulator loses while the board is fed where power should come in. */
+      const lost = (view: View) => (regulator && by === "feed" && !usb() ? Math.max(0, view.v(feed) - view.v(gnd) - regulator.makes) : 0);
       const mode = (id: string) => part.options[id] ?? "read";
       /** How long each round is, and how much of it the pin is high. */
       const pulse = (id: string): [number, number] => (mode(id) === "servo" ? [0.02, 0.0005 + (0.0019 * part.values.angle) / 180] : [1 / part.values.hz, part.values.duty / 100 / part.values.hz]);
@@ -869,12 +895,15 @@ function board(kind: string): PartDef {
       const used = (view: View, i: ArrayLike<number>) => {
         const list: Limit[] = [];
         for (const [, k] of pins) {
-          if (i[k] !== 0) list.push({ ...amps(i[k], spec.most, "pin", k), ...(spec.wise ? { wise: spec.wise } : {}) });
+          // What a pin stands is an absolute maximum (ATmega328P sheet: "DC current per I/O pin 40 mA"): no pulse may go past it either.
+          if (i[k] !== 0) list.push({ ...amps(i[k], spec.most, "pin", k), peak: spec.most, ...(spec.wise ? { wise: spec.wise } : {}) });
           const v = view.v(k) - view.v(gnd);
           if (v > spec.logic) list.push({ id: "pinVolts", now: v, max: spec.stand, pin: k });
           else if (v < 0) list.push({ id: "pinBelow", now: -v, max: 0.5, pin: k });
         }
-        list.push(...signals(view, listens, gnd, spec.stand), ...signals(view, [three], gnd, spec.max33), ...(five >= 0 ? signals(view, [five], gnd, 5.5) : []));
+        // The pins it gives its own 3.3 V and 5 V out on are at what they stand only when something else pushes them higher. At their own voltage they are not "close to their limit".
+        const pushed = (k: number, own: number) => view.v(k) - view.v(gnd) > own + 0.15;
+        list.push(...signals(view, listens, gnd, spec.stand), ...((usb() || by !== "three") && !pushed(three, 3.3) ? [] : signals(view, [three], gnd, spec.max33)), ...(five >= 0 && !(fiveOut() && !pushed(five, 5)) ? signals(view, [five], gnd, 5.5) : []));
         return list;
       };
       return {
@@ -929,6 +958,7 @@ function board(kind: string): PartDef {
         settle: (view) => {
           now = view.t;
           for (const item of held) item.volts = view.v(item.k) - view.v(gnd);
+          vinUp = uno && view.v(feed) - view.v(gnd) > (vinUp ? VIN_WINS - 0.2 : VIN_WINS);
           const has = (k: number, least: number, now: boolean) => k >= 0 && view.v(k) - view.v(gnd) > (now ? least * 0.95 : least);
           const was = by;
           // It makes its own 5 V and 3.3 V, so those only count while nothing comes in where it should.
@@ -951,9 +981,11 @@ function board(kind: string): PartDef {
         limits: (view, i) => [
           ...supply(view, feed, gnd, spec.feedMax),
           ...used(view, i),
-          amps(pins.reduce((sum, [, k]) => sum + Math.abs(i[k]), 0), spec.all, "pins"), ...(usb() || by !== "three" ? [amps(i[three], spec.out33, "three", three)] : []), ...(fiveOut() ? [amps(i[five], 0.5, "five", five)] : []), ...(usb() && kind === "esp32" ? [amps(i[feed], 0.5, "five", feed)] : []),
+          amps(pins.reduce((sum, [, k]) => sum + Math.abs(i[k]), 0), spec.all, "pins"), ...(usb() || by !== "three" ? [amps(i[three], spec.out33, "three", three)] : []), // Through its own regulator the 5 V pin gives what that can turn into heat, which is less the more comes in on VIN.
+          ...(fiveOut() ? [lost(view) > 0 && regulator!.watts / lost(view) - spec.own < 0.5 ? { ...amps(i[five], Math.max(0.01, regulator!.watts / lost(view) - spec.own), "five", five), say: "fiveHot" } : amps(i[five], 0.5, "five", five)] : []), ...(usb() && kind === "esp32" ? [amps(i[feed], 0.5, "five", feed)] : []),
+          ...(lost(view) > 0 ? [{ id: "regulator", now: lost(view) * Math.abs(i[feed]), max: regulator!.watts }] : []),
         ],
-        read: (view) => ({ on: (coded ? view.v(rail) - view.v(gnd) > 2.6 : usb() || by) ? 1 : 0, ...(kind === "esp32" ? { vin: view.v(feed) - view.v(gnd) } : {}) }),
+        read: (view) => ({ on: (coded ? view.v(rail) - view.v(gnd) > 2.6 : cable() || by) ? 1 : 0, ...(kind === "esp32" ? { vin: view.v(feed) - view.v(gnd) } : {}) }),
       };
     },
   };

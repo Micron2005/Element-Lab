@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { nice } from "@/lib/build/format";
+import { BOARDS } from "@/lib/circuit/catalog";
 import type { Fix } from "@/lib/circuit/fix";
 import { startTester, type Programs, type Tester } from "@/lib/circuit/live";
 import { TEST_IDS, type Circuit, type Msg, type TestId, type TestReport } from "@/lib/circuit/types";
@@ -99,7 +100,8 @@ export default function CircuitTests({ circuit, programs, test, onTest, say, edi
       </div>
       <div className="circuit-test" id="circuit-test" role="tabpanel" aria-labelledby={`circuit-tab-${test}`}>
         {test === "burn" && <Tick label={t("circuit.test.jam")} checked={circuit.tests.burn.jam} onChange={(jam) => set((tests) => ({ ...tests, burn: { jam } }), "")} />}
-        {test === "battery" && <NumberField label={t("circuit.test.hours")} value={circuit.tests.battery.hoursPerDay} min={0.01} max={24} onChange={(hoursPerDay) => set((tests) => ({ ...tests, battery: { hoursPerDay } }), "test:hours")} />}
+        {test === "battery" && <NumberField label={t("circuit.test.hours")} value={circuit.tests.battery.hoursPerDay} min={0.01} max={24} onChange={(hoursPerDay) => set((tests) => ({ ...tests, battery: { ...tests.battery, hoursPerDay } }), "test:hours")} />}
+        {test === "battery" && circuit.parts.some((part) => BOARDS[part.kind] && part.options.usb === "yes") && <Tick label={t("circuit.test.cable")} checked={circuit.tests.battery.usb === true} onChange={(usb) => set((tests) => ({ ...tests, battery: { hoursPerDay: tests.battery.hoursPerDay, ...(usb ? { usb } : {}) } }), "")} />}
         <div className={`build-result is-${report?.verdict ?? "unknown"}${current ? "" : " is-old"}`}>
           <div aria-live="polite" aria-atomic="true">
             {!report ? <p className="build-headline">{t("circuit.test.busy")}</p> : (

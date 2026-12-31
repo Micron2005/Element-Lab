@@ -1,11 +1,12 @@
 import { BOARDS, partDef, FETS, SERVO_FREE, SERVO_TIME } from "./catalog";
+import { BREAKS_PAST } from "./engine";
 import { checkWiring, polesOf } from "./check";
 import { chipOf, pinId } from "../code/boards";
 import { pinsOf, programOf } from "../code/brains";
 import { airTrouble } from "./airCheck";
 import { hasRadio, usesAir } from "../air/room";
 import { boards, codeDid, codeTrouble, usesOf, whyCode, type Board } from "./code";
-import { moduleOf, moduleTrouble } from "./modules/trouble";
+import { codeOnly, moduleOf, moduleTrouble } from "./modules/trouble";
 import { graphOf, inputsOf, reach, runsCode, supplies, type Graph } from "./graph";
 import { brokeText, limitAmount } from "./limits";
 import { between, combinations, everyWay, followRest, mattersAfter, runTrial, type Seen, type Trial } from "./trial";
@@ -121,9 +122,21 @@ export function pastLimits(circuit: Circuit, runs: Trial[], near = 1, /** Asked 
   // A pulse is not a load, so a current counts as what it is over a tenth of a second. Unless the pulse is what pulled a supply down under a chip
   // that then cut out: then it is the load, however short it was. A long strip of lights at full white takes its supply down within a millisecond.
   const sunk = works ? gaveWay(circuit, runs) : new Set<string>();
+  let graph: Graph | undefined;
   for (const part of circuit.parts) {
     if (breaks.has(part.id)) continue;
     const def = partDef(part.kind, circuit.own);
+    /**
+     * A wire on which a module answers the board, as a temperature probe does on its one wire. A program talks over such a wire faster than the circuit
+     * is followed, so the circuit may still show the pin as the program left it a moment before while the module is already answering. A pulse seen
+     * there may be no more than that, so it is not held against what the pin stands for a moment. Over a tenth of a second it still counts.
+     */
+    const talkedOn = (pin: number | undefined): boolean => {
+      const id = pin === undefined ? undefined : def?.pins(part)[pin]?.id;
+      const all = (graph ??= graphOf(circuit));
+      const net = id === undefined ? undefined : all.netOf(part.id, id);
+      return net !== undefined && all.nets[net].some((node) => node.part.id !== part.id && node.def.look === "module" && (node.pin.role === "both" || (moduleOf(node.part)?.spec.outs?.includes(node.pin.id) ?? false)));
+    };
     let worst: Finding | null = null;
     /** Not too much, but more than the makers advise. */
     let advice: Finding | null = null;
@@ -141,7 +154,9 @@ export function pastLimits(circuit: Circuit, runs: Trial[], near = 1, /** Asked 
         const spec = item.id === "pinVolts" && def?.look === "module" ? moduleOf(part)?.spec : undefined;
         if (spec && spec.stand === undefined && (seen.most.supply ?? 0) < spec.least && item.now <= spec.most + (spec.over ?? 0.6)) continue;
         const brief = sunk.has(part.id) && GIVES.test(item.id) && item.used <= 1.001 && (item.top ?? 0) > item.max * 1.001;
-        const peak = brief ? { ...item, now: item.top!, used: item.top! / item.max } : item;
+        // Within what it stands all the time, but past what it stands for a moment: then the pulses are what is too much, and it is said as that.
+        const pulsed = item.peak !== undefined && item.used <= 1.001 && (item.sharp ?? 0) > item.peak * 1.001 && !(item.id === "pin" && talkedOn(item.pin));
+        const peak = brief ? { ...item, now: item.top!, used: item.top! / item.max } : pulsed ? { ...item, now: item.sharp!, max: item.peak!, used: item.sharp! / item.peak!, say: item.id === "pin" ? "pinPeak" : "peak" } : item;
         const { used, wise } = peak;
         const pin = peak.pin === undefined ? undefined : def?.pins(part)[peak.pin]?.id;
         if (peak.id === "pin" && pin && used > 1.001) over.set(pin, Math.max(over.get(pin) ?? 0, peak.now));
@@ -151,7 +166,7 @@ export function pastLimits(circuit: Circuit, runs: Trial[], near = 1, /** Asked 
           continue;
         }
         if (used <= (worst?.used ?? 0)) continue;
-        worst = { id: `limit:${part.id}:${peak.id}`, level: used > 1.001 ? "fail" : "ok", used, part: part.id, ...(pin ? { pin } : {}), text: c(`limit.${peak.id}`, { part: { part: part.id }, pin: { part: part.id, ...(pin ? { pin } : {}) }, now: limitAmount(peak.id, peak.now), max: limitAmount(peak.id, peak.max) }) };
+        worst = { id: `limit:${part.id}:${peak.id}`, level: used > (peak.breaks ? BREAKS_PAST : 1.001) ? "fail" : "ok", used, part: part.id, ...(pin ? { pin } : {}), text: c(`limit.${peak.say ?? peak.id}`, { part: { part: part.id }, pin: { part: part.id, ...(pin ? { pin } : {}) }, now: limitAmount(peak.id, peak.now), max: limitAmount(peak.id, peak.max) }) };
       }
       const rise = (seen.hot - 25) / (seen.hotMax - 25);
       if (Number.isFinite(rise) && rise > (worst?.used ?? 0)) worst = { id: `limit:${part.id}:heat`, level: rise > 1 ? "fail" : "ok", used: rise, part: part.id, text: c("limit.heat", { part: { part: part.id }, now: amount(seen.hot, "°C"), max: amount(seen.hotMax, "°C") }) };
@@ -165,6 +180,11 @@ export function pastLimits(circuit: Circuit, runs: Trial[], near = 1, /** Asked 
         ? c("limit.pinTwo", { pin: { part: part.id, pin }, now: amount(over.get(pin)!, "A"), other: { part: part.id, pin: other }, more: amount(over.get(other)!, "A"), max: amount(most, "A") })
         : c("limit.pinMany", { part: { part: part.id }, pin: { part: part.id, pin }, now: amount(over.get(pin)!, "A"), count: over.size - 1, max: amount(most, "A") });
     }
+    // An LED that carries too much behind a resistor: the resistor is what is wrong, so it is named, with what it is.
+    if (worst?.level === "fail" && worst.id === `limit:${part.id}:amps` && def?.kind === "led" && worst.text.key === "circuit.limit.amps") {
+      const beside = seriesOf((graph ??= graphOf(circuit)), part.id);
+      if (beside) worst.text = c("limit.ledSmall", { ...worst.text.vars, resistor: { part: beside.id }, ohms: amount(beside.values.ohms, "Ω") });
+    }
     if (worst && worst.used! >= near) found.push(worst);
     if (heavy) found.push(heavy);
     if (advice && worst?.level !== "fail") found.push(advice);
@@ -172,6 +192,8 @@ export function pastLimits(circuit: Circuit, runs: Trial[], near = 1, /** Asked 
   return found.sort((a, b) => (b.used ?? 0) - (a.used ?? 0));
 }
 
+/** The resistor that is alone with a leg of this LED on its wire: the one that sets its current. */
+export const seriesOf = (graph: Graph, led: string): CircuitPart | undefined => ["a", "k"].map((pin) => graph.netOf(led, pin)).flatMap((net) => (net === undefined || graph.nets[net].length !== 2 ? [] : graph.nets[net])).find((node) => node.def.kind === "resistor")?.part;
 /** Limits on what a supply gives. */
 const GIVES = /^(supply|five|three|amps)$/;
 /** The pin a chip takes its power in by. */
@@ -324,6 +346,9 @@ function whyNot(circuit: Circuit, graph: Graph, part: CircuitPart, runs: Trial[]
   const said = second ? "Pins" : "Pin";
   // Said in amps: with a coil the full voltage is there for a moment each time the pin switches, and that says nothing.
   if (best.most.rpm !== undefined || best.most.jammed || best.most.needs > best.most.push) return why("tooHeavy", { now: amount(Math.max(back, front), "V") }, onPin ? { text: c(`why.tooHeavy${said}`, { part: ref, ...pin }) } : {});
+  // An LED behind a resistor that lets next to nothing through: the resistor is what is wrong, so it is named, with what it is.
+  const beside = def.kind === "led" && !onPin ? seriesOf(graph, part.id) : undefined;
+  if (beside && beside.values.ohms >= 1000) return why("tooLittle", { now: amount(Math.max(back, front), "V"), amps: amount(best.amps, "A") }, { text: c("why.ledBig", { part: ref, resistor: { part: beside.id }, ohms: amount(beside.values.ohms, "Ω"), amps: amount(best.amps, "A") }) });
   return why("tooLittle", { now: amount(Math.max(back, front), "V"), amps: amount(best.amps, "A") }, onPin ? { text: c(`why.tooLittle${said}`, { part: ref, ...pin }) } : {});
 }
 
@@ -498,8 +523,16 @@ function testWork(circuit: Circuit, end: number, patient: boolean): TestReport {
   const out = gaveOut(circuit, runs);
   const waiting = idle.length > 0 && filling && ![...past, ...out, ...wiring].some((item) => item.level === "fail");
   const powered = (part: CircuitPart) => runs.some((run) => run.parts.get(part.id)?.most.on);
-  const modules = moduleTrouble(graph, code, (id) => { const all = runs.map((run) => run.parts.get(id)); return { most: { on: Math.max(0, ...all.map((one) => one?.most.on ?? 0)), rowsTold: Math.max(0, ...all.map((one) => one?.most.rowsTold ?? 0)) }, volts: Math.max(0, ...all.map((one) => one?.most.supply ?? 0)), broke: runs.some((run) => run.breaks.some((item) => item.part === id)), cut: all.some((one) => (one?.most.cuts ?? 0) >= 1) }; });
+  const modules = moduleTrouble(graph, code, (id) => { const all = runs.map((run) => run.parts.get(id)); return { most: { on: Math.max(0, ...all.map((one) => one?.most.on ?? 0)), rowsTold: Math.max(0, ...all.map((one) => one?.most.rowsTold ?? 0)), ...(all.some((one) => one?.most.need !== undefined) ? { need: Math.max(0, ...all.map((one) => one?.most.need ?? 0)), fed: Math.max(0, ...all.map((one) => one?.most.fed ?? 0)) } : {}) }, volts: Math.max(0, ...all.map((one) => one?.most.supply ?? 0)), broke: runs.some((run) => run.breaks.some((item) => item.part === id)), cut: all.some((one) => (one?.most.cuts ?? 0) >= 1) }; });
   const reasons = waiting ? [] : idle.map(({ part, def }) => heldStill(part, runs) || tooFast(part, runs) || (def.look !== "module" && code.every((board) => powered(board.part)) && !runs.some((run) => run.breaks.some((item) => item.part === part.id)) && whyCode(graph, part, code, (spots, lacks) => wayToWork(circuit, part, spots, lacks, acts, end))) || whyNot(circuit, graph, part, runs, modules));
+  // A motor that turns, but stays far under the speed it was chosen for, and carries too much or burns of it: what it has to move is too heavy for it.
+  const laden = waiting ? [] : circuit.parts.flatMap((part): Finding[] => {
+    const goal = partDef(part.kind, circuit.own)?.goal ?? 0;
+    if (!(goal > 0) || !(part.values.against > 0) || part.options.jam === "yes" || reasons.some((item) => item.part === part.id)) return [];
+    if (!past.some((item) => item.level === "fail" && item.part === part.id && /^(limit|broke):.*:(heat|amps)$/.test(item.id))) return [];
+    const rpm = Math.max(0, ...runs.map((run) => { const seen = run.parts.get(part.id); return seen ? Math.max(seen.most.rpm ?? 0, -(seen.least.rpm ?? 0)) : 0; }));
+    return rpm < 0.9 * goal ? [{ id: `heavy:${part.id}`, level: "fail", part: part.id, text: c("why.heavy", { part: { part: part.id }, now: amount(Number(rpm.toPrecision(3)), "rpm"), need: amount(goal, "rpm") }) }] : [];
+  });
   // A relay that never pulls in is why what hangs on its contacts gets nothing: it is the failure, and it comes first.
   for (const cause of new Set(reasons.flatMap((item) => (item.cause ? [item.cause] : [])))) {
     const relay = circuit.parts.find((part) => `neverPulls:${part.id}` === cause);
@@ -525,10 +558,11 @@ function testWork(circuit: Circuit, end: number, patient: boolean): TestReport {
       && (input.person || (() => { const middle = trials(circuit, end, 1.5, undefined, { sets: between(circuit) }).filter((run) => run.finished); return middle.length > 0 && middle.every((a) => runs.some((b) => b.set.every(([one, on]) => !one.person || a.set.some(([other, now]) => other.part === one.part && now === on)) && same(a, b))); })())
       && !(input.person && mattersAfter(circuit, input, inputs.filter((other) => other.person && other !== input).slice(0, 4), list.map(({ part }) => part.id), end))) wiring.push({ id: `noEffect:${input.part}`, level: "warn", part: input.part, text: c("work.noEffect", { part: { part: input.part } }) });
   }
+  wiring.push(...knobs(circuit, graph, runs, code, past, end));
   const air = airTrouble(circuit, runs);
   const seen = new Set<string>();
   // What is joined the wrong way round, or broke, comes before what did not work because of it.
-  const first = [...trouble.filter((item) => /^code\.(absent|noRadio)/.test(item.id)), ...wiring.filter((item) => /^(\w+Turned|noGround|coilSplit):/.test(item.id) || looseMinus(graph, item)), ...past.filter((item) => item.id.startsWith("broke") && !reasons.some((other) => other.part === item.part)),
+  const first = [...trouble.filter((item) => /^code\.(absent|noRadio)/.test(item.id)), ...wiring.filter((item) => /^(\w+Turned|noGround|coilSplit|shortBy|outShort):/.test(item.id) || looseMinus(graph, item)), ...laden, ...past.filter((item) => item.id.startsWith("broke") && !reasons.some((other) => other.part === item.part)),
     // A pin asked for more than it can give is why something further on gets too little.
     ...past.filter((item) => item.level === "fail" && item.id.endsWith(":pin") && reasons.length > 0 && reasons.every((other) => /^(tooLittle|tooHeavy|noVolts|neverPulls):/.test(other.id))),
     // And a supply asked for more than it can give is why what it feeds cuts out.
@@ -564,7 +598,14 @@ function testWork(circuit: Circuit, end: number, patient: boolean): TestReport {
   }
   // A converter that keeps cutting out is no mistake in the wiring: what feeds it is too weak.
   const weakFor = findings.find((item) => item.level === "fail")?.id.startsWith("dropsOut:") ? findings.find((item) => item.level === "fail")!.part! : null;
-  const known = broken.length ? c("work.breaks", { part: { part: broken[0].part! } }) : out.length ? c("work.gaveOut", { part: { part: out[0].part! } }) : findings.find((item) => item.level === "fail")?.id.startsWith("slips") ? c("work.slips", { part: { part: findings.find((item) => item.level === "fail")!.part! } }) : weakFor ? ((feeder) => (feeder ? c("work.breaks", { part: { part: feeder } }) : c("work.starved", { part: { part: weakFor } })))(feederOf(graph, weakFor, feedPin(graph, circuit.parts.find((part) => part.id === weakFor)!))) : c(findings.find((item) => item.level === "fail")?.where === "code" ? "work.codeMistake" : "work.mistake");
+  // A button that shorts the supply is a mistake in the wiring. What gives way under the short comes of that.
+  const known = wiring.some((item) => /^(shortBy|outShort):/.test(item.id)) ? c("work.mistake") : broken.length ? c("work.breaks", { part: { part: broken[0].part! } }) : out.length ? c("work.gaveOut", { part: { part: out[0].part! } }) : findings.find((item) => item.level === "fail")?.id.startsWith("slips") ? c("work.slips", { part: { part: findings.find((item) => item.level === "fail")!.part! } }) : weakFor ? ((feeder) => (feeder ? c("work.breaks", { part: { part: feeder } }) : c("work.starved", { part: { part: weakFor } })))(feederOf(graph, weakFor, feedPin(graph, circuit.parts.find((part) => part.id === weakFor)!))) : c(findings.find((item) => item.level === "fail")?.where === "code" ? "work.codeMistake" : "work.mistake");
+  // Where the equations had no answer, nothing that the run showed counts: a circuit that never started has every part "getting no voltage".
+  // What is left is what the wires alone show, and a part that broke before that. Without either, it is the app that could not follow it.
+  if (runs.some((run) => run.stuck)) {
+    const sure = [...broken, ...wiring.filter((item) => item.level === "fail")];
+    return sure.length ? report("fail", c(broken.length ? "work.breaks" : "work.mistake", broken.length ? { part: { part: broken[0].part! } } : {}), sure, { notes: [...notes, c("run.stuck")] }) : report("unknown", c("run.stuck"), [], { notes });
+  }
   if (runs.some((run) => !run.finished) || (idle.length > 0 && runs.some((run) => run.cut) && ![...past, ...out, ...wiring].some((item) => item.level === "fail"))) return findings.some((item) => item.level === "fail" && !reasons.includes(item)) ? report("fail", known, findings, { notes }) : report("unknown", c("note.unsettled"), findings.filter((item) => !reasons.includes(item)), { notes });
   if (waiting) return report("unknown", c("work.waiting", { part: { part: idle[0].part.id } }), findings, { notes });
   // It ran out of time before the code got that far. That says nothing about whether it works.
@@ -621,19 +662,21 @@ function testBurn(circuit: Circuit, end: number): TestReport {
     const temp = Math.max(...runs.map((run) => run.parts.get(part.id)?.hot ?? 0));
     return temp > HOT_TO_TOUCH && !all.some((item) => item.part === part.id && item.level === "fail") ? [{ id: `touch:${part.id}`, level: "warn", part: part.id, text: c("burn.touch", { part: { part: part.id }, now: amount(temp, "°C") }) }] : [];
   });
-  const coils = checkWiring(circuit, graph).filter((item) => /^(short|fight|noFlyback|noGuard|noMinus|noGround|regTurned|fetTurned|endsTurned|diodeTurned)/.test(item.id) || looseMinus(graph, item));
+  const coils = checkWiring(circuit, graph).filter((item) => /^(short|outShort|fight|noFlyback|noGuard|noMinus|noGround|regTurned|fetTurned|endsTurned|diodeTurned)/.test(item.id) || looseMinus(graph, item));
   const jam = circuit.tests.burn.jam && circuit.parts.some((part) => part.options.jam !== undefined);
   // With a motor held still, a fuse that goes is a fuse that did its job.
   const out = gaveOut(circuit, circuit.parts.some((part) => part.options.jam === "yes") ? [] : jam ? asBuilt : runs);
   const saved = gaveOut(circuit, runs).filter((item) => !out.some((other) => other.id === item.id)).map((item): Finding => ({ ...item, id: `saved:${item.part}`, level: "ok", text: c("burn.saved", { part: { part: item.part! } }) }));
   const heavy = runs.flatMap((run) => run.speeding)[0];
-  const notes = [c(jam ? "burn.noteJam" : "burn.note"), ...(heavy ? [c("note.speeding", { part: { part: heavy } })] : []), ...byHand(graph, boards(circuit, runs))];
+  // Wires and the rows of a breadboard have no rating here. Where enough flows for that to matter, it is said.
+  const flows = Math.max(0, ...runs.flatMap((run) => [...run.parts.values()].flatMap((seen) => seen.flow.map((amps) => Math.abs(amps)))));
+  const notes = [c(jam ? "burn.noteJam" : "burn.note"), ...(heavy ? [c("note.speeding", { part: { part: heavy } })] : []), ...(flows >= WIRE_AMPS ? [c("note.wires", { now: amount(Number(flows.toPrecision(2)), "A") })] : []), ...byHand(graph, boards(circuit, runs))];
   const fails = all.filter((item) => item.level === "fail");
   // A converter that keeps cutting out burns nothing, but what hangs on it was never tried at its full power either. As it is built, not with a motor held still: there cutting out is what should happen.
   const cuts = cutsOut(graph, jam ? asBuilt : runs, true).map((item): Finding => ({ ...item, level: "warn" }));
   const findings = [...coils.filter((item) => item.level === "fail"), ...fails, ...out, ...unknownParts(graph), ...coils.filter((item) => item.level === "warn"), ...all.filter((item) => item.level === "warn"), ...cuts, ...hot, ...saved, ...all.filter((item) => item.level === "ok").slice(0, 3)];
-  if (findings.some((item) => item.level === "fail")) return report("fail", fails.length ? c("burn.fail", { part: { part: fails[0].part! } }) : out.length ? c("work.gaveOut", { part: { part: out[0].part! } }) : c("work.mistake"), findings, { notes });
-  if (runs.some((run) => !run.finished)) return report("unknown", c("note.unsettled"), findings, { notes });
+  if (findings.some((item) => item.level === "fail")) return report("fail", coils.some((item) => item.id.startsWith("outShort:")) ? c("work.mistake") : fails.length ? c("burn.fail", { part: { part: fails[0].part! } }) : out.length ? c("work.gaveOut", { part: { part: out[0].part! } }) : c("work.mistake"), findings, { notes });
+  if (runs.some((run) => !run.finished)) return report("unknown", c(runs.some((run) => run.stuck) ? "run.stuck" : "note.unsettled"), findings, { notes });
   if (findings.some((item) => item.level === "unknown")) return report("unknown", c("burn.partly"), findings, { notes });
   const top = pastLimits(circuit, runs, 0)[0];
   if (cuts.length) return report("pass", c(/^(buck|boost)$/.test(circuit.parts.find((part) => part.id === cuts[0].part)?.kind ?? "") ? "burn.passCuts" : "burn.passCut", { part: { part: cuts[0].part! } }), findings, { notes });
@@ -648,13 +691,72 @@ export function capacity(part: CircuitPart, drawn: number): number {
   return part.values.ah * 0.95;
 }
 
+/** About what a row of a breadboard and a thin jumper wire carry, in amps (from memory of what their makers print: 1 A to 2 A). */
+const WIRE_AMPS = 1;
+/** How far from each end a knob is turned for the look at its whole travel, in percent, and how many volts its middle leg has to move for that to count. */
+const [KNOB_END, KNOB_MOVES] = [2, 0.1];
+/**
+ * A hand turns a knob from one end to the other, so each one is tried near both ends with everything else as it was in the run where most happened.
+ * - The middle leg has to move against at least one of its ends, or turning it changes nothing: it sits on a supply, or only two legs are joined
+ *   and nothing draws current through them.
+ * - Where a program reads it, something that the program does has to differ between the two ends.
+ * - What is pushed past its limit only at an end is said too: a knob as the only thing in the way of a light is a short at one end.
+ */
+/** Whether every other part showed and did the same in two runs: what a screen shows, what a card holds, how fast a motor turns. */
+const same = (a: Trial, b: Trial, but: string) => [...a.parts].every(([id, one]) => {
+  const two = b.parts.get(id);
+  return id === but || a.boards.has(id) || !two || (one.shown === two.shown && Object.keys(one.most).every((key) => Math.abs(one.most[key] - (two.most[key] ?? 0)) <= 0.02 * Math.max(1, Math.abs(one.most[key]), Math.abs(two.most[key] ?? 0))));
+});
+function knobs(circuit: Circuit, graph: Graph, runs: Trial[], code: Board[], past: Finding[], end: number): Finding[] {
+  const found: Finding[] = [];
+  const base = runs.filter((run) => run.finished).reduce<Trial | undefined>((a, b) => (!a || b.breaks.length < a.breaks.length ? b : a), undefined);
+  if (!base || runs.some((run) => !run.finished)) return found;
+  for (const { part, pins } of graph.parts.filter(({ def, part: one, pins: legs }) => def.kind === "knob" && legs.some((leg) => graph.netOf(one.id, leg.id) !== undefined)).slice(0, 3)) {
+    if (clock.now() > end - 500) break;
+    const turned = [KNOB_END, 100 - KNOB_END].map((turn) => { const next = { ...circuit, parts: circuit.parts.map((one) => (one.id === part.id ? { ...one, values: { ...one.values, turn } } : one)) }; return [next, runTrial(next, base.set, follow(circuit, 1.5), { budget: budgetOf(circuit), end })] as const; });
+    if (turned.some(([, run]) => !run.finished)) continue;
+    const [a, b] = turned.map(([, run]) => run.parts.get(part.id)!);
+    const moves = ["wiperA", "wiperB"].some((key) => Math.abs(a.most[key] - b.most[key]) > KNOB_MOVES || Math.abs(a.least[key] - b.least[key]) > KNOB_MOVES);
+    // Where it should go: the pin that the code reads a voltage on, and of those the one a leg is on already; without code, a signal pin of a board that a leg is on.
+    const nets = new Set(pins.map((leg) => graph.netOf(part.id, leg.id)).filter((net) => net !== undefined));
+    const reads = code.flatMap(({ part: board, uses }) => uses[0].pins.flatMap((_, n) => (uses.some((use) => use.pins[n].analogLine) ? [`${board.id}.${pinId(board.kind, n)}`] : [])));
+    const on = (ref: string) => { const net = graph.netOf(ref.split(".")[0], ref.split(".")[1]); return net !== undefined && nets.has(net); };
+    const free = (ref: string) => graph.netOf(ref.split(".")[0], ref.split(".")[1]) === undefined;
+    const held = graph.parts.flatMap(({ part: board, def, pins: all }) => (def.group === "board" ? all.filter((leg) => (leg.role === "both" || leg.role === "in") && on(`${board.id}.${leg.id}`)).map((leg) => `${board.id}.${leg.id}`) : []));
+    const goes = reads.find(on) ?? reads.find(free) ?? (code.length ? reads[0] : held[0]);
+    if (!moves) found.push({ id: `knobDead:${part.id}`, level: "fail", part: part.id, text: c("work.knobDead", { part: { part: part.id } }), ...(goes ? { goes: [goes] } : {}) });
+    else if (reads.some(on) && turned[0][1].boards.size > 0 && [...turned[0][1].boards].every(([id, one]) => { const two = turned[1][1].boards.get(id)!; return one.said === two.said && one.use.pins.every((pin, n) => { const other = two.use.pins[n]; return Math.abs(pin.highFor - other.highFor) < 0.05 && Math.abs(pin.changes - other.changes) < 2 + pin.changes * 0.05 && pin.pwmMost === other.pwmMost && pin.pwmLeast === other.pwmLeast; }); }) && same(turned[0][1], turned[1][1], part.id)) found.push({ id: `noEffect:${part.id}`, level: "warn", part: part.id, text: c("work.noEffect", { part: { part: part.id } }) });
+    // Only what the ends add to what is wrong already.
+    const worse = turned.flatMap(([next, run]) => pastLimits(next, [run])).find((item) => item.level === "fail" && !past.some((other) => other.id === item.id));
+    if (worse) found.push({ id: `knobEnd:${part.id}`, level: "warn", part: part.id, text: c("work.knobEnd", { part: { part: part.id }, what: worse.text }) });
+  }
+  return found;
+}
+
 const CHARGES = [100, 80, 60, 40, 20, 10, 5];
-function testBattery(circuit: Circuit, end: number): TestReport {
-  const graph = graphOf(circuit);
-  const cells = circuit.parts.filter(isBattery);
+/** No battery keeps longer than this on a shelf, whatever is drawn from it: ten years (what makers print on alkaline and lithium cells; from memory). */
+const SHELF_HOURS = 87600;
+/** Less than this out of all the batteries together, with a board on its cable, is the cable feeding the circuit. */
+const CABLE_FEEDS = 1e-5;
+function testBattery(asked: Circuit, end: number): TestReport {
+  const cells = asked.parts.filter(isBattery);
   if (!cells.length) return report("unknown", c("battery.none"), [], { blame: "design" });
-  const missing = noProgram(circuit);
+  const missing = noProgram(asked);
   if (missing) return missing;
+  // The question is how long the batteries last, so the cable of every board is pulled out for it: with it in, the cable feeds the board and
+  // the batteries last as long as they keep on a shelf. A board that the batteries do not reach stays on its cable, and only the rest is counted.
+  const cabled = asked.parts.filter((part) => BOARDS[part.kind] && part.options.usb === "yes").map((part) => part.id);
+  const pull = (ids: string[]): Circuit => ({ ...asked, parts: asked.parts.map((part) => (ids.includes(part.id) ? { ...part, options: { ...part.options, usb: "no" } } : part)) });
+  let pulled: string[] = [];
+  if (cabled.length && !asked.tests.battery.usb) {
+    const dark = trials(pull(cabled), end, follow(asked, 1.5));
+    if (dark.some((run) => !run.finished)) return report("unknown", c(dark.some((run) => run.stuck) ? "run.stuck" : "note.unsettled"), []);
+    pulled = cabled.filter((id) => dark.some((run) => (run.parts.get(id)?.most.on ?? 0) > 0));
+  }
+  const kept = cabled.filter((id) => !pulled.includes(id));
+  const circuit = pulled.length ? pull(pulled) : asked;
+  const plug: Msg[] = [...(pulled.length ? [c("battery.plugOut", { part: { part: pulled[0] } })] : []), ...(kept.length && !asked.tests.battery.usb ? [c("battery.plugIn", { part: { part: kept[0] } })] : [])];
+  const graph = graphOf(circuit);
   const list = outputs(graph);
   // Starts from the charge each battery is set to, and empties them together.
   const at = (left: number) => ({ ...circuit, parts: circuit.parts.map((part) => (isBattery(part) ? { ...part, values: { ...part.values, charge: part.values.charge * left } } : part)) });
@@ -665,7 +767,7 @@ function testBattery(circuit: Circuit, end: number): TestReport {
     seconds = PATIENCE;
     first = trials(at(1), end, seconds, 8000);
   }
-  if (first.some((run) => !run.finished)) return report("unknown", c("note.unsettled"), []);
+  if (first.some((run) => !run.finished)) return report("unknown", c(first.some((run) => run.stuck) ? "run.stuck" : "note.unsettled"), []);
   if (first.some((run) => run.cut)) seconds = Math.min(seconds, ...first.map((run) => run.reached));
   const busy = first.reduce((a, b) => (total(b) > total(a) ? b : a));
   const rest = first.find((run) => run.set.every(([input, on]) => !input.person || !on)) ?? first[0];
@@ -683,6 +785,9 @@ function testBattery(circuit: Circuit, end: number): TestReport {
     if (cells.some((part) => part.values.charge < 100) && trials(fresh, end, seconds).some((run) => list.some(({ part }) => acts(part, run.parts.get(part.id)!)))) return report("fail", c("battery.never"), []);
     return report("unknown", c("battery.idle"), [], { blame: "design" });
   }
+  // With a cable in and next to nothing out of the batteries, or current going into them, it is the cable that feeds it. That is no battery life.
+  const charged = cells.find((part) => (busy.drawn.get(part.id) ?? 0) < -0.001);
+  if (kept.length && (total(busy) < CABLE_FEEDS || charged)) return report("unknown", c(charged ? "battery.usbCharges" : "battery.usbFeeds", { part: { part: kept[0] }, ...(charged ? { cells: { part: charged.id } } : {}) }), [], { blame: "design", notes: plug });
   if (busy.breaks.length) return report("fail", c("work.breaks", { part: { part: busy.breaks[0].part } }), pastLimits(circuit, [busy]));
   // A converter that keeps cutting out draws little, which would look like a long life. It is a circuit that does not work.
   const cut = cutsOut(graph, first)[0];
@@ -696,7 +801,7 @@ function testBattery(circuit: Circuit, end: number): TestReport {
     const from = levels[k];
     const to = levels[k + 1] ?? 0;
     if (k) now = runTrial(at(from / start), busy.set, seconds, { budget: budgetOf(circuit), end });
-    if (!now.finished) return report("unknown", c("note.unsettled"), []);
+    if (!now.finished) return report("unknown", c(now.stuck ? "run.stuck" : "note.unsettled"), []);
     // Barely drawing anything any more means it has stopped, even if it twitched at the start.
     if (total(now) < 0.15 * total(busy) || !doing.every(({ part }) => acts(part, now.parts.get(part.id)!)) || cells.some((part) => now.parts.get(part.id)!.most.tripped) || (k > 0 && cutsOut(graph, [now]).length)) {
       stopped = from;
@@ -724,8 +829,17 @@ function testBattery(circuit: Circuit, end: number): TestReport {
   const leak = ((24 - perDay) * idle) / full;
   if (!always && leak > perDay / hours) findings.push({ id: `leak:${main.id}`, level: "warn", part: main.id, text: c("battery.leak", { now: amount(idle, "A") }) });
   if (main.kind === "coin" && drawn > 0.003) findings.push({ id: `coin:${main.id}`, level: "warn", part: main.id, text: c("battery.coin", { part: { part: main.id }, now: amount(drawn, "A") }) });
-  const notes = [c("battery.note"), ...byHand(graph, boards(circuit, first))];
+  // Code that puts its board to sleep: the board is counted as awake all the time here, so a real one lasts longer than what is shown.
+  for (const { part, uses } of boards(circuit, first)) {
+    const python = chipOf(part.kind).lang === "python";
+    if (!uses.some((use) => use.sleeps) && !(python ? /\b(lightsleep|deepsleep)\s*\(/ : /\b(sleep_mode|sleep_cpu|sleep_enable|esp_deep_sleep\w*|esp_light_sleep\w*)\s*\(|\bLowPower\s*\./).test(codeOnly(part.code ?? "", python))) continue;
+    const own = BOARDS[part.kind]?.own ?? 0;
+    findings.push({ id: `sleepNot:${part.id}`, level: "warn", part: part.id, where: "code", text: c(part.kind === "pico" ? "battery.sleepNotPico" : "battery.sleepNot", { part: { part: part.id }, now: amount(own, "A") }) });
+  }
+  const notes = [c("battery.note"), ...plug, ...byHand(graph, boards(circuit, first))];
   if (hours <= 0) return report("fail", c("battery.never"), findings, { notes });
+  // Nothing worth the name is drawn: what ends such a battery is its own age.
+  if (hours > SHELF_HOURS) return report("pass", c("battery.shelf", { now: amount(drawn, "A") }), findings, { notes, numbers: numbers.slice(0, 2) });
   return report("pass", c(always ? "battery.passAlways" : "battery.pass", { hours: amount(hours, "h"), days: Number(days.toPrecision(2)) }), findings, { notes, numbers });
 }
 

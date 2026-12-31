@@ -221,8 +221,10 @@ function keep(sim: Sim, parts: Map<string, Seen>, heat = true) {
       const old = seen.peaks.find((item) => item.id === peak.id && item.pin === peak.pin);
       if (!old) { seen.peaks.push(peak); continue; }
       const top = Math.max(old.top ?? 0, peak.top ?? 0);
+      const sharp = Math.max(old.sharp ?? 0, peak.sharp ?? 0);
       if (peak.used > old.used) Object.assign(old, peak);
       if (top > 0) old.top = top;
+      if (sharp > 0) old.sharp = sharp;
     }
     const warm = heat ? (busy ? { temp: sim.state(id)!.temp, max: sim.finalTemp(id)?.max ?? Infinity } : sim.finalTemp(id)) : null;
     if (warm && warm.temp > seen.hot) [seen.hot, seen.hotMax] = [warm.temp, warm.max];

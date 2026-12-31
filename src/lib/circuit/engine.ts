@@ -81,6 +81,13 @@ export interface Limit {
   pin?: number;
   /** It may go on up to `max`, but the makers advise to stay below this. */
   wise?: number;
+  /** Another message for the same limit, where the reason is another: "circuit.limit.<say>". */
+  say?: string;
+  /**
+   * What it stands for a moment, from the "peak" or "pulsed" line of its sheet. `max` is judged on what it carries over a tenth of a second,
+   * which is what warms it; this is judged on what it carries at each instant, since no pulse may go past it however short the on-time is.
+   */
+  peak?: number;
 }
 
 /** A motor with three wires, for a driver that is joined to it and to nothing else. Its pairs of wires then need not be followed one by one. */
@@ -185,10 +192,19 @@ const MIN_STEP = 1e-7;
 const OPEN = -2;
 const ZERO = -1;
 
+/**
+ * A part breaks at once when it gets this much of what it can take. Half a percent above its rating is still at its rating: no supply is set closer
+ * than that, and where a supply leaves its current limit the answer here swings a few thousandths of a volt past what the supply is set to.
+ */
+export const BREAKS_PAST = 1.005;
+/** A current has to last about this long, in seconds, to count as a pulse against a rating for a moment. */
+const PULSE = 2e-5;
 export interface Peak extends Limit {
   used: number;
   /** The most it was for a moment, where what is judged is what it was over a while. */
   top?: number;
+  /** The most it was for longer than a spike of a few millionths of a second: what is held against `peak`. */
+  sharp?: number;
 }
 export interface Break {
   part: string;
@@ -213,6 +229,8 @@ interface Held {
   watts: number;
   peaks: Map<string, Peak>;
   slow: Map<string, number>;
+  /** The same over a few hundred thousandths of a second, for what has a rating for a moment. */
+  quick: Map<string, number>;
   /** Most amps in any pin, over about a tenth of a second, and the most that ever was. */
   felt: number;
   feltMost: number;
@@ -354,7 +372,7 @@ export class Sim {
       const base = names.findIndex((pin) => pin.id === def.minus);
       this.held.push({
         part, run, felt: 0, feltMost: 0, nodes, pins: names.length, stamps: new Stamps(), amps: new Float64Array(nodes.length), temp: ROOM_C, thermal: def.thermal?.(part), broken: false, watts: 0,
-        peaks: new Map(), slow: new Map(), joules: 0, charge: 0, seconds: 0, seen: new Float64Array(names.length * 2 + 1), seenFor: 0, unjudged: 0,
+        peaks: new Map(), slow: new Map(), quick: new Map(), joules: 0, charge: 0, seconds: 0, seen: new Float64Array(names.length * 2 + 1), seenFor: 0, unjudged: 0,
         view: { t: 0, dt: this.dt, before: 0, v: (k) => {
           const node = nodes[k];
           if (node >= 0) return this.volts[node];
@@ -650,6 +668,8 @@ export class Sim {
       return;
     }
     const faded = 1 - Math.exp(-item.unjudged / 0.1);
+    // A spike while something charges lasts a millionth of a second or less and is no pulse; one switching round of a dimmed pin lasts a thousandth.
+    const brief = 1 - Math.exp(-item.unjudged / PULSE);
     const soon = 1 - Math.exp(-item.unjudged / 0.01);
     // Every pulse of too many volts does its harm, so what was seen on a pin hardly fades while the pin is low again.
     const lasts = 1 - Math.exp(-item.unjudged / 1);
@@ -677,12 +697,20 @@ export class Sim {
       const used = now / limit.max;
       const peak = item.peaks.get(id);
       const top = limit.breaks ? undefined : Math.max(peak?.top ?? 0, limit.now);
-      if (!peak || used > peak.used) item.peaks.set(id, { ...limit, now, used, ...(top === undefined ? {} : { top }) });
-      else if (top !== undefined) peak.top = top;
-      if (limit.breaks && used > 1.0001) this.destroy(item, limit.id, limit.now, limit.max);
+      let sharp: number | undefined;
+      if (limit.peak !== undefined && !limit.breaks) {
+        const old = item.quick.get(id) ?? 0;
+        const quick = old + (limit.now - old) * brief;
+        item.quick.set(id, quick);
+        sharp = Math.max(peak?.sharp ?? 0, quick);
+      }
+      if (!peak || used > peak.used) item.peaks.set(id, { ...limit, now, used, ...(top === undefined ? {} : { top }), ...(sharp === undefined ? {} : { sharp }) });
+      else { if (top !== undefined) peak.top = top; if (sharp !== undefined) peak.sharp = sharp; }
+      if (limit.breaks && used > BREAKS_PAST) this.destroy(item, limit.id, limit.now, limit.max);
     }
     // What is over for now counts for less and less.
     for (const [id, old] of item.slow) if (!judged.has(id)) item.slow.set(id, old * (1 - (onPin(id) ? lasts : faded)));
+    for (const [id, old] of item.quick) if (!judged.has(id)) item.quick.set(id, old * (1 - brief));
     if (item.thermal && item.temp > item.thermal.max) this.destroy(item, "heat", item.temp, item.thermal.max);
     if (!item.broken && !waits) run.settle?.(view, amps);
   }

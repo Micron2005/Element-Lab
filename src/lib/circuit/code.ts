@@ -152,7 +152,8 @@ export function codeTrouble(graph: Graph, all: Board[], idle: boolean): Finding[
       if (pin.unsure > 0) add("unsure", "warn", at, { ...more, where: "wiring" });
       if (chip.serial?.includes(n) && any((use) => use.serial) && !loose(graph, part, n)) add("serialPins", "warn", at, more);
       const button = around(n).find((node) => node.def.kind === "button" || node.def.kind === "switch");
-      if (button?.def.kind === "button" && pin.gap > 0.4 && pin.reads > 1) add("slowLook", "warn", { ...at, now: amount(pin.gap, "s") }, more);
+      // Not where the board kept starting again: then it is that, and no delay(), which kept it from looking.
+      if (button?.def.kind === "button" && pin.gap > 0.4 && pin.reads > 1 && !any((use) => use.dips > 0)) add("slowLook", "warn", { ...at, now: amount(pin.gap, "s") }, more);
       // Up already, and pressing it only joins it to plus once more. Or down already, and it joins it to minus.
       if (button && pin.pullup !== pin.pulldown && pin.readLine) {
         const others = button.def.pins(button.part).filter((leg) => leg.id !== button.pin.id).map((leg) => graph.netOf(button.part.id, leg.id)).filter((net): net is number => net !== undefined);

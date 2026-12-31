@@ -21,7 +21,8 @@ const gives = (give: { volts: (part: CircuitPart, over: number, t: number) => nu
     ...(give.next ? { next: (t: number) => (awake.on ? give.next!(t) : Infinity) } : {}),
     heat: (view) => Math.max(0, (view.v(0) - view.v(1)) * (awake.on ? give.amps : 0)),
     limits: (view) => supply(view, 0, 1, give.most),
-    read: (view) => ({ on: awake.on ? 1 : 0, volts: view.v(2) - view.v(1), ...give.read?.(part, now) }),
+    // `fed` and `need`: what it gets and the least it works on, for the test that says why it stays off.
+    read: (view) => ({ on: awake.on ? 1 : 0, volts: view.v(2) - view.v(1), fed: view.v(0) - view.v(1), need: give.least, ...give.read?.(part, now) }),
   };
 };
 /** Joins or parts two of its pins, like a contact. */
@@ -59,7 +60,7 @@ export const PLAIN_MODULES: PartDef[] = [
       return {
         stamp: (s, view) => { sink(s, view, 0, 1, awake.on ? 0.01 : 1e-5); s.g(3, 4, 1 / 0.0012); const over = view.v(0) - view.v(1); source(s, view, 1, 2, awake.on ? Math.min(over, Math.max(0, over / 2 + (flows * each * over) / 5)) : 0, 100); },
         settle: (view, i) => { awake.settle(view); flows = i[3]; }, heat: () => flows * flows * 0.0012,
-        limits: (view, i): Limit[] => [...supply(view, 0, 1, 8), { id: "amps", now: Math.abs(i[3]), max: most * 1.2, wise: most, pin: 3 }], read: (view) => ({ on: awake.on ? 1 : 0, volts: view.v(2) - view.v(1), flows }),
+        limits: (view, i): Limit[] => [...supply(view, 0, 1, 8), { id: "amps", now: Math.abs(i[3]), max: most * 1.2, wise: most, pin: 3 }], read: (view) => ({ on: awake.on ? 1 : 0, volts: view.v(2) - view.v(1), fed: view.v(0) - view.v(1), need: 4.4, flows }),
       };
     }, sheet: { label: "ACS712", url: "https://www.allegromicro.com/~/media/files/datasheets/acs712-datasheet.ashx" } },
   { ...base, kind: "relayBoard", group: "switch", look: "relay", pins: fixed(vcc, gnd, pin("in", "in", "IN"), pin("com", "end", "COM"), pin("no", "end", "NO", true), pin("nc", "end", "NC", true)), inside: ["Cu", "Ag"], options: [{ key: "works", values: ["low", "high"] }],

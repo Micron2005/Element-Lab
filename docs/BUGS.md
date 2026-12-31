@@ -730,7 +730,7 @@ B10-10 [x] LOW build/clean.ts:139: changing the unit to inches and back turns na
 ## Round 9: whole-project review
 
 E9-1 [x] HIGH project/run.ts:520-533,631-633: a program bug on a pushing mover is blamed on the circuit with a made-up "too weak" reason (both direction pins high: "gives 0 N at most"; on for only 20 ms: "carries less than 368 mN" though it pushed 66 N while on) — a mover not driven, or driven too briefly, is the program's fault with the time its travel needs and a fix that passes; no made-up carries figure
-E9-2 [ ] HIGH circuit/catalog.ts:313 (burn test), passed on by the project: a 2N7000 (0.2 A steady) carrying 0.685 A for a solenoid passes with only "hot to the touch: 60.6 C"
+E9-2 [x] HIGH circuit/catalog.ts:313 (burn test), passed on by the project: a 2N7000 (0.2 A steady) carrying 0.685 A for a solenoid passes with only "hot to the touch: 60.6 C" — pulses are held against the peak line of the sheet: a 2N7000 pulsing 0.59 A fails
 E9-3 [x] MED project/run.ts:477-495: pump and valve on one container contradict each other (pump "0.011 mL a second, 0.5 bar never reached"; valve "1.63 mL come out, one filling gives about 6") — a valve on a pumped container gives what the pump pushes in
 E9-4 [x] MED project/run.ts:477-495: "one filling gives about N" assumes the pressure stays up for the whole filling though nothing keeps it up (soap bottle: 50 said; about 2 with half air by Machines' own flow test) — what keeps the pressure up is asked: not said warns, air shut in is reckoned (9.72 of 120 mL), something outside is named
 E9-5 [x] MED project/run.ts:546-575: a pump that presses has no end of travel (empties in 0.6-3 s inside the time followed: pass, no word; a 20 mm actuator "empties" a barrel it can only push 36 % of) — end of travel: a short actuator can never empty a long barrel; a piston reaching the end stalls there for certain
@@ -745,28 +745,28 @@ C10-19 [x] LOW bench: chalk in water reads pH 7.1 in the first minute and climbs
 
 ## Circuits leftovers after round 8 fixes
 
-Z18 [ ] MED circuit: a brushless motor behind its controller has a band of loads (about 0.255-0.27 N·m on a T-Motor F60) where it turns slowly and burns with no "too heavy" finding
-Z19 [ ] MED circuit: a shorted driver output only warns "hot to touch" on the burn tab
-Z20 [ ] MED circuit: PQ12 at 44 N in its example circuit fails on heat with no fix (rests worked out for 14 N); on a bare bench "less to move" is offered though heat still fails
+Z18 [x] MED circuit: a brushless motor behind its controller has a band of loads (about 0.255-0.27 N·m on a T-Motor F60) where it turns slowly and burns with no "too heavy" finding
+Z19 [x] MED circuit: a shorted driver output only warns "hot to touch" on the burn tab
+Z20 [x] MED circuit: PQ12 at 44 N in its example circuit fails on heat with no fix (rests worked out for 14 N); on a bare bench "less to move" is offered though heat still fails
 Z21 [ ] LOW circuit: hobby drone motors whose sheet current is measured at the battery are understated 13 %; GPS TX on the board's sending pin gets no good fix; a #define hiding digitalWrite loses the pinMode advice; sonar prints nonsense while its supply cuts out; a strip beyond a 3 A charger gets no fix and "lower brightness" is never offered; Uno shows "restarts 0" though its rail fell; a 74HC595 on a sagging supply names the pin, not the supply; the motors library holds Actuonix stall currents as ampsLoad and reads the yellow gear motor as 250 rpm/160 mA where the catalog has 200 rpm/150 mA; SG90 currents and several module board details are from memory
 A14 [ ] LOW board: the router keeps its own slanted tracks apart by grid distance, so two parallel slanted tracks can end a few hundredths closer than asked (the gap fix draws with room to spare); the RGB LED does not fit PCBWay 105 µm copper (said); PCBWay's smallest board stays 3 mm; Settings wiring has no component test
 
 ## Round 9: circuits, modules and robots review
 
-Z9-1 [ ] HIGH circuit/engine.ts:576, trial.ts:140: a right circuit is reported wrong: Uno + ultrasonic sensor on TRIG 9 / ECHO 10 + an LED on almost any pin fails "There is a mistake in the wiring" (the solver gives up and the work test judges a circuit that never started); 20 of 22 variants
-Z9-2 [ ] HIGH circuit/catalog.ts:950: a board's own regulator has no heat sum (Uno at 12 V with 0.45 A from its 5 V pin passes; (12-5) x 0.5 = 3.5 W in a part safe to about 1 W; 20 V passes too; ESP32 likewise)
-Z9-3 [ ] HIGH circuit/tests.ts:651-736: battery test with the board's USB plug in (the default): "About 5,999,995 h", "Drawn while on = 0 A"; Pico with 2xAA: "-750 mA", "27,999,992 h"
-Z9-4 [ ] HIGH circuit/graph.ts:107: a knob wired wrong passes as working (wiper on 5 V: reads 1023 at every turn); nothing checks that turning it changes anything
-Z9-5 [ ] MED circuit/engine.ts:661: no part has a peak rating; currents are averaged over 0.1 s (LED without resistor at 20 % PWM: 72 mA peak passes; 2N7000 at 0.587 A peak; 2N3904 at 0.444 A in pulses); wires and breadboard rails at high current not said
-Z9-6 [ ] MED circuit: a supply set exactly at a part's rating "breaks" it ("got 12 V and can take 12 V. It broke after 302 µs"): switch-on overshoot of the model
-Z9-7 [ ] MED circuit: a button wired between 5 V and GND: the short is never named; first fix "one that can carry 3 A" does not fix; false "a delay() is in the way" warning
-Z9-8 [ ] MED circuit: sleep is accepted by the code runner but not counted in the battery test and nothing says so (Pico asleep: 25 mA, 105 h; real about 1-2 mA)
-Z9-9 [ ] MED circuit/modules: report passes while the run shows the sensor is not read (DS18B20 resistor to GND: prints -127; DHT type wrong when the right word is in a string or given as a number; two I2C parts on one address; clock wired with motion-sensor code and the reverse)
-Z9-10 [ ] MED circuit/modules/plain.ts: 5 V-only analogue sensors on 3.3 V pass in silence (gas sensor reads 0; ACS712 prints -13.5 A)
-Z9-11 [ ] MED circuit: LED with a resistor of the wrong decade: the resistor is not named and no fix is offered (22 k; 2.2 ohm)
-Z9-12 [ ] LOW circuit: LCD on the Uno's 3V3 pin "gets 4.19 V" (a switched-off module draws 10 µA and the rail floats up)
-Z9-13 [ ] LOW circuit: every Uno burn headline "comes closest, at 91 %" is its own 5 V rail against 5.5 V
-Z9-14 [ ] LOW circuit: DS18B20 with a 100 ohm pull-up: 25 s then "could not follow"; LCD 16x2 with 20x4 code passes; NEO_RGB on a GRB strip no word; "gets 43.3 V at most. That is too little" (diode backwards); 4xAA shorted "723 °C" not called a short, no fix; solenoid kept on: no fix; NiMH cells and power banks that switch off not offered or said
+Z9-1 [x] HIGH circuit/engine.ts:576, trial.ts:140: a right circuit is reported wrong: Uno + ultrasonic sensor on TRIG 9 / ECHO 10 + an LED on almost any pin fails "There is a mistake in the wiring" (the solver gives up and the work test judges a circuit that never started); 20 of 22 variants — the circuit is solved; where the sums do give up the report says the app could not follow it, never that the wiring is wrong
+Z9-2 [x] HIGH circuit/catalog.ts:950: a board's own regulator has no heat sum (Uno at 12 V with 0.45 A from its 5 V pin passes; (12-5) x 0.5 = 3.5 W in a part safe to about 1 W; 20 V passes too; ESP32 likewise) — a board's regulator turns what it drops into heat: Uno on 12 V giving 0.45 A fails
+Z9-3 [x] HIGH circuit/tests.ts:651-736: battery test with the board's USB plug in (the default): "About 5,999,995 h", "Drawn while on = 0 A"; Pico with 2xAA: "-750 mA", "27,999,992 h" — the battery test pulls the USB cable out and says so
+Z9-4 [x] HIGH circuit/graph.ts:107: a knob wired wrong passes as working (wiper on 5 V: reads 1023 at every turn); nothing checks that turning it changes anything — each knob is turned end to end and has to change something
+Z9-5 [x] MED circuit/engine.ts:661: no part has a peak rating; currents are averaged over 0.1 s (LED without resistor at 20 % PWM: 72 mA peak passes; 2N7000 at 0.587 A peak; 2N3904 at 0.444 A in pulses); wires and breadboard rails at high current not said
+Z9-6 [x] MED circuit: a supply set exactly at a part's rating "breaks" it ("got 12 V and can take 12 V. It broke after 302 µs"): switch-on overshoot of the model
+Z9-7 [x] MED circuit: a button wired between 5 V and GND: the short is never named; first fix "one that can carry 3 A" does not fix; false "a delay() is in the way" warning — a button from plus to minus is named as the short it is, with a pull resistor as the fix
+Z9-8 [x] MED circuit: sleep is accepted by the code runner but not counted in the battery test and nothing says so (Pico asleep: 25 mA, 105 h; real about 1-2 mA)
+Z9-9 [x] MED circuit/modules: report passes while the run shows the sensor is not read (DS18B20 resistor to GND: prints -127; DHT type wrong when the right word is in a string or given as a number; two I2C parts on one address; clock wired with motion-sensor code and the reverse)
+Z9-10 [x] MED circuit/modules/plain.ts: 5 V-only analogue sensors on 3.3 V pass in silence (gas sensor reads 0; ACS712 prints -13.5 A)
+Z9-11 [x] MED circuit: LED with a resistor of the wrong decade: the resistor is not named and no fix is offered (22 k; 2.2 ohm)
+Z9-12 [x] LOW circuit: LCD on the Uno's 3V3 pin "gets 4.19 V" (a switched-off module draws 10 µA and the rail floats up)
+Z9-13 [x] LOW circuit: every Uno burn headline "comes closest, at 91 %" is its own 5 V rail against 5.5 V
+Z9-14 [ ] LOW circuit (the strip colour order now warns; the rest is open): DS18B20 with a 100 ohm pull-up: 25 s then "could not follow"; LCD 16x2 with 20x4 code passes; NEO_RGB on a GRB strip no word; "gets 43.3 V at most. That is too little" (diode backwards); 4xAA shorted "723 °C" not called a short, no fix; solenoid kept on: no fix; NiMH cells and power banks that switch off not offered or said
 R9-1 [x] MED robot/report.ts:127: legs: servos asked for more than their sheet torque only warn and the robot passes (198-208 mN·m asked, 176 given); an arm with the same shortfall fails — legs joints are judged by the servo sheet like arm joints: 700 g body fails, blamed on the body, with the figure (208 of 176 mN·m) and a lighter body tried
 R9-2 [x] MED robot: a drone that is too heavy is blamed on the code (push 98.1 g, weight 95 g, motors at 146 °C: "It flies too low", code) — too little push for its weight is a body cause (needs about 1.5 times its weight by the sheets)
 R9-3 [x] MED robot/report.ts:227: a wet 25° ramp it cannot climb is blamed on the code (hit blamed before slip; grip 0.405 against 0.6 needed) — a slope it cannot hold on is judged before any hit: grip needed 0.59, has 0.41

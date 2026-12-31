@@ -149,6 +149,9 @@ export interface Module extends Running {
 /** The diode at an input: how far below the limit it starts to carry, the ohms it then has, and how round the bend is, in volts. */
 const [CLAMP_BELOW, CLAMP_OHMS, CLAMP_KNEE] = [0.2, 1000, 0.02];
 
+/** The most a module takes while its supply is too low for it to work, in amps. */
+const UNDERFED = 0.001;
+
 export function runDevice(spec: DeviceSpec): Module {
   const at = (id: string) => spec.pins.indexOf(id);
   const [plus, minus] = [at(spec.plus), at(spec.minus)];
@@ -178,7 +181,9 @@ export function runDevice(spec: DeviceSpec): Module {
   return {
     device, spec, awake: () => awake.on, volts: () => volts, handled, starts: () => starts,
     stamp: (s, view) => {
-      sink(s, view, plus, minus, awake.on ? device.amps?.(now) ?? 0.001 : 1e-5);
+      // Fed too little to work, a chip still takes some current: here a quarter of what it takes when it works, and a milliamp at most (from memory, no one sheet).
+      // Less than when it works, so that a supply too weak for it comes back up once it has cut out, as a real one does.
+      sink(s, view, plus, minus, awake.on ? device.amps?.(now) ?? 0.001 : Math.min(UNDERFED, 0.25 * (device.amps?.(now) ?? 0.001)));
       for (const pin of loose) { const k = at(pin); if (spec.logic) source(s, view, minus, k, Math.max(0, logic(view)), spec.pulls![pin]); else s.g(k, plus, 1 / spec.pulls![pin]); }
       for (const pin of outs) drive(s, view, pin, at(pin));
       for (const k of inputs.pins) s.g(k, minus, 2e-7);
@@ -188,7 +193,9 @@ export function runDevice(spec: DeviceSpec): Module {
         const from = (spec.stand ?? Math.max(0, view.v(plus) - view.v(minus)) + (spec.over ?? 0.6)) - CLAMP_BELOW;
         for (const k of inputs.pins) {
           const v = view.v(k) - view.v(minus);
-          if (v < from - 0.25) continue;
+          // Left out only where it carries nothing that counts: at 0.7 V below, a millionth of a millionth of what the input leaks.
+          // Left out sooner, the net of a pin that floats near that edge has two answers and the equations never settle on one.
+          if (v < from - 0.7) continue;
           const x = Math.min(40, (v - from) / CLAMP_KNEE);
           s.curve(k, minus, v, (CLAMP_KNEE / CLAMP_OHMS) * Math.log1p(Math.exp(x)), 1 / CLAMP_OHMS / (1 + Math.exp(-x)));
         }

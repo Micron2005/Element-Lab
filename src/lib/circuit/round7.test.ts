@@ -1210,7 +1210,8 @@ describe("what a mover says it did", { timeout: 120_000 }, () => {
     const heavy = loadedWith(50);
     expect(failed(told(heavy))).toContain(`limit:${mover.id}:load`);
     const fixes = offered(heavy);
-    expect(fixes.map((fix) => fix.key)).toEqual(["lighterTo"]);
+    // Two findings, two fixes since round 9 (Z20): the heat has one of its own, a load it stays cool with at the rests the code has. Before, only the load past its sheet had one.
+    expect(fixes.map((fix) => fix.key)).toEqual(["lighterRest", "lighterTo"]);
     for (const fix of fixes) {
       expect(fix.after).toMatchObject({ verdict: "pass" });
       expect(told(fix.circuit, "burn").verdict).toBe("pass");
