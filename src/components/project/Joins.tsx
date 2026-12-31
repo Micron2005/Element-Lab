@@ -76,6 +76,7 @@ function MoverRow({ mover, name, link, body, targets, vessels, onLink }: {
           <Choice<Way | ""> label={t("project.link.way")} value={link.way ?? ""} hint={t("project.link.way.hint")} onChange={(way) => onLink({ ...link, way: way || undefined })}
             options={[{ value: "", label: t("project.link.way.asSet") }, ...WAYS.map((value) => ({ value, label: t(`build.test.way.${value}`) }))]} />
         )}
+        {needs.includes("shut") && mover.behaviour === "servo" && <ReadField label={t("project.link.shut")} hint={t("project.link.shut.hint")} value={link.shut} limits={[0, 180]} onChange={(shut) => onLink({ ...link, shut })} />}
         {needs.includes("bore") && <Length label={t("project.link.bore", { unit })} hint={t("project.link.bore.hint")} mm={link.bore} unit={unit} limits={[0.1, 2000]} onChange={(bore) => onLink({ ...link, bore })} />}
         {either && (
           <Choice<Through> label={t("project.link.by")} value={by} hint={t("project.link.by.hint")} onChange={(next) => onLink({ ...link, by: next })}

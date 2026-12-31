@@ -29,6 +29,10 @@ const CARRY_TRIES = 3;
 const SOFT_NEAR = 10;
 /** A mover with a signal wire has the way out open when it stands further than this from where it rests, in degrees. */
 export const VALVE_AWAY_DEG = 10;
+/** Such a mover stays "as long" at two angles when its longest stay at the one is at least this share of its longest stay at the other. */
+export const VALVE_EVEN = 0.8;
+/** Standing still for at least this long is a stay, and not a moment on the way, in seconds. */
+const STAY_S = 0.1;
 /** A mover that goes round has done something for its job once it went this far while it gave what the job takes, in degrees. */
 const FORWARD_DEG = 5;
 /** Two flows, or two pressures, this near to each other count as the same. */
@@ -149,16 +153,29 @@ const steadyWay = (track: Track): number | null => {
  * Getting from wherever it stood at power-on to where it is first sent is not an opening, so it counts from when it first stands still after it was told.
  * Null: it was never told where to go.
  */
-function servoOpens(track: Track): { rest: number; pulls: [number, number | null][] } | null {
+function servoOpens(track: Track, shut?: number): { rest: number; said?: number; pulls: [number, number | null][]; even?: { other: number; here: number; there: number } } | null {
   const angle = (k: number) => track.read[k].angle ?? 0;
   const told = (k: number) => (track.read[k].holds ?? 0) >= 1 || (track.read[k].did ?? 0) >= 1 || (track.read[k].jammed ?? 0) >= 1;
+  const said = shut === undefined ? {} : { said: shut };
   let from = -1;
   for (let k = 2; k < track.read.length && from < 0; k += 1) if (told(k) && Math.abs(angle(k) - angle(k - 1)) < 0.5 && Math.abs(angle(k - 1) - angle(k - 2)) < 0.5) from = k;
-  if (from < 0) return track.read.some((_, k) => told(k)) ? { rest: angle(track.read.length - 1), pulls: [] } : null;
+  if (from < 0) return track.read.some((_, k) => told(k)) ? { rest: shut ?? angle(track.read.length - 1), ...said, pulls: [] } : null;
+  // Each stay is a time it stands still at one angle. The angles are those of its shaft, which need not be the ones a program writes.
+  const stays: { at: number; seconds: number }[] = [];
+  for (let k = from, first = from; k <= track.read.length; k += 1) {
+    if (k < track.read.length && Math.abs(angle(k) - angle(first)) <= 1) continue;
+    if (track.t[k - 1] - track.t[first] >= STAY_S) stays.push({ at: Math.round(angle(k - 1)) + 0, seconds: track.t[k - 1] - track.t[first] });
+    first = k;
+  }
+  // Where it stood before the program first sent it anywhere, and never came back to, is where it started. It is not one end of its swing.
+  if (stays.length > 2 && !stays.slice(1).some((stay) => Math.abs(stay.at - stays[0].at) <= VALVE_AWAY_DEG)) stays.shift();
   const time = new Map<number, number>();
   for (let k = from; k < track.read.length; k += 1) time.set(Math.round(angle(k)), (time.get(Math.round(angle(k))) ?? 0) + (track.t[k] - track.t[k - 1]));
-  // Plus nought: a rest a hair below nought is nought, and not minus nought.
-  const rest = [...time].reduce((a, b) => (b[1] > a[1] ? b : a))[0] + 0;
+  // Where it stays for most of the time is where it rests. Plus nought: a rest a hair below nought is nought, and not minus nought.
+  const most = [...time].reduce((a, b) => (b[1] > a[1] ? b : a))[0] + 0;
+  // An angle that was said counts. With more than one place it stays at, the one nearest to what was said is meant: the maker may have given the angle of the program.
+  const ends = stays.filter((stay, k) => !stays.slice(0, k).some((other) => Math.abs(other.at - stay.at) <= VALVE_AWAY_DEG));
+  const rest = shut === undefined ? most : ends.length > 1 ? ends.reduce((near, end) => (Math.abs(end.at - shut) < Math.abs(near.at - shut) ? end : near)).at : shut;
   const pulls: [number, number | null][] = [];
   for (let k = from; k < track.read.length; k += 1) {
     const away = Math.abs(angle(k) - rest) > VALVE_AWAY_DEG;
@@ -166,7 +183,13 @@ function servoOpens(track: Track): { rest: number; pulls: [number, number | null
     if (away && (!open || open[1] !== null)) pulls.push([track.t[k], null]);
     else if (!away && open && open[1] === null) open[1] = track.t[k];
   }
-  return { rest, pulls };
+  if (shut !== undefined) return { rest, ...said, pulls };
+  // Unless it stays as long somewhere else. The last stay is cut short by the end of the time followed, so the longest stay at each angle is what is compared, and not the sum.
+  const longest = (near: (at: number) => boolean) => stays.filter((stay) => near(stay.at)).reduce((top, stay) => (stay.seconds > top.seconds ? stay : top), { at: rest, seconds: 0 });
+  const here = longest((at) => Math.abs(at - rest) <= VALVE_AWAY_DEG);
+  const there = longest((at) => Math.abs(at - rest) > VALVE_AWAY_DEG);
+  const even = there.seconds > 0 && Math.min(here.seconds, there.seconds) >= VALVE_EVEN * Math.max(here.seconds, there.seconds);
+  return { rest, pulls, ...(even ? { even: { other: there.at, here: here.seconds, there: there.seconds } } : {}) };
 }
 
 function fitsIn(outline: Outline, hollow: Hollow): boolean {
@@ -352,10 +375,15 @@ export async function testProject(project: Project, body: Design | null, circuit
       if (link.does === "valve") {
         const servo = mover.behaviour === "servo";
         if (!mover.pulls && !servo) { together.push(found(id, "unknown", msg("project.valve.kind", { mover: who }), "limit", { open: "circuits" })); return; }
-        const swings = servo ? servoOpens(track) : null;
+        const swings = servo ? servoOpens(track, link.shut) : null;
         if (servo && !swings) { together.push(never(mover)); return; }
+        // It stays as long at one end as at the other. Which of the two shuts the way out is not in the circuit: it is in how the mover is built on, and only the maker knows.
+        if (swings?.even) {
+          together.push(found(id, "unknown", msg("project.valve.even", { mover: who, a: swings.rest, b: swings.even.other, seconds: swings.even.here, other: swings.even.there }), "joined", { open: "project", numbers: [figure("stays", msg("project.stays", { angle: swings.rest, seconds: amount(swings.even.here, "s") })), figure("staysToo", msg("project.stays", { angle: swings.even.other, seconds: amount(swings.even.there, "s") }))], notes: [followNote(), msg("project.valve.note.even", { share: 100 * VALVE_EVEN })] }));
+          return;
+        }
         const pulls: [number, number | null][] = swings ? swings.pulls : track.pulls;
-        const restFigure: Figure[] = swings ? [figure("rest", amount(swings.rest, "°"))] : [];
+        const restFigure: Figure[] = swings ? [figure(swings.said !== undefined ? "shut" : "rest", amount(swings.rest, "°"))] : [];
         if (!pulls.length) {
           // A mover that is held at one angle is strong enough. It is the program, or what drives its signal, that never sends it anywhere else.
           together.push(swings ? found(id, "fail", msg("project.valve.still", { mover: who, angle: swings.rest }), pace(), { numbers: restFigure, notes: [followNote()] })
@@ -368,7 +396,7 @@ export async function testProject(project: Project, body: Design | null, circuit
         const stays = last[1] === null && (!done.length || follow.seconds - last[0] > 1.25 * Math.max(...done.map(([from, to]) => to - from)));
         const each = done.length ? done.reduce((sum, [from, to]) => sum + (to - from), 0) / done.length : follow.seconds - pulls[0][0];
         const numbers: Figure[] = [figure("open", amount(each, "s")), ...restFigure];
-        const notes: Msg[] = [followNote(), msg(swings ? "project.valve.note.rest" : "project.valve.note.ideal", swings ? { angle: swings.rest, away: VALVE_AWAY_DEG } : undefined)];
+        const notes: Msg[] = [followNote(), swings?.said !== undefined ? msg("project.valve.note.shut", { angle: swings.rest, said: swings.said, away: VALVE_AWAY_DEG }) : msg(swings ? "project.valve.note.rest" : "project.valve.note.ideal", swings ? { angle: swings.rest, away: VALVE_AWAY_DEG } : undefined)];
         const { vessel, chosen } = job;
         if (!vessel || !chosen) {
           notes.push(msg("project.valve.note.noVessel", { part }));

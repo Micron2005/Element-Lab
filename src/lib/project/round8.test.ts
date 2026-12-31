@@ -7,14 +7,14 @@ import { OWN } from "../circuit/own";
 import { starter } from "../circuit/starters";
 import type { Circuit, CircuitPart, TestReport as CircuitReport } from "../circuit/types";
 import { en, es, tr } from "../i18n";
-import { newProject } from "./clean";
+import { cleanProject, newProject } from "./clean";
 import { examples, wired } from "./examples";
 import { followCircuit } from "./follow";
 import { lengthIn } from "./format";
 import { hollowsOf } from "./hollows";
 import { moversOf } from "./movers";
 import { goesInTogether } from "./pack";
-import { leverOf, SCREW_KEEPS, testProject, VALVE_AWAY_DEG } from "./run";
+import { leverOf, SCREW_KEEPS, testProject, VALVE_AWAY_DEG, VALVE_EVEN } from "./run";
 import { figureOf, find, findingsOf, passing, quick, ready, realTools, wordsOf } from "./testing";
 import { verdictOf, type Finding, type Link, type Project, type ProjectReport, type Tools } from "./types";
 import { lithiumCellGrams, typicalOf } from "./weights";
@@ -260,6 +260,100 @@ describe("E5: a mover with a signal wire that opens the way out", () => {
     // How "open" was told is said, for the reader to check against the thing as built.
     expect(link.notes!.find((note) => note.key === "project.valve.note.rest")!.vars).toEqual({ angle: 0, away: VALVE_AWAY_DEG });
   }, SLOW);
+
+  // E15: one that swings evenly between two angles has no rest. Which end shuts the way out is in how it is built on, and the circuit does not say.
+  const sweep = (code: string, shut?: number) => {
+    const made = examples.soap(say);
+    const circuit = setCode(wired("hitec-hs-422", "Thing"), `#include <Servo.h>\nServo s;\nvoid setup() { s.attach(9); }\nvoid loop() { ${code} }\n`);
+    return { design: made.design, circuit, project: joined(made.design, circuit, [{ mover: moverId(circuit), does: "valve", part: made.design.parts[0].id, ...(shut === undefined ? {} : { shut }) }]) };
+  };
+  const EVEN = "s.write(20); delay(1000); s.write(160); delay(1000);";
+  /** The angles are those of the shaft. This servo's shaft goes through 120 degrees for the 180 a program writes: 20 is 13.3 degrees, 160 is 106.7. To the degree. */
+  const [LOW, HIGH] = [(20 * 120) / 180, (160 * 120) / 180];
+  const isAt = (angle: number, end: number) => expect(Math.abs(angle - end)).toBeLessThanOrEqual(1);
+
+  it("that stays as long at one end as at the other: which end is shut cannot be told, and no dose is made up", async () => {
+    // A second at one end, a second at the other, again and again. It used to take the first of the two as shut, and gave a dose as if that were known.
+    const made = sweep(EVEN);
+    const { report, circuit } = await run(made.design, made.circuit, made.project);
+    const link = find(report, "link.m")!;
+    expect(link).toMatchObject({ level: "unknown", blame: "joined", open: "project", text: { key: "project.valve.even" } });
+    const { a, b, seconds, other } = link.text.vars as { a: number; b: number; seconds: number; other: number };
+    const [low, high] = [a, b].sort((x, y) => x - y);
+    isAt(low, LOW);
+    isAt(high, HIGH);
+    // Each stay is the second of the program less the time the swing takes (140 degrees, well under half a second).
+    for (const stay of [seconds, other]) { expect(stay).toBeGreaterThan(0.5); expect(stay).toBeLessThanOrEqual(1.01); }
+    expect(Math.min(seconds, other)).toBeGreaterThanOrEqual(VALVE_EVEN * Math.max(seconds, other));
+    expect(figureOf(link, "n.dose")).toBeUndefined();
+    expect(figureOf(link, "n.open")).toBeUndefined();
+    expect(report.verdict).toBe("unknown");
+    // What to do is said with the two numbers to choose from.
+    expect(english(report, made.design, circuit)).toMatch(/stays as long at (13|10[67])° \([\d.]+ s\) as at (13|10[67])° \([\d.]+ s\), so it cannot be told which of the two shuts the way out\. Put (13 or 10[67]|10[67] or 13) in the box "Shut at", where they are joined\./);
+    expect(link.numbers!.map((item) => item.label.key)).toEqual(["project.n.stays", "project.n.staysToo"]);
+  }, SLOW);
+
+  it("also when the time followed ends in the middle of a stay: the longest stay at each end counts, and not the sum", async () => {
+    // Two seconds at 0, two at 90. In the 6 s followed that is about 4 s at 0 and 2 s at 90: by the sum, 0 would look like the rest.
+    const made = sweep("s.write(0); delay(2000); s.write(90); delay(2000);");
+    const { report } = await run(made.design, made.circuit, made.project);
+    expect(find(report, "link.m")).toMatchObject({ level: "unknown", blame: "joined", text: { key: "project.valve.even" } });
+  }, SLOW);
+
+  it("where it waits before the program first sends it anywhere is not an end of its swing", async () => {
+    // It waits 2 s in the middle, and then opens for half a second every three: 2.3 s at rest each time, and one wait of 2 s that never comes again.
+    // Counted as a stay like the others, that wait would be "as long" as the rest, and the answer would be "cannot tell".
+    const made = examples.soap(say);
+    const circuit = setCode(wired("hitec-hs-422", "Thing"), "#include <Servo.h>\nServo s;\nvoid setup() { s.attach(9); s.write(90); delay(2000); }\nvoid loop() { s.write(0); delay(2500); s.write(180); delay(500); }\n");
+    const { report } = await run(made.design, circuit, joined(made.design, circuit, [{ mover: moverId(circuit), does: "valve", part: made.design.parts[0].id }]));
+    const link = find(report, "link.m")!;
+    expect(link).toMatchObject({ level: "ok", text: { key: "project.valve.dose" } });
+    expect(figureOf(link, "n.rest")).toBe(0);
+    // Away from where it rests, the way out is open during that wait too: 2 s and a swing, and then 0.5 s and a swing each time.
+    // "Each time" is the mean of the openings that ended, so it lies between the two.
+    expect(figureOf(link, "n.open")!).toBeGreaterThan(0.5);
+    expect(figureOf(link, "n.open")!).toBeLessThan(2.3);
+  }, SLOW);
+
+  it("and once the maker says at which angle it is shut, that counts, at either end", async () => {
+    // Shut at the low end: open from when it leaves there until it is back, the second at the high end and the two swings. Shut at the high end: the same the other way round.
+    // At 12.5 mL a second, 1 to 1.5 s is 12.5 to 19 mL. The angle may be given as the report shows it (13, 106) or as the program writes it (20, 160):
+    // the place it stays at that is nearest is meant, and the report says which one was taken.
+    for (const [shut, end] of [[13, LOW], [106, HIGH], [20, LOW], [160, HIGH]]) {
+      const made = sweep(EVEN, shut);
+      const { report } = await run(made.design, made.circuit, made.project);
+      const link = find(report, "link.m")!;
+      expect(link).toMatchObject({ level: "ok", text: { key: "project.valve.dose" } });
+      const taken = figureOf(link, "n.shut")!;
+      isAt(taken, end);
+      expect(figureOf(link, "n.rest")).toBeUndefined();
+      expect(figureOf(link, "n.open")!).toBeGreaterThanOrEqual(1);
+      expect(figureOf(link, "n.open")!).toBeLessThan(1.5);
+      expect(figureOf(link, "n.dose")).toBeCloseTo(figureOf(link, "n.rate")! * figureOf(link, "n.open")!, 6);
+      expect(link.notes!.find((note) => note.key === "project.valve.note.shut")!.vars).toEqual({ angle: taken, said: shut, away: VALVE_AWAY_DEG });
+      honest(report);
+    }
+  }, 4 * SLOW);
+
+  it("a said angle also turns round one that is open most of the time", async () => {
+    // Shut for half a second every three, and open the rest: by where it stays longest it would read the other way round.
+    const made = sweep("s.write(90); delay(500); s.write(0); delay(2500);", 90);
+    const { report } = await run(made.design, made.circuit, made.project);
+    const link = find(report, "link.m")!;
+    // It stays at 60 degrees of its shaft (written as 90) and at 0. The 90 that was said is nearest to the 60.
+    expect(figureOf(link, "n.shut")).toBe(60);
+    expect(figureOf(link, "n.open")!).toBeGreaterThan(2.3);
+    expect(figureOf(link, "n.open")!).toBeLessThan(2.9);
+  }, SLOW);
+
+  it("the angle is kept with the join of a way out only, and within what such a mover can turn to", () => {
+    const links = (list: unknown[]) => cleanProject({ ...newProject("Thing"), links: list })!.links;
+    expect(links([{ mover: "m", does: "valve", part: "p", shut: 160 }])).toEqual([{ mover: "m", does: "valve", part: "p", shut: 160 }]);
+    expect(links([{ mover: "m", does: "valve", part: "p", shut: 400 }])[0].shut).toBe(180);
+    expect(links([{ mover: "m", does: "valve", part: "p", shut: -5 }])[0].shut).toBe(0);
+    expect(links([{ mover: "m", does: "valve", part: "p", shut: "90" }])[0]).not.toHaveProperty("shut");
+    expect(links([{ mover: "m", does: "push", part: "p", shut: 90 }])[0]).not.toHaveProperty("shut");
+  });
 });
 
 describe("E6: more than one push button", () => {
@@ -340,6 +434,57 @@ describe("E7: a mover that pushes faster than the way out passes", () => {
     expect(most).toBeLessThanOrEqual(figureOf(fast, "n.blocked")!);
     expect(figureOf(fast, "n.blocked")!).toBeGreaterThan(0.7);
     expect(figureOf(fast, "n.blocked")!).toBeLessThan(0.9);
+    expect(report.verdict).toBe("fail");
+  }, SLOW);
+
+  // E15: the case of the review itself, with its hand sum. The syringe example at 0.5 bar, a NEMA 17 stepper on a screw, a piston of 15 mm.
+  const NEMA = "stepperonline-17hs19-2004s1";
+  const AREA = (Math.PI / 4) * 15 ** 2;
+
+  it("the review's own case, screw of 20 mm a turn: about 1.64 bar, above the 1.32 bar the container is safe for", async () => {
+    // 131.9 turns a minute x 20 mm = 44 mm a second x 176.7 mm² = 7.77 mL a second. The way out passes 4.29 mL a second at 0.5 bar,
+    // so it takes 0.5 x (7.77 / 4.29)² = 1.64 bar to get that out. A stepper keeps its pace up to there: held still it would make 2.2 bar.
+    const made = syringe(NEMA, 20, 0.5);
+    const { report } = await run(made.design, made.circuit, made.project);
+    const link = find(report, "link.m")!;
+    expect(link).toMatchObject({ level: "ok", text: { key: "project.squeeze.ok" } });
+    expect(figureOf(link, "n.needs")).toBeCloseTo((0.5 * 0.1 * AREA * 0.02) / (2 * Math.PI * SCREW_KEEPS), 9);
+    const fast = find(report, "link.m.fast")!;
+    expect(fast).toMatchObject({ level: "warn", blame: "code", open: "circuits", text: { key: "project.squeeze.fast" } });
+    expect(figureOf(fast, "n.speed")!).toBeGreaterThan(43);
+    expect(figureOf(fast, "n.speed")!).toBeLessThan(45);
+    expect(figureOf(fast, "n.flow")!).toBeGreaterThan(7.6);
+    expect(figureOf(fast, "n.flow")!).toBeLessThan(7.9);
+    // The spray test of Build finds that pressure, and it lands within 4% of the sum by the square of the flow.
+    const needed = figureOf(fast, "n.barNeeded")!;
+    expect(Math.abs(needed - 1.64) / 1.64).toBeLessThan(0.04);
+    const { low, bar: high } = fast.text.vars as { low: number; bar: number };
+    expect(high).toBeLessThanOrEqual(needed);
+    expect(high).toBeGreaterThan(1.5);
+    // Both ends of what was found lie above what the container is safe for: it does not hold, and it is the pace that has to change.
+    const pressure = find(report, "link.m.pressure")!;
+    const safe = figureOf(pressure, "build.number.safe")!;
+    expect(low).toBeGreaterThan(safe);
+    expect(pressure).toMatchObject({ level: "fail", blame: "code", open: "circuits", text: { key: "project.squeeze.bursts", vars: { bar: high } } });
+    expect(safe).toBeGreaterThan(1.25);
+    expect(safe).toBeLessThan(1.4);
+    expect(figureOf(fast, "n.blocked")!).toBeGreaterThan(2);
+    expect(report.verdict).toBe("fail");
+  }, SLOW);
+
+  it("the review's own case, screw of 40 mm a turn: it would take 6.5 bar and it has 1.11, so it stalls", async () => {
+    // Twice the pace: 15.5 mL a second, which gets out only at 0.5 x (15.5 / 4.29)² = 6.5 bar. Through the coarser screw it makes half as much: 1.11 bar.
+    const made = syringe(NEMA, 40, 0.5);
+    const { report } = await run(made.design, made.circuit, made.project);
+    expect(find(report, "link.m")).toMatchObject({ level: "ok" });
+    const fast = find(report, "link.m.fast")!;
+    expect(fast).toMatchObject({ level: "fail", blame: "code", text: { key: "project.squeeze.stalls" } });
+    const { bar, low, most } = fast.text.vars as { bar: number; low: number; most: number };
+    expect(Math.abs(bar - 6.5) / 6.5).toBeLessThan(0.05);
+    expect(figureOf(fast, "n.blocked")!).toBeGreaterThan(1.05);
+    expect(figureOf(fast, "n.blocked")!).toBeLessThan(1.17);
+    expect(low).toBeGreaterThanOrEqual(0.5);
+    expect(most).toBeLessThanOrEqual(figureOf(fast, "n.blocked")!);
     expect(report.verdict).toBe("fail");
   }, SLOW);
 });

@@ -14,7 +14,7 @@ export const newId = (): string => `${Date.now().toString(36)}${(count += 1).toS
 export const newProject = (name: string): Project => ({ v: 1, id: newId(), name, body: null, circuit: null, sits: null, links: [] });
 
 /** Which of the boxes each job needs: a page shows only these. Anything else is dropped, so an old lever does not act on a new job. */
-export const NEEDS: Record<Does, (keyof Link)[]> = { free: [], push: ["part", "way", "arm", "lead", "by"], twist: ["part", "arm"], squeeze: ["part", "bore", "arm", "lead", "by"], valve: ["part"] };
+export const NEEDS: Record<Does, (keyof Link)[]> = { free: [], push: ["part", "way", "arm", "lead", "by"], twist: ["part", "arm"], squeeze: ["part", "bore", "arm", "lead", "by"], valve: ["part", "shut"] };
 
 function cleanLink(raw: Raw): Link | null {
   if (!isId(raw.mover) || !DOES.includes(raw.does as Does)) return null;
@@ -30,6 +30,8 @@ function cleanLink(raw: Raw): Link | null {
   const lead = size(raw.lead, 0, 500);
   if (keeps.includes("lead") && lead !== undefined) link.lead = lead;
   if (keeps.includes("by") && THROUGH.includes(raw.by as Through)) link.by = raw.by as Through;
+  const shut = size(raw.shut, 0, 180);
+  if (keeps.includes("shut") && shut !== undefined) link.shut = shut;
   return link;
 }
 

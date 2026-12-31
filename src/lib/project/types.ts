@@ -26,6 +26,8 @@ export interface Link {
   lead?: number;
   /** For a turning mover that pushes: which of the two it works through. Left out: the lever when one is given, else the screw. One sum goes by one of them only. */
   by?: Through;
+  /** For a mover that turns to an angle and opens the way out: the angle, in degrees, at which the way out is shut. Left out: the angle it stays at longest. */
+  shut?: number;
 }
 export type Through = "lever" | "screw";
 export const THROUGH: Through[] = ["lever", "screw"];
