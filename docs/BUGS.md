@@ -542,3 +542,21 @@ C13 [ ] LOW texts: "Heat and cure conditions form a solid" for a strand cured in
 C14 [ ] LOW bench/simulate.ts:598: no freezing (a PVA strand "dries in 5 min" at −20 °C with no word that the water is ice) and drying into saturated air (100 % humidity: "dries in 50 min")
 C15 [ ] LOW formula.ts:219: the tip "Add an adhesive (dopamine…)" on a mix that already has dopamine, blocked
 C16 [ ] LOW library hazards against GHS: zinc chloride skin 2 (H314: 3); methanol skin 1 (H311); calcium chloride 20 % in water "Edible: Yes" (edible goes by ingredient, not amount)
+Z14 [ ] MED circuit/fix.ts: Pico with a gear motor on a pin: the burn tab offers an NPN from VBUS, which leaves the motor "too heavy" on the work tab, while the work tab offers MOSFET plus charger: the tabs must agree
+Z15 [ ] LOW circuit texts: the MOSFET-with-diode text runs to 275 characters with long names (232 as written in English with "the charger's +" twice); at 320 px the text column of a fix is only 177 px wide (nested paddings), so the longest step runs to 14 lines
+
+## Round 8: whole-project test review
+E1 [ ] HIGH project/run.ts:97,307: a load that pulls the motor backwards counts as "it did it" (1 kg on a 30 mm lever needs 294 mN·m, motor gives 139: verdict pass, and the ok line itself says "takes 294, can give 139")
+E2 [ ] MED project/run.ts:308: a servo or memory wire the program never signals gets the stepper message "loses its place" and blames the circuit; should be "never switched on", blame the program
+E3 [ ] HIGH project/run.ts:385: the part a mover pushes or turns is not tested at that force unless it is Build's own test part or a way is picked by hand; twist is never tested (a 2×2×60 mm pin that breaks at 0.07–0.21 kg passes under 4.91 N)
+E4 [ ] HIGH project/run.ts:274: the valve dose uses Build's spray test in "best"/"wanted" mode (an opening that does not exist): 539 mL from a 239 mL bottle, "0 from one filling", marked ok; a dose bigger than the container must never be ok
+E5 [ ] HIGH project/run.ts:258: a servo used as a valve: open and shut are swapped unless the servo rests at 90° (26.5 mL instead of 6–8; "open 5.8 s" when it never opens)
+E6 [ ] HIGH project/follow.ts:11,30: all push buttons are pressed together, so a forward/back H-bridge brakes and the project says "never gets current", verdict fail, blame circuit, though Circuits says it works
+E7 [ ] HIGH project/run.ts:336: squeeze: a mover that pushes faster than the nozzle passes at the wanted pressure is reported at the wanted pressure; the real pressure is higher (1.64 bar against a safe 1.32) or the mover stalls; report says ok
+E8 [ ] MED project/run.ts:238: a program that waits longer than the 6–12 s followed is told "never sets its pin high", verdict fail; should be unknown
+E9 [ ] MED project/run.ts:471: battery hours come from the saved circuit's test though the project load multiplies the current (10.9 h shown, about 4.1–4.7 h right) and the right current is in hand
+E10 [ ] MED project/run.ts:270: a servo that holds one angle, used as a valve, is called "too weak"; it is the program that never moves it
+E11 [ ] MED project/run.ts:134: Build's pressure and spray tests (at 5 bar) fail the project for a tube that is only a housing
+E12 [ ] MED project/run.ts:441: room: "the electronics go into it" when board and battery each fit alone but not together
+E13 [ ] MED project/run.ts:68 vs 336: with lever and screw lead both filled in, force goes by the lever and speed by the screw
+E14 [ ] LOW project: weight unknown for 13 of 68 library movers makes the whole verdict "unknown"; lithium pack weight scaled from one cell is about 40 % light; small sags show as "0 in" on inch bodies; kept report with no sections reads "pass"; Spanish "tiene fuerza de sobra" for "is strong enough"; PQ12 actuator "gives 67.7 N" against a data-sheet 45 N (from the Circuits/Motors conversion)
