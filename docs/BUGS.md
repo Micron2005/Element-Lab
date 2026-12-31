@@ -674,3 +674,24 @@ M9-15 [ ] LOW Spanish: "Solo es un gas" (means "only"); "ha llegado a fallar por
 M9-16 [ ] LOW cosmetic: "40,374 MV"; supply current beside a different motor current; "only helps" ideas with before equal to after; no unit switching and no friction-belt slip, and neither is said
 E18 [ ] LOW project leftovers: with only two stands and no "Shut at", which one is shut is still decided by time; the room search for more than two things is not complete and several things at a slant are not tried together (said on the page); the slant check has no room for plugs
 C9-17 [ ] LOW chemistry leftovers: poison level does not go by concentration (3 % peroxide reads like the neat liquid); an enzyme powder reads "harmful" (its dust) and "edible" together with no line saying why; neat PIB in a pot says "a solid forms as it dries or cools" beside "nothing to set"; the softener's strength cost and the weak-spot law are the model's own estimates and the page does not say so
+
+## Round 10: chemistry review
+
+C10-1 [ ] HIGH bench/simulate.ts:1565,1365: a linked fibre or film keeps full strength when most of it is swapped for a weak polymer that mixes with it, and gains stretch and toughness for free (silk 10 + PVA 45: 300 MPa, 63 %, 127 MJ/m3, 3 stars in "Strong, stretchy fiber"; weight average is about 136 MPa)
+C10-2 [ ] HIGH bench/reactions.ts:949,1182: setting baths that are the standard real route read "Solution" at confidence 100 % with a wrong reason (chitosan in acetic acid into lye; nylon in formic acid into water; casein into an acid bath; also PVA into alcohol, zein into water, fibroin into water)
+C10-3 [ ] MED simulate.ts:1832: cost per kg is per kg of the wet mix, so adding water makes the same dry film "cheaper" (and earns the quest's third star)
+C10-4 [ ] MED simulate.ts:1698,1899, materialTests.ts:188,1209: a step at exactly 200 % stretch flips a piece from plastic to rubber (toughness 40 vs 80; "snaps back"; a pinch of filler doubles toughness)
+C10-5 [ ] MED simulate.ts:723,1119, BenchTool.tsx:1148,1281: pressure and atmosphere are two unconnected controls; drying ignores pressure; "boils off violently" beside "still wet for 24 h"; moisture cure at full rate at 1 kPa
+C10-6 [ ] MED simulate.ts:1497, reactions.ts:1228: fillers with no strength figure (nanotubes, graphene, silica) never strengthen while the run says "reinforcement happened"
+C10-7 [ ] MED bench/conditions.ts:125: pH of acid + baking soda keeps all the carbonic acid in the liquid while the same run says the gas leaves (6.37 vs about 7-8.3); slows catechol oxidation wrongly; chalk in water reads 7.00
+C10-8 [ ] MED reactions.ts:176,300: sulfur "parts to 100 of rubber" counted against the latex as weighed, water and all (a correct 2-part recipe is called too little)
+C10-9 [ ] MED bench/optimize.ts CURE_MINUTES: the optimiser cannot reach anything that needs more than a day, including the app's own quest answer, and does not say so
+C10-10 [ ] LOW optimize.ts:281: the optimiser offers dead weight (undissolved grains) as "Targets met" ahead of the plain film
+C10-11 [ ] LOW "set time" of a rubber film or thread ignores the cure (45 min, 5 s) beside "not finished"
+C10-12 [ ] LOW powders that need warm water dissolve cold; the page does not say the model has one temperature for the whole run
+C10-13 [ ] LOW slime does not change with the amount of borax
+C10-14 [ ] LOW inside/lessons.ts:160: "around pH 8 one iron can hold three catechols"; the model's own and the published figure is 9.1
+C10-15 [ ] LOW alginate + chalk + citric acid (setting from inside) warned as "gels into lumps" while See inside says this route sets evenly
+C10-16 [ ] LOW confidence quirks: neat PVA film 85 %, the same with a pinch of silica 100 %, with chalk 70 %
+C10-17 [ ] LOW quest "Enzyme helper": trypsin at 0.0001 % still earns 3 stars
+C10-18 [ ] LOW water test has no alcohol or oil; "acidic"/"alkaline" give "no visible change" with no note on strength (nylon dissolves in the app's own formic acid)
