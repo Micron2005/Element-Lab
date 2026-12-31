@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { makePart, wire as join } from "./doc";
 import { cleanCircuit, cut } from "./clean";
+import { clock } from "./clock";
+import { byWork } from "./clockTesting";
 import { Sim } from "./engine";
 import { findFixes, fixesFor } from "./fix";
 import { starter } from "./starters";
@@ -130,13 +132,15 @@ describe("gives advice that helps", () => {
       wires.push(`${plus} u${k}.vcc`, `${plus} u${k}.reset`, `u${k}.gnd b.minus`, `${plus} a${k}.1`, `a${k}.2 u${k}.dis`, `u${k}.dis e${k}.1`, `e${k}.2 u${k}.thr`, `u${k}.thr u${k}.trig`, `u${k}.trig c${k}.1`, `c${k}.2 b.minus`, `u${k}.out r${k}.1`, `r${k}.2 d${k}.a`, `d${k}.k b.minus`);
     }
     const circuit = wire(parts, wires);
-    const from = Date.now();
-    const report = runTest(circuit, "work", from + 3000);
-    expect(Date.now() - from).toBeLessThan(5000);
-    expect(report.verdict).not.toBe("pass");
-    const { fixes, ranOut } = findFixes(circuit, "work", report, 1500);
-    expect(Date.now() - from).toBeLessThan(8000);
-    expect(fixes.length > 0 || ranOut).toBe(true);
+    // On a clock that counts work, not seconds, so that a busy machine changes nothing.
+    byWork((spent) => {
+      const report = runTest(circuit, "work", clock.now() + 3000);
+      expect(spent()).toBeLessThan(5000);
+      expect(report.verdict).not.toBe("pass");
+      const { fixes, ranOut } = findFixes(circuit, "work", report, 1500);
+      expect(spent()).toBeLessThan(8000);
+      expect(fixes.length > 0 || ranOut).toBe(true);
+    });
   }, 20000);
 });
 

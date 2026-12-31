@@ -5,13 +5,14 @@ import { check } from "../python/check";
 import { tr } from "../i18n";
 import { circuitEn, circuitEs } from "../i18n/messages/circuit";
 import { checkWiring } from "./check";
+import { byWork } from "./clockTesting";
 import { wire } from "./doc";
 import { Sim } from "./engine";
 import { findFixes, fixesFor } from "./fix";
 import { graphOf } from "./graph";
 import { runTest } from "./tests";
 import type { Circuit, TestId } from "./types";
-import { asLoaded, fixNote, testKey } from "./view";
+import { asLoaded, fixHint, fixNote, testKey } from "./view";
 
 type Set = Record<string, number | string>;
 type Parts = Record<string, [string, Set?]>;
@@ -408,15 +409,25 @@ describe("a chip that drives something, fed from a pin that carries a signal", (
   });
 });
 
-describe("looking for fixes with two loose ends on an Uno", { timeout: 90_000 }, () => {
+describe("looking for fixes with two loose ends on an Uno", { timeout: 300_000 }, () => {
   it("is done well inside its time, with a fix for each of them", async () => {
     const circuit = await coded(blink(7), W({ u: uno, r: R(220), l: ["led"], r2: R(220), l2: ["led"], s: ["button"] }, ["u.d7 r.1", "r.2 l.a", "l.k u.gnd", "u.d6 r2.1", "r2.2 l2.a", "s.1 u.d2"]));
     const before = runTest(circuit, "work");
     expect(before.findings.filter((item) => item.level === "fail").map((item) => item.id)).toEqual(expect.arrayContaining(["loose:l2.k", "loose:s.2"]));
     // The program has shown all it does in the first look: a longer one is not taken, and the test says how long it looked.
     expect(JSON.stringify(before.notes)).not.toMatch(/"1[0-9] s"/);
-    const found = findFixes(circuit, "work", before);
+    // On a clock that counts work, not seconds, so that a busy machine changes nothing. The time it is given is the usual 25 s.
+    const tests: string[] = [];
+    const [found, spent] = byWork((spent) => [findFixes(circuit, "work", before, undefined, undefined, tests), spent()] as const);
     expect(found.ranOut).toBe(false);
+    expect(spent).toBeLessThan(20_000);
+    // Nothing is asked twice, and each answer takes about what the first test took: none of them looks for ten seconds more.
+    expect(new Set(tests).size).toBe(tests.length);
+    expect(tests.length).toBeLessThanOrEqual(8);
+    // A wire to a light or a button on a board burns nothing that the test of whether it works would not show: the burn test is not run for it.
+    expect(tests.filter((item) => item.startsWith("burn"))).toEqual([]);
+    const [, once] = byWork((spent) => [runTest(circuit, "work"), spent()] as const);
+    expect(spent / tests.length).toBeLessThan(1.5 * once);
     const wires = found.fixes.map((fix) => JSON.stringify(fix.text.vars));
     expect(wires).toContain(JSON.stringify({ pin: { part: "l2", pin: "k" }, to: { part: "u", pin: "gnd" } }));
     expect(wires).toContain(JSON.stringify({ pin: { part: "s", pin: "2" }, to: { part: "u", pin: "gnd" } }));
@@ -440,7 +451,6 @@ describe("something that hangs on a pin of a board", { timeout: 60_000 }, () => 
   const cases: [string, string, [string, Set?], string[], string][] = [
     ["between 5 V and the pin, with nothing on GND", blink(7), ["solenoid"], ["u.5v m.1", "m.2 u.d7"], "tooLittle"],
     ["between the pin and GND", blink(7), ["solenoid"], ["u.d7 m.1", "m.2 u.gnd"], "tooLittle"],
-    ["between two pins", twoPins, ["solenoid"], ["u.d7 m.1", "m.2 u.d6"], "tooLittle"],
     ["a motor between 5 V and the pin", blink(7), ["motor"], ["u.5v m.1", "m.2 u.d7"], "tooHeavy"],
   ];
   it.each(cases)("is not told that current has no way round, but that a pin cannot carry it: %s", async (_, code, load, nets, why) => {
@@ -572,3 +582,174 @@ describe("code that is written but not on the board yet", () => {
     for (const lang of ["en", "es"] as const) expect(tr(lang, "circuit.opened.sent")).toContain(tr(lang, "code.upload"));
   });
 });
+
+// Left over from the fixes above: Z6 to Z9.
+const fails = (circuit: Circuit, test: "work" | "burn") => runTest(circuit, test).findings.filter((item) => item.level === "fail").map((item) => item.id);
+
+describe("the pins that a finding names", { timeout: 120_000 }, () => {
+  const twoPins = "void setup() { pinMode(7, OUTPUT); pinMode(6, OUTPUT); digitalWrite(6, LOW); }\nvoid loop() { digitalWrite(7, HIGH); delay(400); digitalWrite(7, LOW); delay(400); }\n";
+  it("with a load between two pins, the reason and the limit both name both of them", async () => {
+    const found = told(await coded(twoPins, W({ u: unoUsb, m: ["solenoid"] }, ["u.d7 m.1", "m.2 u.d6"])));
+    expect(found.ids).not.toContain("noPath:m");
+    const [why, limit] = ["tooLittle:m", "limit:u:pin"].map((id) => found.findings.find((item) => item.id === id)!.text);
+    const both = { pin: { part: "u", pin: "d7" }, other: { part: "u", pin: "d6" } };
+    expect(why).toMatchObject({ key: "circuit.why.tooLittlePins", vars: { part: { part: "m" }, ...both } });
+    expect(limit).toMatchObject({ key: "circuit.limit.pinTwo", vars: both });
+    const amps = (limit.vars as unknown as Record<string, { n: number; u: string }>);
+    for (const name of ["now", "more"]) expect(amps[name]).toMatchObject({ u: "A" });
+    expect(Math.min(amps.now.n, amps.more.n)).toBeGreaterThan(0.04);
+    expect(amps.max.n).toBe(0.04);
+    for (const lang of ["en", "es"] as const) {
+      expect(say(lang, why)).toMatch(lang === "en" ? /PART hangs between PIN and OTHER.*no more than AMPS/ : /PART cuelga entre PIN y OTHER.*no pasan más de AMPS/);
+      expect(say(lang, limit)).toMatch(lang === "en" ? /^PIN carries NOW and OTHER carries MORE\. A pin can carry MAX\./ : /^PIN lleva NOW y OTHER lleva MORE\. Un pin puede llevar MAX\./);
+      for (const text of [why, limit]) if (lang === "es") expect(written(lang, text).length).toBeLessThanOrEqual(220);
+    }
+  });
+  it("with one load on each of three pins, the limit names the worst and says how many more there are", async () => {
+    const three = "void setup() { pinMode(5, OUTPUT); pinMode(6, OUTPUT); pinMode(7, OUTPUT); }\nvoid loop() { digitalWrite(5, HIGH); digitalWrite(6, HIGH); digitalWrite(7, HIGH); delay(300); digitalWrite(5, LOW); digitalWrite(6, LOW); digitalWrite(7, LOW); delay(300); }\n";
+    const found = told(await coded(three, W({ u: unoUsb, a: ["solenoid"], b: ["solenoid"], c: ["solenoid"] }, ["u.d5 a.1", "u.d6 b.1", "u.d7 c.1", "a.2 b.2 c.2 u.gnd"])));
+    const limit = found.findings.find((item) => item.id === "limit:u:pin")!.text;
+    expect(limit).toMatchObject({ key: "circuit.limit.pinMany", vars: { part: { part: "u" }, count: 2 } });
+    for (const lang of ["en", "es"] as const) expect(say(lang, limit)).toMatch(lang === "en" ? /^PIN carries NOW, and COUNT more pins of PART carry too much as well/ : /^PIN lleva NOW, y otros COUNT pines de PART también llevan demasiado/);
+    expect(written("es", limit).length).toBeLessThanOrEqual(220);
+    // One load on one pin is said as before.
+    expect(told(await coded(blink(7), W({ u: unoUsb, m: ["solenoid"] }, ["u.d7 m.1", "m.2 u.gnd"]))).findings.find((item) => item.id === "limit:u:pin")!.text.key).toBe("circuit.limit.pin");
+  });
+  it.each([["an ESP32 on its cable", espUsb, pySweep(13), "io13", "vin"], ["an Uno on its cable", unoUsb, sweep(), "d9", "5v"]] as const)("what feeds too much is called by its own name: %s", async (_, board, code, signal, feed) => {
+    // The burn test holds the servo still, and then it takes more than the cable brings.
+    const circuit = await coded(code, W({ u: [...board] as [string, Set], s: ["servo"] }, [`u.${signal} s.signal`, `u.${feed} s.plus`, "u.gnd s.minus"]));
+    const limit = runTest(circuit, "burn").findings.find((item) => item.id === "limit:u:five")!;
+    expect(limit.level).toBe("fail");
+    expect(limit.text.vars).toMatchObject({ pin: { part: "u", pin: feed } });
+    for (const lang of ["en", "es"] as const) {
+      // The words name the pin itself. VIN of an ESP32 is not "the 5 V pin".
+      expect(written(lang, limit.text)).toContain("{pin}");
+      expect(written(lang, limit.text)).not.toMatch(/5[ \u00a0]?V/);
+      expect(say(lang, limit.text)).toMatch(lang === "en" ? /^PIN gives NOW .*It can give MAX\.$/ : /^PIN da NOW .*Puede dar MAX\.$/);
+    }
+  });
+});
+
+describe("a coin cell with a light that asks too much of it", () => {
+  const circuit = (ohms: number) => W({ b: ["coin"], r: R(ohms), l: ["led"] }, ["b.plus r.1", "r.2 l.a", "l.k b.minus"]);
+  it.each(["work", "burn"] as const)("gets one change that settles both findings, and it comes first: %s", (test) => {
+    const before = runTest(circuit(10), test);
+    expect(before.findings.filter((item) => item.level === "fail").map((item) => item.id)).toEqual(["limit:b:supply", "limit:l:amps"]);
+    const fixes = fixesFor(circuit(10), test, before);
+    expect(fixes.length).toBeGreaterThan(0);
+    expect(fixes[0].leaves).toBeUndefined();
+    expect(fixes[0].id).toMatch(/\/biggerResistor$/);
+    for (const other of ["work", "burn"] as const) expect(runTest(fixes[0].circuit, other).verdict).toBe("pass");
+    // The light still lights, and whatever else is offered says what it leaves: that is what the test of it finds.
+    expect(runTest(fixes[0].circuit, "work").findings.map((item) => item.id)).toContain("works:l");
+    for (const fix of fixes.slice(1)) {
+      const left = runTest(fix.circuit, test).findings.filter((item) => item.level === "fail").map((item) => item.text.key);
+      expect(left.length).toBeGreaterThan(0);
+      expect((fix.leaves ?? []).map((text) => text.key)).toEqual(expect.arrayContaining(left));
+    }
+  });
+  it("where no single change does it, each one says what is left after it, and the line above them says that more than one is needed", () => {
+    // Two lights, each with its own wire missing.
+    const two = W({ b: ["usb"], r: R(330), l: ["led"], r2: R(330), l2: ["led"] }, ["b.plus r.1 r2.1", "r.2 l.a", "r2.2 l2.a"]);
+    const fixes = fixesFor(two, "work", runTest(two, "work"));
+    expect(fixes.length).toBe(2);
+    for (const fix of fixes) {
+      expect(fix.leaves!.length).toBeGreaterThan(0);
+      const left = runTest(fix.circuit, "work").findings.filter((item) => item.level === "fail");
+      expect(fix.leaves).toEqual(left.map((item) => item.text));
+    }
+    expect(fixHint(fixes)).toBe("partly");
+    expect(fixHint([{}, { leaves: [{}] }])).toBe("checked");
+    expect(fixHint([{ leaves: [] }])).toBe("checked");
+    for (const key of ["circuit.test.partly", "circuit.fix.leaves", "circuit.fix.leavesMore"] as const) {
+      expect(circuitEs[key].length).toBeLessThanOrEqual(220);
+      expect((circuitEs[key].match(/\{\w+\}/g) ?? []).sort()).toEqual((circuitEn[key].match(/\{\w+\}/g) ?? []).sort());
+    }
+    expect(circuitEn["circuit.test.partly"]).toMatch(/more than one is needed/);
+  });
+});
+
+describe("a relay that never pulls in", { timeout: 120_000 }, () => {
+  const weak = (more: Parts, nets: string[]) => W({ b: ["usb"], s: ["switch"], r0: R(47), k: ["relay"], d: ["diode"], r: R(330), l: ["led"], ...more }, ["b.plus s.1 k.com", "s.2 r0.1", "r0.2 k.c1 d.k", "k.c2 d.a b.minus", "r.2 l.a", ...nets]);
+  it("is the failure, and comes before the light behind its contacts, which names it", async () => {
+    const circuit = await coded(blink(8), W({ u: unoUsb, k: ["relay"], r: R(330), l: ["led"] }, ["u.5v k.c1 k.com", "k.c2 u.d8", "k.no r.1", "r.2 l.a", "l.k u.gnd"]));
+    const found = told(circuit);
+    // The pin that cannot carry the coil, then the relay that so never pulls in, then the light that so gets nothing.
+    expect(failed(found)).toEqual(["limit:u:pin", "neverPulls:k", "noVolts:l"]);
+    const light = found.findings.find((item) => item.id === "noVolts:l")!;
+    expect(light).toMatchObject({ cause: "neverPulls:k", text: { key: "circuit.why.noVoltsRelay", vars: { part: { part: "l" }, by: { part: "k" } } } });
+    for (const lang of ["en", "es"] as const) expect(say(lang, light.text)).toMatch(lang === "en" ? /^PART gets no voltage, because BY never pulls in/ : /^PART no recibe voltaje porque BY no llega a activarse/);
+    expect(written("es", light.text).length).toBeLessThanOrEqual(220);
+    // What follows from the relay gets no fix of its own, and the fix that comes first puts all of it right.
+    const fixes = fixesFor(circuit, "work", runTest(circuit, "work"));
+    expect(fixes.map((fix) => fix.finding)).not.toContain("noVolts:l");
+    expect(fixes[0].leaves).toBeUndefined();
+    for (const test of ["work", "burn"] as const) expect(told(fixes[0].circuit, test).verdict).toBe("pass");
+  });
+  it("is so without a board as well, with a coil that gets too little through a resistor", () => {
+    const found = told(weak({}, ["k.no r.1", "l.k b.minus"]));
+    expect(failed(found)).toEqual(["neverPulls:k", "noVolts:l"]);
+    expect(found.findings.find((item) => item.id === "noVolts:l")!.text.key).toBe("circuit.why.noVoltsRelay");
+  });
+  it("stays a warning when nothing stands still because of it, and a light in line with the coil is not said to be behind the contacts", () => {
+    // The light is on the contact that is closed while the relay rests: it lights.
+    const rests = told(weak({}, ["k.nc r.1", "l.k b.minus"]));
+    expect(rests.findings.find((item) => item.id === "neverPulls:k")!.level).toBe("warn");
+    expect(failed(rests)).toEqual([]);
+    // And a light on that contact that gets nothing, here because 1 Ω lies across it, is not put down to the relay.
+    const across = told(weak({ r1: R(1) }, ["k.nc r.1", "l.a r1.1", "l.k r1.2 b.minus"]));
+    expect(across.findings.find((item) => item.id === "noVolts:l")).toMatchObject({ level: "fail", text: { key: "circuit.why.noVolts" } });
+    expect(across.findings.some((item) => item.cause !== undefined)).toBe(false);
+    expect(across.findings.find((item) => item.id === "neverPulls:k")?.level).toBe("warn");
+    // A light the wrong way round in line with the coil: the coil gets nothing because of the light, not the other way about.
+    const inLine = told(W({ b: ["usb"], l0: ["led"], k: ["relay"], r: R(330), l: ["led"] }, ["b.plus k.com k.c1", "k.c2 l0.k", "l0.a b.minus", "k.no r.1", "r.2 l.a", "l.k b.minus"]));
+    expect(inLine.findings.find((item) => item.part === "l0" && item.level === "fail")?.cause).toBeUndefined();
+  });
+});
+
+describe("no fix on the tab about working makes something burn without saying so", { timeout: 300_000 }, () => {
+  /** For each fix: what the burn test finds failing with it that failed neither in the burn test before nor in the test of whether it works with the fix in. */
+  const hidden = (circuit: Circuit) => {
+    const [was, ran] = [fails(circuit, "burn"), runTest(circuit, "work").findings.filter((item) => item.id.startsWith("works:")).map((item) => item.id)];
+    return fixesFor(circuit, "work", runTest(circuit, "work")).map((fix) => {
+      const work = runTest(fix.circuit, "work");
+      const left = work.findings.filter((item) => item.level === "fail").map((item) => item.id);
+      const burns = fails(fix.circuit, "burn").filter((id) => !was.includes(id) && !left.includes(id));
+      return { id: fix.id, burns, left, said: fix.leaves?.length ?? 0, woke: work.findings.some((item) => item.id.startsWith("works:") && !ran.includes(item.id)) };
+    });
+  };
+  it("a stronger battery that only the burn test finds too much for the light is not offered: a larger resistor is", () => {
+    // With two AA cells this light stays just under what it can take. With every part at the bad end of what it may be, it does not.
+    const circuit = W({ b: ["coin"], r: R(62), l: ["led"] }, ["b.plus r.1", "r.2 l.a", "l.k b.minus"]);
+    const swapped = W({ b: ["aa", { cells: "2" }], r: R(62), l: ["led"] }, ["b.plus r.1", "r.2 l.a", "l.k b.minus"]);
+    expect([runTest(swapped, "work").verdict, fails(swapped, "burn")]).toEqual(["pass", ["limit:l:amps"]]);
+    const fixes = hidden(circuit);
+    expect(fixes.map((fix) => fix.id)).toEqual(["limit:b:supply/biggerResistor"]);
+    expect(fixes[0]).toMatchObject({ burns: [], left: [], said: 0 });
+  });
+  it.each([
+    ["a coin cell with a switch and a motor", () => W({ b: ["coin"], s: ["switch"], m: ["motor"] }, ["b.plus s.1", "s.2 m.1", "m.2 b.minus"])],
+    ["a motor with one wire missing, behind a switch too small for it", () => W({ b: ["aa", { cells: "4" }], s: ["switch"], m: ["motor"] }, ["b.plus s.1", "s.2 m.1"])],
+    ["a light straight on a 9 V battery", () => W({ b: ["nine"], l: ["led"] }, ["b.plus l.a", "l.k b.minus"])],
+    ["a fuse too small for its motor", () => W({ b: ["aa", { cells: "4" }], f: ["fuse", { rated: 0.1 }], m: ["motor"] }, ["b.plus f.1", "f.2 m.1", "m.2 b.minus"])],
+    ["a motor too heavy for two cells", () => W({ b: ["aa", { cells: "2" }], s: ["switch"], m: ["motor", { load: 80 }] }, ["b.plus s.1", "s.2 m.1", "m.2 b.minus"])],
+  ] as [string, () => Circuit][])("what burns only with the fix in is said with it, and only a fix that makes something run for the first time may be such a one: %s", (_, make) => {
+    const fixes = hidden(make());
+    expect(fixes.length).toBeGreaterThan(0);
+    for (const fix of fixes) {
+      expect(fix.said, fix.id).toBe(fix.left.length + fix.burns.length);
+      if (fix.burns.length) expect(fix.woke, fix.id).toBe(true);
+    }
+  });
+  it("on a board too, and the burn test is only run where it can say more than the test of whether it works", async () => {
+    // A relay: nothing in it can be held still, but the fix that is shown first carries a coil, and the other leaves a pin past its limit. Both are held against the burn test.
+    const relay = await coded(blink(8), W({ u: unoUsb, k: ["relay"], r: R(330), l: ["led"] }, ["u.5v k.c1 k.com", "k.c2 u.d8", "k.no r.1", "r.2 l.a", "l.k u.gnd"]));
+    const tests: string[] = [];
+    const found = findFixes(relay, "work", runTest(relay, "work"), 600_000, undefined, tests);
+    expect(found.ranOut).toBe(false);
+    expect(tests.filter((item) => item.startsWith("burn")).length).toBeGreaterThan(0);
+    expect(new Set(tests).size).toBe(tests.length);
+    for (const fix of hidden(relay)) expect(fix.burns, fix.id).toEqual([]);
+  });
+});
+

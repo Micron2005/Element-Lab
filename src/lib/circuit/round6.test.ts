@@ -3,6 +3,7 @@ import { build } from "../code/testing";
 import { programs } from "../code/brains";
 import { check } from "../python/check";
 import { tr } from "../i18n";
+import { byWork } from "./clockTesting";
 import { wire } from "./doc";
 import { findFixes, fixesFor } from "./fix";
 import { graphOf } from "./graph";
@@ -129,8 +130,13 @@ describe("looking for fixes", { timeout: 60_000 }, () => {
   it("stops when its time is up", async () => {
     const circuit = await coded(sweep, W({ u: uno, s: ["servo"] }, ["u.d9 s.signal", "u.gnd s.minus"]));
     const before = runTest(circuit, "work");
-    const from = Date.now();
-    findFixes(circuit, "work", before, 3000);
-    expect(Date.now() - from).toBeLessThan(4500);
+    // On a clock that counts work, not seconds, so that a busy machine changes nothing. With all the time it needs it finds the fix, and that takes more than twice the 200 ms it is then given.
+    const [whole, all] = byWork((spent) => [findFixes(circuit, "work", before, 3000), spent()] as const);
+    expect(whole.ranOut).toBe(false);
+    expect(whole.fixes.length).toBeGreaterThan(0);
+    expect(all).toBeGreaterThan(400);
+    const [found, spent] = byWork((spent) => [findFixes(circuit, "work", before, 200), spent()] as const);
+    expect(found.ranOut).toBe(true);
+    expect(spent).toBeLessThan(300);
   });
 });

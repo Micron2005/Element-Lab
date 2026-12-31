@@ -4,6 +4,7 @@ import { isShifter } from "./modules/levels";
 import { isModule, type Near } from "./modules/links";
 import { findNets } from "./nets";
 import type { Circuit, CircuitPart } from "./types";
+import { clock } from "./clock";
 
 /**
  * Works out the voltage of every joined set of pins, step by step in time.
@@ -588,6 +589,7 @@ export class Sim {
     if (event) this.dt = Math.min(this.dt, 2e-5);
     this.t += dt;
     this.steps += 1;
+    clock.steps += 1;
     this.switched = false;
     for (const item of this.held) this.finish(item, dt);
   }
@@ -689,7 +691,7 @@ export class Sim {
           return true;
         }
         this.advance(goal);
-        if (Date.now() > end) return false;
+        if (clock.now() > end) return false;
       }
       return true;
     } catch (error) {
@@ -701,7 +703,7 @@ export class Sim {
   private inside = false;
   private advance(until: number) {
     while (this.t < until - 1e-12) {
-      if (this.left <= (this.inside ? -FAR_OVER : 0) || (this.steps % 64 === 0 && Date.now() > this.end + (this.inside ? 1500 : 0))) throw new Exhausted();
+      if (this.left <= (this.inside ? -FAR_OVER : 0) || (this.steps % 64 === 0 && clock.now() > this.end + (this.inside ? 1500 : 0))) throw new Exhausted();
       this.step(until);
       this.each?.(this.fresh);
       this.left -= 1;

@@ -25,6 +25,9 @@ export function fixNote(verdict: TestReport["verdict"], fixes: readonly unknown[
   return !fixes ? "looking" : ranOut ? "ranOut" : "nofix";
 }
 
+/** The line above the list of fixes: that each was tried, or, when none of them puts everything right alone, that more than one change is needed. */
+export const fixHint = (fixes: readonly { leaves?: readonly unknown[] }[]): "checked" | "partly" => (fixes.some((fix) => !fix.leaves?.length) ? "checked" : "partly");
+
 /** Takes over what a fix changed, but keeps names and places as they are now. */
 export function takeFix(now: Circuit, fixed: Circuit): Circuit {
   if (!fits(fixed)) return now;

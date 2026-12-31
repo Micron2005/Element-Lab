@@ -95,6 +95,8 @@ export interface Finding {
   move?: { from: string; to: string };
   /** Pins that the code uses and nothing is joined to. A loose signal wire most likely belongs at one of them. */
   goes?: string[];
+  /** The finding this one follows from: put that right and this one goes with it. */
+  cause?: string;
 }
 export type TestId = "work" | "vary" | "burn" | "battery";
 export const TEST_IDS: TestId[] = ["work", "vary", "burn", "battery"];

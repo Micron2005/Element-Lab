@@ -5,7 +5,7 @@ import { nice } from "@/lib/build/format";
 import type { Fix } from "@/lib/circuit/fix";
 import { startTester, type Programs, type Tester } from "@/lib/circuit/live";
 import { TEST_IDS, type Circuit, type Msg, type TestId, type TestReport } from "@/lib/circuit/types";
-import { fixNote, testKey } from "@/lib/circuit/view";
+import { fixHint, fixNote, testKey } from "@/lib/circuit/view";
 import { NumberField, Tick } from "../build/fields";
 import { useBeta } from "../BetaProvider";
 import { useT } from "../LocaleProvider";
@@ -131,8 +131,8 @@ export default function CircuitTests({ circuit, programs, test, onTest, say, edi
                   <h3>{t("circuit.test.fixes")}</h3>
                   {note === "looking" ? <p className="build-hint">{t("circuit.test.fixing")}</p> : note !== "list" || !fixes ? <p className="build-hint">{t(note === "ranOut" ? "circuit.test.ranOut" : "circuit.test.nofix")}</p> : (
                     <>
-                      <p className="build-hint">{t("circuit.test.checked")}</p>
-                      <ul>{fixes.map((fix) => <li key={fix.id}><div><strong>{say(fix.text)}</strong></div><button type="button" className="button button-primary" aria-label={`${t("circuit.fix.do")}: ${say(fix.text)}`} onClick={() => onFix(fix)}>{t("circuit.fix.do")}</button></li>)}</ul>
+                      <p className="build-hint">{t(fixHint(fixes) === "partly" ? "circuit.test.partly" : "circuit.test.checked")}</p>
+                      <ul>{fixes.map((fix) => <li key={fix.id}><div><strong>{say(fix.text)}</strong>{fix.leaves?.length ? <p className="build-hint">{t(fix.leaves.length > 1 ? "circuit.fix.leavesMore" : "circuit.fix.leaves", { count: fix.leaves.length })} {say(fix.leaves[0])}</p> : null}</div><button type="button" className="button button-primary" aria-label={`${t("circuit.fix.do")}: ${say(fix.text)}`} onClick={() => onFix(fix)}>{t("circuit.fix.do")}</button></li>)}</ul>
                       {found?.looking && <p className="build-hint">{t("circuit.test.more")}</p>}
                     </>
                   )}

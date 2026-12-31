@@ -5,6 +5,7 @@ import type { Use } from "../code/use";
 import type { Shown } from "./modules/device";
 import { graphOf, inputsOf, withInputs, type Input } from "./graph";
 import type { Circuit } from "./types";
+import { clock } from "./clock";
 
 /** What one part did during a trial. */
 export interface Seen {
@@ -163,7 +164,7 @@ export function followRest(circuit: Circuit, runs: Trial[], end: number): void {
     let whole = false;
     let first: Map<string, number> | null = null;
     try {
-      while (!whole && Date.now() < end && !sim.breaks.length) {
+      while (!whole && clock.now() < end && !sim.breaks.length) {
         if (!sim.run(sim.t + 0.05, 200000, undefined, end)) break;
         if (sim.t > PRESS_AT && sim.t < PRESS_AT + 0.06) sim.update(withInputs(circuit, run.set));
         if (!from) { if (round() > 0) { from = { t: sim.t, loops: round() }; sim.measure(); } }
