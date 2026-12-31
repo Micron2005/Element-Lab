@@ -264,11 +264,25 @@ describe("pieces that are missing, and faults", () => {
     const made = examples.bolt(say);
     const board = made.circuit.parts.find((part) => part.code)!.id;
     // The page builds the programs. One that has a mistake is not there, and the page says which board that is.
-    const report = await testProject(made.project, made.design, coded(made.circuit, "void setup() {"), tools, { broken: [board, "nobody"] });
+    const asked: string[] = [];
+    const steps: number[] = [];
+    const watched: Tools = { ...tools, circuitTest: async (circuit, id) => { asked.push(id); return tools.circuitTest(circuit, id); }, follow: async (circuit, seconds) => { asked.push("follow"); return tools.follow(circuit, seconds); }, tell: (step) => { steps.push(step.of); } };
+    const report = await testProject(made.project, made.design, coded(made.circuit, "void setup() {"), watched, { broken: [board, "nobody"] });
     expect(find(report, `code.${board}`)).toMatchObject({ level: "fail", blame: "code", open: "circuits", text: { key: "project.code.broken" } });
     expect(find(report, "code.nobody")).toBeUndefined();
     expect(report.sections.find((section) => section.id === "circuit")!.findings[0].id).toBe(`code.${board}`);
     expect(report.verdict).toBe("fail");
+    // That is the one failure. A board that does nothing is not run, so nothing that only follows from it is blamed on the circuit.
+    const all = report.sections.flatMap((section) => section.findings);
+    expect(all.filter((item) => item.level === "fail").map((item) => item.id)).toEqual([`code.${board}`]);
+    expect(asked).toEqual([]);
+    expect(find(report, "code.waits")).toMatchObject({ level: "unknown", blame: "code", open: "circuits", text: { key: "project.code.waits.circuit", vars: { board: { part: board } } } });
+    expect(find(report, "code.waits.together")).toMatchObject({ level: "unknown", blame: "code", open: "circuits", text: { key: "project.code.waits.together" } });
+    for (const id of ["circuit.work", "circuit.burn", "circuit.battery", "link.m", "link.m.jam", "power", "warmth"]) expect(find(report, id), id).toBeUndefined();
+    // What does not hang on the program is still worked out.
+    for (const id of ["body.fit", "body.make", "body.load", "weight", "room"]) expect(find(report, id), id).toBeDefined();
+    // The steps that are shown count only what runs: three tests of the body, and putting it together.
+    expect(new Set(steps)).toEqual(new Set([4]));
     expect(wordsOf(report, made.design.unit, made.circuit).en[0].length).toBeGreaterThan(0);
   }, SLOW);
 

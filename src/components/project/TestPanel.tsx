@@ -35,7 +35,8 @@ export default function TestPanel({ project, body, circuit, stamp, test, onOpen 
   }, [done]);
 
   const sayNow = useMemo(() => makeSay(t, words, body?.unit ?? "mm", circuit), [t, words, body, circuit]);
-  const sayThen = useMemo(() => makeSay(t, words, tested?.body?.unit ?? "mm", tested?.circuit ?? null), [t, words, tested]);
+  const sayThen = useMemo(() => makeSay(t, words, tested?.unit ?? "mm", tested?.circuit ?? null), [t, words, tested]);
+  const when = useMemo(() => (tested ? new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(tested.at) : ""), [locale, tested]);
   const step = running.at === "test" && running.step ? t("project.run.step", { n: running.step.n, of: running.step.of, text: sayNow(running.step.text) }) : running.at === "test" ? t("project.run.start") : running.at === "code" ? t("project.run.code") : "";
   const counts = useMemo(() => {
     const all = tested?.report.sections.flatMap((section) => section.findings) ?? [];
@@ -64,7 +65,7 @@ export default function TestPanel({ project, body, circuit, stamp, test, onOpen 
       )}
       {running.at === "stopped" && <p className="build-hint" aria-hidden="true">{t("project.run.stopped")}</p>}
       {running.at === "fault" && <p className="build-problem-box" role="alert">{t("project.run.fault", { detail: running.why })}</p>}
-      {tested && <Report report={tested.report} say={sayThen} summary={summary} stale={stale} busy={busy} headingRef={result} onOpen={onOpen} />}
+      {tested && <Report report={tested.report} say={sayThen} summary={summary} when={when} stale={stale} busy={busy} headingRef={result} onOpen={onOpen} />}
     </section>
   );
 }

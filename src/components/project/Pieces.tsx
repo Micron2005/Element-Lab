@@ -22,13 +22,16 @@ function Piece({ what, chosen, found, list, onPick, onOpen }: {
   const { locale, t } = useT();
   const when = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" });
   const lost = Boolean(chosen) && !found;
+  const at = found ? list.find((item) => item.id === chosen)?.at ?? 0 : 0;
   return (
     <div className="project-piece">
       <Choice label={t(`project.${what}`)} value={chosen ?? ""} onChange={(id) => onPick(id || null)}>
         {!chosen && <option value="">{t("project.choose")}</option>}
         {lost && <option value={chosen!}>{t("project.deleted")}</option>}
-        {list.map((item) => <option key={item.id} value={item.id}>{item.at > 0 ? t("project.item", { name: item.name, when: when.format(item.at) }) : item.name}</option>)}
+        {list.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
       </Choice>
+      {/* On a line of its own: inside the box a narrow screen would cut it off. */}
+      {at > 0 && <p className="build-hint project-when">{t("project.changed", { when: when.format(at) })}</p>}
       {lost && <p className="build-problem" role="status">{t(`project.gone.${what}`)}</p>}
       {list.length === 0 && <p className="build-hint">{t(`project.${what}.none`)}</p>}
       <div className="build-row">

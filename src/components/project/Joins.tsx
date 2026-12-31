@@ -1,6 +1,6 @@
 "use client";
 
-import { useId } from "react";
+import { useId, useState } from "react";
 import { loadTargets } from "@/lib/build/load";
 import { MM_PER, type Resolved } from "@/lib/build/resolve";
 import type { Design, Unit } from "@/lib/build/types";
@@ -15,10 +15,22 @@ import { useT } from "../LocaleProvider";
 
 interface Named { id: string; name: string }
 
-/** A length that may be left empty. It is kept in mm and shown in the unit of the body. */
+/**
+ * A length that may be left empty. It is kept in mm and shown in the unit of the body, with three decimals at most.
+ * Showing fewer decimals changes nothing that is kept: only typing does. While it is typed, the box holds exactly what was typed.
+ */
 function Length({ label, hint, mm, unit, limits, onChange }: { label: string; hint: string; mm: number | undefined; unit: Unit; limits: [number, number]; onChange: (mm: number | undefined) => void }) {
   const per = MM_PER[unit];
-  return <ReadField label={label} hint={hint} value={mm === undefined ? undefined : Number((mm / per).toPrecision(6))} limits={[limits[0] / per, limits[1] / per]} onChange={(value) => onChange(value === undefined ? undefined : value * per)} />;
+  const [typed, setTyped] = useState<{ value: number; mm: number } | null>(null);
+  const shown = mm === undefined ? undefined : typed && typed.mm === mm ? typed.value : Number((mm / per).toFixed(3));
+  return (
+    <div className="project-length" onBlur={() => setTyped(null)}>
+      <ReadField label={label} hint={hint} value={shown} limits={[limits[0] / per, limits[1] / per]} onChange={(value) => {
+        setTyped(value === undefined ? null : { value, mm: value * per });
+        onChange(value === undefined ? undefined : value * per);
+      }} />
+    </div>
+  );
 }
 
 /** One mover of the circuit: what it does to the body, and only the boxes that job needs. */
@@ -62,8 +74,8 @@ function MoverRow({ mover, name, link, body, targets, vessels, onLink }: {
             options={[{ value: "", label: t("project.link.way.asSet") }, ...WAYS.map((value) => ({ value, label: t(`build.test.way.${value}`) }))]} />
         )}
         {needs.includes("bore") && <Length label={t("project.link.bore", { unit })} hint={t("project.link.bore.hint")} mm={link.bore} unit={unit} limits={[0.1, 2000]} onChange={(bore) => onLink({ ...link, bore })} />}
-        {needs.includes("arm") && !direct && <Length label={t("project.link.arm", { unit })} hint={t("project.link.arm.hint")} mm={link.arm || undefined} unit={unit} limits={[0, 5000]} onChange={(arm) => onLink({ ...link, arm })} />}
-        {needs.includes("lead") && !direct && <Length label={t("project.link.lead", { unit })} hint={t("project.link.lead.hint")} mm={link.lead || undefined} unit={unit} limits={[0, 500]} onChange={(lead) => onLink({ ...link, lead })} />}
+        {needs.includes("arm") && !direct && <Length label={t("project.link.arm", { unit })} hint={t("project.link.arm.hint")} mm={link.arm} unit={unit} limits={[0, 5000]} onChange={(arm) => onLink({ ...link, arm })} />}
+        {needs.includes("lead") && !direct && <Length label={t("project.link.lead", { unit })} hint={t("project.link.lead.hint")} mm={link.lead} unit={unit} limits={[0, 500]} onChange={(lead) => onLink({ ...link, lead })} />}
       </div>
       {needs.includes("arm") && direct && <p className="build-hint">{t(link.does === "twist" ? "project.link.direct.turn" : "project.link.direct.push", { mover: name })}</p>}
     </fieldset>

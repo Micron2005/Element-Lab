@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Design } from "@/lib/build/types";
+import type { Design, Unit } from "@/lib/build/types";
 import { runsCode } from "@/lib/circuit/graph";
 import type { Programs } from "@/lib/circuit/live";
 import type { Circuit } from "@/lib/circuit/types";
@@ -12,10 +12,13 @@ import type { Project, ProjectReport, Step } from "@/lib/project/types";
 /** What was tested, kept with the answer: the words of a report name parts of the circuit and use the unit of the body as they were then. */
 export interface Tested {
   report: ProjectReport;
-  body: Design | null;
+  unit: Unit;
   circuit: Circuit | null;
-  /** Everything the answer depends on, as text. Another text now means the answer is about how it was. */
+  /** Everything the answer depends on, as stampOf gives it. Another stamp now means the answer is about how it was. */
   stamp: string;
+  /** When the test ended. */
+  at: number;
+  /** Which test of this visit it was. 0: one from an earlier visit, read back from what the browser keeps. */
   n: number;
 }
 export type Running =
@@ -32,18 +35,26 @@ export interface ProjectTest {
   tested: Tested | null;
   start: (project: Project, body: Design | null, circuit: Circuit | null, stamp: string) => void;
   stop: () => void;
-  /** Another project: its answer is not this one's. */
-  forget: () => void;
+  /** Another project is shown: the test that runs is given up, and this is the last answer of that project, if one was kept. */
+  restore: (tested: Tested | null) => void;
 }
 
-/** Builds the programs of the circuit and then runs the whole test in a worker, so the page stays alive and the test can be stopped. */
-export function useProjectTest(): ProjectTest {
+/** What an engine says when it falls over can run on for lines. The start of it is enough to report the fault by. */
+const short = (why: string): string => (why.length > 140 ? `${why.slice(0, 140).trimEnd()}…` : why);
+
+/**
+ * Builds the programs of the circuit and then runs the whole test in a worker, so the page stays alive and the test can be stopped.
+ * `first` is the answer to start with; `keep` is told each new answer, with the id of the project it is about.
+ */
+export function useProjectTest(first: () => Tested | null, keep: (id: string, tested: Tested) => void): ProjectTest {
   const [running, setRunning] = useState<Running>({ at: "idle" });
-  const [tested, setTested] = useState<Tested | null>(null);
+  const [tested, setTested] = useState<Tested | null>(first);
   const tester = useRef<ProjectTester | null>(null);
   const compiler = useRef<Compiler | null>(null);
-  const asked = useRef<{ n: number; body: Design | null; circuit: Circuit | null; stamp: string } | null>(null);
+  const asked = useRef<{ n: number; id: string; unit: Unit; circuit: Circuit | null; stamp: string } | null>(null);
   const count = useRef(0);
+  const kept = useRef(keep);
+  useEffect(() => { kept.current = keep; }, [keep]);
 
   const end = useCallback(() => {
     asked.current = null;
@@ -61,7 +72,7 @@ export function useProjectTest(): ProjectTest {
   const start = useCallback((project: Project, body: Design | null, circuit: Circuit | null, stamp: string) => {
     end();
     count.current += 1;
-    const mine = { n: count.current, body, circuit, stamp };
+    const mine = { n: count.current, id: project.id, unit: body?.unit ?? "mm", circuit, stamp };
     asked.current = mine;
     const still = () => asked.current === mine;
     setRunning({ at: "code" });
@@ -87,20 +98,22 @@ export function useProjectTest(): ProjectTest {
           const was = asked.current;
           if (!was) return;
           asked.current = null;
-          setTested({ report, body: was.body, circuit: was.circuit, stamp: was.stamp, n: was.n });
+          const done: Tested = { report, unit: was.unit, circuit: was.circuit, stamp: was.stamp, at: Date.now(), n: was.n };
+          setTested(done);
           setRunning({ at: "idle" });
+          kept.current(was.id, done);
         },
         fault: (why) => {
           if (!asked.current) return;
           asked.current = null;
-          setRunning({ at: "fault", why });
+          setRunning({ at: "fault", why: short(why) });
         },
       });
       tester.current.test({ project, body, circuit, programs: [...programs] as Programs, broken });
     })().catch((error: unknown) => {
       if (!still()) return;
       asked.current = null;
-      setRunning({ at: "fault", why: error instanceof Error ? error.message.slice(0, 200) : String(error).slice(0, 200) });
+      setRunning({ at: "fault", why: short(error instanceof Error ? error.message : String(error)) });
     });
   }, [end]);
 
@@ -109,11 +122,11 @@ export function useProjectTest(): ProjectTest {
     end();
     setRunning({ at: "stopped" });
   }, [end]);
-  const forget = useCallback(() => {
+  const restore = useCallback((last: Tested | null) => {
     end();
-    setTested(null);
+    setTested(last);
     setRunning({ at: "idle" });
   }, [end]);
 
-  return { running, busy: running.at === "code" || running.at === "test", tested, start, stop, forget };
+  return { running, busy: running.at === "code" || running.at === "test", tested, start, stop, restore };
 }

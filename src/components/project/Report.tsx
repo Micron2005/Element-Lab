@@ -31,10 +31,12 @@ function Found({ item, say, onOpen }: { item: Finding; say: (message: Msg) => st
 }
 
 /** What a whole test found: one verdict, then the body, the circuit with its program, and the two together. */
-export default function Report({ report, say, summary, stale, busy, headingRef, onOpen }: {
+export default function Report({ report, say, summary, when, stale, busy, headingRef, onOpen }: {
   report: ProjectReport;
   say: (message: Msg) => string;
   summary: string;
+  /** When the test ran, in words. A report can be from an earlier visit. */
+  when: string;
   /** The project has changed since: this is about how it was. */
   stale: boolean;
   busy: boolean;
@@ -47,6 +49,7 @@ export default function Report({ report, say, summary, stale, busy, headingRef, 
     <div className={`build-result project-result is-${report.verdict}${stale || busy ? " is-old" : ""}`}>
       <h3 tabIndex={-1} ref={headingRef}>{t("project.result")}</h3>
       <p className="project-verdict"><span className={`badge ${BADGE[report.verdict]}`}><span aria-hidden="true">{VERDICT_SIGN[report.verdict]}</span> {t(VERDICT_KEYS[report.verdict])}</span> <span className="build-hint">{summary}</span></p>
+      <p className="build-hint project-when">{t("project.result.when", { when })}</p>
       {stale && !busy && <p className="build-safety">{t("project.result.old")}</p>}
       {report.sections.map((section) => (
         <section key={section.id} className="project-group" aria-labelledby={`${id}-${section.id}`}>

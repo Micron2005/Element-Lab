@@ -13,3 +13,4 @@ export { followCircuit, FOLLOW_S, FOLLOW_MOST_S, PRESS } from "./follow";
 export { examples, EXAMPLES, type ExampleId, type Made } from "./examples";
 export { makeSay, messagesOf } from "./format";
 export { BLAMES, DOES_KEYS, LIMIT_KEYS, SECTION_KEYS, VERDICT_KEYS } from "./keys";
+export { cleanKept, cleanReport, dropReport, loadReport, saveReport, stampOf, written, KEPT_REPORTS, REPORT_KEY, type KeptReport } from "./kept";

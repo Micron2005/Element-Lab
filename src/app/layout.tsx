@@ -6,6 +6,7 @@ import { BetaOnly, BetaProvider } from "@/components/BetaProvider";
 import { BetaAnnouncement, BetaBadge } from "@/components/BetaStatus";
 import DisplaySettings from "@/components/DisplaySettings";
 import KeepFocus from "@/components/KeepFocus";
+import NavLinks from "@/components/NavLinks";
 import { LocaleProvider } from "@/components/LocaleProvider";
 import ReportProblemButton from "@/components/ReportProblemButton";
 import SkipLink from "@/components/SkipLink";
@@ -64,7 +65,9 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
                   <Link className="brand" href="/"><span className="brand-mark" aria-hidden="true">S</span><span>SCIENCE <b>LAB</b></span><BetaBadge /></Link>
                   <DisplaySettings />
                 </div>
-                <div className="nav-links">{navItems.map(([labelKey, href]) => <Link href={href} key={href}>{t(labelKey)}</Link>)}</div>
+                <Suspense fallback={<div className="nav-links">{navItems.map(([labelKey, href]) => <Link href={href} key={href}>{t(labelKey)}</Link>)}</div>}>
+                  <NavLinks items={navItems.map(([labelKey, href]) => ({ href, label: t(labelKey) }))} />
+                </Suspense>
                 <span className="lab-status"><span className="status-dot" /> {t("shell.status")}</span>
               </nav>
               <Suspense fallback={null}>

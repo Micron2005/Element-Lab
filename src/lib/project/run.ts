@@ -133,8 +133,11 @@ export async function testProject(project: Project, body: Design | null, circuit
   try { resolved = body && resolveDesign(body); } catch (error) { sections.body.push(fault("body", error)); }
   const hasVessel = Boolean(resolved && vesselBodies(resolved).length);
   const bodyTests: BodyTestId[] = !body || !resolved ? [] : [...(body.parts.filter((part) => !part.hidden).length > 1 ? ["fit" as const] : []), "make", ...(body.parts.some((part) => part.id === body.tests.load.part) ? ["load" as const] : []), ...(hasVessel ? ["pressure" as const, "spray" as const] : [])];
-  const circuitTests: CircuitTestId[] = !circuit ? [] : ["work", "burn", ...(circuit.parts.some(isBattery) ? ["battery" as const] : [])];
-  const of = bodyTests.length + circuitTests.length + (circuit ? 2 : 0) + 1;
+  // A board whose program cannot be built does nothing. That is the one thing wrong: what the circuit would do then is not tested, so nothing that only follows from it is called a failure of its own.
+  const unbuilt = (options.broken ?? []).filter((id) => circuit?.parts.some((part) => part.id === id));
+  const runs = Boolean(circuit) && unbuilt.length === 0;
+  const circuitTests: CircuitTestId[] = !circuit || !runs ? [] : ["work", "burn", ...(circuit.parts.some(isBattery) ? ["battery" as const] : [])];
+  const of = bodyTests.length + circuitTests.length + (runs ? 2 : 0) + 1;
   let n = 0;
   const tell = (at: SectionId, key: string, vars?: Msg["vars"]) => { n += 1; try { tools.tell?.({ at, text: msg(key, vars), n: Math.min(n, of), of }); } catch { /* A page that cannot show progress must not stop the test. */ } };
 
@@ -149,7 +152,8 @@ export async function testProject(project: Project, body: Design | null, circuit
     } catch (error) { sections.body.push(fault(`body.${id}`, error)); }
   }
   const circuitSaid: Partial<Record<CircuitTestId, CircuitReport>> = {};
-  for (const id of options.broken ?? []) if (circuit?.parts.some((part) => part.id === id)) sections.circuit.push(found(`code.${id}`, "fail", msg("project.code.broken", { board: { part: id } }), "code"));
+  for (const id of unbuilt) sections.circuit.push(found(`code.${id}`, "fail", msg("project.code.broken", { board: { part: id } }), "code"));
+  if (unbuilt.length) sections.circuit.push(found("code.waits", "unknown", msg("project.code.waits.circuit", { board: { part: unbuilt[0] } }), "code"));
   for (const id of circuitTests) {
     tell("circuit", "project.step.test", { test: msg(`project.test.${id}`) });
     try {
@@ -216,7 +220,8 @@ export async function testProject(project: Project, body: Design | null, circuit
   const most = new Map(movers.flatMap((mover) => (mover.most === null ? [] : [[mover.id, mover.most] as const])));
   const pushing = jobs.filter((job) => job.needs !== null && job.mover.most !== null);
   const loads = new Map(pushing.map((job) => [job.mover.id, job.needs!]));
-  if (circuit) {
+  if (circuit && !runs) together.push(found("code.waits.together", "unknown", msg("project.code.waits.together", { board: { part: unbuilt[0] } }), "code"));
+  if (circuit && runs) {
     tell("together", "project.step.follow", { seconds });
     try {
       follow = await tools.follow(loaded(circuit, loads, new Set(), most), seconds);
