@@ -672,7 +672,7 @@ M9-13 [x] LOW bought.ts:386: O.S. 95AX peak power put at 16,000 rpm (sheet: 15,0
 M9-14 [x] LOW machine/links.ts:169: thin-gear note tests 4 x module but recommends 6 x
 M9-15 [x] LOW Spanish: "Solo es un gas" (means "only"); "ha llegado a fallar por {worst}" lacks "veces"
 M9-16 [x] LOW cosmetic: "40,374 MV"; supply current beside a different motor current; "only helps" ideas with before equal to after; no unit switching and no friction-belt slip, and neither is said
-E18 [ ] LOW project leftovers: with only two stands and no "Shut at", which one is shut is still decided by time; the room search for more than two things is not complete and several things at a slant are not tried together (said on the page); the slant check has no room for plugs
+E18 [x] LOW project leftovers: with only two stands and no "Shut at", which one is shut is still decided by time; the room search for more than two things is not complete and several things at a slant are not tried together (said on the page); the slant check has no room for plugs — kept as limits stated on the page; plugs named among what needs room
 C9-17 [x] LOW chemistry leftovers: poison level does not go by concentration (3 % peroxide reads like the neat liquid); an enzyme powder reads "harmful" (its dust) and "edible" together with no line saying why; neat PIB in a pot says "a solid forms as it dries or cools" beside "nothing to set"; the softener's strength cost and the weak-spot law are the model's own estimates and the page does not say so
 
 ## Round 10: chemistry review
@@ -696,23 +696,23 @@ C10-16 [x] LOW confidence quirks: neat PVA film 85 %, the same with a pinch of s
 C10-17 [x] LOW quest "Enzyme helper": trypsin at 0.0001 % still earns 3 stars
 C10-18 [x] LOW water test has no alcohol or oil; "acidic"/"alkaline" give "no visible change" with no note on strength (nylon dissolves in the app's own formic acid) — labels say weak acid and weak lye; the liquid test has no alcohol or oil and says so
 B9-13 [ ] LOW strong: a sag far outside small-bend sums is shown without a caution (2 m strip "sags 418 mm", a fifth of its span)
-M9-17 [ ] LOW motors leftovers: 28BYJ-48 gives 21 mN·m at a crawl where its sheet promises more than 34.3 (in a circuit it gives 23.8 held still; the 17HS19 gives 417 against a sheet 590: the gap is in the circuit's mover numbers or driver current); SY57 in the last tenth of its speed 0.05 vs 0.15 N·m; a servo typed in kg·cm with realistic amps only caught when work exceeds input; library 17HS19 has 1.6 ohm against the sheet's 1.4; unit choice only for turning force in the typed-sheet form; some sheet-check thresholds and Ca-48 beam energies are from memory
+M9-17 [x] LOW motors leftovers: 28BYJ-48 gives 21 mN·m at a crawl where its sheet promises more than 34.3 (in a circuit it gives 23.8 held still; the 17HS19 gives 417 against a sheet 590: the gap is in the circuit's mover numbers or driver current); SY57 in the last tenth of its speed 0.05 vs 0.15 N·m; a servo typed in kg·cm with realistic amps only caught when work exceeds input; library 17HS19 has 1.6 ohm against the sheet's 1.4; unit choice only for turning force in the typed-sheet form; some sheet-check thresholds and Ca-48 beam energies are from memory — 17HS19 at its sheet's 1.4 ohm; servo sheets checked for force per weight; lb·ft offered
 
 ## Round 10: Motors, Machines and element review
 
-M10-1 [ ] HIGH motion/flat.ts:80,101, motor.ts:153,156, field.ts fieldAt: a flat board-coil motor with a small air gap shows a field and a plate pull no magnet can give (default 90 mm, N42: 3.84 T and 8.5 kN at 0.1 mm, 12.5 T and 90.6 kN at 0.05 mm; real at most about 1.27 T and 1.5 kN); eddy drag rises 150 times; pull finding stays "ok"
-M10-2 [ ] MED motion/step.ts:73: bought stepper force at speed: 6 of 13 maker curves outside the shown range; NEMA 8 (8HS11-0204S) 2.3-5 times too high at 120-210 rpm (unsafe side); top speed too low for NEMA 23/34 at 48-60 V; low speed starts at hold/sqrt2 where makers' pull-out starts near hold
-M10-3 [ ] MED motion/step.ts:35: make-your-own stepper outside the stated 30 % at other sizes (86 mm and up 1.4-1.8 times high; short NEMA 23 1.75 times)
-M10-4 [ ] MED machine/flow.ts:124: "most it can do" for a nozzle names a reach shorter than the machine already has (5.34 m at 2 bar; "most": 4.14 m at 8 bar)
-M10-5 [ ] LOW motion/agrees.ts:81: a real linear-actuator sheet refused because of the form's idle-current default (0.2) that the model never uses
-M10-6 [ ] LOW motion/agrees.ts:43: a real worm gear motor refused with wrong advice (rated torque typed as stall; no field for rated torque)
-M10-7 [ ] LOW motion/agrees.ts:181: engine torque typed in lb·ft refused rightly but the wrong fix offered (band 0.5-0.9; real small engines 0.86-0.93)
-M10-8 [ ] LOW motion/agrees.ts: typed brushless sheets have no self-consistency check (800 A or Kv ten times too high pass; mOhm as Ohm fails without naming the unit)
-M10-9 [ ] LOW motion/bought.ts:176: gear motor with the gear-limit field empty: nothing says the gears were not checked
-M10-10 [ ] LOW motion/round.ts:88: a slot 85 % full passes with no caution (hand winding reaches about 0.6-0.7 on this scale)
-M10-11 [ ] LOW machine/links.ts:206: one least pulley size (12 teeth) for every toothed belt type
-M10-12 [ ] LOW element tool: "reactors make it by adding neutrons" shown for technetium and promethium (fission products); actinium by p on Ra-226 reads 157 mb vs about 710 mb measured
-M10-13 [ ] LOW not said on the pages: no propellers or battery sizing on Motors; pole count and electrical frequency against the driver; air other than 25 C; AC solenoids; Machines has no belt speed limit, couplings, flywheels, cams, siphons, pump suction, gas flow
+M10-1 [x] HIGH motion/flat.ts:80,101, motor.ts:153,156, field.ts fieldAt: a flat board-coil motor with a small air gap shows a field and a plate pull no magnet can give (default 90 mm, N42: 3.84 T and 8.5 kN at 0.1 mm, 12.5 T and 90.6 kN at 0.05 mm; real at most about 1.27 T and 1.5 kN); eddy drag rises 150 times; pull finding stays "ok" — field is the exact solid angle of the magnet faces; shown as the average the copper sees with the peak beside it; never above the magnet's own strength (default at 0.05 mm: 12.5 T, 90.6 kN -> peak 1.09 T, 904 N); pull judged against plates, bearings and hands
+M10-2 [x] MED motion/step.ts:73: bought stepper force at speed: 6 of 13 maker curves outside the shown range; NEMA 8 (8HS11-0204S) 2.3-5 times too high at 120-210 rpm (unsafe side); top speed too low for NEMA 23/34 at 48-60 V; low speed starts at hold/sqrt2 where makers' pull-out starts near hold — one stepper model for 13 StepperOnline and the SOYO curves: makers' points outside the shown range 51 -> 9 of 138
+M10-3 [x] MED motion/step.ts:35: make-your-own stepper outside the stated 30 % at other sizes (86 mm and up 1.4-1.8 times high; short NEMA 23 1.75 times) — make-your-own stepper refitted on 22 sheets, stated range 35 %
+M10-4 [x] MED machine/flow.ts:124: "most it can do" for a nozzle names a reach shorter than the machine already has (5.34 m at 2 bar; "most": 4.14 m at 8 bar) — most it can do gives the farthest reach at or below the safe pressure and says at what pressure
+M10-5 [x] LOW motion/agrees.ts:81: a real linear-actuator sheet refused because of the form's idle-current default (0.2) that the model never uses
+M10-6 [x] LOW motion/agrees.ts:43: a real worm gear motor refused with wrong advice (rated torque typed as stall; no field for rated torque)
+M10-7 [x] LOW motion/agrees.ts:181: engine torque typed in lb·ft refused rightly but the wrong fix offered (band 0.5-0.9; real small engines 0.86-0.93)
+M10-8 [x] LOW motion/agrees.ts: typed brushless sheets have no self-consistency check (800 A or Kv ten times too high pass; mOhm as Ohm fails without naming the unit)
+M10-9 [x] LOW motion/bought.ts:176: gear motor with the gear-limit field empty: nothing says the gears were not checked
+M10-10 [x] LOW motion/round.ts:88: a slot 85 % full passes with no caution (hand winding reaches about 0.6-0.7 on this scale)
+M10-11 [x] LOW machine/links.ts:206: one least pulley size (12 teeth) for every toothed belt type
+M10-12 [x] LOW element tool: "reactors make it by adding neutrons" shown for technetium and promethium (fission products); actinium by p on Ra-226 reads 157 mb vs about 710 mb measured
+M10-13 [x] LOW not said on the pages: no propellers or battery sizing on Motors; pole count and electrical frequency against the driver; air other than 25 C; AC solenoids; Machines has no belt speed limit, couplings, flywheels, cams, siphons, pump suction, gas flow
 
 ## Round 10: Build and strength review
 
@@ -729,18 +729,18 @@ B10-10 [ ] LOW build/clean.ts:139: changing the unit to inches and back turns na
 
 ## Round 9: whole-project review
 
-E9-1 [ ] HIGH project/run.ts:520-533,631-633: a program bug on a pushing mover is blamed on the circuit with a made-up "too weak" reason (both direction pins high: "gives 0 N at most"; on for only 20 ms: "carries less than 368 mN" though it pushed 66 N while on)
+E9-1 [x] HIGH project/run.ts:520-533,631-633: a program bug on a pushing mover is blamed on the circuit with a made-up "too weak" reason (both direction pins high: "gives 0 N at most"; on for only 20 ms: "carries less than 368 mN" though it pushed 66 N while on) — a mover not driven, or driven too briefly, is the program's fault with the time its travel needs and a fix that passes; no made-up carries figure
 E9-2 [ ] HIGH circuit/catalog.ts:313 (burn test), passed on by the project: a 2N7000 (0.2 A steady) carrying 0.685 A for a solenoid passes with only "hot to the touch: 60.6 C"
-E9-3 [ ] MED project/run.ts:477-495: pump and valve on one container contradict each other (pump "0.011 mL a second, 0.5 bar never reached"; valve "1.63 mL come out, one filling gives about 6")
-E9-4 [ ] MED project/run.ts:477-495: "one filling gives about N" assumes the pressure stays up for the whole filling though nothing keeps it up (soap bottle: 50 said; about 2 with half air by Machines' own flow test)
-E9-5 [ ] MED project/run.ts:546-575: a pump that presses has no end of travel (empties in 0.6-3 s inside the time followed: pass, no word; a 20 mm actuator "empties" a barrel it can only push 36 % of)
-E9-6 [ ] MED project/run.ts:450: a battery that cuts out is reported as a weak solenoid
-E9-7 [ ] MED project: nothing between container and nozzle is counted and the page does not say so (0.5 m of 3 mm hose: dose 1.6 times too big; 1 m of 2 mm: 4 times); the valve link never checks the mover can hold the way out shut
-E9-8 [ ] MED project/run.ts:477-495: a valve that never shuts gets per-shot figures cut off by the time followed ("68.3 mL each time, 3 from one filling"; real: empty after 19 s)
-E9-9 [ ] LOW project: a servo valve sent back before it reached its angle counts as fully open (17 of 59 degrees)
-E9-10 [ ] LOW project blame nits: "presses slowly" blames the circuit for a stepper whose pace the program sets; warmth always blames the body (a solenoid never let go at 194 C: "needs air holes"); slow and spray warnings blame different parts
-E9-11 [ ] LOW project/run.ts:573: "Empty after 0.01 min": seconds below a minute
-E9-12 [ ] LOW Spanish in messages/project.ts: "depósito" and "recipiente" mixed; "motor" for a solenoid; "pila(s)" and "batería" mixed; code.waits.together has no subject
+E9-3 [x] MED project/run.ts:477-495: pump and valve on one container contradict each other (pump "0.011 mL a second, 0.5 bar never reached"; valve "1.63 mL come out, one filling gives about 6") — a valve on a pumped container gives what the pump pushes in
+E9-4 [x] MED project/run.ts:477-495: "one filling gives about N" assumes the pressure stays up for the whole filling though nothing keeps it up (soap bottle: 50 said; about 2 with half air by Machines' own flow test) — what keeps the pressure up is asked: not said warns, air shut in is reckoned (9.72 of 120 mL), something outside is named
+E9-5 [x] MED project/run.ts:546-575: a pump that presses has no end of travel (empties in 0.6-3 s inside the time followed: pass, no word; a 20 mm actuator "empties" a barrel it can only push 36 % of) — end of travel: a short actuator can never empty a long barrel; a piston reaching the end stalls there for certain
+E9-6 [x] MED project/run.ts:450: a battery that cuts out is reported as a weak solenoid — a battery that cuts out is named, not a weak solenoid
+E9-7 [x] MED project: nothing between container and nozzle is counted and the page does not say so (0.5 m of 3 mm hose: dose 1.6 times too big; 1 m of 2 mm: 4 times); the valve link never checks the mover can hold the way out shut — hose length, width and bends counted with Machines' own sums; holding a valve shut against pressure is a stated limit
+E9-8 [x] MED project/run.ts:477-495: a valve that never shuts gets per-shot figures cut off by the time followed ("68.3 mL each time, 3 from one filling"; real: empty after 19 s)
+E9-9 [x] LOW project: a servo valve sent back before it reached its angle counts as fully open (17 of 59 degrees)
+E9-10 [x] LOW project blame nits: "presses slowly" blames the circuit for a stepper whose pace the program sets; warmth always blames the body (a solenoid never let go at 194 C: "needs air holes"); slow and spray warnings blame different parts
+E9-11 [x] LOW project/run.ts:573: "Empty after 0.01 min": seconds below a minute
+E9-12 [x] LOW Spanish in messages/project.ts: "depósito" and "recipiente" mixed; "motor" for a solenoid; "pila(s)" and "batería" mixed; code.waits.together has no subject
 C10-19 [ ] LOW bench: chalk in water reads pH 7.1 in the first minute and climbs to 8.3; real chalk water starts higher and comes down to 8.3 (end value and "still moving" line are right). The liquid test has no alcohol or oil (said on the page). Several sources of the bath rules and filler gains are from memory
 
 ## Circuits leftovers after round 8 fixes
@@ -789,3 +789,5 @@ C11-11 [ ] LOW bench: dissolve test says a dry PVA film dissolves in 1.7 h at 20
 C11-12 [ ] LOW bench: heat test calls a PVA film "stable up to 150 °C" (softening near 85 °C not said); an ethanol film does not dry faster at low pressure
 C11-13 [ ] LOW bench: new hazards with no line of their own (formic acid + 10 % peroxide; white phosphorus in hot lye; chlorine in ethanol; mercury in a 200 °C oven; magnesium in boiling water)
 C11-14 [ ] LOW bench not said: fibre strengths as-spun or drawn; the bath's price and yield are not in the cost; sulfate baths and the viscose route not offered; lye taking up CO2 in air; shrinkage and warping; Spanish "no tiene fondo", PELIGRO/PELIGROSO mixed
+M10-14 [ ] LOW motors leftovers after round 10: 9 of 138 makers' stepper points still outside the range (17HS13 reads 0 from 742 rpm where its maker runs to 1,320; 14HS13 at 12 V about 1.4 times high at 270-360 rpm); the 8HS11's middle figure still 2-5 times its maker at 120-210 rpm (range and note are honest); when the pull exceeds both bearings and hands only the bearing caution shows; Kv too high is only a caution; unit choice only for torque fields; eddy drag in board motors has nothing measured to set it against; HTD 8M's 22 teeth, the axial-load rule and several bounds are from memory
+E9-13 [ ] LOW project leftovers after round 9: the Circuits section still says "never sets them together" for a mover that was only on too briefly (needs a change in circuit); the burn test does not say when a burning part is the program's doing; a servo's goal angle is not readable so "how far it got" is a swing figure only

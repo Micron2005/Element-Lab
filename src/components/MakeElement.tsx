@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { TESTED, TYPICAL_MISS, WORST_MISS } from "@/lib/heavyData";
-import { answerFor, BEAMS, CAUGHT, EXISTS, FULL_SHELL, isGasTarget, isLiquidTarget, isUntested, missOf, originOf, pairFor, routesTo, type Answer, type Route } from "@/lib/makeElement";
+import { answerFor, BEAMS, CAUGHT, EXISTS, FULL_SHELL, isGasTarget, isLiquidTarget, isSplitPiece, isUntested, missOf, originOf, pairFor, routesTo, type Answer, type Route } from "@/lib/makeElement";
 import { elementName, localizeElementName } from "@/lib/nuclear";
 import { fmtCrossSection, fmtOneIn } from "@/lib/nuclearFusion";
 import { useT } from "./LocaleProvider";
@@ -48,7 +48,7 @@ export default function MakeElement({ onShow }: { onShow: (route: Route) => void
   const head = !route ? (lost ? t("make.head.splits", { z, beam: label(lost.projectile), target: label(lost.target) }) : t(z <= 20 ? `make.head.light.${z <= 2 ? "first" : z === 3 ? "li" : z <= 5 ? "rays" : "stars"}` : "make.head.none", { z, name }))
     : answer === "gone" ? t("make.head.gone")
       : answer === "buy" ? t("make.head.buy", { name, amount })
-        : answer === "done" ? t(origin === "reactor" || origin === "trace" ? `make.head.${origin}` : route.measured ? "make.head.done" : "make.head.other", { name, ...pair! })
+        : answer === "done" ? t(origin === "reactor" && isSplitPiece(z) ? "make.head.split" : origin === "reactor" || origin === "trace" ? `make.head.${origin}` : route.measured ? "make.head.done" : "make.head.other", { name, ...pair! })
           : t(answer === "reach" ? "make.head.reach" : "make.head.years", { ...pair!, time: time(first) });
   const speed = (energy: number, a: number) => Math.sqrt(1 - 1 / (1 + energy / a / 931.5) ** 2);
   const rate = (item: Route) => { const each = item.perDay / DAY; return each > 1 ? t("make.perSecond", { n: num(each) }) : t("make.perDay", { n: num(item.perDay) }); };

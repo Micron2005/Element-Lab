@@ -77,6 +77,8 @@ const lip = (d: RoundDesign) => Math.max(0.2, Math.min(0.3 * d.tooth, 0.2 * slot
 
 /** Thickness of the shoe at the face of a tooth, and how many teeth a coil goes around. */
 export const windowOf = (d: RoundDesign) => ({ lip: lip(d), span: d.drive === "brushed" ? Math.max(1, Math.floor(d.slots / d.poles)) : windFactor(d.slots, d.poles).span });
+/** The share of a slot above which wire wound by hand may not go in. */
+export const TIGHT = 0.7;
 export function slotOf(d: RoundDesign): { area: number; wide: number; narrow: number; fill: number } {
   const [deep, tip] = [slotDeep(d), lip(d)];
   const way = outsideOf(d) ? -1 : 1;

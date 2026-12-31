@@ -124,12 +124,21 @@ export function runFlow(machine: Machine, test: MachineTest): Answer {
   if (test === "most") {
     if (flow.source === "height") return nothing({ key: "machine.flow.most.height" });
     const safe = Math.min(hoseBar(flow), hasTank(flow) ? tankBar(flow) : Infinity);
-    const at = withBar(flow, fluid, safe);
-    const told = runFlow({ ...machine, flow: { ...at, reach: 0, seconds: 0 } }, "job");
+    const tell = (bar: number) => runFlow({ ...machine, flow: { ...withBar(flow, fluid, bar), reach: 0, seconds: 0 } }, "job");
+    let told = tell(safe);
+    // A jet does not go ever farther with more pressure: past a point it breaks into finer drops that the air stops sooner. So the
+    // farthest reach is looked for at every pressure up to the safe one, and the answer names the pressure it was found at.
+    let best = safe;
+    if (flow.end === "nozzle" && told.need) {
+      const reach = (answer: Answer) => (answer.verdict === "pass" || answer.findings.some((item) => item.level === "fail") ? answer.need?.torque ?? 0 : 0);
+      let far = reach(told);
+      for (let k = 1; k < 48; k += 1) { const bar = safe * 0.02 ** (k / 48); const now = tell(bar); if (reach(now) > far * 1.0005) { far = reach(now); best = bar; told = now; } }
+      if (best < safe) for (const bar of [best * 1.04, best * 1.02, best * 0.98, best * 0.96]) { const now = bar < safe ? tell(bar) : told; if (reach(now) > far) { far = reach(now); best = bar; told = now; } }
+    }
     // Where nothing comes out even then, that is the answer, in its own words.
     if (told.verdict !== "pass" && !told.findings.some((item) => item.level === "fail")) return { ...told, need: null };
     const first = hasTank(flow) && tankBar(flow) < hoseBar(flow) ? "tank" : "hose";
-    return { ...told, headline: { key: `machine.flow.most.${flow.end === "nozzle" ? "nozzle" : flow.end === "cylinder" ? "cylinder" : "open"}`, vars: { bar: n(safe, "bar"), part: { key: `machine.flow.part.${first}` }, reach: n(told.need?.torque ?? 0, "m"), force: n(((safe * 1e5) / 1.1) * area(flow.ram), "N") } }, need: null, findings: told.findings.filter((item) => item.id === "tank" || item.id === "hose") };
+    return { ...told, headline: { key: `machine.flow.most.${flow.end === "nozzle" ? (best < safe * 0.97 ? "nozzleBest" : "nozzle") : flow.end === "cylinder" ? "cylinder" : "open"}`, vars: { best: n(best, "bar"), bar: n(safe, "bar"), part: { key: `machine.flow.part.${first}` }, reach: n(told.need?.torque ?? 0, "m"), force: n(((safe * 1e5) / 1.1) * area(flow.ram), "N") } }, need: null, findings: told.findings.filter((item) => item.id === "tank" || item.id === "hose") };
   }
   const top = topBar(flow, fluid);
   if (test === "jam") {

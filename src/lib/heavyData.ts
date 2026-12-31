@@ -14,6 +14,10 @@ export const MEASURED_YIELD: readonly (readonly [number, number, number, number,
   [26, 58, 83, 209, 7.5e-12, 1, 14], [27, 59, 82, 208, 2.6e-12, 1, 14.9], [28, 64, 82, 208, 1.5e-11, 1, 9.9], [28, 62, 82, 208, 3.5e-12, 1, 14], [28, 64, 83, 209, 3.5e-12, 1, 12.5], [29, 65, 82, 208, 1.7e-12, 1, 13.2], [30, 70, 82, 208, 5e-13, 1, 11], [30, 70, 83, 209, 2.6e-14, 1, 14],
   [20, 48, 92, 238, 2.5e-12, 3, 35], [20, 48, 93, 237, 9e-13, 3, 36], [20, 48, 94, 242, 4.5e-12, 4, 40], [20, 48, 94, 244, 5.3e-12, 4, 40], [20, 48, 95, 243, 8.5e-12, 3, 36], [20, 48, 96, 248, 3.3e-12, 4, 38.9], [20, 48, 96, 245, 3.7e-12, 3, 37.9], [20, 48, 97, 249, 3e-12, 4, 41], [20, 48, 98, 249, 5e-13, 3, 36],
   [22, 50, 94, 244, 4.4e-13, 4, 41], [22, 50, 94, 242, 3.2e-13, 3, 36], [24, 54, 92, 238, 3.6e-14, 4, 41],
+  // Not a heavy element, but the one light beam here with a measured figure the model missed 4.5 times: protons on radium-226 make
+  // actinium-225 with 710 ± 68 mb at 16.8 MeV, two neutrons off (Apostolidis and others, Appl. Radiat. Isot. 62 (2005) 383; the IAEA's
+  // EXFOR entry O1236 lists it, read 2026-12-31). The model alone gave 157 mb.
+  [1, 1, 88, 226, 0.71, 2, 21.7],
 ];
 
 /** Searches that saw nothing: the same, with the most it can have been. */
@@ -71,6 +75,8 @@ export function beamCeiling(projectile: Kind, target: Kind): number | undefined 
 export const REAL_BEAM: readonly (readonly [number, number, number, number, number])[] = [
   [20, 48, 92, 238, 234], [20, 48, 93, 237, 244], [20, 48, 94, 242, 244], [20, 48, 94, 244, 243], [20, 48, 95, 243, 243.4],
   [20, 48, 96, 248, 247], [20, 48, 96, 245, 249], [20, 48, 97, 249, 252], [20, 48, 98, 249, 251],
+  // Protons on radium-226: the 16.8 MeV at which the most actinium-225 was made (the same paper as in the table above).
+  [1, 1, 88, 226, 16.8],
 ];
 
 /**

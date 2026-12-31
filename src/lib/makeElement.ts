@@ -164,6 +164,13 @@ export function routesTo(z: number, share = 1): Route[] {
 export type Origin = "nature" | "trace" | "reactor" | "beam" | "nobody";
 const REACTOR = new Set([43, 61, 93, 94, 95, 96, 97, 98, 99, 100]);
 const TRACE = new Set([84, 85, 86, 87, 88, 89, 91]);
+/**
+ * Of the elements reactors make, the two that are pieces of split uranium and not uranium with neutrons added: technetium (the
+ * technetium-99 in used fuel, six of each hundred splits, and the molybdenum-99 that hospitals' technetium-99m comes from) and
+ * promethium (promethium-147, two of each hundred). IAEA, "Chart of fission yields" for uranium-235 with slow neutrons, from memory.
+ */
+const SPLIT = new Set([43, 61]);
+export const isSplitPiece = (z: number): boolean => SPLIT.has(z);
 export const originOf = (z: number): Origin => (z > 118 ? "nobody" : REACTOR.has(z) ? "reactor" : z > 100 ? "beam" : TRACE.has(z) ? "trace" : "nature");
 
 /** buy: it is in the ground already; done: it has been made like this; reach: a large laboratory could, if the number is right; years: only with years of beam; beyond: not with anything there is; gone: it would not last; none: no pair adds up. */

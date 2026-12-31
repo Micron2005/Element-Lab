@@ -7,7 +7,7 @@ const wide = (n: number, off: number): [number, number] => [n * (1 - off), n * (
 /** Of what falls when force grows: speed for its volts, amps for its force. */
 const under = (n: number, off: number): [number, number] => [n / (1 + off), n / (1 - Math.min(0.9, off))];
 const warm = (n: number, off: number): [number, number] => [25 + (n - 25) * (1 - off), 25 + (n - 25) * (1 + off)];
-const FORCE = new Set(["holding", "stall", "lasting", "lastingAt", "mostUnder", "gives", "weakest", "stuck", "stallE", "power", "fuel", "gapTesla", "tesla"]);
+const FORCE = new Set(["peak", "holding", "stall", "lasting", "lastingAt", "mostUnder", "gives", "weakest", "stuck", "stallE", "power", "fuel", "gapTesla", "tesla"]);
 const HEAT = new Set(["second", "minute", "hour", "end"]);
 const LIGHT = new Set(["top", "supply", "tank"]);
 /** Between what a real one will be, next to each number that is worked out and not asked. */

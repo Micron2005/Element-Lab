@@ -13,6 +13,9 @@ const BADGE = { pass: "badge-good", fail: "badge-bad", warn: "badge-warn", unkno
 const RANK = { fail: 0, warn: 1, ok: 2 };
 const [MOST, HOLD] = ["#3987e5", "#d95926"];
 
+/** What the page leaves out, said on the page: nobody should take silence for a pass. */
+const NOT_HERE = ["props", "battery", "poles", "air", "ac"] as const;
+
 export default function MotionTests({ design, test, onTest, report, current, changes, say, onChange, making, onResize }: {
   design: Design;
   test: Test;
@@ -122,6 +125,10 @@ export default function MotionTests({ design, test, onTest, report, current, cha
                 </div>
               )}
               <ul className="build-notes">{report.notes.map((note) => <li key={note.key}>{say(note)}</li>)}</ul>
+              <details className="motion-table">
+                <summary>{t("motion.notHere.title")}</summary>
+                <ul className="build-notes">{NOT_HERE.map((id) => <li key={id}>{t(`motion.notHere.${id}`)}</li>)}</ul>
+              </details>
             </>
           )}
         </div>

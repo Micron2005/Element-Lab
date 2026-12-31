@@ -118,6 +118,8 @@ function turnerReport(turner: Turner, { job }: Pick<Design, "job">, test: Test):
     if (knows && burns) findings.push({ id: "limit", level: "warn", text: m("find.jamLimit", { n: a(jam.safe, "A") }) });
     const over = turner.teeth ? jam.torque / turner.teeth : 0;
     if (over > 0) findings.push({ id: "teeth", used: over, level: over > 1.5 ? "fail" : over > 1 ? "warn" : "ok", text: m(over > 1 ? "find.teethBreak" : "find.teeth", { most: a(turner.teeth!, "N·m") }) });
+    // Held still is where gears break: a sheet with no figure for them is said here too, and passes nothing by its silence.
+    findings.push(...turner.extra.filter((item) => item.id === "teethUnknown"));
     const broken = findings.some((item) => item.level === "fail");
     const shaky = findings.some((item) => item.level === "warn" && item.used !== undefined);
     return {

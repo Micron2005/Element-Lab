@@ -4,7 +4,7 @@ import { ohmsPerMetre } from "./flat";
 import { gearKeeps, needOf } from "./job";
 import { LIBRARY } from "./library";
 import { type PullDesign, pullFacts, problemOfPull, pullShape, type SwingDesign, swingFacts } from "./pull";
-import { lacquered, problemOfRound, type RoundDesign, slotOf } from "./round";
+import { lacquered, problemOfRound, type RoundDesign, slotOf, TIGHT } from "./round";
 import { stepKg, usualWatts } from "./step";
 import { tryBought } from "./bought";
 import { tryPull, trySwing } from "./tryPull";
@@ -83,7 +83,8 @@ export function woundRound(d: RoundDesign, turns: number): RoundDesign {
   const strands = Math.min(1000, Math.max(1, Math.ceil(metal)));
   let next = { ...d, turns: n, strands, wire: held(Number(Math.sqrt(metal / strands).toPrecision(3)), ROUND_LIMITS.wire) };
   // Lacquer takes more of the room when wire gets thin.
-  for (let k = 0; k < 20 && slotOf(next).fill > 0.8; k += 1) next = { ...next, wire: Number((next.wire * 0.97).toPrecision(3)) };
+  // No further than a slot that can be wound by hand (it was 0.8, which the result now cautions about).
+  for (let k = 0; k < 20 && slotOf(next).fill > TIGHT; k += 1) next = { ...next, wire: Number((next.wire * 0.97).toPrecision(3)) };
   return next;
 }
 function suitedRound(d: RoundDesign, job: Job): RoundDesign | null {

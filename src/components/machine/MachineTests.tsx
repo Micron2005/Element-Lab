@@ -12,6 +12,9 @@ const BADGE = { pass: "badge-good", fail: "badge-bad", warn: "badge-warn", unkno
 const RANK = { fail: 0, warn: 1, ok: 2 };
 const [MOST, HOLD] = ["#3987e5", "#d95926"];
 
+/** What the page leaves out, said on the page: nobody should take silence for a pass. */
+const NOT_HERE = ["belt", "couplings", "flywheels", "cams", "suction", "gas"] as const;
+
 export default function MachineTests({ machine, test, onTest, answer, changes, say, onChange }: {
   machine: Machine;
   test: MachineTest;
@@ -92,6 +95,10 @@ export default function MachineTests({ machine, test, onTest, answer, changes, s
             </>
           )}
           <ul className="build-notes">{answer.notes.map((note) => <li key={note.key}>{say(note)}</li>)}</ul>
+          <details className="motion-table">
+            <summary>{t("machine.notHere.title")}</summary>
+            <ul className="build-notes">{NOT_HERE.map((id) => <li key={id}>{t(`machine.notHere.${id}`)}</li>)}</ul>
+          </details>
         </div>
       </div>
     </section>

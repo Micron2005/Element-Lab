@@ -91,7 +91,10 @@ describe("M9-1: a typed sheet that gives out more than goes in is refused, and t
     // An engine: 110 kW at 6000 rpm is 175 N·m, more than its best of 140 N·m. 110 hp is 82 kW, which is 130.5 N·m.
     const engine = sheetSlip(typed("engine", { cc: 1500, peakNm: 140, peakRpm: 4000, kw: 110, kwRpm: 6000, maxRpm: 6500 }).bought)!;
     expect(amount(engine.text, "at")).toBeCloseTo(175.1, 1);
-    expect(engine.slips.map((one) => one.unit).sort()).toEqual(["PS", "hp"]);
+    // Or its 140 is lb·ft: 190 N·m, of which 175 is 0.92. A horsepower (0.746 kW) and a lb·ft (0.738 of a newton metre) mend it alike and
+    // nothing in the sheet tells which, so one of each is named (round 10, M10-7). Before, the two horsepowers took both places.
+    expect(engine.slips.map((one) => one.unit).sort()).toEqual(["PS", "lb·ft"]);
+    expect(engine.slips.find((one) => one.unit === "lb·ft")!.now).toBeCloseTo(190, 0);
     // 1.5 L typed as 1.5 cc: 111 N·m from 1.5 cc.
     expect(sheetSlip(typed("engine", { cc: 1.5, peakNm: 0, peakRpm: 4000, kw: 70, kwRpm: 6000, maxRpm: 6500 }).bought)!.slips[0]).toMatchObject({ key: "cc", unit: "L", now: 1500 });
     // Muscle wire: Dynalloy gives its 0.25 mm wire 891 grams of pull, 8.74 N.
@@ -182,7 +185,9 @@ describe("M9-2: a stepper's force at speed follows its maker's curve at every si
   });
 });
 
-describe("M9-3: a stepper you make holds what makers publish for its size, within the 30 % the page states", () => {
+// Round 10 (M10-3): this said 30 %. Twelve more sheets (round10.test.ts) cannot all lie inside 30 % by any rule of frame and length,
+// so the rule was set again over all twenty-two and the page states 35 %. The ten here are checked against that.
+describe("M9-3: a stepper you make holds what makers publish for its size, within the 35 % the page states", () => {
   // Frame x length in mm, amps, ohms of one coil, holding force in N·m, from each maker's sheet (named beside STRENGTH in step.ts).
   const SHEETS: [string, number, number, number, number, number][] = [
     ["SOYO SY20STH30-0604A", 20, 30, 0.6, 6.5, 0.01765], ["StepperOnline 11HS12-0674S", 28.2, 33, 0.67, 5.6, 0.07], ["StepperOnline 17HS08-1004S", 42.3, 20.5, 1, 3.7, 0.16], ["SOYO SY42STH38-1684A", 42.3, 38, 1.68, 1.65, 0.36],
@@ -192,7 +197,7 @@ describe("M9-3: a stepper you make holds what makers publish for its size, withi
   it("each of ten sheets lies inside the range shown", () => {
     for (const [name, frame, long, amps, ohms, maker] of SHEETS) {
       const sheet = stepSheet({ ...emptyDesign("x", "step").step, frame, long, amps, ohms, volts: 48, steps: 200 });
-      expect(sheet.off, name).toBe(0.3);
+      expect(sheet.off, name).toBe(0.35);
       expect(sheet.holdNm * (1 - sheet.off), `${name}: ${sheet.holdNm}`).toBeLessThanOrEqual(maker);
       expect(sheet.holdNm * (1 + sheet.off), `${name}: ${sheet.holdNm}`).toBeGreaterThanOrEqual(maker);
     }

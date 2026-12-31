@@ -1,4 +1,4 @@
-import { sheetReport, sheetSlip } from "./agrees";
+import { isRated, sheetReport, sheetSlip, weakFor } from "./agrees";
 import { FOR_GOOD, hotter, OUTSIDE, type Store, warmBoth } from "./heat";
 import { type Mover, tryMover } from "./mover";
 import { WARM, stepSheet, type StepSheet, stepTurner } from "./step";
@@ -16,13 +16,13 @@ const SUPPLY: Field = [0.3, 1000, 12];
 const spinning = { volts: [0.3, 1000, 12], idleRpm: [1, 200000, 5000], idleAmps: [0.0001, 100, 0.2], stallNm: [1e-7, 10000, 0.1], stallAmps: [0.001, 5000, 5], contAmps: [0.0005, 2000, 0, 0], grams: [0.05, 500000, 100, 0] } satisfies Record<string, Field>;
 export const FAMILIES = {
   brushed: { acts: "turn", needs: spinning },
-  geared: { acts: "turn", needs: { ...spinning, maxNm: [1e-6, 50000, 0, 0] } },
+  geared: { acts: "turn", needs: { ...spinning, maxNm: [1e-6, 50000, 0, 0], ratedNm: [1e-6, 50000, 0, 0] } },
   vibration: { acts: "shake", needs: { volts: [0.3, 60, 3], rpm: [100, 60000, 11000], amps: [0.001, 10, 0.08], shake: [0.01, 100, 1], startV: [0.1, 60, 0, 0], grams: [0.05, 5000, 1, 0] } },
   brushless: { acts: "turn", needs: { kv: [1, 50000, 1000], ohms: [0.0005, 100, 0.1], idleAmps: [0.001, 100, 0, 0], volts: [0.5, 400, 12], maxAmps: [0.01, 2000, 20], contAmps: [0.01, 2000, 0, 0], grams: [0.5, 200000, 100, 0] } },
   car: { acts: "turn", needs: { kw: [0.1, 2000, 100], peakNm: [0.5, 20000, 250], maxRpm: [500, 100000, 12000], contKw: [0.1, 2000, 0, 0], grams: [1000, 2e6, 60000, 0] } },
   step: { acts: "turn", needs: { stepDeg: [0.01, 30, 1.8], gear: [1, 1000, 1], amps: [0.01, 50, 1.5], ohms: [0.01, 1000, 2], mH: [0.01, 5000, 0, 0], idleRpm: [0.01, 100000, 0, 0], holdNm: [0.0001, 1000, 0.4], volts: [1, 400, 24], grams: [1, 200000, 300, 0] } },
   servo: { acts: "swing", needs: { volts: [1, 60, 5], stallNm: [0.001, 2000, 0.2], sec60: [0.01, 10, 0.12], stallAmps: [0.02, 200, 0.8, 0], idleAmps: [0.001, 50, 0.1, 0], angle: [10, 3600, 180], grams: [0.5, 50000, 10, 0] } },
-  screw: { acts: "push", needs: { volts: [1, 400, 12], far: [0.5, 5000, 100], pushN: [0.1, 1e6, 100], locksN: [0.01, 1e6, 0, 0], speedIdle: [0.01, 2000, 20], speedLoad: [0.01, 2000, 10, 0], ampsLoad: [0.005, 200, 1, 0], ampsIdle: [0.001, 200, 0.2, 0], duty: [1, 100, 25, 0], grams: [1, 1e6, 100, 0] } },
+  screw: { acts: "push", needs: { volts: [1, 400, 12], far: [0.5, 5000, 100], pushN: [0.1, 1e6, 100], locksN: [0.01, 1e6, 0, 0], speedIdle: [0.01, 2000, 20], speedLoad: [0.01, 2000, 10, 0], ampsLoad: [0.005, 200, 1, 0], ampsIdle: [0.001, 200, 0, 0], duty: [1, 100, 25, 0], grams: [1, 1e6, 100, 0] } },
   solenoid: { acts: "push", needs: { volts: [0.5, 400, 12], ohms: [0.01, 20000, 12], far: [0.1, 200, 10], farN: [0.001, 50000, 2], midN: [0.001, 50000, 0, 0], nearN: [0.001, 100000, 0, 0], duty: [1, 100, 100], locksN: [0.01, 50000, 0, 0], grams: [0.5, 100000, 50, 0] } },
   rotary: { acts: "swing", needs: { volts: [0.5, 400, 24], ohms: [0.05, 20000, 20], angle: [1, 180, 45], startNm: [0.00001, 100, 0.02], endNm: [0.00001, 100, 0.03], duty: [1, 100, 100], grams: [1, 100000, 80, 0] } },
   voice: { acts: "push", needs: { each: [0.01, 5000, 5], ohms: [0.01, 5000, 4], far: [0.05, 1000, 10], alwaysN: [0.001, 50000, 5], mostN: [0.001, 100000, 20], movingG: [0.1, 100000, 30], volts: [0.5, 400, 12], grams: [1, 500000, 200, 0] } },
@@ -182,7 +182,12 @@ export function boughtTurner({ item, family, n: given, supply, limit }: BoughtDe
   const notes = [m("note.sheet")];
   if (family === "brushed" || family === "geared") {
     const sheet = spinSheet(n);
-    return spinTurner(sheet, supply, limit, n.maxNm ?? 0, notes, [row("ohmsAll", sheet.ohms, "Ω"), ...weight], inner(n.grams) * (family === "geared" ? Math.max(1, 8000 / n.idleRpm) ** 2 : 1));
+    // A sheet with only the force it is rated to work at: that is taken as its most, and the result says so.
+    if (family === "geared" && isRated(n)) notes.push(m("note.rated", { n: a(n.ratedNm, "N·m") }));
+    const turner = spinTurner(sheet, supply, limit, n.maxNm ?? 0, notes, [row("ohmsAll", sheet.ohms, "Ω"), ...weight], inner(n.grams) * (family === "geared" ? Math.max(1, 8000 / n.idleRpm) ** 2 : 1));
+    // No figure for its gears is no pass for them: held still it pushes all it has on their teeth, and small gears strip at less.
+    if (family === "geared" && !(n.maxNm > 0)) turner.extra = [...turner.extra, { id: "teethUnknown", level: "warn", text: m("find.teethUnknown", { n: a(turner.jam().torque, "N·m") }) }];
+    return turner;
   }
   if (family === "brushless") {
     // Sold by turns a minute for each volt. Through a driver it acts like a brushed motor on the same supply, whose volts are those
@@ -198,6 +203,9 @@ export function boughtTurner({ item, family, n: given, supply, limit }: BoughtDe
     // A driver that steers the current keeps some of the volts back: ODrive's own figure for this kind of motor on its S1 driver
     // is 5,616 rpm at 48 V and 150 rpm/V, 78 % of volts times Kv (same page). A plain controller at full throttle reaches all of it.
     turner.topSpread = [(turner.top * 0.78) / (1 + SHEET_OFF), turner.top / (1 - SHEET_OFF)];
+    // Far weaker for its weight than any brushless motor of ten real sheets: a figure is likely in another unit (see weakFor).
+    const weak = weakFor(n);
+    if (weak > 0) turner.extra = [...turner.extra, { id: "weak", level: "warn", text: m("find.weakKv", { n: Number(weak.toPrecision(2)), kv: a(n.kv, "rpm/V"), ohms: a(n.ohms, "Ω") }) }];
     return limit > n.maxAmps ? { ...turner, extra: [...turner.extra, { id: "over", level: "warn", text: m("find.overAmps", { n: a(n.maxAmps, "A") }) }] } : turner;
   }
   if (family === "step") {

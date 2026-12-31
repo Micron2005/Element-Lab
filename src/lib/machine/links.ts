@@ -193,7 +193,7 @@ export function checksOf(link: Link, into: Shaft, out: Shaft, set: Setting): Che
       break;
     }
     case "belt": {
-      const { pitch, pull } = BELT[link.type];
+      const { pitch, pull, least } = BELT[link.type];
       const [d1, d2] = [(pitch * link.z1) / Math.PI, (pitch * link.z2) / Math.PI];
       const force = (2000 * torqueOut) / d2;
       const small = Math.min(link.z1, link.z2);
@@ -203,7 +203,7 @@ export function checksOf(link: Link, into: Shaft, out: Shaft, set: Setting): Che
       const most = pull * link.width * share * (set.once ? 2.5 : 1);
       list.push({ id: "belt", used: (force * hit) / most, text: { key: `machine.check.belt${once}`, vars: { force: n(force * hit, "N"), most: n(most, "N"), teeth: touch } } });
       if (link.centre < (d1 + d2) / 2 + 2) list.push({ id: "close", used: 2, fixed: true, text: { key: "machine.check.close", vars: { least: n(Math.ceil((d1 + d2) / 2 + 2), "mm") } } });
-      if (small < 12) list.push({ id: "sharp", used: 12 / small, fixed: true, text: { key: "machine.check.sharp", vars: { z: small, least: 12 } } });
+      if (small < least) list.push({ id: "sharp", used: least / small, fixed: true, text: { key: "machine.check.sharp", vars: { z: small, least } } });
       break;
     }
     case "chain": {
