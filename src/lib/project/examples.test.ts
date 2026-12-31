@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { cleanDesign } from "../build/clean";
 import { cleanCircuit } from "../circuit/clean";
+import { ROOM_C } from "../circuit/engine";
 import { en, es, tr } from "../i18n";
 import { cleanProject } from "./clean";
 import { examples, EXAMPLES, type Made } from "./examples";
@@ -16,6 +17,8 @@ import type { ProjectReport, Tools } from "./types";
  */
 const SLOW = 110_000;
 const say = (key: string) => tr("en", key as keyof typeof en);
+/** The sheet of the pump's 28BYJ-48 (Kiatronics) gives its rise in temperature as less than 40 K, at 120 steps a second. */
+const SHEET_RISE_C = 40;
 let tools: Tools;
 beforeAll(async () => { tools = await realTools(); });
 
@@ -170,6 +173,8 @@ describe("the examples", () => {
    * But it turns at 1.8 turns a minute, so the plunger moves 0.06 mm a second and 0.011 mL a second come out: through a 0.8 mm way out that runs with next to no pressure.
    * It drips, the 0.5 bar are never reached, and the 9.9 mL last a quarter of an hour. Blame: the circuit (the mover), though for a pump that doses this is what is wanted.
    * With the way out blocked it presses up to about 1.2 bar, and the barrel is good for 1.3 bar. It runs from a USB plug: no battery, and nothing burns.
+   * Both coils of the stepper are on all the time, about 0.6 W, which warms it by some 35 °C: its sheet allows a rise of 40. In a room at 25 °C that is
+   * about 60 °C, right where Circuits begins to call a part hot to the touch. Whichever side of 60 it lands on, the report says so and it is no failure.
    */
   it("syringe pump: passes, and says that it drips and does not spray", async () => {
     const made = examples.pump(say);
@@ -177,7 +182,22 @@ describe("the examples", () => {
     expect(report.verdict).toBe("pass");
     expect(levels(report, "body")).toMatchObject({ "body.fit": "ok", "body.pressure": "ok", "body.spray": "ok" });
     // No battery, so no battery test. Nowhere to sit, so no room and no warmth.
-    expect(levels(report, "circuit")).toEqual({ "circuit.work": "ok", "circuit.burn": "ok" });
+    expect(Object.keys(levels(report, "circuit"))).toEqual(["circuit.work", "circuit.burn"]);
+    expect(find(report, "circuit.work")).toMatchObject({ level: "ok" });
+    // Nothing burns. The one thing the burn test may have to say is that the stepper is hot to the touch: over 60 °C, and no more than its sheet's 40 °C above the room.
+    const burn = find(report, "circuit.burn")!;
+    const said = (burn.notes ?? []).filter((note) => note.key.startsWith("circuit.burn.") && note.vars?.part !== undefined);
+    const touch = said.filter((note) => note.key === "circuit.burn.touch");
+    expect(said).toEqual(touch);
+    expect(burn.level).toBe(touch.length ? "warn" : "ok");
+    expect(burn.blame).toBeUndefined();
+    for (const note of touch) {
+      expect(note.vars!.part).toEqual({ part: made.project.links[0].mover });
+      const hot = (note.vars!.now as { n: number }).n;
+      expect(hot).toBeGreaterThan(60);
+      expect(hot).toBeLessThanOrEqual(ROOM_C + SHEET_RISE_C);
+    }
+    expect(touch.length).toBeLessThanOrEqual(1);
     expect(Object.keys(levels(report, "together"))).toEqual(["link.m", "link.m.slow", "link.m.blocked", "weight", "power"]);
 
     const link = find(report, "link.m")!;

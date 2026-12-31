@@ -67,7 +67,7 @@ export default function MachineTests({ machine, test, onTest, answer, changes, s
                   <p className="build-hint">{t("machine.better.checked")}</p>
                   <ul>{changes.map((change) => (
                     <li key={change.id}>
-                      <div><strong>{say(change.text)}</strong>{change.steps && <ul className="build-notes">{change.steps.map((step, k) => <li key={k}>{say(step)}</li>)}</ul>}<span className="build-hint">{t(change.passes ? "motion.test.better.passes" : "motion.test.better.closer")}</span></div>
+                      <div><strong>{say(change.text)}</strong>{change.steps && <ul className="build-notes">{change.steps.map((step, k) => <li key={k}>{say(step)}</li>)}</ul>}<span className="build-hint">{t(change.passes ? "motion.test.better.passes" : change.close ? "motion.test.better.maybe" : change.after >= change.before * 0.999 ? "motion.test.better.part" : "motion.test.better.closer")}</span></div>
                       <button type="button" className="button button-primary" aria-label={`${t("motion.test.better.do")}: ${say(change.text)}`} onClick={() => onChange(change.machine)}>{t("motion.test.better.do")}</button>
                     </li>
                   ))}</ul>

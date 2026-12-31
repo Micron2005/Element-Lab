@@ -439,29 +439,50 @@ describe("E7: a mover that pushes faster than the way out passes", () => {
   }, SLOW);
 
   // E15: the case of the review itself, with its hand sum. The syringe example at 0.5 bar, a NEMA 17 stepper on a screw, a piston of 15 mm.
+  // The sum is done here from the figures the circuit and the report themselves give, and not from numbers typed in: the pace this motor
+  // is run at comes from the Motors model, which is set against makers' curves now and then (131.9 turns a minute at the review, 138.7
+  // since round 9), and the sum has to hold for whichever pace that is.
   const NEMA = "stepperonline-17hs19-2004s1";
   const AREA = (Math.PI / 4) * 15 ** 2;
+  /** The turns a minute the circuit was made for: its program steps at that pace. A figure Circuits keeps with the mover. */
+  const paceOf = (circuit: Circuit) => circuit.own!.find((own) => `${OWN}${own.id}` === circuit.parts.find((part) => part.id === moverId(circuit))!.kind)!.numbers.goal;
+  /** What gets out of the 0.8 mm way out at the 0.5 bar asked for, by Build's spray test: 8.53 m a second through 0.503 mm² is 4.29 mL a second. */
+  const passesAt = (report: ProjectReport) => {
+    const passes = figureOf(find(report, "body.spray"), "build.number.flow")!;
+    expect(passes).toBeGreaterThan(4.2);
+    expect(passes).toBeLessThan(4.4);
+    return passes;
+  };
+  /** The piston's speed is the pace times what the screw goes in one turn, and what it pushes is that times the piston's 176.7 mm². */
+  const pushed = (fast: Finding, circuit: Circuit, lead: number) => {
+    const speed = (paceOf(circuit) / 60) * lead;
+    // The pace is kept as a whole number of turns a minute, and the program's own sums take a little time: within 2%.
+    expect(Math.abs(figureOf(fast, "n.speed")! - speed) / speed).toBeLessThan(0.02);
+    const flow = figureOf(fast, "n.flow")!;
+    expect(flow).toBeCloseTo((figureOf(fast, "n.speed")! * AREA) / 1000, 6);
+    return flow;
+  };
 
-  it("the review's own case, screw of 20 mm a turn: about 1.64 bar, above the 1.32 bar the container is safe for", async () => {
-    // 131.9 turns a minute x 20 mm = 44 mm a second x 176.7 mm² = 7.77 mL a second. The way out passes 4.29 mL a second at 0.5 bar,
-    // so it takes 0.5 x (7.77 / 4.29)² = 1.64 bar to get that out. A stepper keeps its pace up to there: held still it would make 2.2 bar.
+  it("the review's own case, screw of 20 mm a turn: its pace takes more pressure than the container is safe for", async () => {
+    // Today: 138.7 turns a minute x 20 mm = 46.1 mm a second x 176.7 mm² = 8.15 mL a second. The way out passes 4.29 mL a second at 0.5 bar,
+    // so it takes 0.5 x (8.15 / 4.29)² = 1.80 bar to get that out. A stepper keeps its pace up to there: held still it would make 2.2 bar.
     const made = syringe(NEMA, 20, 0.5);
     const { report } = await run(made.design, made.circuit, made.project);
     const link = find(report, "link.m")!;
     expect(link).toMatchObject({ level: "ok", text: { key: "project.squeeze.ok" } });
-    expect(figureOf(link, "n.needs")).toBeCloseTo((0.5 * 0.1 * AREA * 0.02) / (2 * Math.PI * SCREW_KEEPS), 9);
+    const needs = (0.5 * 0.1 * AREA * 0.02) / (2 * Math.PI * SCREW_KEEPS);
+    expect(figureOf(link, "n.needs")).toBeCloseTo(needs, 9);
     const fast = find(report, "link.m.fast")!;
     expect(fast).toMatchObject({ level: "warn", blame: "code", open: "circuits", text: { key: "project.squeeze.fast" } });
-    expect(figureOf(fast, "n.speed")!).toBeGreaterThan(43);
-    expect(figureOf(fast, "n.speed")!).toBeLessThan(45);
-    expect(figureOf(fast, "n.flow")!).toBeGreaterThan(7.6);
-    expect(figureOf(fast, "n.flow")!).toBeLessThan(7.9);
-    // The spray test of Build finds that pressure, and it lands within 4% of the sum by the square of the flow.
+    const [flow, passes] = [pushed(fast, made.circuit, 20), passesAt(report)];
+    expect(flow).toBeGreaterThan(passes);
+    // The spray test of Build finds the pressure that pace takes, and it lands within 4% of the sum by the square of the flow.
+    const square = 0.5 * (flow / passes) ** 2;
     const needed = figureOf(fast, "n.barNeeded")!;
-    expect(Math.abs(needed - 1.64) / 1.64).toBeLessThan(0.04);
+    expect(Math.abs(needed - square) / square).toBeLessThan(0.04);
     const { low, bar: high } = fast.text.vars as { low: number; bar: number };
     expect(high).toBeLessThanOrEqual(needed);
-    expect(high).toBeGreaterThan(1.5);
+    expect(high).toBeGreaterThan(0.9 * needed);
     // Both ends of what was found lie above what the container is safe for: it does not hold, and it is the pace that has to change.
     const pressure = find(report, "link.m.pressure")!;
     const safe = figureOf(pressure, "build.number.safe")!;
@@ -469,23 +490,34 @@ describe("E7: a mover that pushes faster than the way out passes", () => {
     expect(pressure).toMatchObject({ level: "fail", blame: "code", open: "circuits", text: { key: "project.squeeze.bursts", vars: { bar: high } } });
     expect(safe).toBeGreaterThan(1.25);
     expect(safe).toBeLessThan(1.4);
-    expect(figureOf(fast, "n.blocked")!).toBeGreaterThan(2);
+    // Held still it makes as many times the 0.5 bar as it gives times what 0.5 bar takes. That is more than its pace takes, so it keeps its pace.
+    const blocked = figureOf(fast, "n.blocked")!;
+    expect(blocked).toBeCloseTo((figureOf(link, "n.gives")! / needs) * 0.5, 6);
+    expect(blocked).toBeGreaterThan(needed);
     expect(report.verdict).toBe("fail");
   }, SLOW);
 
-  it("the review's own case, screw of 40 mm a turn: it would take 6.5 bar and it has 1.11, so it stalls", async () => {
-    // Twice the pace: 15.5 mL a second, which gets out only at 0.5 x (15.5 / 4.29)² = 6.5 bar. Through the coarser screw it makes half as much: 1.11 bar.
+  it("the review's own case, screw of 40 mm a turn: its pace would take several times the pressure it can make, so it stalls", async () => {
+    // Twice as far in one turn: 16.3 mL a second, which gets out only at 0.5 x (16.3 / 4.29)² = 7.2 bar. Through the coarser screw it makes half as much: 1.11 bar.
     const made = syringe(NEMA, 40, 0.5);
     const { report } = await run(made.design, made.circuit, made.project);
-    expect(find(report, "link.m")).toMatchObject({ level: "ok" });
+    const link = find(report, "link.m")!;
+    expect(link).toMatchObject({ level: "ok" });
+    const needs = (0.5 * 0.1 * AREA * 0.04) / (2 * Math.PI * SCREW_KEEPS);
+    expect(figureOf(link, "n.needs")).toBeCloseTo(needs, 9);
     const fast = find(report, "link.m.fast")!;
     expect(fast).toMatchObject({ level: "fail", blame: "code", text: { key: "project.squeeze.stalls" } });
     const { bar, low, most } = fast.text.vars as { bar: number; low: number; most: number };
-    expect(Math.abs(bar - 6.5) / 6.5).toBeLessThan(0.05);
-    expect(figureOf(fast, "n.blocked")!).toBeGreaterThan(1.05);
-    expect(figureOf(fast, "n.blocked")!).toBeLessThan(1.17);
+    // Build lets a faster stream through a little more easily than the plain square of the flow says, so this far up it lands a few per cent under it.
+    const square = 0.5 * (pushed(fast, made.circuit, 40) / passesAt(report)) ** 2;
+    expect(bar).toBeLessThanOrEqual(square);
+    expect((square - bar) / square).toBeLessThan(0.06);
+    // What it makes held still, by the same sum as above, is a fraction of that: it cannot press that hard.
+    const blocked = figureOf(fast, "n.blocked")!;
+    expect(blocked).toBeCloseTo((figureOf(link, "n.gives")! / needs) * 0.5, 6);
+    expect(blocked).toBeLessThan(bar / 3);
     expect(low).toBeGreaterThanOrEqual(0.5);
-    expect(most).toBeLessThanOrEqual(figureOf(fast, "n.blocked")!);
+    expect(most).toBeLessThanOrEqual(blocked);
     expect(report.verdict).toBe("fail");
   }, SLOW);
 });

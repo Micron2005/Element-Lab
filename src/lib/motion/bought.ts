@@ -1,3 +1,4 @@
+import { sheetReport, sheetSlip } from "./agrees";
 import { FOR_GOOD, hotter, OUTSIDE, type Store, warmBoth } from "./heat";
 import { type Mover, tryMover } from "./mover";
 import { WARM, stepSheet, type StepSheet, stepTurner } from "./step";
@@ -373,7 +374,7 @@ export function boughtMover({ family, n, supply, limit }: BoughtDesign): Mover |
       const far = (n.freeUm / 1000) * share;
       return {
         ...base, unit: "N", far, force: (left) => n.blockN * Math.min(1, share) * Math.min(1, left / Math.max(1e-12, far)), back: "itself", off: 0.15, electric: { volts: supply, amps: 0, takes: 0, holds: 0 }, heat: null, jam: "holds", fromStart: true, notes: [m("note.sheet"), m("note.piezo")],
-        go: ({ load, mass, way }) => { const stiff = n.blockN / (n.freeUm * 1e-6); const own = (n.grams || 5) / 3000; return load >= n.blockN * share * (1 - way / far) * 1.0001 ? { there: null, home: null } : { there: Math.PI * Math.sqrt((mass + own) / stiff), home: Math.PI * Math.sqrt((mass + own) / stiff) }; },
+        go: ({ load, mass, way }) => { const stiff = n.blockN / (n.freeUm * 1e-6); const own = (n.grams || 5) / 3000; return load > n.blockN * Math.min(1, share) * Math.max(0, 1 - way / far) * 1.0001 ? { there: null, home: null } : { there: Math.PI * Math.sqrt((mass + own) / stiff), home: Math.PI * Math.sqrt((mass + own) / stiff) }; },
         extra: () => (share > 1 ? [{ id: "over", used: share, level: "fail", text: m("find.over", { n: a(n.volts, "V") }) }] : []),
         uses: (_, job) => [row("charge", ((n.uF * 1e-6 * supply ** 2) * job.often) / 60, "W")], size: weight,
       };
@@ -397,6 +398,8 @@ export function outputAt(family: "car" | "engine", n: Record<string, number>, rp
   if (!n.peakNm) return outputAt(family, { ...n, peakNm: end * 1.08, peakRpm: n.kwRpm * 0.75 }, rpm);
   if (rpm <= n.peakRpm) return n.peakNm * Math.max(0, 1 - 0.45 * ((n.peakRpm - rpm) / n.peakRpm) ** 2);
   const span = Math.max(1, n.kwRpm - n.peakRpm);
+  // Past the speed of its best power it gives less power, not more: the force falls faster than the speed grows.
+  if (rpm > n.kwRpm) return end * (n.kwRpm / rpm) ** 2;
   return Math.max(0, n.peakNm - (n.peakNm - end) * ((rpm - n.peakRpm) / span) ** 2);
 }
 function tryOutput(bought: BoughtDesign, { job }: Pick<Design, "job">, test: Test): Report {
@@ -412,7 +415,9 @@ function tryOutput(bought: BoughtDesign, { job }: Pick<Design, "job">, test: Tes
   const base = { curve, notes, off };
   if (test === "jam") return engine ? { ...base, need: null, numbers: size, findings: [{ id: "stalls", level: "ok", text: m("find.stalls") }], verdict: "pass", headline: m("head.stalls") } : { ...base, need: null, numbers: size, findings: [], verdict: "unknown", headline: m("head.jamUnknown") };
   if (test === "most") {
-    const best = curve.reduce((x, y) => (y.watts > x.watts ? y : x));
+    // The sheet's own speed of best power is seldom one of the forty-one places of the curve.
+    const own = engine && !published && n.kwRpm <= n.maxRpm ? [{ rpm: n.kwRpm, torque: outputAt(kind, n, n.kwRpm), watts: outputAt(kind, n, n.kwRpm) * n.kwRpm * TURN }] : [];
+    const best = [...own, ...curve].reduce((x, y) => (y.watts > x.watts * 1.0000001 ? y : x));
     return { ...base, need: null, findings: [], verdict: "pass", headline: m("head.most", { watts: a(best.watts, "W"), rpm: a(best.rpm, "rpm") }), numbers: [row("top", n.maxRpm, "rpm"), row("stallE", Math.max(...curve.map((point) => point.torque)), "N·m"), ...(n.contKw ? [row("contW", n.contKw * 1000, "W")] : []), ...size] };
   }
   const need = needOf(job);
@@ -439,6 +444,9 @@ function tryShake({ n, supply }: BoughtDesign, test: Test): Report {
 }
 export function tryBought(design: Design, test: Test): Report {
   const { bought } = design;
+  // A sheet that gives out more than goes in is tested on nothing: it says which figure cannot be.
+  const slip = sheetSlip(bought);
+  if (slip) return sheetReport(slip);
   if (bought.family === "car" || bought.family === "engine") return tryOutput(bought, design, test);
   if (bought.family === "vibration") return tryShake(bought, test);
   const turner = boughtTurner(bought);

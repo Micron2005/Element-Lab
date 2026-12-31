@@ -33,6 +33,14 @@ export function guard(report: Report): Report {
     const findings = out.findings.map((item): Finding => (wild(item.text) ? { id: item.id, level: item.level === "fail" ? "fail" : "warn", text: m("find.noSum") } : item));
     out = { ...out, findings, ...(wild(out.headline) || out.verdict === "pass" ? { verdict: out.verdict === "fail" ? "fail" : "unknown", headline: m("head.noSum") } : {}) };
   }
+  // A range the wrong way round is no range, and neither is one that leaves out its own number.
+  const turned = ({ value, range }: Report["numbers"][number]) => { const n = (value.vars?.n as { n?: number } | undefined)?.n; return !!range && (range[0] > range[1] || (typeof n === "number" && (n < range[0] * 0.999 || n > range[1] * 1.001))); };
+  if (out.numbers.some(turned)) out = { ...out, numbers: out.numbers.map((item) => (turned(item) ? { label: item.label, value: item.value } : item)) };
+  // More useful work than power taken cannot be: whatever sums gave it, nothing passes on them.
+  const useful = out.numbers.find((item) => item.label.key === "motion.num.useful");
+  if (((useful?.value.vars?.n as { n?: number } | undefined)?.n ?? 0) > 100.5) {
+    out = { ...out, numbers: out.numbers.filter((item) => !["motion.num.useful", "motion.num.takes", "motion.num.supply"].includes(item.label.key)), findings: [...out.findings, { id: "sums", level: "fail", used: 9, text: m("find.overUnity") }] };
+  }
   const failed = out.findings.filter((item) => item.level === "fail");
   if (failed.length && (out.verdict === "pass" || out.verdict === "warn")) out = { ...out, verdict: "fail", headline: failHead(worstOf(failed)) };
   return out;

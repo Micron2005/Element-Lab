@@ -68,10 +68,11 @@ function moverReport(mover: Mover, { job }: Pick<Design, "job">, test: Test): Re
     const warm = heat.run(1, 0, FOR_GOOD);
     const used = heatUsed(warm.at, heat.stands, heat.loss(1, 0), heat.room);
     const burns = warm.until !== null;
-    const findings: Finding[] = [{ id: "heat", level: level(used, heatOff), used, text: burns ? m("find.jamBurns", { time: time(warm.until!), most: a(heat.stands, "°C") }) : m("find.jamHolds", { at: a(warm.at, "°C"), most: a(heat.stands, "°C") }) }];
+    // As for what turns: stuck, no air moves, so the wide doubt of a heat guessed from its weight is not given to it.
+    const findings: Finding[] = [{ id: "heat", level: level(used, Math.min(heatOff, HEAT_OFF)), used, text: burns ? m("find.jamBurns", { time: time(warm.until!), most: a(heat.stands, "°C") }) : m("find.jamHolds", { at: a(warm.at, "°C"), most: a(heat.stands, "°C") }) }];
     if (stuck <= 0) findings.push({ id: "force", level: "warn", text: m("find.noPull") });
     if (burns && mover.safe) findings.push({ id: "limit", level: "warn", text: m("find.jamLimit", { n: a(mover.safe, "A") }) });
-    return { ...base, need: null, findings, numbers: [...numbers, ...(burns ? [] : [row("hour", warm.at, "°C")])], verdict: findings[0].level === "fail" ? "fail" : findings[0].level === "warn" ? "warn" : "pass", headline: burns ? m("head.jamBurns", { time: time(warm.until!) }) : findings[0].level === "warn" ? m("head.close", { why: m("why.heat") }) : m("head.jamHolds") };
+    return { ...base, need: null, findings, numbers: [...numbers, ...(burns ? [] : [row("hour", warm.at, "°C")])], verdict: findings[0].level === "fail" ? "fail" : findings[0].level === "warn" ? "warn" : "pass", headline: burns && findings[0].level === "fail" ? m("head.jamBurns", { time: time(warm.until!) }) : burns ? m("head.jamMay", { time: time(warm.until!) }) : findings[0].level === "warn" ? m("head.close", { why: m("why.heat") }) : m("head.jamHolds") };
   }
   if (test === "most") {
     const free = mover.go({ load: 0, mass: 0, way: far }).there;
@@ -95,7 +96,8 @@ function moverReport(mover: Mover, { job }: Pick<Design, "job">, test: Test): Re
   const weakest = spots.reduce((x, y) => (mover.force(y) < mover.force(x) ? y : x));
   const has = mover.force(weakest);
   const force = stroke.load / Math.max(1e-12, has);
-  if (has <= 0 || stroke.load > 0) findings.push({ id: "force", used: Math.min(99, has <= 0 ? 99 : force), level: has <= 0 ? "fail" : level(force, off), text: m(`find.push${force > 1 || has <= 0 ? "Low" : ""}${weakest === 0 ? "All" : ""}`, { need: a(stroke.load, unit), has: a(Math.max(0, has), unit), left: a(weakest, place) }) });
+  // With nothing asked of it, having nothing left at the end of its own way is no failure: that is what its free travel means.
+  if (stroke.load > 0 || has < 0 || (has <= 0 && !mover.fromStart)) findings.push({ id: "force", used: Math.min(99, has <= 0 ? 99 : force), level: has <= 0 ? "fail" : level(force, off), text: m(`find.push${force > 1 || has <= 0 ? "Low" : ""}${weakest === 0 ? "All" : ""}`, { need: a(stroke.load, unit), has: a(Math.max(0, has), unit), left: a(weakest, place) }) });
   const go = holds ? { there: 0, home: 0 } : mover.go(stroke);
   const round = 60 / job.often;
   if (!holds) {
@@ -121,7 +123,8 @@ function moverReport(mover: Mover, { job }: Pick<Design, "job">, test: Test): Re
     if (!holds && moving + kept < 0.99) {
       const once = heat.run(1, 0, spent + job.keep);
       const single = heatUsed(once.at, heat.stands, heat.loss(1, 0), heat.room);
-      if (single > hot && once.until !== null) findings.push({ id: "heat", used: single, level: "fail", text: m("find.burns", { time: time(once.until), most: a(heat.stands, "°C") }) });
+      // It takes the place of the line above: one answer about the heat, the worse one. (Two lines with one id also stay behind on the page.)
+      if (single > hot && once.until !== null) findings.splice(findings.findIndex((item) => item.id === "heat"), 1, { id: "heat", used: single, level: "fail", text: m("find.burns", { time: time(once.until), most: a(heat.stands, "°C") }) });
     }
   }
   if (mover.locks !== undefined && job.keep > 0 && stroke.load > 0 && !holds) { const used = stroke.load / Math.max(1e-12, mover.locks); findings.push({ id: "locks", used, level: level(used, 0.1), text: m(used > 1 ? "find.locksNo" : "find.locks", { n: a(mover.locks, unit) }) }); }

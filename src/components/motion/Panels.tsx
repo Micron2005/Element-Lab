@@ -1,5 +1,7 @@
 "use client";
 
+import { useState } from "react";
+import { TORQUE_UNITS } from "@/lib/motion/agrees";
 import { ELECTRIC, FAMILIES, FAMILY_NAMES, blank, fromItem, itemOf, jobsFor, needsOf, SUPPLY_LIMITS, type BoughtDesign, type Family } from "@/lib/motion/bought";
 import { ENGINE_LIMITS, fitJob, HOLD, isWhole, MOTOR_LIMITS, PULL, PULL_LIMITS, ROUND_LIMITS, STEP_LIMITS, SWING_LIMITS, VOICE } from "@/lib/motion/doc";
 import { factorOf } from "@/lib/motion/flat";
@@ -184,6 +186,10 @@ function Bought({ design, edit, group }: Part) {
   const item = itemOf(bought);
   const put = (next: BoughtDesign, tag = "") => edit((now) => fitJob({ ...now, bought: next }), tag);
   const parts = LIBRARY.filter((one) => one.family === bought.family);
+  // Sheets give a turning force in several units. The one chosen here is only how the boxes read and show it: what is kept is newton metres.
+  const [unit, setUnit] = useState("N·m");
+  const by = TORQUE_UNITS[unit] ?? 1;
+  const turns = Object.keys(needsOf(bought.family)).some((key) => key.endsWith("Nm"));
   return (
     <>
       {group("bought", (
@@ -194,7 +200,13 @@ function Bought({ design, edit, group }: Part) {
           </div>
           {item ? <p className="build-hint"><a href={item.url} target="_blank" rel="noopener noreferrer">{t("motion.library.source")}</a></p> : <p className="build-hint">{t("motion.library.type")}</p>}
           <div className="build-fields">
-            {Object.entries(needsOf(bought.family)).map(([key, [least, most, , unknown]]) => <NumberField key={`${bought.family}${key}`} label={t(`motion.bought.${key}`)} hint={unknown === 0 ? t("motion.bought.unknown") : undefined} value={bought.n[key]} min={unknown === 0 ? 0 : least} max={most} onChange={(value) => put({ ...bought, n: { ...bought.n, [key]: unknown === 0 && value > 0 ? Math.max(least, value) : value } }, key)} />)}
+            {turns && !item && <Choice label={t("motion.bought.unit")} hint={t("motion.bought.unit.hint")} value={unit} options={Object.keys(TORQUE_UNITS).map((value) => ({ value, label: value }))} onChange={setUnit} />}
+            {Object.entries(needsOf(bought.family)).map(([key, [least, most, , unknown]]) => {
+              // A library part shows its sheet as it is kept, in newton metres.
+              const k = key.endsWith("Nm") && !item ? by : 1;
+              const shown = (value: number) => Number((value / k).toPrecision(6));
+              return <NumberField key={`${bought.family}${key}${k}`} label={k === 1 ? t(`motion.bought.${key}`) : t(`motion.bought.${key}`).replace("(N·m)", `(${unit})`)} hint={unknown === 0 ? t("motion.bought.unknown") : undefined} value={shown(bought.n[key])} min={unknown === 0 ? 0 : shown(least)} max={shown(most)} onChange={(typed) => { const value = typed * k; put({ ...bought, n: { ...bought.n, [key]: unknown === 0 && value > 0 ? Math.max(least, value) : value } }, key); }} />;
+            })}
           </div>
         </>
       ))}

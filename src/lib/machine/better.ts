@@ -2,6 +2,7 @@ import { cleanMachine, newId } from "./doc";
 import { flowTrouble, flowIdeas } from "./flow";
 import { choiceOf, labelOf } from "./labels";
 import { ENDS, holdsStill } from "./links";
+import { runMachine } from "./run";
 import { BEARING, BEARING_IDS, BELT, CHAIN, STOCK } from "./stock";
 import { giveOf, nameOf, through, trouble, turnsOf, wattsOf } from "./train";
 import type { BeltId, Better, ChainId, Link, Machine, MachineTest, Msg, StockId } from "./types";
@@ -275,6 +276,12 @@ export function better(machine: Machine, test: MachineTest): Better[] {
     const steps = [...said, ...along(machine, now, said)];
     if (steps.length > 1 && safe(now)) out.unshift({ id: "all", text: { key: score.passes ? "machine.change.all" : "machine.change.some", vars: { n: steps.length } }, steps, machine: now, before: start.worst, after: score.worst, passes: score.passes });
   }
-  return out;
+  // What is said of a change is what the test itself then says: a warning is "close", not "does the job".
+  // And a change that leaves the worst share worse than it was is no help, whatever else it mends.
+  return out.flatMap((item): Better[] => {
+    const verdict = runMachine(item.machine, test).verdict;
+    if (verdict !== "pass" && item.after > item.before * (1 + 1e-9)) return [];
+    return [{ ...item, passes: verdict === "pass", ...(verdict === "warn" ? { close: true } : {}), ...(item.id === "all" ? { text: { ...item.text, key: verdict === "fail" ? "machine.change.some" : "machine.change.all" } } : {}) }];
+  });
 }
 export const powerIn = (machine: Machine) => wattsOf(through(machine)[0]);

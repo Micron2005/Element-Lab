@@ -505,8 +505,11 @@ export async function testProject(project: Project, body: Design | null, circuit
         together.push(moved ? found(id, "unknown", msg("project.link.unknownForce", { mover: who, needs: { n: needs, u: unit } }), "limit", { open: "circuits", numbers: [figure("needs", amount(needs, unit))], notes: [followNote()] }) : never(mover));
         return;
       }
-      // The most the sums give, held still. What it may be planned with is no more than its data sheet allows.
-      const stall = Math.max(track.most[key] ?? 0, held?.movers[mover.id]?.most[key] ?? 0);
+      // The most the sums give, held still. One that goes round is read held still and nowhere else: while it turns against a load, the rotor of a stepper
+      // swings behind its field and for an instant pulls harder than it can press with, and how hard depends on the load. That would make what it gives,
+      // and the pressure with the way out blocked, change with what was asked of it. What it may be planned with is no more than its data sheet allows.
+      const still = held?.movers[mover.id]?.most[key] ?? 0;
+      const stall = key === "torque" && still > 0 ? still : Math.max(track.most[key] ?? 0, still);
       const gives = mover.rated !== null ? Math.min(stall, mover.rated) : stall;
       const numbers: Figure[] = [figure("needs", amount(needs, unit)), figure("gives", amount(gives, unit)), ...throughFigure(lever!, link)];
       const notes: Msg[] = [followNote(), ...throughNotes(lever!, link), ...(gives < stall ? [msg("project.link.note.rated", { rated: { n: gives, u: unit }, stall: { n: stall, u: unit } })] : []), msg("project.link.note.rub")];

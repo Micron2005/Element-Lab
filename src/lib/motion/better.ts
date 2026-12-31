@@ -217,8 +217,20 @@ const cost = (design: Design, report: Report) => {
  * When no single change is enough, the best ones are put together, up to four.
  */
 export function* better(design: Design, test: Test): Generator<null, Change[], void> {
-  if (test === "most") return [];
   const first = run(design, test);
+  // A sheet that cannot be is mended whatever the test. Nothing else is offered on the test of the most it can do.
+  const sheet = first.findings[0]?.id === "sheet";
+  if (test === "most" && !sheet) return [];
+  // Each unit that would mend the sheet is offered with what the test then says, whether or not the job is then done.
+  if (sheet) {
+    const mended: Change[] = [];
+    for (const idea of IDEAS[design.kind](design, true).filter((one) => inside(one.design))) {
+      const report = run(idea.design, test);
+      yield null;
+      if (report.findings[0]?.id !== "sheet") mended.push({ id: idea.id, text: idea.text, design: idea.design, before: worst(first), after: worst(report), passes: report.verdict === "pass", ...(report.verdict === "warn" ? { close: true } : {}) });
+    }
+    return mended;
+  }
   const failing = first.verdict === "fail" || first.verdict === "warn";
   const ideas = (from: Design) => IDEAS[from.kind](from, failing).filter((idea) => inside(idea.design));
   const rate = (at: Design, report: Report) => (failing ? RANK[report.verdict] * 100 + Math.min(90, trouble(report)) : cost(at, report));

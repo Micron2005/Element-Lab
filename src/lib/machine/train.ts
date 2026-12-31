@@ -121,10 +121,10 @@ const jobChecks = (machine: Machine) => { const between = through(machine); retu
 const LIMIT = 1 + 1e-9;
 const NEAR = 0.85;
 /** Too much warmth in the source only shows after minutes, and some signs only say how it is made: those warn, the rest fails. */
-/** Worn this many times over, it is through before the hours are done. */
+/** For a sign of wear that does not say where it fails. Tooth wear says so itself, in hours: see SHORT in links.ts. */
 const WORN = 1.8;
 const SOFT = new Set(["hold", "few", "thin", "sharp", "tight", "bends", "twist", "sag", "rub", "wear"]);
-export const levelOf = (check: Found): Finding["level"] => (check.used > LIMIT ? (SOFT.has(check.id) && check.used < (check.id === "wear" ? WORN : 1e9) ? "warn" : "fail") : check.used > NEAR && !check.fixed ? "warn" : "ok");
+export const levelOf = (check: Found): Finding["level"] => (check.used > LIMIT ? (SOFT.has(check.id) && check.used < (check.fails ?? (check.id === "wear" ? WORN : 1e9)) ? "warn" : "fail") : check.used > (check.nears ?? NEAR) && !check.fixed ? "warn" : "ok");
 function told(machine: Machine, check: Found): Finding {
   const name: Msg = check.at < 0 ? { key: `machine.source.${machine.source.kind}` } : nameOf(machine, check.at);
   return { id: `${check.at}${check.id}`, level: levelOf(check), used: check.used, text: { key: "machine.told", vars: { name, text: check.text } } };
@@ -229,7 +229,7 @@ export function runTrain(machine: Machine, test: MachineTest): Answer {
     const broken = worstOf(checks.filter((check) => check.fixed && levelOf(check) === "fail"));
     if (broken) return { ...nothing(broken.at < 0 ? "machine.job.short" : "machine.job.breaks", { name: partOf(machine, broken) }), verdict: "fail", between, notes, ...chart, off: 0.25, numbers, findings: [told(machine, broken)] };
     // The same signs that make the job fail set the limit, and so does the warmth.
-    const worst = (by: number) => worstOf(jobChecks({ ...machine, work: scaled(base.work, by) }).filter((check) => !check.fixed && (!SOFT.has(check.id) || check.id === "hold" || check.id === "wear")).map((check) => (check.id === "wear" ? { ...check, used: check.used / WORN } : check)));
+    const worst = (by: number) => worstOf(jobChecks({ ...machine, work: scaled(base.work, by) }).filter((check) => !check.fixed && (!SOFT.has(check.id) || check.id === "hold" || check.id === "wear")).map((check) => (check.id === "wear" ? { ...check, used: check.used / (check.fails ?? WORN) } : check)));
     const soft = (check: Found | null) => check !== null && check.used <= LIMIT;
     const speed = work.kind === "turn" ? n(work.rpm, "rpm") : n(work.speed * 1000, "mm/s");
     // With next to nothing to move it already gives up: the part that does is named, and nothing is said of power that never goes in.

@@ -45,7 +45,7 @@ export default function MotionTests({ design, test, onTest, report, current, cha
   const show = (n: number, u: string) => showAmount({ n, u }, words);
   // Both ends in the units of the number itself.
   const between = ({ value, range }: Report["numbers"][number]) => { const { u } = value.vars!.n as { u: string }; return t("motion.between", { low: show(range![0], u), high: show(range![1], u) }); };
-  const told = (change: Change) => !failing ? t(test === "jam" ? "motion.test.better.cooler" : "motion.test.better.saves", { percent: nice(Math.round((1 - change.after / change.before) * 100), locale) }) : t(change.passes ? "motion.test.better.passes" : change.close ? "motion.test.better.maybe" : "motion.test.better.closer");
+  const told = (change: Change) => !failing ? t(test === "jam" ? "motion.test.better.cooler" : "motion.test.better.saves", { percent: nice(Math.round((1 - change.after / change.before) * 100), locale) }) : t(change.passes ? "motion.test.better.passes" : change.close ? "motion.test.better.maybe" : change.after >= change.before * 0.999 ? "motion.test.better.part" : "motion.test.better.closer");
   return (
     <section className="panel build-tests" aria-labelledby="motion-tests-title">
       <h2 id="motion-tests-title">{t("motion.test.title")}</h2>

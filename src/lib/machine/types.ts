@@ -132,4 +132,5 @@ export interface Answer extends Report {
   x?: "mm/s" | "s";
   lines?: { title: Msg; unit: string; points: [number, number][] }[];
 }
-export interface Better { id: string; text: Msg; steps?: Msg[]; machine: Machine; before: number; after: number; passes: boolean }
+/** `passes` is what the test says when it is run again on the changed machine; `close` that it then only warns. */
+export interface Better { id: string; text: Msg; steps?: Msg[]; machine: Machine; before: number; after: number; passes: boolean; close?: boolean }

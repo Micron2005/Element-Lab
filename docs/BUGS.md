@@ -616,7 +616,7 @@ A10 [x] LOW python/check.ts:59: spelling help for "tmie.sleep" suggests "type" i
 A11 [x] LOW board: the file proof accepts a zero-width track as copper (a saved file cannot carry one) — copper of no width is no copper in the check and the file proof; the export is refused
 A12 [x] LOW board: no spacing-by-voltage rule and no text that says so — the check's note says spacing for voltage is not checked: fine to 30 V, 0.6 mm above, 1.25 mm from 150 to 250 V (the board code does not know net voltages)
 E17 [x] MED project/tools.ts: the project runs the body tests without the new shape reading (factsOfDesign), so a part with a loose piece can still pass strength there by formula — the project runs the body tests with the shape reading and the second way of checking: a loose piece fails with the piece named, a wrong-way-up print carries Build's warning, the lower safe weight counts
-B11 [ ] LOW strong: a part held by a single screw is taken not to swing round it, and the page does not say so
+B11 [x] LOW strong: a part held by a single screw is taken not to swing round it, and the page does not say so — a part on one screw says it is counted as not swinging
 A13 [ ] LOW board/makers.ts: PCBWay's page disagrees with itself for 35 µm copper (standard table 0.1/0.1 mm and 0.15 mm drill; "normal process" table 0.13/0.15 mm and 0.20 mm drill): the looser set is in use; the per-copper leg-ring figures are in the table but no check uses them; one largest-board size per maker though the pages give smaller ones for some layer counts; a new PCBWay 105 µm board starts with a 0.2 mm gap and fails "too close" until the fix is pressed; Motors' finest() asks PCBWay only
 
 ## Round 9: chemistry review
@@ -640,38 +640,38 @@ C9-16 [x] LOW texts: quest feedback "safest level" at skin 1; "mix-sticky-situat
 
 ## Round 9: Build and strength review
 
-B9-1 [ ] HIGH build/real.ts:198,290, making.ts:538: any threaded hole (tapped hole, nut) fails "Can it be made?" in every making ("only 0.022 mm thick", "no straight cutter reaches") with no fix; a square-form thread fails in PLA and aluminium
-B9-2 [ ] MED strong/bend.ts:63, report.ts:107: a long thin strip on two supports is told "Count on 0 kg" for a sideways collapse that cannot happen (2000 x 10 x 2 mm aluminium: hand 0.134 kg)
-B9-3 [ ] MED strong/judge.ts:107: the same bracket passes "Hung on a wall by its back" (22.6 kg) and fails "By its holes" (15.6 kg; hand breaking 45-48 kg is above its range); its note still names a wall that is not in that sum
-B9-4 [ ] MED build/load.ts:64 vs strong/limits.ts: sharp inside corner: formula and solver 2.5-2.7 times apart; a harmless 2 mm hole at the unloaded tip flips fail to pass
-B9-5 [ ] MED build/spray.ts:110,83: spray "best shot" recommends a 14.89 mm hole that empties the bottle in 0.02 s; drops of 28 mm at 16.7 m/s (largest stable about 2.6 mm)
-B9-6 [ ] LOW build/real.ts:59: a horizontal hole wider than about 4.3 mm in a print is told to use supports (fine to about 10 mm)
-B9-7 [ ] LOW build/making.ts:548: a part cut in two is blamed on the wrong step when the main piece is L-shaped
-B9-8 [ ] LOW build/spray.ts:63: "the air tears it into spray" said of an ordinary jet (limit taken at the first wind-induced regime)
-B9-9 [ ] LOW messages/build.ts:616: the layer note says "about a third" for ABS, whose own figure is 76 %
-B9-10 [ ] LOW SizesPanel.tsx:193, BuildDesk.tsx:355: weight and cost of a hollow-infill print are those of the solid part
-B9-11 [ ] LOW build/tried.ts:55: the test-strip warning fires below 12 thicknesses but says to use 16
-B9-12 [ ] LOW messages/strong.ts:63: headline "gives by" beside the row "Sags"
+B9-1 [x] HIGH build/real.ts:198,290, making.ts:538: any threaded hole (tapped hole, nut) fails "Can it be made?" in every making ("only 0.022 mm thick", "no straight cutter reaches") with no fix; a square-form thread fails in PLA and aluminium — a thread is judged by its own rule (tapped in metal, printed from M6, moulded with a core or insert); thin places and reach are not read inside a thread's room
+B9-2 [x] MED strong/bend.ts:63, report.ts:107: a long thin strip on two supports is told "Count on 0 kg" for a sideways collapse that cannot happen (2000 x 10 x 2 mm aluminium: hand 0.134 kg) — no sideways check for a strip bent the easy way (2 m strip: 0.13 kg, hand 0.134); a sum that did not settle says so, never 0; own-weight sag in the headline corrected
+B9-3 [x] MED strong/judge.ts:107: the same bracket passes "Hung on a wall by its back" (22.6 kg) and fails "By its holes" (15.6 kg; hand breaking 45-48 kg is above its range); its note still names a wall that is not in that sum — holes in a flat back mean the back is against the wall: both choices give 22.6 kg
+B9-4 [x] MED build/load.ts:64 vs strong/limits.ts: sharp inside corner: formula and solver 2.5-2.7 times apart; a harmless 2 mm hole at the unloaded tip flips fail to pass — one notch rule for formula and solver, by the material's own depth
+B9-5 [x] MED build/spray.ts:110,83: spray "best shot" recommends a 14.89 mm hole that empties the bottle in 0.02 s; drops of 28 mm at 16.7 m/s (largest stable about 2.6 mm) — a best shot must last a second and hold more than one unbroken length; drops capped at the stable size
+B9-6 [x] LOW build/real.ts:59: a horizontal hole wider than about 4.3 mm in a print is told to use supports (fine to about 10 mm)
+B9-7 [x] LOW build/making.ts:548: a part cut in two is blamed on the wrong step when the main piece is L-shaped
+B9-8 [x] LOW build/spray.ts:63: "the air tears it into spray" said of an ordinary jet (limit taken at the first wind-induced regime)
+B9-9 [x] LOW messages/build.ts:616: the layer note says "about a third" for ABS, whose own figure is 76 %
+B9-10 [x] LOW SizesPanel.tsx:193, BuildDesk.tsx:355: weight and cost of a hollow-infill print are those of the solid part
+B9-11 [x] LOW build/tried.ts:55: the test-strip warning fires below 12 thicknesses but says to use 16
+B9-12 [x] LOW messages/strong.ts:63: headline "gives by" beside the row "Sags"
 M20 [ ] LOW motors/robots leftovers: the board-coil field sum still runs on the page thread (0.2-1.6 s once per new size); stepper centre figure near top speed still 0.321 vs the maker's 0.20 (only range and note cover it); the element page does not say why the astatine beam is held at 29 MeV (route.keptUnder is there for MakeElement.tsx); a flow that only drips gets no idea; circuit/fromMotion.ts:136 uses 30/pi/Kv for brushless motors
 
 ## Round 9: Motors, Machines and element review
 
-M9-1 [ ] HIGH motion/bought.ts:120,55: an own data sheet that breaks energy conservation is accepted and can pass (stall force typed in kg·cm for N·m: "gives 10.4 W" from 4.5 W in; "useful work 343 %", range upside down)
-M9-2 [ ] MED motion/step.ts:55: stepper speed loss is one fixed line for every motor (all reach zero at 2,668 rpm); NEMA 8 maker's curve lies outside the app's range from 750 rpm up
-M9-3 [ ] MED motion/step.ts:25: a make-your-own NEMA 17 comes out 24-31 % weaker than makers publish (outside the stated 30 %); large frames lean the other way
-M9-4 [ ] MED motion/bought.ts:167, turner.ts:12: jammed small parts that surely burn (FA-130 in 1.5 min, FS90R in 53 s) get only a yellow verdict while the headline says "burns"
-M9-5 [ ] MED machine/better.ts:238, MachineTests.tsx:70: Machines labels a change "Then it does the job" when the re-run is a warning (12 of 138)
-M9-6 [ ] MED machine/train.ts:125: gear teeth that wear out long before the hours asked (7.7 h of 200 h) are still "It does the job"
-M9-7 [ ] MED heavyData.ts, makeElement.ts:54: element tool too hopeful beyond 120 (126 by Ni-64: "years of beam"; the measured trend is a factor 8-12 down per step up in the beam) and still says "usually within 5 times"
-M9-8 [ ] LOW makeElement.ts:104: elements 128 and 129 say "no beam and target add up" though Zn-70 + Cf-249 does; the real reason is that the nucleus splits
-M9-9 [ ] LOW makeElement.ts:81: promethium leads with a kind half gone in 21 minutes over Pm-143 (265 days); radium likewise
-M9-10 [ ] LOW Ca-48 beam energies 3-5 MeV (1-2 %) above what the laboratories used
-M9-11 [ ] LOW Rf-261 from O-18 on Cm-248 shows 2.1 s; the state made lasts about 70 s
-M9-12 [ ] LOW bought.ts:376: a piezo at its own free travel fails with "needs 0 N and gives only 0 N"
-M9-13 [ ] LOW bought.ts:386: O.S. 95AX peak power put at 16,000 rpm (sheet: 15,000)
-M9-14 [ ] LOW machine/links.ts:169: thin-gear note tests 4 x module but recommends 6 x
-M9-15 [ ] LOW Spanish: "Solo es un gas" (means "only"); "ha llegado a fallar por {worst}" lacks "veces"
-M9-16 [ ] LOW cosmetic: "40,374 MV"; supply current beside a different motor current; "only helps" ideas with before equal to after; no unit switching and no friction-belt slip, and neither is said
+M9-1 [x] HIGH motion/bought.ts:120,55: an own data sheet that breaks energy conservation is accepted and can pass (stall force typed in kg·cm for N·m: "gives 10.4 W" from 4.5 W in; "useful work 343 %", range upside down) — a typed sheet that gives out more than goes in is refused, the likely unit slip named and offered; the form takes kg·cm, oz·in and others
+M9-2 [x] MED motion/step.ts:55: stepper speed loss is one fixed line for every motor (all reach zero at 2,668 rpm); NEMA 8 maker's curve lies outside the app's range from 750 rpm up — stepper force at speed follows how hard the driver is pressed; makers' curves for three SOYO motors now inside the range
+M9-3 [x] MED motion/step.ts:25: a make-your-own NEMA 17 comes out 24-31 % weaker than makers publish (outside the stated 30 %); large frames lean the other way — make-your-own stepper refit against ten makers' sheets
+M9-4 [x] MED motion/bought.ts:167, turner.ts:12: jammed small parts that surely burn (FA-130 in 1.5 min, FS90R in 53 s) get only a yellow verdict while the headline says "burns" — a jam that burns is red
+M9-5 [x] MED machine/better.ts:238, MachineTests.tsx:70: Machines labels a change "Then it does the job" when the re-run is a warning (12 of 138) — a Machines change that re-runs as a warning reads as close; none that makes it worse is offered
+M9-6 [x] MED machine/train.ts:125: gear teeth that wear out long before the hours asked (7.7 h of 200 h) are still "It does the job" — gear life judged in hours
+M9-7 [x] MED heavyData.ts, makeElement.ts:54: element tool too hopeful beyond 120 (126 by Ni-64: "years of beam"; the measured trend is a factor 8-12 down per step up in the beam) and still says "usually within 5 times" — beam-charge trend past calcium; past 118 the page says the estimate is untested
+M9-8 [x] LOW makeElement.ts:104: elements 128 and 129 say "no beam and target add up" though Zn-70 + Cf-249 does; the real reason is that the nucleus splits
+M9-9 [x] LOW makeElement.ts:81: promethium leads with a kind half gone in 21 minutes over Pm-143 (265 days); radium likewise
+M9-10 [x] LOW Ca-48 beam energies 3-5 MeV (1-2 %) above what the laboratories used
+M9-11 [x] LOW Rf-261 from O-18 on Cm-248 shows 2.1 s; the state made lasts about 70 s
+M9-12 [x] LOW bought.ts:376: a piezo at its own free travel fails with "needs 0 N and gives only 0 N"
+M9-13 [x] LOW bought.ts:386: O.S. 95AX peak power put at 16,000 rpm (sheet: 15,000)
+M9-14 [x] LOW machine/links.ts:169: thin-gear note tests 4 x module but recommends 6 x
+M9-15 [x] LOW Spanish: "Solo es un gas" (means "only"); "ha llegado a fallar por {worst}" lacks "veces"
+M9-16 [x] LOW cosmetic: "40,374 MV"; supply current beside a different motor current; "only helps" ideas with before equal to after; no unit switching and no friction-belt slip, and neither is said
 E18 [ ] LOW project leftovers: with only two stands and no "Shut at", which one is shut is still decided by time; the room search for more than two things is not complete and several things at a slant are not tried together (said on the page); the slant check has no room for plugs
 C9-17 [ ] LOW chemistry leftovers: poison level does not go by concentration (3 % peroxide reads like the neat liquid); an enzyme powder reads "harmful" (its dust) and "edible" together with no line saying why; neat PIB in a pot says "a solid forms as it dries or cools" beside "nothing to set"; the softener's strength cost and the weak-spot law are the model's own estimates and the page does not say so
 
@@ -695,3 +695,5 @@ C10-15 [ ] LOW alginate + chalk + citric acid (setting from inside) warned as "g
 C10-16 [ ] LOW confidence quirks: neat PVA film 85 %, the same with a pinch of silica 100 %, with chalk 70 %
 C10-17 [ ] LOW quest "Enzyme helper": trypsin at 0.0001 % still earns 3 stars
 C10-18 [ ] LOW water test has no alcohol or oil; "acidic"/"alkaline" give "no visible change" with no note on strength (nylon dissolves in the app's own formic acid)
+B9-13 [ ] LOW strong: a sag far outside small-bend sums is shown without a caution (2 m strip "sags 418 mm", a fifth of its span)
+M9-17 [ ] LOW motors leftovers: 28BYJ-48 gives 21 mN·m at a crawl where its sheet promises more than 34.3 (in a circuit it gives 23.8 held still; the 17HS19 gives 417 against a sheet 590: the gap is in the circuit's mover numbers or driver current); SY57 in the last tenth of its speed 0.05 vs 0.15 N·m; a servo typed in kg·cm with realistic amps only caught when work exceeds input; library 17HS19 has 1.6 ohm against the sheet's 1.4; unit choice only for turning force in the typed-sheet form; some sheet-check thresholds and Ca-48 beam energies are from memory

@@ -4,6 +4,7 @@ import type { Design } from "../build/types";
 import { wire } from "../circuit/doc";
 import type { Circuit } from "../circuit/types";
 import { en, tr } from "../i18n";
+import { LIBRARY } from "../motion/library";
 import { newProject } from "./clean";
 import { examples, type Made } from "./examples";
 import { testProject } from "./run";
@@ -163,18 +164,108 @@ describe("a mover that presses on a liquid", () => {
     expect(report.verdict).toBe("pass");
   }, SLOW);
 
-  it("fails, blaming the circuit, when the mover loses its place under the load", async () => {
+  // The pump's little geared stepper, by its own sheet: it holds 34.3 mN·m, and pulls in as much at 120 steps a second. The program steps slower than that.
+  // Where exactly the model of it loses its place lies somewhere below that figure and moves when the model is set against makers' curves again,
+  // so these cases stand on the sheet: well under it the pump works, over it it cannot, and what "loses its place" does to the answer is tried by itself.
+  const SHEET_NM = LIBRARY.find((item) => item.id === "28byj-48-5v")!.n.holdNm;
+  /** What a pressure takes of the motor: bar x 0.1 N/mm² x 176.7 mm² of piston, through a screw of 2 mm a turn that passes on 30%. 1 bar is 17.7 N and 18.75 mN·m. */
+  const takes = (bar: number) => (bar * 0.1 * (Math.PI / 4) * 15 ** 2 * 0.002) / (2 * Math.PI * 0.3);
+  const pumpAt = (bar: number) => {
     const made = examples.pump(say);
-    made.design.tests.pressure = { ...made.design.tests.pressure, bar: 1 };
-    const report = await run(made);
+    made.design.tests.pressure = { ...made.design.tests.pressure, bar };
+    return made;
+  };
+
+  it("presses 1 bar, which takes about half of what its sheet says it holds", async () => {
+    expect(takes(1)).toBeCloseTo(0.01875, 6);
+    expect(takes(1)).toBeLessThan(0.6 * SHEET_NM);
+    const report = await run(pumpAt(1));
+    const link = find(report, "link.m")!;
+    expect(link).toMatchObject({ level: "ok", text: { key: "project.squeeze.ok" } });
+    expect(figureOf(link, "n.needs")).toBeCloseTo(takes(1), 9);
+    expect(figureOf(link, "n.gives")!).toBeGreaterThanOrEqual(takes(1));
+    // No more than the sheet promises, at the current this circuit gives it.
+    expect(figureOf(link, "n.gives")!).toBeLessThanOrEqual(SHEET_NM);
+    expect(figureOf(link, "n.carries")).toBeUndefined();
+    // What it gives is read held still, so it is the same figure whatever pressure was asked for: and so is the pressure with the way out blocked.
+    // (Read while it turns, the rotor's swing behind its field showed more the harder it worked: 23.8 mN·m at 0.5 bar and 27.8 at 1 bar, 1.27 and 1.48 bar blocked.)
+    const half = await run(pumpAt(0.5));
+    expect(figureOf(find(half, "link.m"), "n.gives")).toBeCloseTo(figureOf(link, "n.gives")!, 9);
+    const [shut, shutHalf] = [find(report, "link.m.blocked")!, find(half, "link.m.blocked")!];
+    expect(shut.text.vars!.bar).toBeCloseTo(figureOf(link, "n.gives")! / takes(1), 9);
+    expect(shutHalf.text.vars!.bar).toBeCloseTo(shut.text.vars!.bar as number, 9);
+    expect(shutHalf.level).toBe(shut.level);
+  }, 2 * SLOW);
+
+  it("fails, blaming the circuit, when the pressure takes more than its sheet says it holds", async () => {
+    // 2 bar takes 37.5 mN·m, and it holds 34.3.
+    expect(takes(2)).toBeGreaterThan(SHEET_NM);
+    const report = await run(pumpAt(2));
+    const link = find(report, "link.m")!;
+    expect(link).toMatchObject({ level: "fail", blame: "circuit", open: "circuits" });
+    expect(["project.squeeze.weak", "project.squeeze.slips"]).toContain(link.text.key);
+    expect(figureOf(link, "n.needs")).toBeCloseTo(takes(2), 9);
+    // How far it gets is what it gives, or carries, of what was asked: under 2 bar, and never past what its sheet's 34.3 mN·m make.
+    const [gives, bar] = [figureOf(link, "n.gives")!, figureOf(link, "n.bar")!];
+    expect(bar).toBeCloseTo(((figureOf(link, "n.carries") ?? gives) / takes(2)) * 2, 6);
+    expect(bar).toBeGreaterThan(0);
+    expect(bar).toBeLessThanOrEqual(SHEET_NM / takes(1));
+    expect(report.verdict).toBe("fail");
+  }, SLOW);
+
+  it("just under what it gives held still it works, or says that it loses its place: never that it is too weak", async () => {
+    // The pressure comes from the motor's own figure: 95% of what it gives held still. Turning, a stepper carries less than standing, so today it loses
+    // its place here (it gives 23.8 mN·m, this takes 22.6, and it carries about 21). A model that carries more makes this pass, and both are honest.
+    const gives = figureOf(find(await run(pumpAt(0.5)), "link.m"), "n.gives")!;
+    const wanted = (0.95 * gives) / takes(1);
+    const report = await run(pumpAt(wanted));
+    const link = find(report, "link.m")!;
+    const needs = figureOf(link, "n.needs")!;
+    expect(needs).toBeCloseTo(0.95 * gives, 9);
+    expect(figureOf(link, "n.gives")).toBeCloseTo(gives, 9);
+    const lost = link.text.key === "project.squeeze.slips";
+    expect(link.text.key).toBe(lost ? "project.squeeze.slips" : "project.squeeze.ok");
+    expect(link.level).toBe(lost ? "fail" : "ok");
+    expect(link.blame).toBe(lost ? "circuit" : undefined);
+    // When it loses its place, what it carries is under what the pressure takes, and it gets as far as that share of the pressure asked for.
+    const carries = figureOf(link, "n.carries") ?? needs;
+    expect(figureOf(link, "n.carries") !== undefined).toBe(lost);
+    expect(carries).toBeGreaterThan(0);
+    expect(carries < needs).toBe(lost);
+    expect(figureOf(link, "n.bar") ?? wanted).toBeCloseTo((wanted * carries) / needs, 6);
+    expect(lost && report.verdict !== "fail").toBe(false);
+  }, 2 * SLOW);
+
+  it("says so when the mover loses its place under the load: what it carries while it runs, and how far that gets", async () => {
+    // The same pump, with a mover that is made to lose its place whenever it works against more than 15 mN·m: everything else is as the circuit runs.
+    // 1 bar takes 18.75 mN·m. Held still it gives more than that, so the most it carries is looked for in three tries, each halfway between
+    // what it carried and what it did not: 9.4 carried, 14.1 carried, 16.4 not. It carries about 14.1 mN·m, three quarters of what 1 bar takes: 0.75 bar.
+    const LOSES_NM = 0.015;
+    const made = pumpAt(1);
+    const mover = made.project.links[0].mover;
+    const slipping: Tools = {
+      ...tools,
+      follow: async (circuit, seconds) => {
+        const followed = await tools.follow(circuit, seconds);
+        const track = followed.movers[mover];
+        const part = circuit.parts.find((one) => one.id === mover)!;
+        // Held still it turns nowhere, and has no place to lose.
+        return part.options.jam === "yes" || part.values.against <= LOSES_NM ? followed : { ...followed, movers: { ...followed.movers, [mover]: { ...track, most: { ...track.most, slips: 1 } } } };
+      },
+    };
+    const report = await testProject(made.project, made.design, await ready(made.circuit), slipping);
+    expect(wordsOf(report, made.design.unit, made.circuit).es.length).toBeGreaterThan(0);
     const link = find(report, "link.m")!;
     expect(link).toMatchObject({ level: "fail", blame: "circuit", open: "circuits", text: { key: "project.squeeze.slips" } });
     // Held still it gives more than is needed, yet while it runs it carries less: the pressure it gets to is lower than the one asked for.
     const [needs, gives, carries, bar] = [figureOf(link, "n.needs")!, figureOf(link, "n.gives")!, figureOf(link, "n.carries")!, figureOf(link, "n.bar")!];
+    expect(needs).toBeCloseTo(takes(1), 9);
     expect(gives).toBeGreaterThan(needs);
-    expect(carries).toBeGreaterThan(0);
-    expect(carries).toBeLessThan(needs);
-    expect(bar).toBeCloseTo(carries / needs, 6);
+    expect(carries).toBeCloseTo(0.75 * needs, 9);
+    expect(carries).toBeLessThanOrEqual(LOSES_NM);
+    expect(bar).toBeCloseTo(0.75, 6);
+    // What comes out and whether the container holds are then looked at for the pressure it gets to, and not for the one asked.
+    expect(find(report, "link.m.pressure")).toMatchObject({ level: "ok" });
     expect(report.verdict).toBe("fail");
   }, SLOW);
 

@@ -3,7 +3,7 @@ import type { Amount, Msg } from "./types";
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
 const SCALED = new Set(["V", "A", "Ω", "W", "N·m", "N", "T"]);
-const PREFIXES: [number, string][] = [[1e6, "M"], [1e3, "k"], [1, ""], [1e-3, "m"], [1e-6, "µ"]];
+const PREFIXES: [number, string][] = [[1e9, "G"], [1e6, "M"], [1e3, "k"], [1, ""], [1e-3, "m"], [1e-6, "µ"]];
 
 /** An amount the way people write it: 0.012 A is 12 mA, 1500 g is 1.5 kg. */
 export function showAmount({ n, u }: Amount, locale: string): string {

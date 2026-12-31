@@ -1,4 +1,4 @@
-import { NOT_SEEN, TYPICAL_MISS } from "./heavyData";
+import { FAR_MISS, madeSeconds, NOT_SEEN, TESTED, TYPICAL_MISS } from "./heavyData";
 import data from "./inside/elements.data.json";
 import { analyzeNucleus } from "./nuclear";
 import { beamForBarrier, fuse, PROJECTILES, realBeam, realResult, type FusionReport, type Projectile } from "./nuclearFusion";
@@ -51,7 +51,9 @@ export interface Route {
   keptUnder?: number;
 }
 /** How sure one collision number is, as a factor either way. */
-export const missOf = (route: Pick<Route, "measured" | "made">): number => (route.measured ? 2 : route.made.z >= 92 ? TYPICAL_MISS : 3);
+export const missOf = (route: Pick<Route, "measured" | "made">): number => (route.measured ? 2 : route.made.z > TESTED.to ? FAR_MISS : route.made.z >= 92 ? TYPICAL_MISS : 3);
+/** Past the heaviest element made, nothing has tested the estimate: the page has to say so, and not "usually within 5 times". */
+export const isUntested = (route: Pick<Route, "measured" | "made">): boolean => !route.measured && route.made.z > TESTED.to;
 
 /** Particles in a beam, in millionths of an amp of whole nuclei: what is usual, and the most any machine gives. */
 export const BEAMS: Record<Machine, { usual: number; most: number }> = { cyclotron: { usual: 50, most: 500 }, light: { usual: 5, most: 50 }, heavy: { usual: 1, most: 10 } };
@@ -78,22 +80,48 @@ export const KEPT_UNDER: readonly (readonly [number, number, number, number, num
 export const keptUnder = (projectile: { z: number; n: number }, target: { z: number; n: number }): number | undefined =>
   KEPT_UNDER.find(([z1, a1, z2, a2]) => z1 === projectile.z && a1 === projectile.z + projectile.n && z2 === target.z && a2 === target.z + target.n)?.[4];
 
+/**
+ * How much a longer life counts when two ways give about as many atoms: ten times longer is worth as much as 1.4 times more atoms.
+ * So of two kinds made at nearly the same rate the one that can be held comes first, and a rare one never leads for its life alone.
+ */
+const LIFE = 0.15;
+const lifeOf = (seconds: number) => LIFE * Math.log10(Math.min(1e7, Math.max(1e-6, seconds)));
+const lastsOf = (projectile: Nucleus, target: Nucleus, made: Nucleus) => madeSeconds(projectile, target, made) ?? analyzeNucleus(made.z, made.n).halfLifeSeconds;
+
 function best(projectile: Projectile, target: Target, z: number): { beam: number; barn: number } | null {
   const real = realResult(projectile, target);
   if (real) return { beam: realBeam(projectile, target)!, barn: real.barn };
-  let found: { beam: number; barn: number; k: number } | null = null;
+  // One pair makes several kinds of the element, each at its own energy: the most of each is kept, and then the kind is chosen.
+  const kinds = new Map<number, { beam: number; barn: number; k: number }>();
   const cap = keptUnder(projectile, target) ?? Infinity;
-  const look = (from: number, to: number, step: number) => {
+  const look = (from: number, to: number, step: number, only?: number) => {
     for (let k = from; k <= to + 1e-9; k += step) {
       const beam = Math.min(cap, beamForBarrier(projectile, target, k));
       const report = fuse(projectile, target, beam);
       const barn = report.crossSectionBarn ?? 0;
-      if (barn > (found?.barn ?? 0) && report.residue.some((item) => item.z === z)) found = { beam, barn, k };
+      const made = report.residue.find((item) => item.z === z);
+      if (made && (only === undefined || made.n === only) && barn > (kinds.get(made.n)?.barn ?? 0)) kinds.set(made.n, { beam, barn, k });
     }
   };
   look(0.9, projectile.z <= 2 ? 2.4 : 1.3, 0.05);
-  if (found) { const { k } = found as { k: number }; look(k - 0.04, k + 0.04, 0.01); }
-  return found;
+  let found: { n: number; worth: number } | null = null;
+  for (const [n, kind] of kinds) {
+    const worth = Math.log10(kind.barn) + lifeOf(lastsOf(projectile, target, { z, n }));
+    if (!found || worth > found.worth) found = { n, worth };
+  }
+  if (!found) return null;
+  look(kinds.get(found.n)!.k - 0.04, kinds.get(found.n)!.k + 0.04, 0.01, found.n);
+  const { beam, barn } = kinds.get(found.n)!;
+  return { beam, barn };
+}
+
+/** A beam and a target whose protons add up to this element, whether or not anything of it is left: the heaviest target first. */
+export function pairFor(z: number): { projectile: Projectile; target: Target } | undefined {
+  for (const target of [...TARGETS].reverse()) {
+    const projectile = PROJECTILES.find((item) => item.id !== "t" && item.id !== "he3" && item.z + target.z === z && item.z + item.n + target.z + target.n > 20);
+    if (projectile) return { projectile, target };
+  }
+  return undefined;
 }
 
 /** Every pair whose protons add up, best first. */
@@ -109,13 +137,14 @@ export function routesTo(z: number, share = 1): Route[] {
       const report = fuse(projectile, target, top.beam);
       const made = report.residue.find((item) => item.z === z)!;
       const analysis = analyzeNucleus(made.z, made.n);
+      const state = madeSeconds(projectile, target, made);
       const machine = machineOf(projectile);
       routes.push({
         projectile, target, beamLabMeV: top.beam, report, made: { z: made.z, n: made.n }, barn: top.barn, machine,
         measured: realResult(projectile, target) !== undefined,
         limit: NOT_SEEN.find(([z1, a1, z2, a2]) => z1 === projectile.z && a1 === projectile.z + projectile.n && z2 === target.z && a2 === target.z + target.n)?.[4],
         perDay: perDayOf(top.barn, machine, BEAMS[machine].usual * share, target.scarce),
-        lasts: analysis.halfLifeSeconds, lastsMeasured: analysis.timed,
+        lasts: state ?? analysis.halfLifeSeconds, lastsMeasured: state !== undefined || analysis.timed,
         ...(keptUnder(projectile, target) !== undefined ? { keptUnder: keptUnder(projectile, target) } : {}),
       });
     }
@@ -126,7 +155,9 @@ export function routesTo(z: number, share = 1): Route[] {
   // Up to bismuth a small cyclotron does it, and nobody would book one of the few great machines for that.
   const easy = (route: Route) => (z <= 83 && route.machine === "cyclotron" && route.lasts >= 60 ? 2.5 : 0);
   const worth = (route: Route) => easy(route) + (route.measured && route.perDay > most / 1000 ? 4 : 0) + (route.lasts >= lasting ? 2 : 0) + (route.lasts >= 3600 ? 0.5 : 0) + (route.lasts >= EXISTS ? 1 : 0);
-  return routes.sort((a, b) => worth(b) - worth(a) || b.perDay - a.perDay);
+  // Among ways that are worth the same, the most atoms come first, and of two that give about as many the one that lasts longer.
+  const rate = (route: Route) => Math.log10(Math.max(1e-300, route.perDay)) + lifeOf(route.lasts);
+  return routes.sort((a, b) => worth(b) - worth(a) || rate(b) - rate(a));
 }
 
 /** Where an element comes from now. nature: dug up; trace: a few atoms among billions, in the ores of uranium and thorium. */

@@ -209,6 +209,9 @@ export function flowTrouble(machine: Machine, test: MachineTest | "works" = "job
     if (flow.end === "nozzle" && flow.reach > 0) shares.push(flow.reach / Math.max(0.001, first.reach));
     const good = flow.end === "nozzle" && flow.reach > 0 ? run.moments.filter((item) => item.reach >= flow.reach) : run.moments;
     if (flow.seconds > 0) shares.push(flow.seconds / Math.max(flow.seconds / 50, good.length ? good[good.length - 1].t : 0));
+    // A trickle that never empties fails the job, so it is trouble here too: by how many times three days it would take as it starts.
+    // (It counted as no trouble at all, and so a flow that only drips was offered no change.)
+    if (run.endless) shares.push(Math.max(1.01, amountOf(flow) / first.ml / (86400 * 3)));
   }
   const asked = test === "jam" ? shares.slice(0, safe) : test === "works" ? shares.slice(safe) : shares;
   const over = asked.filter((share) => share > LIMIT);

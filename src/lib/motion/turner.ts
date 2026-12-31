@@ -111,7 +111,10 @@ function turnerReport(turner: Turner, { job }: Pick<Design, "job">, test: Test):
     const burns = warm.until !== null;
     const used = heatUsed(warm.at, stands, jam.hot, room);
     const findings: Finding[] = [];
-    if (knows) findings.push({ id: "heat", level: level(used, heatOff), used, text: burns ? m("find.jamBurns", { time: time(warm.until!), most: a(stands, "°C") }) : m("find.jamHolds", { at: a(warm.at, "°C"), most: a(stands, "°C") }) });
+    // Jammed, nothing turns and no air moves: a motor then sheds less than the guess from its weight, never more. So the wide doubt of a
+    // guessed heat (half either way, for one that runs) is not given to a jam, and one that the sum says burns in a minute is not let off.
+    const heat = level(used, Math.min(heatOff, HEAT_OFF));
+    if (knows) findings.push({ id: "heat", level: heat, used, text: burns ? m("find.jamBurns", { time: time(warm.until!), most: a(stands, "°C") }) : m("find.jamHolds", { at: a(warm.at, "°C"), most: a(stands, "°C") }) });
     if (knows && burns) findings.push({ id: "limit", level: "warn", text: m("find.jamLimit", { n: a(jam.safe, "A") }) });
     const over = turner.teeth ? jam.torque / turner.teeth : 0;
     if (over > 0) findings.push({ id: "teeth", used: over, level: over > 1.5 ? "fail" : over > 1 ? "warn" : "ok", text: m(over > 1 ? "find.teethBreak" : "find.teeth", { most: a(turner.teeth!, "N·m") }) });
@@ -120,7 +123,7 @@ function turnerReport(turner: Turner, { job }: Pick<Design, "job">, test: Test):
     return {
       ...base, need: null, findings,
       verdict: broken ? "fail" : !knows ? "unknown" : shaky ? "warn" : "pass",
-      headline: over > 1.5 && !(knows && burns && warm.until! < 1) ? m("head.jamTeeth") : !knows ? m("head.jamUnknown") : burns ? m("head.jamBurns", { time: time(warm.until!) }) : findings.some((item) => item.id === "heat" && item.level === "warn") ? m("head.close", { why: m("why.heat") }) : m("head.jamHolds"),
+      headline: over > 1.5 && !(knows && burns && warm.until! < 1) ? m("head.jamTeeth") : !knows ? m("head.jamUnknown") : burns && heat === "fail" ? m("head.jamBurns", { time: time(warm.until!) }) : burns ? m("head.jamMay", { time: time(warm.until!) }) : heat === "warn" ? m("head.close", { why: m("why.heat") }) : m("head.jamHolds"),
       numbers: [row("holding", jam.torque, "N·m"), row("amps", jam.amps, "A"), row("takes", jam.takes, "W"), ...(burns || !knows ? [] : [row("hour", warm.at, "°C")])],
     };
   }
