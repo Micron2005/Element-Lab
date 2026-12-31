@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { clock } from "../clock";
 import { fixesFor } from "../fix";
 import { runTest } from "../tests";
 import type { Circuit } from "../types";
@@ -31,13 +32,13 @@ const LIST: [what: string, make: () => Circuit, first: string, repaired?: string
 describe("what is wrong with a module", { timeout: 60_000 }, () => {
   it.each(LIST)("%s", async (_, make, first, repaired) => {
     const circuit = await ready(make(), "pico");
-    const report = runTest(circuit, "work", Date.now() + 40_000);
+    const report = runTest(circuit, "work", clock.now() + 40_000);
     expect(report.verdict).toBe("fail");
     expect(report.findings[0].id.split(":")[0], report.findings.map((item) => item.id).join()).toBe(first);
     if (!repaired) return;
     const fixes = fixesFor(circuit, "work", report);
     expect(fixes.map((fix) => fix.text.key)).toContain(`circuit.fix.${repaired}`);
-    for (const fix of fixes) expect(runTest(fix.circuit, "work", Date.now() + 40_000).verdict).toBe("pass");
+    for (const fix of fixes) expect(runTest(fix.circuit, "work", clock.now() + 40_000).verdict).toBe("pass");
   });
   it("a program that looks for every address is no mistake", async () => {
     const circuit = await ready(change(pico("bh1750"), "p", () => ({ code: "from machine import Pin, I2C\nprint(I2C(0, sda=Pin(4), scl=Pin(5)).scan())\n" })), "pico");

@@ -3,6 +3,7 @@ import { brainsFor, programs } from "../../code/brains";
 import { build } from "../../code/testing";
 import { check } from "../../python/check";
 import { partDef } from "../catalog";
+import { clock } from "../clock";
 import { Sim } from "../engine";
 import { runTest } from "../tests";
 import { pinOf, type Circuit, type CircuitPart } from "../types";
@@ -22,7 +23,7 @@ export const change = (circuit: Circuit, id: string, set: (part: CircuitPart) =>
 export async function works(kind: string, board: DemoBoard, locale: string) {
   const circuit = await ready(demo(kind, board, kind, locale)!, board);
   for (const wire of circuit.wires) for (const ref of [wire.a, wire.b]) { const [id, pin] = pinOf(ref); expect(partDef(circuit.parts.find((part) => part.id === id)!.kind)!.pins(circuit.parts.find((part) => part.id === id)!).map((one) => one.id), ref).toContain(pin); }
-  const report = runTest(circuit, "work", Date.now() + 60_000);
+  const report = runTest(circuit, "work", clock.now() + 60_000);
   expect({ verdict: report.verdict, found: report.findings.filter((item) => item.level !== "ok").map((item) => item.id) }, kind).toEqual({ verdict: "pass", found: [] });
 }
 /** Runs it for a while with these values, and gives back what it said and what it shows. */

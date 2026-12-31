@@ -5,10 +5,12 @@ import { check } from "../python/check";
 import { tr } from "../i18n";
 import { circuitEn, circuitEs } from "../i18n/messages/circuit";
 import { checkWiring } from "./check";
-import { byWork } from "./clockTesting";
+import { clock } from "./clock";
+import { byWork, SUITE_STEPS_PER_MS } from "./clockTesting";
 import { wire } from "./doc";
 import { Sim } from "./engine";
 import { findFixes, fixesFor } from "./fix";
+import { makeSay } from "./format";
 import { graphOf } from "./graph";
 import { runTest } from "./tests";
 import type { Circuit, TestId } from "./types";
@@ -750,6 +752,144 @@ describe("no fix on the tab about working makes something burn without saying so
     expect(tests.filter((item) => item.startsWith("burn")).length).toBeGreaterThan(0);
     expect(new Set(tests).size).toBe(tests.length);
     for (const fix of hidden(relay)) expect(fix.burns, fix.id).toEqual([]);
+  });
+});
+
+// Left over from the fixes above: Z10 to Z12.
+/** A text in real words, with the names that the parts have in the circuit it is read on. Spaces that do not break are shown as plain ones. */
+const inWords = (lang: "en" | "es", circuit: Circuit, text: Parameters<ReturnType<typeof makeSay>>[0]) => makeSay((key, vars) => tr(lang, key as Key, vars), lang === "en" ? "en-US" : "es-ES", circuit)(text).replace(/[\u00a0\u202f]/g, " ");
+const sameSlots = (key: keyof typeof circuitEn) => { expect(circuitEs[key].length, key).toBeLessThanOrEqual(220); expect((circuitEs[key].match(/\{\w+\}/g) ?? []).sort(), key).toEqual((circuitEn[key].match(/\{\w+\}/g) ?? []).sort()); };
+
+describe("the time a test of a circuit is given, in the tests", () => {
+  it("is counted in work done and not in seconds, so that a busy machine changes no verdict", () => {
+    // Put in place for every test file here by clockSetup.ts, which vitest.config.ts names.
+    const circuit = W({ b: ["usb"], r: R(330), l: ["led"] }, ["b.plus r.1", "r.2 l.a", "l.k b.minus"]);
+    const [from, steps, real] = [clock.now(), clock.steps, Date.now()];
+    expect(runTest(circuit, "work").verdict).toBe("pass");
+    expect(clock.steps).toBeGreaterThan(steps);
+    // The clock has gone on by exactly the work that was done, whatever the real time was.
+    expect(clock.now() - from).toBeCloseTo((clock.steps - steps) / SUITE_STEPS_PER_MS, 2);
+    // And it stands still while nothing is worked out, however long that lasts.
+    const still = clock.now();
+    while (Date.now() < real + 30) { /* wait */ }
+    expect(clock.now()).toBe(still);
+    // A deadline is counted on it too: with no work left to do in the time, the test says that it could not tell, on any machine.
+    expect(runTest(circuit, "work", clock.now() - 1).verdict).toBe("unknown");
+  });
+});
+
+describe("a relay whose coil gets too little through a resistor in line with it", () => {
+  const through = (supply: [string, Set?], series: [string, Set], contact = "no", lamp = 330) => W({ b: supply, s: ["switch"], r0: series, k: ["relay"], d: ["diode"], r: R(lamp), l: ["led"] }, ["b.plus s.1 k.com", "s.2 r0.1", "r0.2 k.c1 d.k", "k.c2 d.a b.minus", `k.${contact} r.1`, "r.2 l.a", "l.k b.minus"]);
+  it.each([["behind the contact that closes", "no", "fail"], ["on the contact that is closed at rest", "nc", "warn"]] as const)("on 5 V the resistor comes out, and then both tests pass: with the light %s", (_, contact, level) => {
+    const circuit = through(["usb"], R(47), contact);
+    const before = runTest(circuit, "work");
+    expect(before.findings.find((item) => item.id === "neverPulls:k")?.level).toBe(level);
+    const fixes = fixesFor(circuit, "work", before).filter((fix) => fix.finding === "neverPulls:k");
+    expect(fixes.map((fix) => fix.id)).toEqual(["neverPulls:k/noResistor"]);
+    expect(fixes[0].leaves).toBeUndefined();
+    expect(fixes[0].circuit.parts.map((part) => part.id)).not.toContain("r0");
+    expect(together(fixes[0].circuit, "s.2", "k.c1")).toBe(true);
+    for (const test of ["work", "burn"] as const) expect(told(fixes[0].circuit, test)).toMatchObject({ verdict: "pass", ids: [] });
+    // It names the resistor that was there, also when read on the circuit that no longer has it.
+    for (const on of [circuit, fixes[0].circuit]) {
+      expect(inWords("en", on, fixes[0].text)).toBe("Take Resistor 1 out and join the two wires that went to it. Relay needs the whole voltage to pull in.");
+      expect(inWords("es", on, fixes[0].text)).toMatch(/^Quita Resistencia 1 y une los dos cables que iban a ella\. Relé necesita todo el voltaje/);
+    }
+  });
+  it("on 9 V the coil needs some of it held back: a smaller resistor, not none", () => {
+    // A fresh 9 V battery, 9.5 V, over 150 Ω and the 70 Ω of the coil: 43 mA, and the coil pulls in at 54 mA. With 68 Ω it gets 69 mA and 4.8 V; with none, 9.5 V, and it can take 6.5 V.
+    const circuit = through(["nine"], R(150, "0.5"), "no", 470);
+    const before = runTest(circuit, "work");
+    expect(failed({ ...told(circuit), findings: before.findings })).toEqual(["neverPulls:k", "noVolts:l"]);
+    const fixes = fixesFor(circuit, "work", before);
+    expect(fixes.map((fix) => fix.id)).toEqual(["neverPulls:k/smallerResistor"]);
+    expect(fixes[0].text.vars).toMatchObject({ part: { part: "r0" }, ohms: { n: 68, u: "Ω" }, coil: { part: "k" } });
+    expect(fixes[0].leaves).toBeUndefined();
+    for (const test of ["work", "burn"] as const) expect(told(fixes[0].circuit, test).verdict).toBe("pass");
+    expect(inWords("en", circuit, fixes[0].text)).toBe("Change Resistor 1 to 68 Ω. Then enough gets through it for Relay to pull in.");
+    // Taken out, the coil would get more than it can take: that is why it is not the fix.
+    const bare = W({ b: ["nine"], s: ["switch"], k: ["relay"], d: ["diode"], r: R(470), l: ["led"] }, ["b.plus s.1 k.com", "s.2 k.c1 d.k", "k.c2 d.a b.minus", "k.no r.1", "r.2 l.a", "l.k b.minus"]);
+    expect(failed(told(bare))).toContain("limit:k:coilVolts");
+  });
+  it("the smaller resistor comes in a size that stands the heat, where the one there would not", () => {
+    // Six AA cells, 9.5 V fresh, and 220 Ω of a quarter watt. With 68 Ω it carries 69 mA: a third of a watt. Left a quarter watt, it would settle far above what it can take.
+    const small = through(["aa", { cells: "6" }], R(68), "no", 560);
+    expect(failed(told(small))).toContain("limit:r0:heat");
+    const circuit = through(["aa", { cells: "6" }], R(220), "no", 560);
+    const fixes = fixesFor(circuit, "work", runTest(circuit, "work"));
+    expect(fixes.map((fix) => fix.id)).toEqual(["neverPulls:k/smallerResistorSize"]);
+    expect(fixes[0].text.vars).toMatchObject({ part: { part: "r0" }, ohms: { n: 68, u: "Ω" }, size: { n: 0.5, u: "W" } });
+    expect(fixes[0].circuit.parts.find((part) => part.id === "r0")).toMatchObject({ values: { ohms: 68 }, options: { watts: "0.5" } });
+    expect(fixes[0].leaves).toBeUndefined();
+    for (const test of ["work", "burn"] as const) expect(told(fixes[0].circuit, test).verdict).toBe("pass");
+    expect(inWords("en", circuit, fixes[0].text)).toBe("Change Resistor 1 to 68 Ω, in a 500 mW size. Then enough gets through it for Relay to pull in, and the resistor stands the heat.");
+    // With a light behind the contact that then gets too much, the change that settles that comes with it, as one fix.
+    const bright = through(["aa", { cells: "6" }], R(220));
+    const both = fixesFor(bright, "work", runTest(bright, "work"));
+    expect(both.map((fix) => fix.id)).toEqual(["neverPulls:k/smallerResistorSize+biggerResistor"]);
+    expect(both[0].leaves).toBeUndefined();
+    for (const test of ["work", "burn"] as const) expect(told(both[0].circuit, test).verdict).toBe("pass");
+  });
+  it("the new texts say the same things in both languages", () => {
+    for (const key of ["circuit.fix.smallerResistor", "circuit.fix.smallerResistorSize", "circuit.fix.noResistor", "circuit.fix.both"] as const) sameSlots(key);
+  });
+});
+
+describe("a change that makes something run, after which something else gets too much", () => {
+  const motor = (kind: string) => W({ b: ["coin"], s: ["switch"], m: [kind] }, ["b.plus s.1", "s.2 m.1", "m.2 b.minus"]);
+  it.each([["a small motor", "motor", "work"], ["a small motor", "motor", "burn"], ["a gear motor", "gearmotor", "work"], ["a gear motor", "gearmotor", "burn"]] as const)("comes with the second change that settles it, as one fix: a coin cell, a switch and %s (%s, on the tab %s)", (_, kind, test) => {
+    const circuit = motor(kind);
+    // AA cells alone make the motor run, and held still it then draws more than the 0.3 A the switch can carry.
+    const alone: Circuit = { ...circuit, parts: circuit.parts.map((part) => (part.id === "b" ? { ...part, kind: "aa", options: { ...part.options, cells: "2" } } : part)) };
+    expect(failed(told(alone, "burn"))).toEqual(["limit:s:amps"]);
+    const fixes = fixesFor(circuit, test, runTest(circuit, test));
+    const pair = fixes.find((fix) => fix.finding === "limit:b:supply")!;
+    expect(pair.id).toBe("limit:b:supply/replaceSupply+strongerSwitch");
+    expect(pair.leaves).toBeUndefined();
+    expect(fixes[0]).toBe(pair);
+    expect(pair.text).toMatchObject({ key: "circuit.fix.both", vars: { first: { key: "circuit.fix.replaceSupply" }, then: { key: "circuit.fix.strongerSwitch", vars: { part: { part: "s" } } } } });
+    // Both changes are in the circuit it makes, and with them both tests pass.
+    expect(pair.circuit.parts.find((part) => part.id === "b")!.kind).toBe("aa");
+    expect(Number(pair.circuit.parts.find((part) => part.id === "s")!.options.most)).toBeGreaterThan(0.3);
+    for (const other of ["work", "burn"] as const) expect(told(pair.circuit, other).verdict).toBe("pass");
+    // Read before and after it is done, it names the coin cell that was there and the switch.
+    for (const on of [circuit, pair.circuit]) expect(inWords("en", on, pair.text)).toMatch(/^Swap Coin cell for this: AA battery pack\. Use one that can carry \d+ A for Switch\. The two go together: with the first alone, something would get more than it can take\.$/);
+    expect(inWords("es", pair.circuit, pair.text)).toMatch(/^Usa Pack de pilas AA en lugar de Pila de botón\. .* Las dos cosas van juntas/);
+  });
+  it("stays one change that says what it leaves, where no second change settles it", () => {
+    // A wire is missing. With it the motor runs; held still, it gets too hot and the switch carries too much. No one change more puts both right.
+    const circuit = W({ b: ["aa", { cells: "4" }], s: ["switch"], m: ["motor"] }, ["b.plus s.1", "s.2 m.1"]);
+    const fixes = fixesFor(circuit, "work", runTest(circuit, "work"));
+    expect(fixes.map((fix) => fix.id)).toEqual(["loose:m/joinPin"]);
+    expect(fixes[0].leaves?.length).toBe(2);
+    expect(fixHint(fixes)).toBe("partly");
+  });
+  it("looks for the second change within bounds: eight tries for one first change, and a quarter of the time of the search", () => {
+    for (const kind of ["motor", "gearmotor"]) for (const test of ["work", "burn"] as const) {
+      const circuit = motor(kind);
+      const tests: string[] = [];
+      const [found, spent] = byWork((spent) => [findFixes(circuit, test, runTest(circuit, test), undefined, undefined, tests), spent()] as const);
+      expect(found.ranOut).toBe(false);
+      expect(new Set(tests).size).toBe(tests.length);
+      // Measured: 10 or 11 tests in all and 375 to 480 ms on this clock, of the 12 000 ms the search has. Without the look for a second change it was 8 or 9 tests and 300 to 400 ms.
+      expect(tests.length).toBeLessThanOrEqual(13);
+      expect(spent).toBeLessThan(700);
+    }
+  });
+  it("a swap names what was there, also when read on the circuit that has the new part", () => {
+    const coin = W({ b: ["coin"], g: ["boost", { volts: 5 }], m: ["motor"] }, ["b.plus g.in", "g.out m.1", "m.2 g.gnd b.minus"]);
+    const [fix] = fixesFor(coin, "work", runTest(coin, "work"));
+    expect(fix.id).toBe("limit:b:supply/replaceSupply");
+    const kind = inWords("en", coin, fix.text.vars!.kind as { key: string });
+    expect(fix.circuit.parts.find((part) => part.id === "b")!.kind).not.toBe("coin");
+    for (const on of [coin, fix.circuit]) {
+      expect(inWords("en", on, fix.text)).toBe(`Swap Coin cell for this: ${kind}.`);
+      expect(inWords("es", on, fix.text)).toMatch(/ en lugar de Pila de botón\.$/);
+    }
+    // One coin cell of two, so that its name has a number.
+    const two = W({ b: ["coin"], b2: ["coin"], s: ["switch"], m: ["motor"] }, ["b.plus s.1", "s.2 m.1", "m.2 b2.minus", "b.minus b2.plus"]);
+    const second = fixesFor(two, "work", runTest(two, "work")).find((item) => item.finding === "limit:b2:supply")!;
+    for (const on of [two, second.circuit]) expect(inWords("en", on, second.text)).toMatch(/^Swap Coin cell 2 for this: /);
   });
 });
 

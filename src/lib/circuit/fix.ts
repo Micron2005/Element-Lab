@@ -29,6 +29,8 @@ export function standard(ohms: number): number {
 }
 
 const text = (key: string, vars?: Msg["vars"]) => msg(`circuit.fix.${key}`, vars);
+/** The coil of the relay in the catalog: 70 Ω, made for 5 V, so 71 mA. */
+const [RELAY_OHMS, RELAY_AMPS] = [70, 5 / 70];
 /** The last part: what the change is for. It is not offered while one of these still gets too little. */
 type Draft = [key: string, vars: Msg["vars"], circuit: Circuit, about?: string[]];
 
@@ -50,6 +52,27 @@ function inSeries(circuit: Circuit, ref: string, kind: string, more: Partial<Cir
   return join({ ...next, wires: next.wires.map((wire) => ({ ...wire, a: move(wire.a), b: move(wire.b) })) }, `${part.id}.2`, ref);
 }
 const swap = (circuit: Circuit, id: string, a: string, b: string): Circuit => swapRefs(circuit, `${id}.${a}`, `${id}.${b}`);
+/** Takes a part with two legs out and joins what went to its two legs. Null when one of them had nothing on it. */
+function leaveOut(circuit: Circuit, id: string): Circuit | null {
+  const mine = (ref: string) => ref.startsWith(`${id}.`);
+  const others = circuit.wires.flatMap((wire) => (mine(wire.a) && !mine(wire.b) ? [[wire.a, wire.b]] : mine(wire.b) && !mine(wire.a) ? [[wire.b, wire.a]] : []));
+  const legs = [...new Set(others.map(([leg]) => leg))];
+  if (legs.length !== 2) return null;
+  const to = others[0][1];
+  const wires = circuit.wires.map((wire) => ({ ...wire, a: mine(wire.a) ? to : wire.a, b: mine(wire.b) ? to : wire.b })).filter((wire) => wire.a !== wire.b);
+  return { ...circuit, parts: circuit.parts.filter((part) => part.id !== id), wires };
+}
+/**
+ * The name a part has in the design as it is now, as words and not as a pointer to the part.
+ * A fix that swaps the part for another kind, or takes it out, has to name what was there: read on the changed design, a pointer would name the new part, or nothing.
+ */
+function called(circuit: Circuit, id: string): Msg | string {
+  const plain = (part: CircuitPart): Msg | string => part.name.trim() || (part.kind.startsWith("own:") ? circuit.own.find((own) => `own:${own.id}` === part.kind)?.name ?? msg("circuit.part.own") : msg(`circuit.part.${part.kind === "pico" && part.options.radio === "yes" ? "picoW" : part.kind}`));
+  const names = circuit.parts.map((part) => JSON.stringify(plain(part)));
+  const k = circuit.parts.findIndex((part) => part.id === id);
+  if (k < 0) return "?";
+  return names.filter((name) => name === names[k]).length > 1 ? msg("circuit.named", { name: plain(circuit.parts[k]), n: names.slice(0, k + 1).filter((name) => name === names[k]).length }) : plain(circuit.parts[k]);
+}
 function swapRefs(circuit: Circuit, one: string, two: string): Circuit {
   const move = (pin: string) => (pin === one ? two : pin === two ? one : pin);
   return { ...circuit, wires: circuit.wires.map((wire) => ({ ...wire, a: move(wire.a), b: move(wire.b) })) };
@@ -221,14 +244,14 @@ function drafts(circuit: Circuit, finding: Finding, all: Finding[] = []): Draft[
   const stronger = () => {
     for (const { part: from } of sources) {
       if (from.kind === "usb" && from.options.most !== "3") say("usb", { amps: amount(3, "A") }, setPart(circuit, from.id, {}, { most: "3" }));
-      if (from.kind === "coin") say("replaceSupply", { part: { part: from.id }, kind: msg("circuit.part.aa") }, setPart(circuit, from.id, {}, { cells: "2" }, "aa"));
+      if (from.kind === "coin") say("replaceSupply", { part: called(circuit, from.id), kind: msg("circuit.part.aa") }, setPart(circuit, from.id, {}, { cells: "2" }, "aa"));
       // Where two AA cells give too little as well, with a motor that is held still for one: a lithium cell gives more, at nearly the same voltage.
-      if (from.kind === "coin") say("replaceSupply", { part: { part: from.id }, kind: msg("circuit.part.lithium") }, setPart(circuit, from.id, { ah: 1, most: 2 }, { cells: "1", guard: "yes" }, "lithium"));
-      if (from.kind === "nine") say("replaceSupply", { part: { part: from.id }, kind: msg("circuit.part.aa") }, setPart(circuit, from.id, {}, { cells: "6" }, "aa"));
+      if (from.kind === "coin") say("replaceSupply", { part: called(circuit, from.id), kind: msg("circuit.part.lithium") }, setPart(circuit, from.id, { ah: 1, most: 2 }, { cells: "1", guard: "yes" }, "lithium"));
+      if (from.kind === "nine") say("replaceSupply", { part: called(circuit, from.id), kind: msg("circuit.part.aa") }, setPart(circuit, from.id, {}, { cells: "6" }, "aa"));
       if (from.kind === "bench" && from.values.most < 5) say("benchAmps", { part: { part: from.id }, now: amount(Math.min(10, from.values.most * 4), "A") }, setPart(circuit, from.id, { most: Math.min(10, from.values.most * 4) }));
       if (from.kind === "lithium") say("lithiumAmps", { part: { part: from.id }, now: amount(from.values.most * 3, "A") }, setPart(circuit, from.id, { most: from.values.most * 3 }));
       // AA cells give less than a lithium battery of about the same voltage does.
-      if (from.kind === "aa" && Number(from.options.cells) >= 2) { const cells = String(Math.max(1, Math.round((Number(from.options.cells) * 1.5) / 3.7))); say("replaceSupply", { part: { part: from.id }, kind: msg("circuit.part.lithium") }, setPart(circuit, from.id, { ah: 1, most: 2 }, { cells, guard: "yes" }, "lithium")); }
+      if (from.kind === "aa" && Number(from.options.cells) >= 2) { const cells = String(Math.max(1, Math.round((Number(from.options.cells) * 1.5) / 3.7))); say("replaceSupply", { part: called(circuit, from.id), kind: msg("circuit.part.lithium") }, setPart(circuit, from.id, { ah: 1, most: 2 }, { cells, guard: "yes" }, "lithium")); }
       if ((from.values.charge ?? 100) < 60) say("fresh", { part: { part: from.id } }, setPart(circuit, from.id, { charge: 100 }));
     }
   };
@@ -271,6 +294,30 @@ function drafts(circuit: Circuit, finding: Finding, all: Finding[] = []): Draft[
       if (other) say("swapPins", { ...me, a: { part: part.id, pin: finding.pin }, b: { part: part.id, pin: other.id } }, swap(circuit, part.id, finding.pin, other.id));
     }
     if (what === "diodeTurned") say("swap", me, swap(circuit, part.id, "a", "k"));
+    // A relay whose coil gets too little through a resistor in line with it. Without the resistor it gets all there is; where that is too much for the coil, a smaller one lets enough through.
+    // First the one that brings the coil nearest to the 71 mA it is made for (5 V over its 70 Ω), reckoned from what it gets now. Then the others, should that one not do.
+    // Which of them it is, the tests say: the coil has to pull in, and nothing may get more than it can take.
+    if (what === "neverPulls" && def.kind === "relay") {
+      const coil = def.coil!.flat().map((pin) => graph.netOf(part.id, pin));
+      const near = [...new Set(coil.flatMap((net) => graph.nets[net ?? -1] ?? []).filter((node) => node.def.kind === "resistor").map((node) => node.part))].filter((item) => !["1", "2"].every((pin) => coil.includes(graph.netOf(item.id, pin))));
+      const gets = (finding.text.vars?.now as Amount | undefined)?.n ?? 0;
+      for (const item of near.slice(0, 2)) {
+        const meant = gets > 0 ? (gets * (item.values.ohms + RELAY_OHMS)) / RELAY_AMPS - RELAY_OHMS : 0;
+        const out = leaveOut(circuit, item.id);
+        const less = [...new Set([meant, ...[1.5, 2.2, 3.3, 4.7, 10].map((by) => item.values.ohms / by)].filter((ohms) => ohms >= 4.7).map(standard))].filter((ohms) => ohms < item.values.ohms);
+        const leave = () => { if (out) say("noResistor", { part: called(circuit, item.id), coil: me.part }, out, [part.id]); };
+        if (meant < 4.7) leave();
+        // The smaller one carries more and gets warmer. Where its size no longer takes that, the next size that does comes with the value. The voltage for the two is reckoned from what the coil gets now.
+        const volts = gets * (item.values.ohms + RELAY_OHMS);
+        for (const ohms of less) {
+          const heat = (volts / (ohms + RELAY_OHMS)) ** 2 * ohms;
+          const size = Number(item.options.watts) >= heat ? item.options.watts : ["0.5", "1", "5"].find((watts) => Number(watts) >= heat && Number(watts) > Number(item.options.watts)) ?? item.options.watts;
+          if (size === item.options.watts) say("smallerResistor", { part: { part: item.id }, ohms: amount(ohms, "Ω"), coil: me.part }, setPart(circuit, item.id, { ohms }), [part.id, item.id]);
+          else say("smallerResistorSize", { part: { part: item.id }, ohms: amount(ohms, "Ω"), size: amount(Number(size), "W"), coil: me.part }, setPart(circuit, item.id, { ohms }, { watts: size }), [part.id, item.id]);
+        }
+        if (meant >= 4.7) leave();
+      }
+    }
     // Only right when nothing is wrong but the fuse itself. The test after it finds out.
     if (what === "fuse" && part.values.rated !== undefined) for (const times of [1.5, 2, 3, 5]) { const rated = Number((part.values.rated * times).toPrecision(2)); if (rated <= 10) say("biggerFuse", { ...me, now: amount(rated, "A") }, setPart(circuit, part.id, { rated })); }
     // A knob in line with something hungry: only more resistance beside it keeps it whole wherever it is turned.
@@ -556,8 +603,8 @@ function drafts(circuit: Circuit, finding: Finding, all: Finding[] = []): Draft[
     if (what === "module.noCard") say("cardIn", me, setPart(circuit, part.id, {}, { card: "yes" }));
     if (what === "module.address") for (const address of def.options.find((item) => item.key === "address")?.values ?? []) if (address !== part.options.address) say("address", { ...me, now: address }, setPart(circuit, part.id, {}, { address }));
     if (what === "module.crossed") say("swapPins", { a: { part: part.id, pin: "sda" }, b: { part: part.id, pin: "scl" } }, swap(circuit, part.id, "sda", "scl"));
-    if (what === "module.shiftBus") say("shiftKind", { ...me, kind: msg("circuit.part.levels") }, setPart(circuit, part.id, {}, {}, "levels"));
-    if (what === "module.shiftFast") say("shiftKind", { ...me, kind: msg("circuit.part.levelsFast") }, setPart(circuit, part.id, {}, {}, "levelsFast"));
+    if (what === "module.shiftBus") say("shiftKind", { part: called(circuit, part.id), kind: msg("circuit.part.levels") }, setPart(circuit, part.id, {}, {}, "levels"));
+    if (what === "module.shiftFast") say("shiftKind", { part: called(circuit, part.id), kind: msg("circuit.part.levelsFast") }, setPart(circuit, part.id, {}, {}, "levelsFast"));
     if (what === "module.needsPull" && graph.netOf(part.id, "vcc") !== undefined) {
       const [next, pull] = add(circuit, "resistor", part.id, { values: { ohms: 4700 } });
       say("pullWith", { ohms: amount(4700, "Ω"), pin: { part: part.id, pin: "dq" }, to: { part: part.id, pin: "vcc" } }, join(join(next, `${pull.id}.1`, `${part.id}.dq`), `${pull.id}.2`, `${part.id}.vcc`));
@@ -643,6 +690,8 @@ function once(fixes: Fix[]): Fix[] {
 const fails = (report: TestReport) => report.findings.filter((item) => item.level === "fail");
 /** Fixes that put in a supply or a switch, which has to be strong enough for what hangs on it. */
 const SIZED = /^(replaceSupply|own|npn|fet)/;
+/** How many second changes are tried to settle what a first one would let burn. */
+const PAIR_TRIES = 8;
 
 /** Fixes that were put into a copy of the circuit, tested again, and helped without breaking anything else. */
 export function findFixes(circuit: Circuit, test: TestId, before: TestReport, milliseconds = circuit.parts.some(runsCode) ? 25000 : 12000, tell?: (fixes: Fix[]) => void, /** Gets every test the search runs: the question and the circuit it was asked of. */ tally?: string[]): { fixes: Fix[]; /** Time was up before everything was tried. */ ranOut: boolean } {
@@ -706,6 +755,63 @@ function search(circuit: Circuit, test: TestId, before: TestReport, milliseconds
     const now = burning;
     return now === null ? null : hot.filter((item) => !now.has(item.id));
   };
+  /**
+   * A change that makes something run for the first time may show that something else then gets too much: at once, or only when it is pushed to the worst.
+   * This looks one step further, for a second change that settles all of that, so that the two can be offered as one fix. Both tests are run with the two of them in.
+   * `extra` is what the first change newly pushes past a limit, `keep` what may go on failing in this test, `ranWith` the test of whether it works with the first change alone.
+   * It tries PAIR_TRIES second changes for one first change at most, and all such looks together get a quarter of the time of the whole search.
+   * With none found, the first change is shown alone and says what it leaves. That is also so where the only second change would take back part of the first.
+   */
+  let pairTime = milliseconds / 4;
+  // Several findings can lead to the same first change. The look for its second one is taken once.
+  const pairs = new Map<string, ReturnType<typeof paired>>();
+  const paired = (next: Circuit, first: Msg, extra: Finding[], all: Finding[], keep: Finding[], ranWith: TestReport): { circuit: Circuit; text: Msg; left: Finding[]; idle: boolean; key: string } | null => {
+    const from = clock.now();
+    const until = Math.min(end, from + pairTime);
+    const each = () => Math.min(until, clock.now() + Math.max(2000, 10 * usual));
+    const here = new Set(circuit.parts.map((part) => part.id));
+    // Read on the design as it is now, the second change may only name parts that are in it already.
+    const names = (vars: Msg["vars"] = {}): boolean => Object.values(vars).every((value) => typeof value !== "object" || "u" in value || ("key" in value ? names(value.vars) : here.has(value.part)));
+    const within = (found: Finding[], allowed: Finding[]) => found.every((item) => allowed.some((other) => other.id === item.id));
+    // And it has to leave in place what the first one put in: its wires, and its parts as it set them.
+    // A supply of its own for what the first change has just moved to a pin takes that wire away again. Said as one fix, the two would tell the reader to do a thing and then to undo it.
+    const ends = (wire: Circuit["wires"][number]) => [wire.a, wire.b].sort().join(" ");
+    const set = (part: CircuitPart) => JSON.stringify([part.kind, part.values, part.options, part.code ?? ""]);
+    const [wired, made] = [new Set(circuit.wires.map(ends)), new Map(circuit.parts.map((part) => [part.id, set(part)]))];
+    const put = { wires: next.wires.map(ends).filter((wire) => !wired.has(wire)), parts: next.parts.filter((part) => made.get(part.id) !== set(part)) };
+    const holds = (both: Circuit) => { const wires = new Set(both.wires.map(ends)); return put.wires.every((wire) => wires.has(wire)) && put.parts.every((part) => both.parts.some((other) => other.id === part.id && set(other) === set(part))); };
+    const running = ranWith.findings.filter((item) => item.id.startsWith("works:"));
+    const look = (): ReturnType<typeof paired> => {
+      let tries = 0;
+      for (const sear of extra) for (const [key, vars, both] of drafts(next, sear, all)) {
+        if (tries >= PAIR_TRIES || clock.now() >= until) return null;
+        if (!fits(both) || !names(vars) || !holds(both)) continue;
+        tries += 1;
+        // What ran with the first change still has to, and nothing may fail that did not with the first change alone.
+        const work = tried(both, "work", each(), false);
+        if (!work || !within(running, work.findings)) continue;
+        let stands: Finding[];
+        let report: TestReport;
+        if (test === "work") {
+          [stands, report] = [fails(work), work];
+          if (!within(stands, keep)) continue;
+          const hot = burnsLikeWork(both, work) ? work : tried(both, "burn", each(), false);
+          const more = !hot ? null : hot === work ? [] : scorched(hot, stands);
+          if (!more || more.length) continue;
+        } else {
+          if (!within(fails(work), fails(ranWith).filter((item) => !extra.some((other) => other.id === item.id)))) continue;
+          const burn = tried(both, "burn", each(), false);
+          if (!burn || !within(fails(burn), keep)) continue;
+          [stands, report] = [fails(burn), burn];
+        }
+        return { circuit: both, text: text("both", { first, then: text(key, vars) }), left: stands, idle: report.findings.some((item) => item.id.startsWith("noEffect:")), key };
+      }
+      return null;
+    };
+    const key = `${alike(next)}${JSON.stringify(next.parts.map((part) => part.code ?? ""))}${extra.map((item) => item.id).join()}`;
+    if (pairs.has(key)) return pairs.get(key)!;
+    try { const found = look(); pairs.set(key, found); return found; } finally { pairTime = Math.max(0, pairTime - (clock.now() - from)); }
+  };
   for (const finding of before.findings) {
     // What nobody can tell for want of a phone is a thing to put right as well.
     const staged = /^(code\.noRadio|air\.)/.test(finding.id);
@@ -718,6 +824,7 @@ function search(circuit: Circuit, test: TestId, before: TestReport, milliseconds
     let bestWeak = false;
     let bestBurns: (() => number) | null = null;
     let bestSears = 0;
+    let second: (() => (Fix & { left?: number; idle?: boolean }) | null) | null = null;
     for (const [key, vars, next, about] of drafts(circuit, finding, before.findings)) {
       if (clock.now() > end) return { fixes: best(), ranOut: true };
       if (!fits(next) || (key === "swapSupply" && solved)) continue;
@@ -735,6 +842,8 @@ function search(circuit: Circuit, test: TestId, before: TestReport, milliseconds
       if (about && left.some((item) => /^(tooLittle|neverPulls|jammed):/.test(item.id) && about.includes(item.part ?? ""))) continue;
       // A supply of its own is for what it feeds. With that still pushed past a limit, or the new supply itself, it is the wrong one.
       if (about && /^own(This|Usb|Cells)$/.test(key) && left.some((item) => about.includes(item.part ?? "") || (!old.has(item.id) && /^limit:.*:supply$/.test(item.id)))) continue;
+      // A coil that pulls in and then gets more than it can take is no better off. Nor is one whose resistor then gets too hot.
+      if (about && /^(no|smaller)Resistor/.test(key) && left.some((item) => about.includes(item.part ?? ""))) continue;
       // A fuse that lets more through than the rest can take protects nothing.
       if (key === "biggerFuse" && left.some((item) => /^(limit|broke):/.test(item.id))) continue;
       // And a stronger switch is no help when the current should not be there.
@@ -779,6 +888,7 @@ function search(circuit: Circuit, test: TestId, before: TestReport, milliseconds
       if (!ahead(left.length)) continue;
       // It is about to be shown, so now it is held against the burn test, whatever kind of change it is. Asked here and not sooner: of all that is tried, only what would be shown costs a burn test.
       let sears: Finding[] = [];
+      let seen: Finding[] = [];
       if (test === "work") {
         // Where the burn test can only say what the test of whether it works has said, that one is not run again.
         const then = burnsLikeWork(next, after) ? after : burnt();
@@ -788,7 +898,7 @@ function search(circuit: Circuit, test: TestId, before: TestReport, milliseconds
         // No change is shown that makes something burn which did not before. The one exception is the one that holds for limits in the test of whether it works:
         // a change that makes something run for the first time. What then burns only shows now. It is the next thing to put right, and the change says so.
         if (!more || (more.length > 0 && !after.findings.some((item) => item.id.startsWith("works:") && !ran.has(item.id)))) continue;
-        sears = more;
+        [sears, seen] = [more, then === after ? [] : then.findings];
         // And one with which nothing burns comes before it.
         if (!ahead(left.length + sears.length)) continue;
       }
@@ -798,7 +908,23 @@ function search(circuit: Circuit, test: TestId, before: TestReport, milliseconds
       kept += 1;
       solved ||= !left.length && !idle;
       if (!left.length) tell?.(best());
+      // What this one newly pushes past a limit by making something run for the first time: at once, or when pushed to the worst.
+      // Should it stay the best for this finding, a second change that settles that is looked for, to offer the two as one.
+      const limits = wakes && (test === "work" || test === "burn") ? fresh.filter((item) => item.id.startsWith("limit:")) : [];
+      const extra = [...limits, ...sears];
+      second = !extra.length ? null : () => {
+        const alone = test === "work" ? after : works();
+        const pair = alone ? paired(next, text(key, vars), extra, [...after.findings, ...seen], left.filter((item) => !limits.includes(item)), alone) : null;
+        return pair && { id: `${finding.id}/${key}+${pair.key}`, finding: finding.id, text: pair.text, circuit: pair.circuit, left: pair.left.length, idle: pair.idle, leaves: pair.left.map((item) => item.text) };
+      };
       if (!left.length && !warns && !burns?.() && !sears.length) break;
+    }
+    // Better than a change that says what it leaves: the two changes as one fix.
+    const both = kept && pairTime > 0 ? second?.() : null;
+    if (both) {
+      fixes[fixes.length - 1] = both;
+      solved ||= !both.left && !both.idle;
+      if (!both.left) tell?.(best());
     }
   }
   const first = fails(before)[0];
@@ -813,8 +939,12 @@ function search(circuit: Circuit, test: TestId, before: TestReport, milliseconds
     // A wire found this way is held against the burn test like any other change.
     const seen = found ? heat(found.circuit) : null;
     const more = seen ? scorched(seen) : null;
-    const woke = () => (tried(found!.circuit, "work", Math.min(end, clock.now() + Math.max(2000, 10 * usual)), false)?.findings ?? []).some((item) => item.id.startsWith("works:") && !ran.has(item.id));
-    if (found && more && (!more.length || woke())) { solved = true; fixes.unshift({ ...found, ...(more.length ? { leaves: more.map((item) => item.text) } : {}) }); }
+    const works = found && more?.length ? tried(found.circuit, "work", Math.min(end, clock.now() + Math.max(2000, 10 * usual)), false) : null;
+    if (found && seen && more && (!more.length || works?.findings.some((item) => item.id.startsWith("works:") && !ran.has(item.id)))) {
+      solved = true;
+      const pair = works ? paired(found.circuit, found.text, more, seen.findings, [], works) : null;
+      fixes.unshift(pair ? { ...found, id: `${found.id}+${pair.key}`, text: pair.text, circuit: pair.circuit } : { ...found, ...(more.length ? { leaves: more.map((item) => item.text) } : {}) });
+    }
   }
   return { fixes: best(), ranOut: clock.now() > end };
 }

@@ -552,6 +552,9 @@ export const circuitEn = {
 
   "circuit.fix.addResistor": "Put a {ohms} resistor in front of {part}.",
   "circuit.fix.biggerResistor": "Change {part} to {ohms}.",
+  "circuit.fix.smallerResistor": "Change {part} to {ohms}. Then enough gets through it for {coil} to pull in.",
+  "circuit.fix.smallerResistorSize": "Change {part} to {ohms}, in a {size} size. Then enough gets through it for {coil} to pull in, and the resistor stands the heat.",
+  "circuit.fix.noResistor": "Take {part} out and join the two wires that went to it. {coil} needs the whole voltage to pull in.",
   "circuit.fix.inOut": "Swap the wires at IN and OUT of {part}.",
   "circuit.fix.ends": "Swap the wires at C and E of {part}.",
   "circuit.fix.fourDiodes": "Put four diodes around {part}: from each of its two wires one up to plus, and one from minus up to it.",
@@ -707,6 +710,7 @@ export const circuitEn = {
   "circuit.starter.unoServo": "Arduino turns a servo",
   "circuit.starter.unoServo.copy": "Your own code follows a knob. The servo has batteries of its own.",
   "circuit.fix.do": "Do this",
+  "circuit.fix.both": "{first} {then} The two go together: with the first alone, something would get more than it can take.",
   "circuit.fix.leaves": "Not enough alone. After it this is still to put right:",
   "circuit.fix.leavesMore": "Not enough alone. After it {count} things are still to put right. The first:",
 
@@ -1409,6 +1413,9 @@ export const circuitEs = {
 
   "circuit.fix.addResistor": "Pon una resistencia de {ohms} delante de {part}.",
   "circuit.fix.biggerResistor": "Cambia {part} a {ohms}.",
+  "circuit.fix.smallerResistor": "Cambia {part} a {ohms}. Así pasa lo suficiente para que {coil} llegue a activarse.",
+  "circuit.fix.smallerResistorSize": "Cambia {part} a {ohms}, en un tamaño de {size}. Así pasa lo suficiente para que {coil} llegue a activarse, y la resistencia aguanta el calor.",
+  "circuit.fix.noResistor": "Quita {part} y une los dos cables que iban a ella. {coil} necesita todo el voltaje para llegar a activarse.",
   "circuit.fix.inOut": "Cambia entre sí los cables de IN y OUT de {part}.",
   "circuit.fix.ends": "Cambia entre sí los cables de C y E de {part}.",
   "circuit.fix.fourDiodes": "Pon cuatro diodos alrededor de {part}: desde cada uno de sus dos cables, uno hacia el positivo y otro que suba desde el negativo.",
@@ -1564,6 +1571,7 @@ export const circuitEs = {
   "circuit.starter.unoServo": "Arduino mueve un servo",
   "circuit.starter.unoServo.copy": "Tu propio código sigue un mando. El servo tiene sus propias pilas.",
   "circuit.fix.do": "Hacerlo",
+  "circuit.fix.both": "{first} {then} Las dos cosas van juntas: solo con la primera, algo recibiría más de lo que aguanta.",
   "circuit.fix.leaves": "No basta por sí solo. Después aún queda esto por arreglar:",
   "circuit.fix.leavesMore": "No basta por sí solo. Después aún quedan {count} cosas por arreglar. La primera:",
 
