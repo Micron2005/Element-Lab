@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { ASSISTANT_ENABLED } from "@/lib/features";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { analyze, cureLabel, fmtTime, hazardWord, LAB_CONDITIONS, labBenchLink, PRESETS, waterLabel, type Part } from "@/lib/formula";
+import { analyze, cureLabel, fmtTime, hazardWord, LAB_TIMES, labBenchLink, labConditionsLine, labMinutes, labTimeLabel, PRESETS, waterLabel, type LabMinutes, type Part } from "@/lib/formula";
 import { INGREDIENTS, localizeIngredient, type Ingredient, type Role } from "@/lib/ingredients";
 import { strandForLoad } from "@/lib/physics";
 import { PageIntro, Panel } from "./shared";
@@ -45,8 +45,8 @@ function safeParts(value: unknown): Part[] | null {
   ).map((part) => ({ id: part.id, pct: Math.min(100, Math.max(0, part.pct)) }));
 }
 
-/** A formula out of a file, and the names of what in it this app does not know or cannot read. */
-function readFormula(raw: unknown): { parts: Part[]; dropped: string[] } {
+/** A formula out of a file, how long its strand is left, and the names of what in it this app does not know or cannot read. */
+function readFormula(raw: unknown): { parts: Part[]; minutes: LabMinutes; dropped: string[] } {
   const list = Array.isArray(raw) ? raw : (raw as { parts?: unknown } | null)?.parts;
   const dropped: string[] = [];
   const parts = new Map<string, number>();
@@ -56,20 +56,26 @@ function readFormula(raw: unknown): { parts: Part[]; dropped: string[] } {
     if (typeof id === "string" && INGREDIENTS.some((ingredient) => ingredient.id === id) && typeof share === "number" && Number.isFinite(share) && share >= 0 && share <= 100) parts.set(id, Math.min(100, (parts.get(id) ?? 0) + share));
     else dropped.push(typeof id === "string" && id ? id.slice(0, 40) : "?");
   }
-  return { parts: [...parts].map(([id, pct]) => ({ id, pct })), dropped };
+  // A file from before there was a choice has no time in it: that is the hour.
+  return { parts: [...parts].map(([id, pct]) => ({ id, pct })), minutes: labMinutes((raw as { minutes?: unknown } | null)?.minutes), dropped };
 }
+
+/** The mix as a link or a file carries it. The hour is not written down, so such a link is the same as one made before there was a choice. */
+const withTime = (minutes: LabMinutes): { minutes?: LabMinutes } => (minutes === LAB_TIMES[0] ? {} : { minutes });
 
 function safeSaved(value: unknown): SavedFormula[] {
   if (!Array.isArray(value)) return [];
   return value.flatMap((item): SavedFormula[] => {
     const parts = item && typeof item === "object" && typeof (item as SavedFormula).name === "string" ? safeParts((item as SavedFormula).parts) : null;
-    return parts ? [{ name: (item as SavedFormula).name, parts }] : [];
+    return parts ? [{ name: (item as SavedFormula).name, parts, ...withTime(labMinutes((item as SavedFormula).minutes)) }] : [];
   });
 }
 
 export default function LabTool() {
   const { locale, t } = useT();
   const [parts, setParts] = useState<Part[]>(PRESETS[0].parts);
+  /** How long the strand is left: the hour, unless the person or an example says otherwise. */
+  const [minutes, setMinutes] = useState<LabMinutes>(LAB_TIMES[0]);
   const [ready, setReady] = useState(false);
   const [selectedPreset, setSelectedPreset] = useState("");
   const [addId, setAddId] = useState("");
@@ -80,16 +86,16 @@ export default function LabTool() {
   const [message, setMessage] = useState<LabMessage | null>(null);
   const [shareNotice, setShareNotice] = useState<{ invalid: boolean; dropped: string[] } | null>(null);
   /** The mix that a click just replaced. */
-  const [before, setBefore] = useState<{ mix: { parts: Part[]; selectedPreset: string } } | null>(null);
+  const [before, setBefore] = useState<{ mix: { parts: Part[]; selectedPreset: string; minutes: LabMinutes } } | null>(null);
   /** The saved formulas as they were before one was written over or deleted. It has its own line and its own words, apart from every other message. */
   const [undoKept, setUndoKept] = useState<SavedUndo | null>(null);
   // It is only offered for the list it was made for: once that changes again, here or in another tab, it is gone.
   const savedUndo = stillFits(undoKept, saved);
-  const [shareUndo, setShareUndo] = useState<{ parts: Part[]; selectedPreset: string } | null>(null);
+  const [shareUndo, setShareUndo] = useState<{ parts: Part[]; selectedPreset: string; minutes: LabMinutes } | null>(null);
   const [loadInputs, setLoadInputs] = useState({ massKg: 70, strands: 1, dynamicFactor: 2, safetyFactor: 3 });
-  // Every number below is the Bench's answer for this mix at LAB_CONDITIONS.
-  const result = useMemo(() => analyze(parts, locale), [parts, locale]);
-  const benchLink = useMemo(() => labBenchLink(parts), [parts]);
+  // Every number below is the Bench's answer for this mix at the Lab's conditions, with the strand left as long as chosen.
+  const result = useMemo(() => analyze(parts, locale, minutes), [parts, locale, minutes]);
+  const benchLink = useMemo(() => labBenchLink(parts, minutes), [parts, minutes]);
   const total = parts.reduce((sum, part) => sum + part.pct, 0);
 
   // The page stays here behind the others. What is on it is only read once, or a full device would put something old in its place.
@@ -107,7 +113,10 @@ export default function LabTool() {
       // Each is read on its own: when one is damaged the other is still there.
       const current = readKept(STORAGE_CURRENT);
       const restored = safeParts((current.value as { parts?: unknown } | null | undefined)?.parts ?? current.value);
-      if (restored) setParts(restored);
+      if (restored) {
+        setParts(restored);
+        setMinutes(labMinutes((current.value as { minutes?: unknown } | null | undefined)?.minutes));
+      }
       const stored = readKept(STORAGE_SAVED);
       setSaved(safeSaved(stored.value));
       if (current.damaged || stored.damaged) setMessage({ key: "lab.ui.error.restore" });
@@ -118,9 +127,9 @@ export default function LabTool() {
 
   useEffect(() => {
     if (!ready) return;
-    const how = keep(STORAGE_CURRENT, { parts });
+    const how = keep(STORAGE_CURRENT, { parts, minutes });
     queueMicrotask(() => setKept(how));
-  }, [parts, ready]);
+  }, [parts, minutes, ready]);
 
   // Another tab may have saved something too.
   useEffect(() => {
@@ -160,11 +169,13 @@ export default function LabTool() {
         setShareUndo({
           parts: parts.map((part) => ({ ...part })),
           selectedPreset,
+          minutes,
         });
       } else {
         setShareUndo(null);
       }
       setParts(decoded.payload.parts);
+      setMinutes(labMinutes(decoded.payload.minutes));
       setSelectedPreset("");
       setBefore(null);
       setMessage(null);
@@ -174,7 +185,7 @@ export default function LabTool() {
     openShare();
     window.addEventListener("hashchange", openShare);
     return () => window.removeEventListener("hashchange", openShare);
-  }, [ready, parts, selectedPreset]);
+  }, [ready, parts, selectedPreset, minutes]);
 
   /** What is typed makes it an own formula, and the undo of an earlier click would throw it away. */
   const edit = (change: (current: Part[]) => Part[]) => {
@@ -190,17 +201,25 @@ export default function LabTool() {
     edit((current) => [...current, { id: addId, pct: 1 }]);
     setAddId("");
   };
-  const swapMix = (next: Part[], preset: string) => {
-    const mix = undoTo(before?.mix ?? null, parts.length ? { parts, selectedPreset } : null, { parts: next, selectedPreset: preset }, (a, b) => JSON.stringify(a.parts) === JSON.stringify(b.parts));
+  /** Another waiting time makes it an own formula, as a typed amount does. */
+  const changeMinutes = (next: LabMinutes) => {
+    setMinutes(next);
+    setSelectedPreset("");
+    setBefore(null);
+  };
+  const swapMix = (next: Part[], preset: string, nextMinutes: LabMinutes) => {
+    const mix = undoTo(before?.mix ?? null, parts.length ? { parts, selectedPreset, minutes } : null, { parts: next, selectedPreset: preset, minutes: nextMinutes }, (a, b) => JSON.stringify(a.parts) === JSON.stringify(b.parts) && a.minutes === b.minutes);
     // The undo of a saved formula is another matter, kept apart, and stays.
     setBefore(mix ? { mix } : null);
     setParts(next.map((part) => ({ ...part })));
+    setMinutes(nextMinutes);
     setSelectedPreset(preset);
   };
   /** The mix and the saved formulas are each put back by their own button, and one leaves the other alone. */
   const undoMix = () => {
     if (!before?.mix) return;
     setParts(before.mix.parts);
+    setMinutes(before.mix.minutes);
     setSelectedPreset(before.mix.selectedPreset);
     setBefore(null);
   };
@@ -216,7 +235,7 @@ export default function LabTool() {
       setMessage({ key: "lab.ui.error.nameRequired" });
       return;
     }
-    const { next, undo } = saveAs(saved, name, parts);
+    const { next, undo } = saveAs(saved, name, parts, minutes);
     const done = changeSaved(() => next);
     setUndoKept(undo);
     setSelectedSave(name);
@@ -225,7 +244,7 @@ export default function LabTool() {
     setMessage(done && !undo ? { key: "lab.ui.message.saved", vars: { name } } : null);
   };
   const downloadFormula = () => {
-    const blob = new Blob([JSON.stringify({ name: tr("en", "lab.ui.exportName"), parts }, null, 2)], { type: "application/json" });
+    const blob = new Blob([JSON.stringify({ name: tr("en", "lab.ui.exportName"), parts, ...withTime(minutes) }, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
     anchor.href = url;
@@ -236,9 +255,9 @@ export default function LabTool() {
   const importFormula = async (file?: File) => {
     if (!file) return;
     try {
-      const { parts: nextParts, dropped } = readFormula(JSON.parse(await file.text()));
+      const { parts: nextParts, minutes: nextMinutes, dropped } = readFormula(JSON.parse(await file.text()));
       if (!nextParts.length) throw new Error("invalid_parts");
-      swapMix(nextParts, "");
+      swapMix(nextParts, "", nextMinutes);
       setMessage(dropped.length ? { key: "lab.ui.message.importedPart", vars: { names: dropped.join(", ") } } : { key: "lab.ui.message.imported" });
     } catch {
       setMessage({ key: "lab.ui.error.invalidJson" });
@@ -247,7 +266,7 @@ export default function LabTool() {
   const loadFormula = () => {
     const formula = saved.find((item) => item.name === selectedSave);
     if (formula) {
-      swapMix(formula.parts, "");
+      swapMix(formula.parts, "", labMinutes(formula.minutes));
       setMessage({ key: "lab.ui.message.loaded", vars: { name: formula.name } });
     }
   };
@@ -267,12 +286,14 @@ export default function LabTool() {
   const ifSolid = (value: string, unit: string) => (result.solid ? <>{value} <span className="metric-label">{unit}</span></> : <span className="metric-label">{t("bench.notSolid")}</span>);
   // What the chosen preset is, shown only while the mix is still that preset.
   const chosenPreset = selectedPreset === "" ? undefined : PRESETS[Number(selectedPreset)];
-  const presetAbout = chosenPreset && JSON.stringify(chosenPreset.parts.map(({ id, pct }) => [id, pct])) === JSON.stringify(parts.map(({ id, pct }) => [id, pct])) ? chosenPreset.aboutKey : undefined;
+  // The description is true at the example's own waiting time, so it goes with that time only.
+  const presetAbout = chosenPreset && chosenPreset.minutes === minutes && JSON.stringify(chosenPreset.parts.map(({ id, pct }) => [id, pct])) === JSON.stringify(parts.map(({ id, pct }) => [id, pct])) ? chosenPreset.aboutKey : undefined;
   const sortedChecks = [...result.checks].sort((a, b) => ({ bad: 0, warn: 1, good: 2 }[a.level] - { bad: 0, warn: 1, good: 2 }[b.level]));
 
   function undoSharedFormula() {
     if (!shareUndo) return;
     setParts(shareUndo.parts.map((part) => ({ ...part })));
+    setMinutes(shareUndo.minutes);
     setSelectedPreset(shareUndo.selectedPreset);
     setShareUndo(null);
     setShareNotice(null);
@@ -299,7 +320,8 @@ export default function LabTool() {
               <div><label className="field-label" htmlFor="preset-select">{t("lab.ui.startPreset")}</label><select id="preset-select" className="select" value={selectedPreset} onChange={(event) => {
                 // "Custom formula" is the first line and keeps the mix as it is.
                 const preset = event.target.value === "" ? undefined : PRESETS[Number(event.target.value)];
-                if (preset) swapMix(preset.parts, event.target.value);
+                // Each example brings the waiting time that suits it.
+                if (preset) swapMix(preset.parts, event.target.value, preset.minutes);
                 else setSelectedPreset("");
               }}><option value="">{t("lab.ui.customFormula")}</option>{PRESETS.map((preset, index) => <option value={index} key={preset.name}>{t(preset.nameKey)}</option>)}</select></div>
               <button className="button button-secondary button-small" type="button" onClick={() => edit((current) => current.map((part) => ({ ...part, pct: total ? part.pct * 100 / total : 0 })))}>{t("lab.ui.normalize")}</button>
@@ -335,6 +357,7 @@ export default function LabTool() {
                   v: 1,
                   kind: "formula",
                   parts: parts.map((part) => ({ ...part })),
+                  ...withTime(minutes),
                 })}
                 label={t("lab.ui.share")}
               />
@@ -343,7 +366,7 @@ export default function LabTool() {
                   const url = shareUrl(
                     window.location.origin,
                     `${window.location.pathname}${window.location.search}`,
-                    { v: 1, kind: "formula", parts: parts.map((part) => ({ ...part })) },
+                    { v: 1, kind: "formula", parts: parts.map((part) => ({ ...part })), ...withTime(minutes) },
                   );
                   return formulaReport(parts, result, { ...extra, shareUrl: url ?? undefined }, locale);
                 }}
@@ -368,7 +391,13 @@ export default function LabTool() {
         </div>
         {total <= 0 ? <div className="stack"><Panel title={t("lab.ui.liveEstimate")}><p className="small muted">{t("lab.emptyMix")}</p></Panel></div> : <div className="stack">
           <Panel title={t("lab.ui.liveEstimate")} subtitle={t("lab.ui.roughModel")}>
-            <p className="small muted">{t("lab.ui.conditions", { degrees: plain(LAB_CONDITIONS.tempC, locale), minutes: plain(LAB_CONDITIONS.cureMinutes, locale) })}</p>
+            <div>
+              <label className="field-label" htmlFor="lab-wait">{t("lab.ui.waitLabel")}</label>
+              <select id="lab-wait" className="select" aria-describedby="lab-conditions" value={minutes} onChange={(event) => changeMinutes(labMinutes(Number(event.target.value)))}>
+                {LAB_TIMES.map((choice) => <option value={choice} key={choice}>{labTimeLabel(choice, locale)}</option>)}
+              </select>
+            </div>
+            <p className="small muted" id="lab-conditions">{labConditionsLine(minutes, locale)}</p>
             {benchLink
               ? <p><Link href={benchLink} className="button button-secondary button-small">{t("lab.ui.testOnBench")}</Link></p>
               : <p className="small muted">{t("lab.ui.testOnBenchLong", { forming: t("bench.model.compare.forming.extrudeAir") })}</p>}

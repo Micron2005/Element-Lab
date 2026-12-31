@@ -1,7 +1,7 @@
 import { byId, CureMechanism, Hazard, Ingredient, INGREDIENTS, localizeIngredient } from "./ingredients";
 import { DEFAULT_LOCALE, tr, type Locale, type MessageKey } from "./i18n";
 import { SETS_FROM } from "./bench/amounts";
-import { DEFAULT_CONDITIONS } from "./bench/conditions";
+import { DEFAULT_CONDITIONS, LAB_TIMES, labMinutes, type LabMinutes } from "./bench/conditions";
 import { BENCH_REACTION_STATUS_LABEL_KEYS } from "./bench/displayLabels";
 import { eventParticipantIds } from "./bench/participants";
 import type { Conditions, Experiment, Product, RunResult } from "./bench/types";
@@ -53,6 +53,8 @@ export interface FormulaResult {
   costPerKg: number;
   /** A rough figure reckoned from the ingredients' own densities: the Bench's model gives none. */
   densityCured: number;
+  /** How long the strand was left, in minutes: the numbers are for the strand at that time. */
+  waitMinutes: LabMinutes;
   environment: string[];
   checks: Check[];
   /** How far the Bench trusts this run, 0.2 to 1, and what it found in the mix that it has no rule for. Shown as the Bench shows them. */
@@ -97,33 +99,49 @@ function normalize(parts: Part[]) {
 }
 
 /**
- * The one set of conditions this page stands for: a thin strand pushed out of a nozzle into room air
+ * The conditions this page stands for: a thin strand pushed out of a nozzle into room air
  * (25 °C, half-damp air) and left for an hour, which is long enough for it to dry right through.
  * On the Bench that is "Extrude into air" with everything else as the Bench starts.
+ * The one thing the person chooses here is how long the strand is left: `LAB_TIMES`, the hour unless they say otherwise.
  */
 export const LAB_CONDITIONS: Conditions = { ...DEFAULT_CONDITIONS, forming: "extrude-air" };
+export { LAB_TIMES, labMinutes, type LabMinutes };
+
+/** This page's conditions with the strand left that long. */
+export const labConditions = (minutes: number = LAB_TIMES[0]): Conditions => ({ ...LAB_CONDITIONS, cureMinutes: labMinutes(minutes) });
 
 /** The mix as the Bench takes it at this page's conditions. */
-export function labExperiment(parts: Part[]): Experiment {
+export function labExperiment(parts: Part[], minutes: number = LAB_TIMES[0]): Experiment {
   return {
     parts: parts.filter((part) => byId[part.id] && part.pct > 0).map(({ id, pct }) => ({ id, pct })),
-    conditions: { ...LAB_CONDITIONS },
+    conditions: labConditions(minutes),
   };
 }
 
 /** The Bench's answer for this mix at this page's conditions. Everything this page shows comes from it. */
-export function labRun(parts: Part[], locale: Locale = DEFAULT_LOCALE): RunResult {
-  return simulate(labExperiment(parts), locale);
+export function labRun(parts: Part[], locale: Locale = DEFAULT_LOCALE, minutes: number = LAB_TIMES[0]): RunResult {
+  return simulate(labExperiment(parts, minutes), locale);
 }
 
 /**
- * Where "Test this mix on the Bench" leads: the Bench page with this mix and this page's conditions,
- * so the first run there gives the numbers shown here. Null where the mix is too long for a link.
+ * Where "Test this mix on the Bench" leads: the Bench page with this mix and this page's conditions, the waiting
+ * time chosen here among them, so the first run there gives the numbers shown here. Null where the mix is too long for a link.
  */
-export function labBenchLink(parts: Part[]): string | null {
-  const experiment = labExperiment(parts);
+export function labBenchLink(parts: Part[], minutes: number = LAB_TIMES[0]): string | null {
+  const experiment = labExperiment(parts, minutes);
   return experiment.parts.length ? shareUrl("", "/bench", { v: 1, kind: "bench", experiment }) : null;
 }
+
+/** "1 hour", "1 day", "4 days": the waiting time in words, as the control and the sentence under it give it. */
+export const labTimeLabel = (minutes: number, locale: Locale = DEFAULT_LOCALE): string =>
+  tr(locale, `lab.ui.wait.${labMinutes(minutes)}`);
+
+/** The sentence that says which conditions the numbers hold for. The page, the report and the assistant all use this one. */
+export const labConditionsLine = (minutes: number, locale: Locale = DEFAULT_LOCALE): string =>
+  tr(locale, "lab.ui.conditions", {
+    degrees: LAB_CONDITIONS.tempC,
+    time: labTimeLabel(minutes, locale),
+  });
 
 /** How it sets, read from what happened in the run. */
 const CURE_OF_REACTION: Record<string, CureMechanism> = {
@@ -172,9 +190,9 @@ export function reactsWith(id: string): string[] {
   return found;
 }
 
-export function analyze(parts: Part[], locale: Locale = DEFAULT_LOCALE): FormulaResult {
+export function analyze(parts: Part[], locale: Locale = DEFAULT_LOCALE, minutes: number = LAB_TIMES[0]): FormulaResult {
   const items = normalize(parts);
-  const experiment = labExperiment(parts);
+  const experiment = labExperiment(parts, minutes);
   const run = simulate(experiment, locale);
   const solid = !isNotSolid(run.product);
   const unsafe = run.product === "dangerous";
@@ -264,6 +282,7 @@ export function analyze(parts: Part[], locale: Locale = DEFAULT_LOCALE): Formula
     biodegradable: run.biodegradable,
     costPerKg: run.costPerKg,
     densityCured,
+    waitMinutes: experiment.conditions.cureMinutes as LabMinutes,
     environment,
     checks,
     confidence: run.confidence,
@@ -278,6 +297,7 @@ export const PRESETS = [
     nameKey: "formula.preset.slime",
     name: tr(DEFAULT_LOCALE, "formula.preset.slime"),
     aboutKey: "formula.presetAbout.slime",
+    minutes: 60,
     parts: [
       { id: "pva", pct: 8 },
       { id: "borax", pct: 0.5 },
@@ -288,6 +308,8 @@ export const PRESETS = [
     nameKey: "formula.preset.rubber",
     name: tr(DEFAULT_LOCALE, "formula.preset.rubber"),
     aboutKey: "formula.presetAbout.rubber",
+    // The air's moisture needs a day to cure it: after the hour it is still a paste.
+    minutes: 1440,
     parts: [
       { id: "pu", pct: 70 },
       { id: "pib", pct: 25 },
@@ -298,6 +320,7 @@ export const PRESETS = [
     nameKey: "formula.preset.silkAdhesive",
     name: tr(DEFAULT_LOCALE, "formula.preset.silkAdhesive"),
     aboutKey: "formula.presetAbout.silkAdhesive",
+    minutes: 60,
     parts: [
       { id: "spider-silk", pct: 20 },
       { id: "dopamine", pct: 2 },
@@ -310,6 +333,8 @@ export const PRESETS = [
     nameKey: "formula.preset.budgetSilk",
     name: tr(DEFAULT_LOCALE, "formula.preset.budgetSilk"),
     aboutKey: "formula.presetAbout.budgetSilk",
+    // Genipin needs four days on silk, which has few amines for it.
+    minutes: 5760,
     parts: [
       { id: "silk-fibroin", pct: 18 },
       { id: "genipin", pct: 0.5 },
@@ -325,7 +350,9 @@ export const PRESETS = [
     | "formula.preset.budgetSilk"
     | "formula.preset.rubber"
     | "formula.preset.slime";
-  /** What the preset is at this page's conditions, in a sentence or two. The numbers of the page must bear it out. */
+  /** How long this example's strand is left: the time that suits it. Its name and description are true at that time. */
+  minutes: LabMinutes;
+  /** What the preset is at this page's conditions and its own waiting time, in a sentence or two. The numbers of the page must bear it out. */
   aboutKey:
     | "formula.presetAbout.silkAdhesive"
     | "formula.presetAbout.budgetSilk"

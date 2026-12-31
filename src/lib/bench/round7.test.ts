@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import { compareRuns } from "./compare";
-import { ALGINIC_PKA, DEFAULT_CONDITIONS, effectivePH, hasWater } from "./conditions";
+import { ALGINIC_PKA, DEFAULT_CONDITIONS, effectivePH, hasWater, MAX_CURE_MINUTES } from "./conditions";
 import { CUSTOM_PREFIX, draftFromIngredient, emptyDraft, traitWorks, typedNumber, validateCustomDraft, type CustomDraft } from "./custom";
 import { dropSaved, saveAs, stillFits, type SavedFormula } from "./labSaved";
 import { benchById, setCustomIngredients } from "./library";
@@ -15,11 +15,12 @@ import { DEFAULT_RATIO, tipOutcome, twoPartShoot } from "./twoPart";
 import { holdsAfter, isNotSolid, MOSTLY_DONE, shareDone, simulate } from "./simulate";
 import { assistantNumbersLine, benchConfidenceLine } from "./displayLabels";
 import { benchReport, formulaReport } from "../labReport";
-import { analyze, fmtTime, LAB_CONDITIONS, labBenchLink, labRun, PRESETS, reactionLine, reactsWith } from "../formula";
+import { analyze, fmtTime, LAB_CONDITIONS, LAB_TIMES, labBenchLink, labConditions, labConditionsLine, labMinutes, labRun, labTimeLabel, PRESETS, reactionLine, reactsWith } from "../formula";
 import { byId, INGREDIENTS, localizeIngredient } from "../ingredients";
 import { localizeGhsHazardStatement } from "../ghsSpanish";
 import { tr, type Locale } from "../i18n";
-import { decodeShare, readShareHash } from "../share";
+import { cleanExperiment, decodeShare, encodeShare, readShareHash } from "../share";
+import { longTime, minutesText } from "./time";
 import { atomicNumber, elementLesson } from "../inside/elements";
 import { mixCard } from "../play/learn";
 import { localizeQuest, QUESTS, type MixQuest } from "../play/quests";
@@ -540,6 +541,7 @@ describe("Y5: boxes of an own ingredient that would do nothing", () => {
 });
 
 /** Mixes of the Lab's ingredients made at random, the same ones on every run: up to four things, mostly in one or two liquids. */
+const same0 = (at: string, what: string, onLab: unknown, onBench: unknown, differ: string[]) => { if (onLab !== onBench) differ.push(`${at} ${what}: Lab ${JSON.stringify(onLab)}, Bench ${JSON.stringify(onBench)}`); };
 function randomLabMixes(count: number, start = 20261231): Record<string, number>[] {
   let seed = start;
   const random = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
@@ -904,9 +906,11 @@ describe("Y9: the Lab shows the Bench's answer for a strand pushed out into room
     expect(LAB_CONDITIONS).toMatchObject({ tempC: 25, atmosphere: "air", cureMinutes: 60 });
   });
   it.each(LOCALES)("states them on the page in one sentence that sends other conditions to the Bench, in %s", (locale) => {
-    const sentence = tr(locale, "lab.ui.conditions" as never, { degrees: LAB_CONDITIONS.tempC, minutes: LAB_CONDITIONS.cureMinutes });
+    // Y17: the person chooses how long the strand is left, so the sentence names that time in words ("60 minutes" before,
+    // whatever the mix needed). With nothing chosen it is the hour.
+    const sentence = labConditionsLine(LAB_CONDITIONS.cureMinutes, locale);
     expect(sentence).toContain("25 °C");
-    expect(sentence).toContain("60");
+    expect(sentence).toContain(locale === "es" ? "se deja 1 hora," : "left for 1 hour,");
     expect(sentence).toMatch(locale === "es" ? /Para otras condiciones, pruébalo en el Banco\.$/ : /For other conditions, test it on the Bench\.$/);
     expect(sentence).not.toMatch(/\{|undefined|NaN/);
     expect(sentence.length).toBeLessThanOrEqual(220);
@@ -915,11 +919,12 @@ describe("Y9: the Lab shows the Bench's answer for a strand pushed out into room
       expect(tr(locale, key as never).length).toBeLessThanOrEqual(220);
     }
     const page = readFileSync("src/components/LabTool.tsx", "utf8");
-    expect(page).toMatch(/t\("lab\.ui\.conditions", \{ degrees: plain\(LAB_CONDITIONS\.tempC, locale\), minutes: plain\(LAB_CONDITIONS\.cureMinutes, locale\) \}\)/);
+    // Y17: one function makes the sentence for the page, the report and the assistant, from the time chosen.
+    expect(page).toContain('<p className="small muted" id="lab-conditions">{labConditionsLine(minutes, locale)}</p>');
     expect(page).toMatch(/<Link href=\{benchLink\}[^>]*>\{t\("lab\.ui\.testOnBench"\)\}<\/Link>/);
     // Strength, stretch, toughness and stickiness are not printed for what is not a solid.
     expect(page).toMatch(/t\("bench\.notSolid"\)/);
-    expect(readFileSync("src/lib/labReport.ts", "utf8")).toMatch(/tr\(locale, "lab\.ui\.conditions"/);
+    expect(readFileSync("src/lib/labReport.ts", "utf8")).toContain("labConditionsLine(result.waitMinutes, locale)");
   });
   it("has a link that opens the Bench with the same mix at these conditions, where the first run gives the same numbers", () => {
     for (const { parts } of PRESETS) {
@@ -948,12 +953,15 @@ describe("Y9: the Lab shows the Bench's answer for a strand pushed out into room
     const products = new Set<string>();
     let notSolid = 0, warned = 0, red = 0, stopped = 0;
     const tip = (key: string, locale: Locale) => tr(locale, key as never);
-    randomLabMixes(3000).forEach((parts, index) => {
+    // Y17: the strand can be left an hour, a day or four days, and the page shows the Bench's run for each: every
+    // mix is held to the Bench at all three (at the hour alone before, which was all the page knew).
+    for (const minutes of LAB_TIMES) randomLabMixes(3000).forEach((parts, index) => {
       // Every sixth mix is read in Spanish, so the words are held to the Bench's too.
       const locale: Locale = index % 6 === 5 ? "es" : "en";
-      const lab = analyze(listed(parts), locale);
-      const run = simulate(mix(parts, LAB_CONDITIONS), locale);
-      const at = JSON.stringify(parts);
+      const lab = analyze(listed(parts), locale, minutes);
+      const run = simulate(mix(parts, labConditions(minutes)), locale);
+      const at = `${JSON.stringify(parts)} left ${minutes} min`;
+      same0(at, "waiting time", lab.waitMinutes, minutes, differ);
       const same = (what: string, onLab: unknown, onBench: unknown) => { if (onLab !== onBench) differ.push(`${at} ${what}: Lab ${JSON.stringify(onLab)}, Bench ${JSON.stringify(onBench)}`); };
       same("product", lab.product, run.product);
       same("label", lab.productLabel, run.productLabel);
@@ -996,12 +1004,13 @@ describe("Y9: the Lab shows the Bench's answer for a strand pushed out into room
       if (lab.cure.includes("evaporation") !== Boolean(run.dried && (run.solidsPct ?? 100) < 100 && run.product !== "dangerous")) differ.push(`${at} drying: Lab ${lab.cure.join(", ")}, Bench dried ${run.dried}`);
       for (const check of lab.checks) if (/\{|undefined|NaN/.test(check.text)) differ.push(`${at} unfilled: ${check.text}`);
       // A crosslinker is called idle exactly where it takes part in no reaction of the run.
-      const taking = new Set(run.events.flatMap((event) => [...eventParticipantIds(event.id, mix(parts, LAB_CONDITIONS))]));
+      const taking = new Set(run.events.flatMap((event) => [...eventParticipantIds(event.id, mix(parts, labConditions(minutes)))]));
       for (const id of Object.keys(parts)) if (byId[id].role === "crosslinker") {
         const name = localizeIngredient(byId[id], locale).name;
         const idle = lab.checks.some((check) => check.text === tr(locale, "formula.check.crosslinkNoMatch" as never, { name, worksOn: reactsWith(id).map((other) => localizeIngredient(byId[other], locale).name).join(", ") }));
         same(`idle ${id}`, idle, !taking.has(id) && run.product !== "dangerous");
       }
+      if (minutes !== LAB_TIMES[0]) return;
       products.add(run.product);
       if (!piece) notSolid += 1;
       if (run.warnings.length) warned += 1;
@@ -1662,6 +1671,12 @@ describe("Y13: an estimate is called one, and a preset is what its name says", (
       // Y16: all are a solid after the Lab's hour but the polyurethane, which needs a day in the air (see below).
       expect(analyze(parts, locale).solid).toBe(nameKey !== "formula.preset.rubber");
     }
+    // Y17: each example brings the waiting time that suits it, and at that time every one of them is a finished solid.
+    expect(PRESETS.map(({ minutes }) => minutes)).toEqual([60, 1440, 60, 5760]);
+    for (const { parts, minutes } of PRESETS) {
+      expect(analyze(parts, locale, minutes).solid).toBe(true);
+      expect(labRun(parts, locale, minutes).waitingFor).toBeUndefined();
+    }
     // PVA with borax: a dried strand here, slime in a beaker, and the words say both.
     const slime = preset("formula.preset.slime");
     expect(labRun(slime.parts)).toMatchObject({ product: "solid", dried: true, water: "dissolves" });
@@ -1683,8 +1698,10 @@ describe("Y13: an estimate is called one, and a preset is what its name says", (
     expect(rubber.tack).toBeGreaterThan(5);
     // It is not called a fibre: the page itself says the strand is still liquid when it lands.
     expect(tr(locale, "formula.preset.rubber")).not.toMatch(/fiber|fibra/i);
-    expect(tr(locale, "formula.preset.rubber")).toMatch(locale === "es" ? /tarda un día en curar/ : /needs a day to cure/);
-    expect(tr(locale, "formula.presetAbout.rubber")).toMatch(locale === "es" ? /aún es una pasta pegajosa \(un octavo de sus enlaces\)\. Tras un día/ : /still a sticky paste \(about an eighth of its links\)\. After a day/);
+    // Y17: the example is left the day it needs, so its name and words are those of the cured strand, and they say
+    // what it would be after the hour (before, the page could only show the paste, and the words were about that).
+    expect(tr(locale, "formula.preset.rubber")).toMatch(locale === "es" ? /un día para curar/ : /left a day to cure/);
+    expect(tr(locale, "formula.presetAbout.rubber")).toMatch(locale === "es" ? /se deja un día: entonces es un hilo fuerte, elástico y pegajoso\. Tras una hora aún sería una pasta pegajosa/ : /is left a day: by then it is a strong, stretchy, tacky strand\. After one hour it would still be a sticky paste/);
     expect(tr(locale, "formula.presetAbout.rubber")).not.toMatch(locale === "es" ? /diez minutos/ : /ten minutes/);
     // Silk with dopamine: strong and hardly sticky, since the dopamine does not set without a base. It is not called an adhesive.
     const silk = labRun(preset("formula.preset.silkAdhesive").parts);
@@ -1698,7 +1715,11 @@ describe("Y13: an estimate is called one, and a preset is what its name says", (
     expect(budget.events.find(({ id }) => id === "silk-beta-sheet")).toMatchObject({ status: "happened" });
     // Y16: 3 % of its links after the hour, of the four days it needs on silk (15 % of 20 hours before), and the text says so.
     expect(budget.events.find(({ id }) => id === "genipin-amine")!.progress).toBe(0.033);
-    expect(tr(locale, "formula.presetAbout.budgetSilk")).toMatch(locale === "es" ? /apenas ha empezado tras una hora \(cerca del 3 % de sus enlaces\): en la seda necesita días/ : /barely begun after the hour \(about 3 % of its links\): on silk it needs days/);
+    // Y17: the example is left the four days genipin needs on silk, by when it has finished, and the words say both.
+    const done = labRun(preset("formula.preset.budgetSilk").parts, locale, preset("formula.preset.budgetSilk").minutes);
+    expect(done.waitingFor).toBeUndefined();
+    expect(done.events.find(({ id }) => id === "genipin-amine")!.progress).toBeUndefined();
+    expect(tr(locale, "formula.presetAbout.budgetSilk")).toMatch(locale === "es" ? /se deja cuatro días y entonces ha terminado\. Tras una hora apenas ha empezado \(cerca del 3 %\)/ : /is left four days: by then it has finished\. After one hour it has barely begun \(about 3 %\)/);
   });
   it("shows the description on the Lab page while the mix is still the preset", () => {
     const page = readFileSync("src/components/LabTool.tsx", "utf8");
@@ -1739,7 +1760,8 @@ describe("Y4: the assistant is told no strength, stretch or stickiness for what 
     expect(source).not.toMatch(/result\.(tensileMPa|elongationPct|tack|toughnessMJm3)/);
     expect(source.match(/assistantNumbersLine\(result, (true|false), locale\)/g)).toHaveLength(2);
     // The Lab's mix is told with what it is, and with a set time only where it sets.
-    expect(source).toContain('tr(locale, "lab.ui.conditions", { degrees: LAB_CONDITIONS.tempC, minutes: LAB_CONDITIONS.cureMinutes })');
+    // Y17: the sentence is the page's own, for the waiting time kept beside the mix.
+    expect(source).toContain("labConditionsLine(result.waitMinutes, locale)");
     expect(source.match(/assistant\.state\.noSet/g)).toHaveLength(2);
   });
 });
@@ -2273,5 +2295,195 @@ describe("Y16: the examples and the quests are given the time they now need", ()
       const hour = { ...quest.reference, conditions: { ...quest.reference.conditions, cureMinutes: 60 } };
       expect(quest.grade(hour, simulate(hour)).stars, id).toBeLessThan(3);
     }
+  });
+});
+
+describe("Y17: the person chooses how long the Lab's strand is left", () => {
+  const preset = (key: string) => PRESETS.find(({ nameKey }) => nameKey === key)!;
+  const page = readFileSync("src/components/LabTool.tsx", "utf8");
+
+  it("offers an hour, a day and four days, and takes anything else for the hour", () => {
+    expect([...LAB_TIMES]).toEqual([60, 1440, 5760]);
+    for (const junk of [undefined, null, "1440", 0, -5, 61, 1e9, NaN, {}]) expect(labMinutes(junk)).toBe(60);
+    for (const minutes of LAB_TIMES) expect(labMinutes(minutes)).toBe(minutes);
+    // A mix of one's own starts at the hour, as before there was a choice.
+    const own = [{ id: "pva", pct: 10 }, { id: "water", pct: 90 }];
+    expect(analyze(own).waitMinutes).toBe(60);
+    expect(analyze(own)).toEqual(analyze(own, "en", 60));
+    expect(labConditions()).toEqual(LAB_CONDITIONS);
+    expect(labConditions(1440)).toEqual({ ...LAB_CONDITIONS, cureMinutes: 1440 });
+  });
+  it("shows the Bench's run for the time chosen: a paste after the hour is the cured strand after a day", () => {
+    const rubber = preset("formula.preset.rubber").parts;
+    expect(analyze(rubber, "en", 60)).toMatchObject({ solid: false, product: "solution", waitMinutes: 60 });
+    expect(analyze(rubber, "en", 1440)).toMatchObject({ solid: true, product: "solid", tensileMPa: 44, elongationPct: 530.53, tack: 6.45, cureSeconds: 86400, waitMinutes: 1440 });
+    for (const { parts } of PRESETS) for (const minutes of LAB_TIMES) {
+      const run = simulate({ parts, conditions: { ...LAB_CONDITIONS, cureMinutes: minutes } });
+      expect(labRun(parts, "en", minutes)).toEqual(run);
+      expect(analyze(parts, "en", minutes)).toMatchObject({ product: run.product, tensileMPa: run.tensileMPa, elongationPct: run.elongationPct, tack: run.tack, cureSeconds: run.setSeconds, water: run.water });
+    }
+  });
+  it.each(LOCALES)("says the time in the sentence under the control, in the report and to the assistant, in %s", (locale) => {
+    const words = { 60: ["1 hour", "1 hora"], 1440: ["1 day", "1 día"], 5760: ["4 days", "4 días"] } as const;
+    for (const minutes of LAB_TIMES) {
+      const said = words[minutes][locale === "es" ? 1 : 0];
+      expect(labTimeLabel(minutes, locale)).toBe(said);
+      const sentence = labConditionsLine(minutes, locale);
+      expect(sentence).toContain(locale === "es" ? `se deja ${said},` : `left for ${said},`);
+      expect(sentence).not.toMatch(/\{|undefined|NaN|minut/);
+      expect(sentence.length).toBeLessThanOrEqual(220);
+      const parts = preset("formula.preset.rubber").parts;
+      const report = formulaReport(parts, analyze(parts, locale, minutes), undefined, locale);
+      expect(JSON.stringify(report)).toContain(sentence);
+    }
+    for (const key of ["lab.ui.waitLabel", "bench.cure.setTo", "bench.cure.inWords", "bench.time.day", "bench.time.days"]) {
+      expect(tr(locale, key as never)).not.toBe(key);
+      expect(tr(locale, key as never, { time: "x", count: 2 })).not.toMatch(/\{|undefined|NaN/);
+    }
+    const assistant = readFileSync("src/components/AssistantTool.tsx", "utf8");
+    expect(assistant).toContain("analyze(parts, locale, labMinutes(stored?.minutes))");
+    expect(assistant).toContain("labConditionsLine(result.waitMinutes, locale)");
+  });
+  it("has a labelled control on the page, keeps the choice with the mix, and lets each example bring its own time", () => {
+    expect(page).toContain('<label className="field-label" htmlFor="lab-wait">{t("lab.ui.waitLabel")}</label>');
+    expect(page).toMatch(/<select id="lab-wait" className="select" aria-describedby="lab-conditions" value=\{minutes\} onChange=\{\(event\) => changeMinutes\(labMinutes\(Number\(event\.target\.value\)\)\)\}>/);
+    expect(page).toContain("{LAB_TIMES.map((choice) => <option value={choice} key={choice}>{labTimeLabel(choice, locale)}</option>)}");
+    // The run, the link to the Bench, what is kept, shared, reported, saved and downloaded all carry it.
+    expect(page).toContain("analyze(parts, locale, minutes)");
+    expect(page).toContain("labBenchLink(parts, minutes)");
+    expect(page).toContain("keep(STORAGE_CURRENT, { parts, minutes })");
+    expect(page).toContain("saveAs(saved, name, parts, minutes)");
+    expect(page.match(/\.\.\.withTime\(minutes\)/g)).toHaveLength(3);
+    expect(page).toContain("setMinutes(labMinutes(decoded.payload.minutes))");
+    expect(page).toContain("swapMix(preset.parts, event.target.value, preset.minutes)");
+    expect(page).toContain('swapMix(formula.parts, "", labMinutes(formula.minutes))');
+    // The description of an example is true at its own time, so it is shown with that time only.
+    expect(page).toContain("chosenPreset && chosenPreset.minutes === minutes &&");
+  });
+  it("opens the Bench at the chosen time, where the first run gives the page's numbers", () => {
+    for (const { parts } of PRESETS) for (const minutes of LAB_TIMES) {
+      const opened = decodeShare(readShareHash(labBenchLink(parts, minutes)!.slice("/bench".length))!)!;
+      if (opened.payload.kind !== "bench") throw new Error("not a bench share");
+      expect(opened.payload.experiment).toEqual({ parts, conditions: { ...LAB_CONDITIONS, cureMinutes: minutes } });
+      expect(simulate(opened.payload.experiment)).toEqual(labRun(parts, "en", minutes));
+    }
+    expect(labBenchLink(PRESETS[0].parts)).toBe(labBenchLink(PRESETS[0].parts, 60));
+  });
+  it("keeps the time with a saved formula, and reads one saved before as left the hour", () => {
+    const parts = [{ id: "pu", pct: 100 }];
+    const hour: SavedFormula = { name: "A", parts };
+    // The hour is not written down: a list saved now is the same as one saved before there was a choice.
+    expect(saveAs([], "A", parts).next).toEqual([hour]);
+    expect(saveAs([], "A", parts, 60).next).toEqual([hour]);
+    expect(saveAs([], "A", parts, 1440).next).toEqual([{ name: "A", parts, minutes: 1440 }]);
+    // The same mix left longer is another formula: saving it over the old one can be undone.
+    const over = saveAs([hour], "A", parts, 1440);
+    expect(over.undo).toMatchObject({ what: "savedOver", name: "A", was: [hour] });
+    expect(saveAs([{ name: "A", parts, minutes: 1440 }], "A", parts, 1440).undo).toBeNull();
+    expect(saveAs([hour], "A", parts, 60).undo).toBeNull();
+    expect(page).toContain("...withTime(labMinutes((item as SavedFormula).minutes))");
+  });
+  it("carries the time in a link to the Lab, and opens a link made before as it always did", () => {
+    const parts = [{ id: "pva", pct: 8 }, { id: "borax", pct: 0.5 }, { id: "water", pct: 91.5 }];
+    // This link was made before there was a choice. It opens with the same mix, left the hour, and is made the same today.
+    const old = "eyJ2IjoxLCJraW5kIjoiZm9ybXVsYSIsInBhcnRzIjpbeyJpZCI6InB2YSIsInBjdCI6OH0seyJpZCI6ImJvcmF4IiwicGN0IjowLjV9LHsiaWQiOiJ3YXRlciIsInBjdCI6OTEuNX1dfQ";
+    expect(decodeShare(old)).toEqual({ payload: { v: 1, kind: "formula", parts }, dropped: [] });
+    expect(encodeShare({ v: 1, kind: "formula", parts })).toBe(old);
+    expect(encodeShare(decodeShare(old)!.payload)).toBe(old);
+    for (const minutes of [1440, 5760]) expect(decodeShare(encodeShare({ v: 1, kind: "formula", parts, minutes }))!.payload).toEqual({ v: 1, kind: "formula", parts, minutes });
+    // The hour, and a time the Lab does not offer, are the hour.
+    for (const minutes of [60, 77, -1, 1e9, "1440" as unknown as number]) expect(decodeShare(encodeShare({ v: 1, kind: "formula", parts, minutes }))!.payload).toEqual({ v: 1, kind: "formula", parts });
+  });
+});
+
+describe("Y17: the Bench can leave a mix up to ten days", () => {
+  const page = readFileSync("src/components/BenchTool.tsx", "utf8");
+  const conditions = { ...DEFAULT_CONDITIONS };
+  const link = (cureMinutes: number) => encodeShare({ v: 1, kind: "bench", experiment: { parts: [{ id: "pu", pct: 100 }], conditions: { ...conditions, cureMinutes, forming: "extrude-air" } } });
+  const opened = (encoded: string) => { const { payload } = decodeShare(encoded)!; if (payload.kind !== "bench") throw new Error("not a bench share"); return payload.experiment; };
+
+  it("opens links made before unchanged", () => {
+    // Two links as they were made while a day was the most: two hours as a cast layer, and the full day as a strand.
+    const twoHours = "eyJ2IjoxLCJraW5kIjoiYmVuY2giLCJleHBlcmltZW50Ijp7InBhcnRzIjpbeyJpZCI6ImNoaXRvc2FuIiwicGN0IjoyfSx7ImlkIjoiYWNldGljLWFjaWQiLCJwY3QiOjk4fV0sImNvbmRpdGlvbnMiOnsidGVtcEMiOjI1LCJwcmVzc3VyZUtQYSI6MTAxLjMsImF0bW9zcGhlcmUiOiJhaXIiLCJodW1pZGl0eVBjdCI6NTAsIm1peFJwbSI6NTAwLCJtaXhNaW51dGVzIjo1LCJjdXJlTWludXRlcyI6MTIwLCJmb3JtaW5nIjoiY2FzdC1maWxtIn19fQ";
+    const day = "eyJ2IjoxLCJraW5kIjoiYmVuY2giLCJleHBlcmltZW50Ijp7InBhcnRzIjpbeyJpZCI6InB1IiwicGN0IjoxMDB9XSwiY29uZGl0aW9ucyI6eyJ0ZW1wQyI6MjUsInByZXNzdXJlS1BhIjoxMDEuMywiYXRtb3NwaGVyZSI6ImFpciIsImh1bWlkaXR5UGN0Ijo1MCwibWl4UnBtIjo1MDAsIm1peE1pbnV0ZXMiOjUsImN1cmVNaW51dGVzIjoxNDQwLCJmb3JtaW5nIjoiZXh0cnVkZS1haXIifX19";
+    expect(opened(twoHours)).toEqual({ parts: [{ id: "chitosan", pct: 2 }, { id: "acetic-acid", pct: 98 }], conditions: { ...conditions, cureMinutes: 120, forming: "cast-film" } });
+    expect(opened(day)).toEqual({ parts: [{ id: "pu", pct: 100 }], conditions: { ...conditions, cureMinutes: 1440, forming: "extrude-air" } });
+    // Opened and shared again, each is the same link, letter for letter.
+    for (const old of [twoHours, day]) expect(encodeShare(decodeShare(old)!.payload)).toBe(old);
+    for (const minutes of [0, 5, 60, 1440]) expect(opened(link(minutes)).conditions.cureMinutes).toBe(minutes);
+  });
+  it("keeps a time of up to ten days in a link and in what the page stores (a day was the most, and more fell back to the hour)", () => {
+    expect(MAX_CURE_MINUTES).toBe(14400);
+    for (const minutes of [1441, 5760, 14400]) {
+      expect(opened(link(minutes)).conditions.cureMinutes).toBe(minutes);
+      expect(cleanExperiment({ parts: [{ id: "pu", pct: 100 }], conditions: { ...conditions, cureMinutes: minutes } }, []).experiment.conditions.cureMinutes).toBe(minutes);
+    }
+    // Past ten days, and what is no time at all, is the hour the Bench starts with.
+    for (const minutes of [14401, -1, 1e9]) expect(opened(link(minutes)).conditions.cureMinutes).toBe(60);
+    // Genipin on silk needs four days: the Bench can now see it through.
+    const silk = { parts: [{ id: "silk-fibroin", pct: 18 }, { id: "genipin", pct: 0.5 }, { id: "water", pct: 81.5 }], conditions: { ...conditions, cureMinutes: 5760 } };
+    expect(simulate(opened(encodeShare({ v: 1, kind: "bench", experiment: silk }))).waitingFor).toBeUndefined();
+    expect(simulate({ ...silk, conditions: { ...conditions, cureMinutes: 1440 } }).waitingFor).toBe("genipin-amine");
+  });
+  it.each(LOCALES)("gives a long time in days and hours as well as minutes, in %s", (locale) => {
+    const es = locale === "es";
+    expect(longTime(59, locale)).toBe("");
+    expect(longTime(60, locale)).toBe("1 h");
+    expect(longTime(90, locale)).toBe("1 h 30 min");
+    expect(longTime(1440, locale)).toBe(es ? "1 día" : "1 day");
+    expect(longTime(1500, locale)).toBe(es ? "1 día 1 h" : "1 day 1 h");
+    expect(longTime(5760, locale)).toBe(es ? "4 días" : "4 days");
+    expect(longTime(14400, locale)).toBe(es ? "10 días" : "10 days");
+    for (const junk of [NaN, Infinity, -5]) expect(longTime(junk, locale)).toBe("");
+    // The reports and the compare table say it beside the minutes once the minutes get long.
+    expect(minutesText(60, "60", locale)).toBe("60 min");
+    expect(minutesText(5760, "5760", locale)).toBe(es ? "5760 min (4 días)" : "5760 min (4 days)");
+    const experiment = mix({ pu: 100 }, { forming: "extrude-air", cureMinutes: 5760 });
+    const result = simulate(experiment, locale);
+    expect(JSON.stringify(benchReport(experiment, result, undefined, undefined, locale))).toContain(es ? "5760 min (4 días)" : "5760 min (4 days)");
+    const run = { name: "a", experiment, result };
+    expect(JSON.stringify(compareRuns([run, { ...run, name: "b" }], locale).conditions)).toContain(es ? "5760 min (4 días)" : "5760 min (4 days)");
+  });
+  it("has a field in minutes that stops at ten days, with the time in words under it and quick choices", () => {
+    expect(page).toContain('<label className="bench-field-label" htmlFor="bench-cure-minutes">{t("bench.cureTime")}</label>');
+    expect(page).toContain("max={MAX_CURE_MINUTES}");
+    expect(page).not.toContain('max="1440"');
+    expect(page).toContain('setCondition("cureMinutes", Math.min(MAX_CURE_MINUTES, Math.max(0, Number(event.target.value) || 0)))');
+    expect(page).toContain('{cureWords && <span className="bench-ph-hint" id="bench-cure-words">{t("bench.cure.inWords", { time: cureWords })}</span>}');
+    expect(page).toContain("const CURE_CHOICES = [60, 1440, 5760, MAX_CURE_MINUTES];");
+    expect(page).toContain('aria-label={t("bench.cure.setTo", { time: longTime(minutes, locale) })}');
+  });
+  it("says \"Nothing to set\" for a gum on the Bench page too", () => {
+    expect(page).toContain('return result.nothingToSet ? tr(locale, "bench.model.nothingToSet.short") : showTime(result.setSeconds, locale);');
+    expect(page).toContain('<Metric label={t("bench.setTime")} value={showSet(result, locale)} />');
+    expect(page).toContain("<span>{showSet(candidate.result, locale)}</span>");
+    expect(page).not.toMatch(/showTime\((candidate\.)?result\.setSeconds, locale\)\}/);
+  });
+});
+
+describe("Y18: clotted latex has one set time, that of its clot", () => {
+  it.each(LOCALES)("takes the ten minutes of the clot rule as a strand too, and names no other time, in %s", (locale) => {
+    const clot = (forming: Conditions["forming"], cureMinutes: number) => simulate(mix({ latex: 90, "formic-acid": 10 }, { forming, cureMinutes }), locale);
+    for (const cureMinutes of [0, 1, 10, 60, 1440]) {
+      // Before, the strand said 60 s, the time a thin thread takes to dry, while the pot said 600 s.
+      const [pot, strand] = [clot("beaker", cureMinutes), clot("extrude-air", cureMinutes)];
+      expect(pot).toMatchObject({ product: "clumps", setSeconds: 600 });
+      expect(strand).toMatchObject({ product: "clumps", setSeconds: 600 });
+      expect(strand.holdsSeconds).toBeUndefined();
+      expect(strand.dried).toBeUndefined();
+      expect(strand.warnings.map(({ text }) => text).join(" ")).not.toMatch(/1 min\b|60 s\b/);
+    }
+    // A cast layer of it is the clot until it has dried, and then a sheet: the two times go by their own names.
+    expect(clot("cast-film", 60)).toMatchObject({ product: "clumps", setSeconds: 600 });
+    expect(clot("cast-film", 1440)).toMatchObject({ product: "film", setSeconds: 86400, holdsSeconds: 600 });
+    // The Lab shows the same for the strand.
+    expect(analyze([{ id: "latex", pct: 90 }, { id: "formic-acid", pct: 10 }], locale)).toMatchObject({ product: "clumps", cureSeconds: 600 });
+  });
+  it("leaves the set time of what is not a clot as it was", () => {
+    // A strand that gels slowly is still dry to the touch long before.
+    expect(simulate(mix({ gelatin: 10, genipin: 1, water: 89 }, { forming: "extrude-air" }))).toMatchObject({ product: "solid", setSeconds: 60 });
+    expect(simulate(mix({ pva: 10, water: 90 }, { forming: "extrude-air" }))).toMatchObject({ product: "solid", setSeconds: 60 });
+    // Superglue stirred into water clots at once, in every forming.
+    for (const forming of ["beaker", "extrude-air"] as const) expect(simulate(mix({ cyanoacrylate: 50, water: 50 }, { forming })).setSeconds).toBe(2);
   });
 });

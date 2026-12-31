@@ -1,7 +1,8 @@
 import { hasWater } from "./bench/conditions";
 import { fmtCrossSection, fmtOneIn, measuredHalfLife } from "./nuclearFusion";
 import { analyzeNucleus } from "./nuclear";
-import { cureLabel, fmtTime, hazardWord, LAB_CONDITIONS, waterLabel, type Part as FormulaPart, type FormulaResult } from "./formula";
+import { cureLabel, fmtTime, hazardWord, labConditionsLine, waterLabel, type Part as FormulaPart, type FormulaResult } from "./formula";
+import { minutesText } from "./bench/time";
 import { byId, localizeIngredient, type Role } from "./ingredients";
 import { allBenchIngredients, localizeBenchIngredient } from "./bench/library";
 import { CATEGORY_LABEL_KEYS } from "./bench/displayLabels";
@@ -156,7 +157,7 @@ export function benchReport(
         [tr(locale, "report.atmosphere"), tr(locale, ATMOSPHERE_KEYS[experiment.conditions.atmosphere])],
         [tr(locale, "report.humidity"), `${experiment.conditions.humidityPct}%`],
         [tr(locale, "report.mixing"), `${experiment.conditions.mixRpm} rpm × ${plain(experiment.conditions.mixMinutes, locale)} min`],
-        [tr(locale, "report.cureTime"), `${plain(experiment.conditions.cureMinutes, locale)} min`],
+        [tr(locale, "report.cureTime"), minutesText(experiment.conditions.cureMinutes, plain(experiment.conditions.cureMinutes, locale), locale)],
         [tr(locale, "report.forming"), tr(locale, FORMING_KEYS[experiment.conditions.forming])],
         ...(experiment.conditions.bathId && experiment.conditions.forming === "extrude-bath"
           ? [[tr(locale, "report.bath"), ingredients.get(experiment.conditions.bathId)?.name ?? tr(locale, "bench.deletedIngredient")] as [string, string]]
@@ -353,8 +354,9 @@ export function formulaReport(
     },
     {
       heading: tr(locale, "report.results"),
-      // The numbers are the Bench's for this mix at the Lab's conditions, so the report says which those are.
-      paragraph: `${result.productLabel}. ${result.summary} ${tr(locale, "lab.ui.conditions", { degrees: plain(LAB_CONDITIONS.tempC, locale), minutes: plain(LAB_CONDITIONS.cureMinutes, locale) })}`,
+      // The numbers are the Bench's for this mix at the Lab's conditions, so the report says which those are:
+      // the waiting time chosen on the page among them.
+      paragraph: `${result.productLabel}. ${result.summary} ${labConditionsLine(result.waitMinutes, locale)}`,
       rows: [
         [tr(locale, "report.solids"), `${fixed(result.solidsPct, 1, locale)}%`],
         [tr(locale, "report.strength"), ifSolid(`${small(result.tensileMPa)} MPa`)],

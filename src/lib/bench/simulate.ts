@@ -1065,6 +1065,8 @@ function simulateAt(experiment: Experiment, locale: Locale, forcedCure?: number)
   // from it further down, once the product is known.
   let setSeconds = evaluated.reduce((least, event) => (event.setSeconds > 0 && event.full >= SETS_FROM ? Math.min(least, event.setSeconds) : least), Infinity);
   if (setSeconds === Infinity) setSeconds = 0;
+  // What the reactions alone need, before drying is reckoned in.
+  const reactionSeconds = setSeconds;
   const drySeconds = drySecondsOf(partsExperiment);
   const strandDry = strandDried(partsExperiment);
   // A glue that cures in the air is not set when its liquid has gone: it is set when it has cured.
@@ -1084,6 +1086,9 @@ function simulateAt(experiment: Experiment, locale: Locale, forcedCure?: number)
     missingSolvent,
     (proteaseEvent?.activity ?? 0) >= 0.6 && proteinShare > 0.5,
   );
+  // Clumps are made by what clots them, not by drying. A strand of latex with acid in it is dry to the touch in a
+  // minute, but it is a clot, and the clot takes the ten minutes of its rule: one answer, however it was formed.
+  if (product === "clumps" && reactionSeconds > 0) setSeconds = reactionSeconds;
   // A glue pushed out as a strand has lost its liquid by then as well.
   const dry = DRY_PRODUCTS.includes(product) || (strandDry && product === "adhesive");
   // A cast layer or a strand that would be a piece once dry, and was not given the time for it.

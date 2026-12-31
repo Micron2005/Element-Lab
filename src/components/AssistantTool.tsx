@@ -3,7 +3,7 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { analyze, cureLabel, fmtTime, hazardWord, LAB_CONDITIONS, waterLabel } from "@/lib/formula";
+import { analyze, cureLabel, fmtTime, hazardWord, labConditionsLine, labMinutes, waterLabel } from "@/lib/formula";
 import { byId, localizeIngredient } from "@/lib/ingredients";
 import { hasWater } from "@/lib/bench/conditions";
 import { assistantNumbersLine } from "@/lib/bench/displayLabels";
@@ -64,7 +64,8 @@ function buildFormulaLabState(locale: Locale): string | null {
     const stored = JSON.parse(localStorage.getItem("elementlab.current") ?? "null");
     const parts = stored?.parts;
     if (!Array.isArray(parts)) return null;
-    const result = analyze(parts, locale);
+    // The Lab keeps how long its strand is left beside the mix: the numbers told here are for that time.
+    const result = analyze(parts, locale, labMinutes(stored?.minutes));
     const ingredients = parts.map((part) => {
       const ingredient = byId[part.id];
       return tr(locale, "assistant.state.ingredientLine", {
@@ -90,7 +91,7 @@ function buildFormulaLabState(locale: Locale): string | null {
         tr(locale, "assistant.state.formulaAnalysis"),
         // What the page says it is, and under which conditions its numbers hold.
         `${result.productLabel}: ${result.summary}`,
-        tr(locale, "lab.ui.conditions", { degrees: LAB_CONDITIONS.tempC, minutes: LAB_CONDITIONS.cureMinutes }),
+        labConditionsLine(result.waitMinutes, locale),
         tr(locale, "assistant.state.solids", { value: result.solidsPct.toFixed(1) }),
         // No strength, stretch or stickiness for what is not a solid, as on the page.
         assistantNumbersLine(result, true, locale),

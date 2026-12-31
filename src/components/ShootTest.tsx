@@ -428,7 +428,7 @@ export default function ShootTest({
                     <dd>
                       {twoPartReport.combined.result.setSeconds > 0
                         ? fmtTime(twoPartReport.combined.result.setSeconds, locale)
-                        : t("bench.test.doesNotSet")}
+                        : t(twoPartReport.combined.result.nothingToSet ? "bench.model.nothingToSet.short" : "bench.test.doesNotSet")}
                     </dd>
                   </div>
                   <div>
@@ -509,7 +509,7 @@ export default function ShootTest({
             </div>
             <div>
               <dt>{t("bench.test.setTime")}</dt>
-              <dd>{fluid.setSeconds > 0 ? fmtTime(fluid.setSeconds, locale) : t("bench.test.doesNotSet")}</dd>
+              <dd>{fluid.setSeconds > 0 ? fmtTime(fluid.setSeconds, locale) : t(result.nothingToSet ? "bench.model.nothingToSet.short" : "bench.test.doesNotSet")}</dd>
             </div>
           </dl>
         </section>

@@ -2,7 +2,8 @@
 
 import { Suspense, useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { fmtTime, hazardWord, waterLabel } from "@/lib/formula";
-import { DEFAULT_CONDITIONS, effectivePH, hasWater, waterBoilingPointC } from "@/lib/bench/conditions";
+import { DEFAULT_CONDITIONS, effectivePH, hasWater, MAX_CURE_MINUTES, waterBoilingPointC } from "@/lib/bench/conditions";
+import { longTime } from "@/lib/bench/time";
 import { compareRuns, formatPct, isNotSolid, sameValues } from "@/lib/bench/compare";
 import { CUSTOM_PREFIX, CUSTOM_STORAGE, newCustomId, parseStoredCustom } from "@/lib/bench/custom";
 import { keep, readKept, type Kept } from "@/lib/keep";
@@ -166,6 +167,14 @@ function hazardLabel(value: number, locale: "en" | "es"): string {
 function showTime(seconds: number, locale: "en" | "es" = "en"): string {
   return seconds > 0 ? fmtTime(seconds, locale) : tr(locale, "bench.notSet");
 }
+
+/** The set time of a run. A piece that was solid from the start (a gum) has nothing to set, and is told so, as on the Lab. */
+function showSet(result: Pick<RunResult, "setSeconds" | "nothingToSet">, locale: "en" | "es" = "en"): string {
+  return result.nothingToSet ? tr(locale, "bench.model.nothingToSet.short") : showTime(result.setSeconds, locale);
+}
+
+/** Quick choices for the cure time, in minutes: an hour, a day, four days, and the longest there is. */
+const CURE_CHOICES = [60, 1440, 5760, MAX_CURE_MINUTES];
 
 function formatMPa(value: number, locale: Locale): string {
   return value >= 100 ? Math.round(value).toString() : value >= 1 || value === 0 ? fixed(value, 1, locale) : plain(Number(value.toPrecision(2)), locale);
@@ -540,6 +549,8 @@ export default function BenchTool() {
 
   const totalPct = experiment.parts.reduce((total, part) => total + part.pct, 0);
   const livePH = effectivePH(experiment);
+  /** The cure time in days and hours, shown once the minutes are an hour or more. */
+  const cureWords = longTime(experiment.conditions.cureMinutes, locale);
   const changedSinceRun =
     result !== null &&
     lastRunExperiment !== null &&
@@ -1194,20 +1205,38 @@ export default function BenchTool() {
               <span className="bench-unit">min</span>
             </span>
           </label>
-          <label className="bench-field">
-            <span className="bench-field-label">{t("bench.cureTime")}</span>
+          {/* Kept in minutes, as links and saved mixes have it. Up to ten days: the words under it and the quick choices make a long time easy to read and to enter. */}
+          <div className="bench-field">
+            <label className="bench-field-label" htmlFor="bench-cure-minutes">{t("bench.cureTime")}</label>
             <span className="bench-goal-input-wrap">
               <input
+                id="bench-cure-minutes"
                 className="input"
                 type="number"
                 min="0"
-                max="1440"
+                max={MAX_CURE_MINUTES}
+                aria-describedby={cureWords ? "bench-cure-words" : undefined}
                 value={experiment.conditions.cureMinutes}
-                onChange={(event) => setCondition("cureMinutes", Number(event.target.value) || 0)}
+                onChange={(event) => setCondition("cureMinutes", Math.min(MAX_CURE_MINUTES, Math.max(0, Number(event.target.value) || 0)))}
               />
               <span className="bench-unit">min</span>
             </span>
-          </label>
+            {cureWords && <span className="bench-ph-hint" id="bench-cure-words">{t("bench.cure.inWords", { time: cureWords })}</span>}
+            <div className="chip-row" style={{ marginTop: 0 }}>
+              {CURE_CHOICES.map((minutes) => (
+                <button
+                  className={`chip bench-chip${experiment.conditions.cureMinutes === minutes ? " is-active" : ""}`}
+                  type="button"
+                  key={minutes}
+                  aria-label={t("bench.cure.setTo", { time: longTime(minutes, locale) })}
+                  aria-pressed={experiment.conditions.cureMinutes === minutes}
+                  onClick={() => setCondition("cureMinutes", minutes)}
+                >
+                  {longTime(minutes, locale)}
+                </button>
+              ))}
+            </div>
+          </div>
           <label className="bench-field">
             <span className="bench-field-label">{t("bench.formingMethod")}</span>
             <select
@@ -1357,7 +1386,7 @@ export default function BenchTool() {
               <Metric label={t("bench.stretch")} value={formattedMechanicalValue(result, `${formatPercent(result.elongationPct)}%`, locale)} />
               <Metric label={t("bench.stickiness")} value={formattedMechanicalValue(result, `${formatTack(result.tack, locale)}/10`, locale)} />
               <Metric label={t("bench.toughness")} value={formattedMechanicalValue(result, `${formatToughness(result.toughnessMJm3, locale)} MJ/m³`, locale)} />
-              <Metric label={t("bench.setTime")} value={showTime(result.setSeconds, locale)} />
+              <Metric label={t("bench.setTime")} value={showSet(result, locale)} />
               <Metric label={t("bench.costEstimate")} value={`$${formatCost(result.costPerKg, locale)}/kg`} />
             </div>
             <div className="bench-safety-grid">
@@ -1617,7 +1646,7 @@ export default function BenchTool() {
                   <span>{formattedMechanicalValue(candidate.result, `${formatMPa(candidate.result.tensileMPa, locale)} MPa`, locale)}</span>
                   <span>{formattedMechanicalValue(candidate.result, `${formatPercent(candidate.result.elongationPct)}% ${t("bench.stretch")}`, locale)}</span>
                   <span>{formattedMechanicalValue(candidate.result, `${formatTack(candidate.result.tack, locale)}/10 ${t("bench.stickiness").toLowerCase()}`, locale)}</span>
-                  <span>{showTime(candidate.result.setSeconds, locale)}</span>
+                  <span>{showSet(candidate.result, locale)}</span>
                 </div>
                 <ul>
                   {candidate.locale === locale && candidate.why.map((why) => <li key={why}>{why}</li>)}

@@ -1,4 +1,5 @@
 import { fmtTime, hazardWord } from "../formula";
+import { minutesText } from "./time";
 import { DEFAULT_LOCALE, fixed, plain, tr, type Locale, type MessageKey } from "../i18n";
 import { effectivePH, hasWater } from "./conditions";
 import { localizeBenchIngredient, benchById } from "./library";
@@ -137,7 +138,7 @@ function conditionValues(input: CompareInput, runs: CompareInput[], locale: Loca
     tr(locale, atmosphereKey),
     `${conditions.humidityPct}%`,
     `${conditions.mixRpm} rpm × ${plain(conditions.mixMinutes, locale)} min`,
-    `${plain(conditions.cureMinutes, locale)} min`,
+    minutesText(conditions.cureMinutes, plain(conditions.cureMinutes, locale), locale),
     tr(locale, FORMING_KEYS[conditions.forming]),
     bath,
     hasWater(input.experiment) ? fixed(effectivePH(input.experiment), 1, locale) : tr(locale, "bench.ph.dry"),

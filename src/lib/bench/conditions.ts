@@ -12,6 +12,16 @@ export const DEFAULT_CONDITIONS: Conditions = {
   forming: "beaker",
 };
 
+/** The longest a mix can be left on the Bench: ten days. Slow links (genipin on silk) take four. */
+export const MAX_CURE_MINUTES = 14400;
+
+/** How long the Lab can leave its strand, in minutes: an hour, a day, four days. */
+export const LAB_TIMES = [60, 1440, 5760] as const;
+export type LabMinutes = (typeof LAB_TIMES)[number];
+/** The Lab's waiting time out of something stored or sent: one of its choices, or the hour it starts with. */
+export const labMinutes = (value: unknown): LabMinutes =>
+  LAB_TIMES.find((minutes) => minutes === value) ?? LAB_TIMES[0];
+
 export function waterBoilingPointC(pressureKPa: number): number {
   const safePressure = Math.max(pressureKPa, 0.0001);
   const pressureMmHg = safePressure * 7.50062;
