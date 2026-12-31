@@ -772,3 +772,20 @@ R9-2 [ ] MED robot: a drone that is too heavy is blamed on the code (push 98.1 g
 R9-3 [ ] MED robot/report.ts:227: a wet 25° ramp it cannot climb is blamed on the code (hit blamed before slip; grip 0.405 against 0.6 needed)
 R9-4 [ ] MED robot: a gripper too slippery is blamed on the code (needs 5.06 N, fingers give 4.85 N)
 R9-5 [ ] MED robot: sideways wheels: a roller slanted the wrong way gets no finding (blamed on code); plain wheels with sideways code: "turns the wrong way" with an idea that fails
+
+## Round 11: chemistry review
+
+C11-1 [ ] HIGH bench/simulate.ts:671,1940, violent.ts:26, BenchTool.tsx:1268: the bath's hazard never reaches the result (PVA into a methanol bath: hazard 0/0/0; chitosan into a lye bath: "edible"; copper sulfate bath "edible"; peroxide dope into an iron chloride bath: no warning); the search and quests then reward such baths as "skin-safe"
+C11-2 [ ] HIGH bench/reactions.ts:1319: sodium, potassium or lithium in a waterless dope pushed into a water, salt-water or ethanol bath is not flagged ("there is no water… do not react")
+C11-3 [ ] HIGH bench/simulate.ts:640,1904: lye mixed with acid, or dissolved strong, reads harmless: the heat of mixing is nowhere (citric 35 + lye 20 + water 45: 0/0/0 and two green lines; about 46 kJ in 100 g, a rise of about 140 K)
+C11-4 [ ] HIGH bench/simulate.ts:1264: a liquid that burns, heated or put in the oven, gets no fire warning in the run (zein in 85 % ethanol at 60-200 °C: only "may evaporate or form bubbles")
+C11-5 [ ] MED bench/simulate.ts:195, solvents.ts:12: no ceiling on how much polymer a liquid takes (collagen 50.9 % in water: "Film 100 MPa"; spider silk 55 %; alginate 40 %); collagen dissolves in plain water
+C11-6 [ ] MED bench/reactions.ts:134,1386: fizz is counted from the baking soda alone, not from the acid that sets it free (0.01 % citric acid "bubbles"; quest and daily give 3 stars); "found chains to link" printed for baking soda
+C11-7 [ ] MED bench/optimize.ts: the search misses answers that exist with the page's own settings (edible gel within 120 s: none found; 500 % stretch at 10 MPa: stops at 440 %); a "does not mix" recipe ranked above the clean one
+C11-8 [ ] MED bench/simulate.ts:606: nanotubes read harmless at the very dose the app teaches (0.08 %: 0/0/0; the hazard is the dry powder being weighed); isocyanate prepolymer at 0.1-0.3 % likewise
+C11-9 [ ] LOW bench: damp air does not change the finished piece and nothing says so (PVA and gelatin films the same at 10, 50 and 90 % humidity)
+C11-10 [ ] LOW play/templates.ts:197: daily "must include" is met by a trace (0.01 %)
+C11-11 [ ] LOW bench: dissolve test says a dry PVA film dissolves in 1.7 h at 20 °C while the run says PVA dissolves only in warm water
+C11-12 [ ] LOW bench: heat test calls a PVA film "stable up to 150 °C" (softening near 85 °C not said); an ethanol film does not dry faster at low pressure
+C11-13 [ ] LOW bench: new hazards with no line of their own (formic acid + 10 % peroxide; white phosphorus in hot lye; chlorine in ethanol; mercury in a 200 °C oven; magnesium in boiling water)
+C11-14 [ ] LOW bench not said: fibre strengths as-spun or drawn; the bath's price and yield are not in the cost; sulfate baths and the viscose route not offered; lye taking up CO2 in air; shrinkage and warping; Spanish "no tiene fondo", PELIGRO/PELIGROSO mixed
