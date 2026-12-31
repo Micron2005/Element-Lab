@@ -2,7 +2,7 @@
 
 import { useId, useState } from "react";
 import { readNumber, readSum, showSum, usedNumber, writeNumber } from "@/lib/build/expr";
-import { makeSay, nice, showLength } from "@/lib/build/format";
+import { makeSay, nice, numberProblem, numberRange, showLength } from "@/lib/build/format";
 import type { Unit } from "@/lib/build/types";
 import { useT } from "../LocaleProvider";
 
@@ -65,9 +65,8 @@ export function NumberField({ label, value, min, max, onChange, hint, whole }: {
   // Undo, a fix or another design can change the value from outside. Then the old typing no longer counts.
   const text = draft && draft.used === value ? draft.text : null;
   const read = text === null ? { value } : readNumber(text, locale);
-  const why = read.error ? makeSay(t, locale === "es" ? "es" : "en-US", "mm")(read.error)
-    : read.value < min || read.value > max ? t("build.number.range", { min: nice(min, locale), max: nice(max, locale) }) : "";
-  const problem = why && t("build.number.notUsed", { why, value: nice(value, locale) });
+  // The line names the value still in use the way the box shows it.
+  const problem = numberProblem(t, locale, read, value, min, max);
   return (
     <div className="build-field">
       <label htmlFor={id}>{label}</label>
@@ -94,7 +93,7 @@ export function ReadField({ label, hint, value, limits, onChange }: { label: str
   const typed = read?.value;
   const bad = !!text?.trim() && (typed === undefined || typed < limits[0] || typed > limits[1]);
   // What is wrong with the typing itself comes before the range it has to be in.
-  const why = read?.error ? makeSay(t, locale === "es" ? "es" : "en-US", "mm")(read.error) : t("build.number.range", { min: nice(limits[0], locale), max: nice(limits[1], locale) });
+  const why = read?.error ? makeSay(t, locale === "es" ? "es" : "en-US", "mm")(read.error) : numberRange(t, locale, limits[0], limits[1]);
   return (
     <div className="build-field">
       <label htmlFor={id}>{label}</label>

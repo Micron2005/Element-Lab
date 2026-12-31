@@ -129,11 +129,17 @@ export function judge(asked: Asked, told: (share: number) => void = () => {}, qu
   if (asked.soft) return bendRubber(asked, told, start);
   const answer = run(job, (share) => told(share * 0.85), quick);
   if (quick) return { ...answer, part: target.id, force: asked.force, sideways: Infinity, ms: performance.now() - start };
+  // The rounds are done, however few it took. What is left is the check for giving way sideways, and it says how far it is too:
+  // set up, one sum for the push, then its own rounds.
+  told(0.85);
   // Only thin things give way sideways, and they show it with coarse bricks too.
   const tri = trianglesOf(job.mesh);
   const setup = setUp(job, tri, { size: sizeFor(tri, 160) });
   const solve = solver(setup.solid.stiff, setup.solid.ways);
-  const sideways = buckles(setup.solid, solve.solve(setup.force).x, solve);
+  told(0.875);
+  const moved = solve.solve(setup.force).x;
+  told(0.9);
+  const sideways = buckles(setup.solid, moved, solve, 9, (share) => told(0.9 + 0.1 * share));
   told(1);
   return { ...answer, part: target.id, force: asked.force, sideways, ms: performance.now() - start };
 }

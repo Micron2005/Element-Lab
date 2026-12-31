@@ -1,7 +1,7 @@
 import { tidy } from "./doc";
 import { closureGap } from "./fit";
-import { evaluate, resolveNames } from "./expr";
-import { boundsOf, boxSeenFrom, spotsIn } from "./making";
+import { evaluate, readNumber, resolveNames } from "./expr";
+import { boundsOf, boxSeenFrom, followsCut, sideOf, spotsIn, unsureCuts } from "./making";
 import { makingsOf } from "./mixes";
 import { kindDef, sizeName } from "./parts";
 import { applyPose, compose, invert, isSound, MM_PER, resolveDesign, SAME_MM, type Resolved, type ResolvedPart, type ResolvedStep } from "./resolve";
@@ -39,11 +39,29 @@ const sizeOf = (design: Design, stepId: string, key: string): number => {
 };
 const round = (mm: number): number => (mm < 2 ? Math.ceil(mm * 10 - 1e-6) / 10 : Math.ceil(mm * 2 - 1e-6) / 2);
 
-/** Puts a part that stands free at this spot, mm. Only what has to change is rewritten, as a plain number. */
+/**
+ * A size or a place as it is written, made larger by so many mm. A plain number becomes the new number. A name or a sum is kept and added to:
+ * "t" becomes "t + 2", so it still follows what it followed. Only a sum too long to add to becomes a plain number.
+ */
+function plus(design: Design, text: string, mm: number): string {
+  const by = mm / MM_PER[design.unit];
+  const plain = readNumber(text).value;
+  if (plain !== undefined) return tidy(plain + by);
+  const names = resolveNames(design.names);
+  const now = evaluate(text, names).value;
+  if (now === undefined) return text;
+  // The number added is written with five decimals at most, as every number in a design is.
+  const added = tidy(Math.abs(by));
+  const longer = `${text.trim()} ${by < 0 ? "-" : "+"} ${added}`;
+  const then = evaluate(longer, names).value;
+  return then !== undefined && Math.abs(then - now - Math.sign(by) * Number(added)) < 1e-9 ? longer : tidy(now + by);
+}
+
+/** Puts a part that stands free at this spot, mm. Only what has to change is rewritten: a plain number as the new number, a sum with the way added to it. */
 function placeAt(design: Design, partId: string, to: Vec): Design {
   const now = resolveDesign(design).byId.get(partId)?.pose.t;
   if (!now || now.every((n, i) => Math.abs(n - to[i]) < 1e-3)) return design;
-  const at = design.parts.find((part) => part.id === partId)!.at.map((text, i) => (Math.abs(now[i] - to[i]) < 1e-3 ? text : tidy(to[i] / MM_PER[design.unit]))) as Part["at"];
+  const at = design.parts.find((part) => part.id === partId)!.at.map((text, i) => (Math.abs(now[i] - to[i]) < 1e-3 ? text : plus(design, text, to[i] - now[i]))) as Part["at"];
   return withPart(design, partId, { at });
 }
 
@@ -52,7 +70,7 @@ function placeStepAt(design: Design, partId: string, stepId: string, to: Vec): D
   const now = resolveDesign(design).byId.get(partId)?.steps.find((step) => step.id === stepId)?.pose.t;
   if (!now || now.every((n, i) => Math.abs(n - to[i]) < 1e-3)) return design;
   return withPart(design, partId, { steps: design.parts.find((part) => part.id === partId)!.steps.map((step) => (step.id !== stepId ? step
-    : { ...step, at: step.at.map((text, i) => (Math.abs(now[i] - to[i]) < 1e-3 ? text : tidy(to[i] / MM_PER[design.unit]))) as typeof step.at })) });
+    : { ...step, at: step.at.map((text, i) => (Math.abs(now[i] - to[i]) < 1e-3 ? text : plus(design, text, to[i] - now[i]))) as typeof step.at })) });
 }
 
 /** The room of a tube, box or tank, in the coordinates of that step: how far it and its walls reach from the middle line, its floor and its top. */
@@ -70,9 +88,18 @@ type Box = [Vec, Vec];
 /** Stands in the room: fits inside it across, reaches above the floor, starts below the top, and does not come out through the underside. */
 const standsIn = (room: Room, [low, high]: Box): boolean => [0, 1].every((i) => low[i] >= -room.half[i] - SAME_MM && high[i] <= room.half[i] + SAME_MM)
   && low[2] > SAME_MM && high[2] > room.floor + SAME_MM && low[2] < room.top - SAME_MM;
+/**
+ * The same for a later step of the container itself. A drilled hole is its middle line, and in a round room both its ends have to be in the
+ * round: one that goes out through the side wall beside the middle line does not stand in the room.
+ */
+const stepStandsIn = (room: Room, box: Box, drilled: boolean): boolean => standsIn(room, box)
+  && (!room.round || !drilled || [box[0], box[1]].every((a) => [box[0], box[1]].every((b) => Math.hypot(a[0], b[1]) <= room.half[0] + SAME_MM)));
 /** Lies on the top edge: over the container, touching its top or reaching down into it from there, and not down to its floor. */
 const restsOn = (room: Room, [low, high]: Box): boolean => !standsIn(room, [low, high]) && [0, 1].every((i) => low[i] < room.outer[i] - SAME_MM && high[i] > -room.outer[i] + SAME_MM)
   && low[2] <= room.top + SAME_MM && high[2] >= room.top - SAME_MM && high[2] > room.floor + SAME_MM && low[2] > room.floor + SAME_MM;
+/** Lies on another part: over it, reaching above its top, and touching that top or let into it from above. Both seen along the same directions. */
+const liesOn = ([low, high]: Box, [under, top]: Box): boolean => [0, 1].every((i) => low[i] < top[i] - SAME_MM && high[i] > under[i] + SAME_MM)
+  && high[2] > top[2] + SAME_MM && low[2] <= top[2] + SAME_MM && low[2] >= under[2] - SAME_MM;
 /** The space a step takes, in the coordinates of the first step of its part. A drilled hole is its middle line. */
 function stepBox(first: ResolvedStep, step: ResolvedStep): Box {
   const lies = AXES.indexOf(step.options.along as "x" | "y" | "z");
@@ -82,8 +109,14 @@ function stepBox(first: ResolvedStep, step: ResolvedStep): Box {
   const corners = Array.from({ length: 8 }, (_, corner) => applyPose(seen, [0, 1, 2].map((i) => ends[(corner >> i) & 1][i]) as Vec));
   return [[0, 1, 2].map((i) => Math.min(...corners.map((p) => p[i]))) as Vec, [0, 1, 2].map((i) => Math.max(...corners.map((p) => p[i]))) as Vec];
 }
-/** Where a cut is, in the coordinates of the first step of its part, in groups that hang together. */
-const cutSpots = (first: ResolvedStep, cut: ResolvedStep): Vec[][] => { const seen = compose(invert(first.pose), cut.pose); return spotsIn(cut).map((spots) => spots.map((spot) => applyPose(seen, spot))); };
+/**
+ * Spots that are in a cut for sure, in its own coordinates, in groups that hang together: all over it for the kinds that are followed spot
+ * by spot, and the middle line of a thread, which is solid there. None for a ring of wire, a spring, a gear, letters, a bracket or another
+ * part: the space they take does not say where they are, so nothing is claimed of them.
+ */
+const sureSpots = (cut: ResolvedStep): Vec[][] => (followsCut(cut.kind) ? spotsIn(cut) : cut.kind === "thread" ? [spotsIn(cut)[2]] : []);
+/** The same in the coordinates of the first step of its part. */
+const cutSpots = (first: ResolvedStep, cut: ResolvedStep): Vec[][] => { const seen = compose(invert(first.pose), cut.pose); return sureSpots(cut).map((spots) => spots.map((spot) => applyPose(seen, spot))); };
 /** A cut that goes from the underside up through the floor into the room. */
 function throughFloor(room: Room, spots: Vec[][]): boolean {
   const over = (p: Vec): boolean => p[2] >= room.floor - SAME_MM && (room.round ? Math.hypot(p[0], p[1]) <= room.half[0] + SAME_MM : Math.abs(p[0]) <= room.half[0] + SAME_MM && Math.abs(p[1]) <= room.half[1] + SAME_MM);
@@ -91,32 +124,85 @@ function throughFloor(room: Room, spots: Vec[][]): boolean {
 }
 const reachOf = (spots: Vec[][]): Box => { const all = spots.flat(); return [[0, 1, 2].map((i) => Math.min(...all.map((p) => p[i]))) as Vec, [0, 1, 2].map((i) => Math.max(...all.map((p) => p[i]))) as Vec]; };
 
+/** The same seen with the cut: whether it goes through the floor of the container it is in. */
+const goesThroughFloor = (first: ResolvedStep, cut: ResolvedStep): boolean => { const room = roomOf(first); return Boolean(room && throughFloor(room, cutSpots(first, cut))); };
 /**
- * A cut that went through the floor still does when the floor is thicker by `more`: it is made longer by as much, upwards, and no wider.
- * Whichever of its sizes does just that is the one changed, as a plain number. Null when none of them does.
+ * A cut that goes from the room out through the side wall of a tube or box: one piece of it is in the room and at or past the outer skin.
+ * In a tank, which is closed all round: out through its skin anywhere, its ends too.
  */
-function keepThrough(design: Design, partId: string, cutId: string, before: Box, more: number): Design | null {
-  const steps = (d: Design) => { const part = resolveDesign(d).byId.get(partId); return part && isSound(part) ? [part.steps[0], part.steps.find((step) => step.id === cutId)] : []; };
+function throughWall(first: ResolvedStep, cut: ResolvedStep): boolean {
+  if (first.kind === "tank") {
+    const side = sideOf(first, cut);
+    return sureSpots(cut).some((group) => {
+      let [room, open] = [false, false];
+      for (const spot of group) {
+        const where = side(spot);
+        if (where > 0) room = true;
+        else if (where < 0) open = true;
+        if (room && open) return true;
+      }
+      return false;
+    });
+  }
+  const room = roomOf(first);
+  if (!room) return false;
+  const high = (p: Vec): boolean => p[2] <= room.top + SAME_MM;
+  const inside = (p: Vec): boolean => high(p) && p[2] >= room.floor - SAME_MM
+    && (room.round ? Math.hypot(p[0], p[1]) <= room.half[0] + SAME_MM : Math.abs(p[0]) <= room.half[0] + SAME_MM && Math.abs(p[1]) <= room.half[1] + SAME_MM);
+  const past = (p: Vec): boolean => high(p) && p[2] >= -SAME_MM
+    && (room.round ? Math.hypot(p[0], p[1]) >= room.outer[0] - SAME_MM : Math.abs(p[0]) >= room.outer[0] - SAME_MM || Math.abs(p[1]) >= room.outer[1] - SAME_MM);
+  return cutSpots(first, cut).some((group) => group.some(past) && group.some(inside));
+}
+
+/**
+ * A cut of a kind that is not followed, where the wall or the floor it may go through got thicker: it cannot be said whether it still does.
+ * In a tank: one whose space reaches both the room and the open. In a tube or a box: one whose space reaches into the room and down to
+ * the underside, or out to the side of the container as it was.
+ */
+function cutInDoubt(first: ResolvedStep, cut: ResolvedStep, floor: boolean, wall: boolean): boolean {
+  if (cut.op !== "cut" || cut === first || sureSpots(cut).length > 0) return false;
+  if (first.kind === "tank") return unsureCuts([first, cut], first).length > 0;
+  const room = roomOf(first);
+  if (!room || cut.kind === "part") return false;
+  const [low, high] = stepBox(first, cut);
+  const inRoom = [0, 1].every((i) => low[i] < room.half[i] - SAME_MM && high[i] > -room.half[i] + SAME_MM) && high[2] > room.floor + SAME_MM && low[2] < room.top - SAME_MM;
+  const down = floor && low[2] < SAME_MM;
+  const out = wall && high[2] > SAME_MM && low[2] < room.top - SAME_MM && [0, 1].some((i) => high[i] > room.outer[i] - SAME_MM || low[i] < -room.outer[i] + SAME_MM);
+  return inRoom && (down || out);
+}
+
+/**
+ * A cut made longer at one of its ends, so that it goes `through` again: by the first of `amounts` that does it. Its other end stays where
+ * it is, and it gets no wider. Whichever of its sizes does just that is the one changed: a plain number becomes the new number, and a name
+ * or a sum is added to. `baseId` is the tube, box or tank it is cut into. Null when no size does it.
+ */
+function keepThrough(design: Design, partId: string, baseId: string, cutId: string, amounts: number[], through: (first: ResolvedStep, cut: ResolvedStep) => boolean): Design | null {
+  const steps = (d: Design) => { const part = resolveDesign(d).byId.get(partId); return part && isSound(part) ? [baseId, cutId].map((id) => part.steps.find((step) => step.id === id)) : []; };
   const [first, cut] = steps(design);
-  if (!first || !cut) return null;
-  const up = axisOf(first.pose, "z");
-  for (const size of kindDef(cut.kind).sizes) {
+  const typed = design.parts.find((part) => part.id === partId)?.steps.find((step) => step.id === cutId);
+  if (!first || !cut || !typed) return null;
+  // The space it takes, along its own directions.
+  const before = reachOf(spotsIn(cut));
+  for (const more of amounts) for (const size of kindDef(cut.kind).sizes) {
     if (size.type || !(cut.v[size.key] > 0)) continue;
-    const text = tidy((cut.v[size.key] + more) / MM_PER[design.unit]);
-    let next = withPart(design, partId, { steps: design.parts.find((part) => part.id === partId)!.steps.map((step) => (step.id === cutId ? { ...step, sizes: { ...step.sizes, [size.key]: text } } : step)) });
-    let [base, longer] = steps(next);
-    if (!base || !longer) continue;
-    // It stays where it was at its lower end.
-    const shift = before[0][2] - reachOf(cutSpots(base, longer))[0][2];
-    if (Math.abs(shift) > 1e-9) {
-      next = placeStepAt(next, partId, cutId, longer.pose.t.map((n, i) => n + shift * up[i]) as Vec);
-      [base, longer] = steps(next);
-      if (!base || !longer) continue;
+    const text = plus(design, typed.sizes[size.key] ?? tidy(cut.v[size.key] / MM_PER[design.unit]), more);
+    const sized = withPart(design, partId, { steps: design.parts.find((part) => part.id === partId)!.steps.map((step) => (step.id === cutId ? { ...step, sizes: { ...step.sizes, [size.key]: text } } : step)) });
+    const longer = steps(sized)[1];
+    if (!longer) continue;
+    const after = reachOf(spotsIn(longer));
+    const grown = [0, 1, 2].map((i) => after[1][i] - after[0][i] - (before[1][i] - before[0][i]));
+    for (let i = 0; i < 3; i += 1) {
+      // Longer along one of its directions only, and by just this much.
+      if (grown.some((n, j) => Math.abs(n - (j === i ? more : 0)) > 1e-6)) continue;
+      for (const end of [1, 0]) {
+        // Put back so that its other end, and its sides, are where they were.
+        const back = [0, 1, 2].map((j) => before[j === i ? 1 - end : 0][j] - after[j === i ? 1 - end : 0][j]);
+        const to = longer.pose.t.map((n, k) => n + AXES.reduce((sum, axis, j) => sum + back[j] * axisOf(longer.pose, axis)[k], 0)) as Vec;
+        const next = placeStepAt(sized, partId, cutId, to);
+        const [base, put] = steps(next);
+        if (base && put && through(base, put)) return next;
+      }
     }
-    const [spots, room] = [cutSpots(base, longer), roomOf(base)];
-    const now = reachOf(spots);
-    const same = [0, 1].every((i) => Math.abs(now[0][i] - before[0][i]) < 1e-6 && Math.abs(now[1][i] - before[1][i]) < 1e-6) && Math.abs(now[0][2] - before[0][2]) < 1e-6;
-    if (same && Math.abs(now[1][2] - before[1][2] - more) < 1e-6 && room && throughFloor(room, spots)) return next;
   }
   return null;
 }
@@ -140,16 +226,107 @@ function liftRoom(was: Resolved, next: Design, body: ResolvedPart, step: Resolve
     if (Math.abs(by) > 1e-9) out = placeAt(out, part.id, part.pose.t.map((n, i) => n + by * up[i]) as Vec);
   }
   const own = axisOf(step.pose, "z");
-  for (const later of body.steps.slice(body.steps.indexOf(step) + 1)) {
+  for (const later of body.steps.slice(body.steps.findIndex((item) => item.id === step.id) + 1)) {
     if (later.kind === "part") continue;
     const box = stepBox(step, later);
     // A hole drilled in a post goes up with the post. One that comes out under the floor does not stand in the room.
-    const by = standsIn(room, box) ? more : restsOn(room, box) ? higher : 0;
+    const by = stepStandsIn(room, box, later.kind === "hole" || later.kind === "screwhole") ? more : restsOn(room, box) ? higher : 0;
     if (Math.abs(by) > 1e-9) { out = placeStepAt(out, body.id, later.id, later.pose.t.map((n, i) => n + by * own[i]) as Vec); continue; }
-    if (later.op !== "cut" || !(more > 1e-9)) continue;
-    const spots = cutSpots(step, later);
-    if (!throughFloor(room, spots) || throughFloor({ ...room, floor: room.floor + more }, spots)) continue;
-    out = keepThrough(out, body.id, later.id, reachOf(spots), more) ?? out;
+    if (later.op !== "cut" || !(more > 1e-9) || !goesThroughFloor(step, later)) continue;
+    // As it is now: one whose length follows the floor by its own sum has grown already.
+    const now = resolveDesign(out).byId.get(body.id);
+    const [base, cut] = [step.id, later.id].map((id) => now?.steps.find((item) => item.id === id));
+    if (!base || !cut || goesThroughFloor(base, cut)) continue;
+    out = keepThrough(out, body.id, step.id, later.id, [more], goesThroughFloor) ?? out;
+  }
+  // What lies on a part that has gone up goes with it: a handle on a lid, whether the lid is held on the container or was put there by numbers.
+  const free = was.parts.filter((part) => part !== body && !part.placeError && part.steps.length);
+  const boxes = new Map(free.map((part) => [part.id, boxSeenFrom(part, full)]));
+  const now = resolveDesign(out);
+  const gone = new Map<string, Vec>();
+  for (const part of free) {
+    const way = now.byId.get(part.id)?.pose.t.map((n, i) => n - part.pose.t[i]) as Vec | undefined;
+    if (way && Math.hypot(...way) > 1e-9) gone.set(part.id, way);
+  }
+  for (let again = gone.size > 0; again;) {
+    again = false;
+    for (const part of free) {
+      if (part.part.seat || gone.has(part.id)) continue;
+      const under = free.find((other) => gone.has(other.id) && liesOn(boxes.get(part.id)!, boxes.get(other.id)!));
+      if (!under) continue;
+      const way = gone.get(under.id)!;
+      out = placeAt(out, part.id, part.pose.t.map((n, i) => n + way[i]) as Vec);
+      gone.set(part.id, way);
+      again = true;
+    }
+  }
+  return out;
+}
+
+/**
+ * Walls that got thicker by `more` have grown outwards. A cut that went from the room out through the wall is made longer at its outer end,
+ * so that it still does. One that is long enough as it is, is left alone.
+ */
+function keepWallCuts(was: Resolved, next: Design, partId: string, step: ResolvedStep, more: number): Design {
+  const body = was.byId.get(partId);
+  const from = body?.steps.findIndex((item) => item.id === step.id) ?? -1;
+  if (!body || from < 0 || !(more > 1e-9)) return next;
+  let out = next;
+  for (const later of body.steps.slice(from + 1)) {
+    if (later.op !== "cut" || later.kind === "part" || !throughWall(step, later)) continue;
+    const now = resolveDesign(out).byId.get(partId);
+    const [base, cut] = [step.id, later.id].map((id) => now?.steps.find((item) => item.id === id));
+    if (!base || !cut || throughWall(base, cut)) continue;
+    // A cut that meets the wall at a slant needs more than the wall got thicker.
+    out = keepThrough(out, partId, step.id, later.id, [1, 1.5, 2, 3].map((times) => times * more), throughWall) ?? out;
+  }
+  return out;
+}
+
+/** Kinds that are used as a lid and lie flat: `length` runs along their own x and `width` along their own y. */
+const FLAT_LIDS = ["lid", "plate"];
+/** How much wider than before the container is on each side, across its x and y. */
+const grownOut = (room: Room, now: Room): [number, number] => [now.outer[0] - room.outer[0], now.outer[1] - room.outer[1]];
+/** As wide as the container along one of its directions: from one outer side to the other. */
+const coversAll = (room: Room, [low, high]: Box, i: number): boolean => Math.abs(low[i] + room.outer[i]) < 0.01 && Math.abs(high[i] - room.outer[i]) < 0.01;
+
+/**
+ * Walls that grew outwards leave a lid that was as large as the container too small. One that is held on it is seen to where the walls are
+ * changed. This is for a lid that was only put on the top edge by numbers: a lid, a plate or a cap as wide as the container is made as much
+ * wider as the container is now, and the lip of a lid stays where the opening is. Anything else that was as wide is told of by `describe`.
+ */
+function widenLids(was: Resolved, next: Design, body: ResolvedPart, step: ResolvedStep): Design {
+  const [room, wider] = [roomOf(step), roomOf(resolveDesign(next).byId.get(body.id)?.steps.find((item) => item.id === step.id))];
+  if (!room || !wider || step.kind === "tank") return next;
+  const grew = grownOut(room, wider);
+  const full = compose(body.pose, step.pose);
+  let out = next;
+  for (const part of was.parts) {
+    const lid = part.steps[0];
+    if (part === body || part.part.seat || part.placeError || !lid) continue;
+    const box = boxSeenFrom(part, full);
+    if (!restsOn(room, box)) continue;
+    let tried = out;
+    const set = (key: string, mm: number) => { if (Math.abs(sizeOf(tried, lid.id, key) - mm) > 1e-3) tried = setSize(tried, lid.id, key, mm); };
+    const own = compose(part.pose, lid.pose);
+    if (FLAT_LIDS.includes(lid.kind)) {
+      // Which of its two sizes runs along which side of the container.
+      const keys = [0, 1].map((i) => (["length", "width"] as const).find((_, a) => Math.abs(dot(axisOf(own, AXES[a]), axisOf(full, AXES[i]))) > 1 - 1e-6));
+      const wide = [0, 1].filter((i) => grew[i] > 1e-6 && keys[i] && coversAll(room, box, i) && Math.abs(lid.v[keys[i]!] - 2 * room.outer[i]) < 0.01);
+      // A lip is counted from the edge of the lid, by one size for all four sides: it stays where the opening is only when the lid grows on all four.
+      const lip = lid.kind === "lid" && lid.v.lip > 0;
+      if (lip && (wide.length < 2 || Math.abs(grew[0] - grew[1]) > 1e-6)) continue;
+      for (const i of wide) set(keys[i]!, lid.v[keys[i]!] + 2 * grew[i]);
+      if (lip && wide.length) set("inset", lid.v.inset + grew[0]);
+    } else if ((lid.kind === "cap" || lid.kind === "nozzle") && room.round && grew[0] > 1e-6 && coversAll(room, box, 0) && coversAll(room, box, 1) && Math.abs(lid.v.flange - 2 * room.outer[0]) < 0.01) {
+      set("flange", lid.v.flange + 2 * grew[0]);
+    }
+    if (tried === out) continue;
+    // Kept only when it now covers the container from side to side again.
+    const seen = resolveDesign(tried);
+    const [put, under] = [seen.byId.get(part.id), seen.byId.get(body.id)];
+    const base = under?.steps.find((item) => item.id === step.id);
+    if (put && under && base && isSound(put) && [0, 1].every((i) => !coversAll(room, box, i) || coversAll(wider, boxSeenFrom(put, compose(under.pose, base.pose)), i))) out = tried;
   }
   return out;
 }
@@ -189,7 +366,10 @@ export function setWall(design: Design, partId: string, step: ResolvedStep, wall
       next = setSize(next, closure.id, "flange", bore + 2 * wall);
     }
   }
-  return keepRoom(design, next, step);
+  const was = resolveDesign(design);
+  const body = was.byId.get(partId);
+  next = keepWallCuts(was, keepRoom(design, next, step), partId, step, wall - step.v.wall);
+  return body ? widenLids(was, next, body, step) : next;
 }
 
 /** A box keeps its room too: thicker walls go outwards, and a lid as large as the box stays as large, with its lip where the opening is. */
@@ -200,22 +380,26 @@ export function setBoxWall(design: Design, partId: string, step: ResolvedStep, w
   for (const key of ["length", "width"]) {
     const want = step.v[key] + 2 * more;
     if (Math.abs(sizeOf(next, step.id, key) - want) > 1e-3) next = setSize(next, step.id, key, want);
-    for (const lid of lids) {
-      if (Math.abs(sizeOf(design, lid.id, key) - step.v[key]) < 0.01 && Math.abs(sizeOf(next, lid.id, key) - want) > 1e-3) next = setSize(next, lid.id, key, want);
-    }
   }
   for (const lid of lids) {
+    const wide = ["length", "width"].filter((key) => Math.abs(sizeOf(design, lid.id, key) - step.v[key]) < 0.01);
+    // The lip is counted from the edge of the lid, by one size for all four sides. It stays where the opening is when the lid grows on all
+    // four with the box, and when it does not grow at all. A lid with a lip that is as large as the box one way only is left as it is.
+    const lip = sizeOf(design, lid.id, "lip") > 0;
+    if (lip && wide.length === 1) continue;
+    for (const key of wide) if (Math.abs(sizeOf(next, lid.id, key) - (step.v[key] + 2 * more)) > 1e-3) next = setSize(next, lid.id, key, step.v[key] + 2 * more);
     const want = sizeOf(design, lid.id, "inset") + more;
-    if (Math.abs(sizeOf(next, lid.id, "inset") - want) > 1e-3) next = setSize(next, lid.id, "inset", want);
+    if (wide.length === 2 && Math.abs(sizeOf(next, lid.id, "inset") - want) > 1e-3) next = setSize(next, lid.id, "inset", want);
   }
   // A floor that has the wall's name gets thicker with it. The box gets taller by as much, so it stays as deep inside, and what stands in it goes up.
   const higher = sizeOf(next, step.id, "floor") - step.v.floor;
   const tall = step.v.height + higher;
   if (Math.abs(sizeOf(next, step.id, "height") - tall) > 1e-3) next = setSize(next, step.id, "height", tall);
-  if (Math.abs(higher) < 1e-6) return next;
   const was = resolveDesign(design);
   const body = was.byId.get(partId);
-  return body ? liftRoom(was, next, body, step, higher) : next;
+  if (!body) return next;
+  if (Math.abs(higher) > 1e-6) next = liftRoom(was, next, body, step, higher);
+  return widenLids(was, keepWallCuts(was, next, partId, step, more), body, step);
 }
 
 interface Lever {
@@ -326,16 +510,26 @@ export function describe(before: Design, after: Design, moved: "build.fix.moved"
     const [room, now] = [roomOf(old.steps[0]), roomOf(b.byId.get(old.id)?.steps[0])];
     return room && now && Math.abs(now.top - room.top) > 1e-6 && !old.placeError ? [{ id: old.id, room, full: compose(old.pose, old.steps[0].pose) }] : [];
   });
+  // Tubes and boxes whose walls have grown outwards, as they were and as they are.
+  const wider = a.parts.flatMap((old) => {
+    const next = b.byId.get(old.id);
+    const [room, now] = [roomOf(old.steps[0]), roomOf(next?.steps[0])];
+    return room && now && next && old.steps[0].kind !== "tank" && Math.max(...grownOut(room, now)) > 1e-6 && !old.placeError && !next.placeError
+      ? [{ id: old.id, name: old.part.name, room, now, full: compose(old.pose, old.steps[0].pose), fullNow: compose(next.pose, next.steps[0].pose) }] : [];
+  });
+  const wayOf = (id: string): Vec | undefined => { const [old, next] = [a.byId.get(id), b.byId.get(id)]; return old && next ? next.pose.t.map((n, i) => n - old.pose.t[i]) as Vec : undefined; };
   for (const part of after.parts) {
     const [old, next] = [a.byId.get(part.id), b.byId.get(part.id)];
     if (!old || !next) continue;
     const named = msg("build.plainText", { text: part.name });
     const [room, now] = [roomOf(old.steps[0]), roomOf(next.steps[0])];
     const thicker = room && now && now.floor - room.floor > 1e-6 ? now.floor - room.floor : 0;
+    const stouter = Boolean(room && now && Math.max(...grownOut(room, now)) > 1e-6);
     for (const step of next.steps) {
       const was = old.steps.find((item) => item.id === step.id);
       const typed = [part, old.part].map((of) => of.steps.find((item) => item.id === step.id)?.at);
       const put = Boolean(typed[0] && typed[1] && typed[0].some((text, i) => text !== typed[1]![i]));
+      const wrote = [part, old.part].map((of) => of.steps.find((item) => item.id === step.id)?.sizes);
       const what = msg(`build.kind.${step.kind}`);
       if (was && was !== old.steps[0] && step.op === "cut" && step.kind !== "part" && thicker && room && now && throughFloor(room, cutSpots(old.steps[0], was))) {
         const spots = cutSpots(next.steps[0], step);
@@ -343,6 +537,19 @@ export function describe(before: Design, after: Design, moved: "build.fix.moved"
         const longer = reachOf(spots)[1][2] - reachOf(cutSpots(old.steps[0], was))[1][2];
         if (put || kindDef(step.kind).sizes.some((size) => !size.type && Math.abs(was.v[size.key] - step.v[size.key]) > 1e-3)) {
           out.push(msg("build.fix.through", { part: named, what, by: { mm: longer } }));
+          if (plainNow(wrote[1], wrote[0])) out.push(msg("build.fix.plainSum", { part: named, what }));
+          continue;
+        }
+      }
+      // A cut of a kind that is not followed: said plainly, not guessed. What else was done to it is told below as for any step.
+      if (was && (thicker || stouter) && cutInDoubt(old.steps[0], was, thicker > 0, stouter)) out.push(msg("build.fix.cutInDoubt", { part: named, what }));
+      // The same for a cut out through a wall that has grown outwards.
+      if (was && was !== old.steps[0] && step.op === "cut" && step.kind !== "part" && stouter && throughWall(old.steps[0], was)) {
+        if (!throughWall(next.steps[0], step)) { out.push(msg("build.fix.notThroughWall", { part: named, what })); continue; }
+        const longer = Math.max(...kindDef(step.kind).sizes.map((size) => (size.type ? 0 : step.v[size.key] - was.v[size.key])));
+        if (longer > 1e-3) {
+          out.push(msg("build.fix.throughWall", { part: named, what, by: { mm: longer } }));
+          if (plainNow(wrote[1], wrote[0])) out.push(msg("build.fix.plainSum", { part: named, what }));
           continue;
         }
       }
@@ -362,12 +569,36 @@ export function describe(before: Design, after: Design, moved: "build.fix.moved"
     // Only a place that was rewritten is told of. What follows a size by its own sum has not been changed.
     const far = Math.hypot(...next.pose.t.map((n, i) => n - old.pose.t[i]));
     if (far > 1e-3 && part.at.some((text, i) => text !== old.part.at[i])) {
-      const onTop = !old.part.seat && old.steps.length > 0 && taller.some((body) => body.id !== old.id && restsOn(body.room, boxSeenFrom(old, body.full)));
-      out.push(msg(onTop ? "build.fix.onTop" : moved, { part: named, by: { mm: far } }));
+      const free = !old.part.seat && old.steps.length > 0;
+      const onTop = free && taller.some((body) => body.id !== old.id && restsOn(body.room, boxSeenFrom(old, body.full)));
+      // Not on the container itself and not in its room, but on something that went up as far: on its lid.
+      const way = wayOf(old.id)!;
+      const under = free && !onTop ? taller.filter((body) => !standsIn(body.room, boxSeenFrom(old, body.full))).flatMap((body) => a.parts.filter((other) => {
+        const gone = wayOf(other.id);
+        return other.id !== old.id && other.id !== body.id && other.steps.length > 0 && !other.placeError && gone && gone.every((n, i) => Math.abs(n - way[i]) < 1e-3)
+          && liesOn(boxSeenFrom(old, body.full), boxSeenFrom(other, body.full));
+      }))[0] : undefined;
+      out.push(under ? msg("build.fix.onPart", { part: named, by: { mm: far }, on: msg("build.plainText", { text: under.part.name }) })
+        : msg(onTop ? "build.fix.onTop" : moved, { part: named, by: { mm: far } }));
+    }
+    // It lay on the top edge and was as wide as the container, which is wider now, and it is not.
+    if (old.steps.length > 0 && !old.placeError && !next.placeError) {
+      for (const body of wider) {
+        if (body.id === old.id) continue;
+        const [box, grew] = [boxSeenFrom(old, body.full), grownOut(body.room, body.now)];
+        if (!restsOn(body.room, box)) continue;
+        const seen = boxSeenFrom(next, body.fullNow);
+        const short = [0, 1].filter((i) => grew[i] > 1e-6 && coversAll(body.room, box, i) && !coversAll(body.now, seen, i));
+        if (short.length) out.push(msg("build.fix.lidShort", { part: named, on: msg("build.plainText", { text: body.name }), by: { mm: Math.max(...short.map((i) => grew[i])) } }));
+      }
     }
   }
   return out;
 }
+
+/** A size that was written as a name or a sum and is a plain number now. */
+const plainNow = (before: Record<string, string> | undefined, after: Record<string, string> | undefined): boolean => Boolean(before && after
+  && Object.keys(after).some((key) => before[key] !== undefined && before[key] !== after[key] && readNumber(before[key]).value === undefined && readNumber(after[key]).value !== undefined));
 
 export const withPart = (design: Design, id: string, change: Partial<Design["parts"][number]>): Design =>
   ({ ...design, parts: design.parts.map((part) => (part.id === id ? { ...part, ...change } : part)) });

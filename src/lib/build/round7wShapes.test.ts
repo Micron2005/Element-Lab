@@ -5,6 +5,7 @@ import { newDesign, newPart, newStep } from "./doc";
 import { describe as changesOf, setBoxHeight, setBoxWall, setWall, suggestFixes } from "./fix";
 import { makeSay } from "./format";
 import { flatEnd, type PressureReport } from "./pressure";
+import { closureGap } from "./fit";
 import { resolveDesign } from "./resolve";
 import { drawnWay, sideOf, unsureCuts } from "./making";
 import { buildDesign, cutOpens, placed, trackShapes, type Kernel } from "./shape";
@@ -669,5 +670,388 @@ describe("how wide a drawn cut is, against the real shape (W13)", () => {
       expect(bar(size - 0.2)).toBeLessThan(1e-6);
       expect(bar(size + 0.6)).toBeGreaterThan(1e-3);
     } finally { free(); }
+  });
+});
+
+describe("fixes that change a container keep what was cut through it and what lies on it (W15)", () => {
+  const step = (kind: Step["kind"], sizes: Record<string, string>, at: Step["at"], more: Partial<Step> = {}, options: Record<string, string> = {}): Step => ({ ...newStep(kind, "mm", sizes, options), at, ...more });
+  const cutOut = (kind: Step["kind"], sizes: Record<string, string>, at: Step["at"], options: Record<string, string> = {}, more: Partial<Step> = {}) => step(kind, sizes, at, { op: "cut", ...more }, options);
+  const lines = (said: Msg[], key: string) => said.filter((item) => item.key === key).map((item) => [(item.vars!.part as Msg).vars!.text, (item.vars!.what as Msg | undefined)?.key.replace("build.kind.", ""), (item.vars!.by as { mm: number } | undefined)?.mm]);
+  /** On the real shape: nothing of the first part is left on a thin line from one spot to another, both given in mm. */
+  const clear = (design: Design, from: [number, number, number], to: [number, number, number]): boolean => {
+    const free = trackShapes(k);
+    try {
+      const built = buildDesign(k, resolveDesign(design)).get(design.parts[0].id)!;
+      expect(built.errors).toEqual({});
+      const line = k.Manifold.hull([from, to].flatMap(([x, y, z]) => [[x - 0.03, y, z], [x + 0.03, y, z], [x, y - 0.03, z], [x, y + 0.03, z], [x, y, z - 0.03], [x, y, z + 0.03]]) as [number, number, number][]);
+      return line.intersect(built.shape).volume() < 1e-9;
+    } finally { free(); }
+  };
+  /** On the real shape: with the first part taken out of a big block, the room in it is a piece of its own only while it is closed. */
+  const reallyOpen = (design: Design): boolean => {
+    const free = trackShapes(k);
+    try {
+      const built = buildDesign(k, resolveDesign(design)).get(design.parts[0].id)!;
+      expect(built.errors).toEqual({});
+      return k.Manifold.cube([400, 400, 400], true).subtract(built.shape).decompose().filter((piece) => piece.volume() > 1e-4).length === 1;
+    } finally { free(); }
+  };
+
+  it("in a box: a hole, a slot in the rim and a thread out through the side are made longer at their outer end, and a ball that cannot be is told of", () => {
+    const box = newPart("Box", newStep("box", "mm", { length: "100", width: "60", height: "40", wall: "2", floor: "2" }), { material: "pla" });
+    box.steps.push(
+      // From 2 inside the room to 2 past the outside.
+      cutOut("hole", { across: "4", depth: "6" }, ["49", "0", "20"], { along: "x" }),
+      // Long enough for any wall: left alone.
+      cutOut("hole", { across: "3", depth: "30" }, ["0", "30", "25"], { along: "y" }),
+      cutOut("bar", { length: "5", width: "8", height: "6" }, ["50", "-15", "36"]),
+      // Its own z points out through the wall, and it stands on its own zero, 1 inside the room.
+      cutOut("thread", { across: "6", pitch: "1", length: "5", play: "0.2" }, ["47", "15", "28"], {}, { turn: ["0", "90", "0"] }),
+      cutOut("ball", { across: "5" }, ["49", "20", "8"]),
+      // Only a dent from outside.
+      cutOut("hole", { across: "3", depth: "2" }, ["50", "-22", "20"], { along: "x" }),
+      // Through the other long side, the other way.
+      cutOut("hole", { across: "4", depth: "6" }, ["-49", "0", "20"], { along: "x" }),
+    );
+    const design: Design = { ...newDesign("b"), parts: [box] };
+    const ways: [[number, number, number], [number, number, number]][] = [[[40, 0, 20], [60, 0, 20]], [[0, 20, 25], [0, 40, 25]], [[40, -15, 39], [60, -15, 39]], [[40, 15, 28], [60, 15, 28]], [[40, 20, 10.5], [60, 20, 10.5]], [[-40, 0, 20], [-60, 0, 20]]];
+    expect(ways.map(([from, to]) => clear(design, from, to))).toEqual([true, true, true, true, true, true]);
+    expect(clear(design, [40, -22, 20], [60, -22, 20])).toBe(false);
+
+    const next = setBoxWall(design, box.id, resolveDesign(design).parts[0].steps[0], 5);
+    const now = resolveDesign(next).parts[0].steps;
+    expect([now[0].v.length, now[0].v.width, now[0].v.wall, now[0].v.height]).toEqual([106, 66, 5, 40]);
+    // Each ends as far inside the room as it did, and as far past the outside.
+    expect([now[1].v.depth, now[1].v.across, now[1].pose.t]).toEqual([9, 4, [50.5, 0, 20]]);
+    expect([now[2].v.depth, now[2].pose.t]).toEqual([30, [0, 30, 25]]);
+    expect([now[3].v.length, now[3].v.width, now[3].v.height, now[3].pose.t]).toEqual([8, 8, 6, [51.5, -15, 36]]);
+    expect([now[4].v.length, now[4].v.across, now[4].pose.t]).toEqual([8, 6, [47, 15, 28]]);
+    expect([now[5].v.across, now[5].pose.t]).toEqual([5, [49, 20, 8]]);
+    expect([now[6].v.depth, now[6].pose.t]).toEqual([2, [50, -22, 20]]);
+    expect([now[7].v.depth, now[7].pose.t]).toEqual([9, [-50.5, 0, 20]]);
+    // On the real shape they go through the thicker wall, all but the ball.
+    expect(ways.map(([from, to]) => clear(next, from, to))).toEqual([true, true, true, true, false, true]);
+
+    const said = changesOf(design, next, "build.fix.lifted");
+    expect(lines(said, "build.fix.throughWall")).toEqual([["Box", "hole", expect.closeTo(3, 6)], ["Box", "bar", expect.closeTo(3, 6)], ["Box", "thread", expect.closeTo(3, 6)], ["Box", "hole", expect.closeTo(3, 6)]]);
+    expect(lines(said, "build.fix.notThroughWall")).toEqual([["Box", "ball", undefined]]);
+    // Told once each, in words: no bare size line for them, and nothing is said to have moved.
+    expect(said.filter((item) => item.key === "build.fix.size").map((item) => (item.vars!.what as Msg).key)).toEqual(["length", "width", "wall"].map((key) => expect.stringContaining(key)));
+    expect(said.filter((item) => ["build.fix.stepLifted", "build.fix.stepOnTop", "build.fix.through", "build.fix.notThrough", "build.fix.plainSum"].includes(item.key))).toHaveLength(0);
+    for (const item of said) told(item);
+    expect(told(said.find((item) => item.key === "build.fix.throughWall")!)).toBe("Box, Hole: this cut is made 3 mm longer, so it still goes through the thicker wall");
+    expect(told(said.find((item) => item.key === "build.fix.notThroughWall")!)).toContain("went through the wall and now ends inside it. The app could not make it longer by itself");
+    expect(says.es(said.find((item) => item.key === "build.fix.throughWall")!).replace(/\u00a0|\u202f/g, " ")).toBe("Box, Agujero: este corte se alarga 3 mm, para seguir atravesando la pared, que ahora es más gruesa");
+  });
+
+  it("in a tube: a hole out through its side is made longer, also one that passes beside the middle line", () => {
+    const tube = newPart("Pot", newStep("tube", "mm", { outside: "40", wall: "3", length: "50", floor: "3" }), { material: "pla" });
+    tube.steps.push(cutOut("hole", { across: "3", depth: "5.6" }, ["19", "0", "30"], { along: "x" }), cutOut("hole", { across: "3", depth: "6.4" }, ["15.5", "10", "20"], { along: "x" }),
+      cutOut("hole", { across: "3", depth: "12" }, ["0", "-18", "40"], { along: "y" }));
+    const design: Design = { ...newDesign("p"), parts: [tube] };
+    const ways: [[number, number, number], [number, number, number]][] = [[[14, 0, 30], [26, 0, 30]], [[11, 10, 20], [26, 10, 20]], [[0, -14, 40], [0, -26, 40]]];
+    expect(ways.map(([from, to]) => clear(design, from, to))).toEqual([true, true, true]);
+    const next = setWall(design, tube.id, resolveDesign(design).parts[0].steps[0], 5);
+    const now = resolveDesign(next).parts[0].steps;
+    expect([now[0].v.outside, now[0].v.wall, now[0].v.length]).toEqual([44, 5, 50]);
+    expect([now[1].v.depth, now[1].pose.t[0]]).toEqual([expect.closeTo(7.6, 6), expect.closeTo(20, 6)]);
+    expect([now[2].v.depth, now[2].pose.t[0], now[2].pose.t[1]]).toEqual([expect.closeTo(8.4, 6), expect.closeTo(16.5, 6), 10]);
+    // Long enough as it is.
+    expect([now[3].v.depth, now[3].pose.t]).toEqual([12, [0, -18, 40]]);
+    expect(ways.map(([from, to]) => clear(next, from, to))).toEqual([true, true, true]);
+    expect(lines(changesOf(design, next), "build.fix.throughWall")).toEqual([["Pot", "hole", expect.closeTo(2, 6)], ["Pot", "hole", expect.closeTo(2, 6)]]);
+  });
+
+  it("in a tank, which is closed all round: a hole through its side, its top or its bottom still opens it, and one that meets the wall at a slant gets as much longer as that takes", () => {
+    const tank = (...steps: Step[]): Design => {
+      const part = newPart("Tank", newStep("tank", "mm", { outside: "60", wall: "5", length: "100" }, { ends: "flat" }), al);
+      part.steps.push(...steps);
+      return { ...newDesign("t"), parts: [part] };
+    };
+    const thicker = (design: Design) => setWall(design, design.parts[0].id, resolveDesign(design).parts[0].steps[0], 8);
+    const cases: [name: string, cut: Step, depth: number, at: [number, number, number], line: string, by: number][] = [
+      ["side", cutOut("hole", { across: "4", depth: "8" }, ["28.5", "0", "50"], { along: "x" }), 11, [30, 0, 50], "build.fix.throughWall", 3],
+      // Far from the middle line the skin is met at a slant: 3 more is not enough there, and 4.5 is.
+      ["side, at a slant", cutOut("hole", { across: "0.4", depth: "14" }, ["12", "24", "50"], { along: "x" }), 18.5, [14.25, 24, 50], "build.fix.throughWall", 4.5],
+      // The room goes up by 3 and the top by 6: the hole goes up with the room, and is made longer at its top.
+      ["top", cutOut("hole", { across: "4", depth: "8" }, ["0", "0", "98"], { along: "z" }), 11, [0, 0, 102.5], "build.fix.throughWall", 3],
+      ["bottom", cutOut("hole", { across: "4", depth: "8" }, ["0", "0", "2"], { along: "z" }), 11, [0, 0, 3.5], "build.fix.through", 3],
+    ];
+    for (const [name, cut, depth, at, line, by] of cases) {
+      const design = tank(cut);
+      expect(reallyOpen(design), name).toBe(true);
+      const next = thicker(design);
+      const now = resolveDesign(next).parts[0].steps;
+      expect([now[0].v.outside, now[0].v.wall, now[0].v.length], name).toEqual([66, 8, 106]);
+      expect(now[1].v.depth, name).toBeCloseTo(depth, 6);
+      now[1].pose.t.forEach((n, i) => expect(n, name).toBeCloseTo(at[i], 6));
+      expect(reallyOpen(next), name).toBe(true);
+      const said = changesOf(design, next);
+      expect(lines(said, line), name).toEqual([["Tank", "hole", expect.closeTo(by, 6)]]);
+      expect(said.filter((item) => ["build.fix.notThrough", "build.fix.notThroughWall", "build.fix.stepLifted"].includes(item.key)), name).toHaveLength(0);
+      for (const item of said) told(item);
+    }
+    // A dent that never went through stays a dent, and nothing is said of it.
+    const dent = tank(cutOut("hole", { across: "4", depth: "4" }, ["29", "0", "50"], { along: "x" }));
+    expect(reallyOpen(dent)).toBe(false);
+    expect(resolveDesign(thicker(dent)).parts[0].steps[1].v.depth).toBe(4);
+    expect(changesOf(dent, thicker(dent)).filter((item) => item.key.includes("hrough"))).toHaveLength(0);
+  });
+
+  it("a length that was a name or a sum stays one: it is added to, and so is a place written as a sum", () => {
+    const box = newPart("Box", newStep("box", "mm", { length: "100", width: "60", height: "40", wall: "t", floor: "t" }), { material: "pla" });
+    box.steps.push(
+      cutOut("hole", { across: "3", depth: "d" }, ["20", "10", "1"], { along: "z" }),
+      // Follows the floor by its own sum: long enough whatever the floor is.
+      cutOut("hole", { across: "3", depth: "t + 2" }, ["0", "0", "t / 2"], { along: "z" }),
+      cutOut("bar", { length: "10", width: "4", height: "h + 1" }, ["-20", "0", "-0.5"]),
+      cutOut("hole", { across: "4", depth: "w" }, ["a + 9", "0", "20"], { along: "x" }),
+    );
+    const board = newPart("Board", newStep("plate", "mm", { length: "80", width: "40", thick: "1.6" }), { material: "pla", at: ["0", "0", "b + 3"] });
+    const names = [{ name: "t", value: "2" }, { name: "d", value: "4" }, { name: "h", value: "2" }, { name: "w", value: "5.6" }, { name: "a", value: "40" }, { name: "b", value: "4" }];
+    const design: Design = { ...newDesign("b"), parts: [box, board], names };
+    const next = setBoxWall(design, box.id, resolveDesign(design).parts[0].steps[0], 4);
+    const [typed, now] = [next.parts[0].steps, resolveDesign(next).parts[0].steps];
+    // Only the wall's own name has a new value.
+    expect(next.names).toEqual([{ name: "t", value: "4" }, ...names.slice(1)]);
+    expect([typed[1].sizes.depth, typed[1].at, now[1].v.depth, now[1].pose.t[2]]).toEqual(["d + 2", ["20", "10", "2"], 6, 2]);
+    expect([typed[2].sizes.depth, typed[2].at, now[2].v.depth]).toEqual(["t + 2", ["0", "0", "t / 2"], 6]);
+    expect([typed[3].sizes.height, typed[3].at, now[3].v.height]).toEqual(["h + 1 + 2", ["-20", "0", "-0.5"], 5]);
+    expect([typed[4].sizes.depth, typed[4].at, now[4].v.depth, now[4].pose.t[0]]).toEqual(["w + 2", ["a + 9 + 1", "0", "20"], expect.closeTo(7.6, 6), 50]);
+    // The board that stands in the room goes up with the floor, and its place is still counted from its own name.
+    expect([next.parts[1].at, resolveDesign(next).parts[1].pose.t[2]]).toEqual([["0", "0", "b + 3 + 2"], 9]);
+    const said = changesOf(design, next, "build.fix.lifted");
+    // The one that follows the floor by its own sum is longer too, and is told of like the others.
+    expect(lines(said, "build.fix.through")).toEqual([["Box", "hole", expect.closeTo(2, 6)], ["Box", "hole", expect.closeTo(2, 6)], ["Box", "bar", expect.closeTo(2, 6)]]);
+    expect(lines(said, "build.fix.throughWall")).toEqual([["Box", "hole", expect.closeTo(2, 6)]]);
+    expect(said.filter((item) => item.key === "build.fix.plainSum")).toHaveLength(0);
+    for (const item of said) told(item);
+
+    // A sum too long to add to becomes a plain number, and the line says so and why.
+    const long = `4${" + 0".repeat(29)}`;
+    const other = newPart("Box", newStep("box", "mm", { length: "100", width: "60", height: "40", wall: "t", floor: "t" }), { material: "pla" });
+    other.steps.push(cutOut("hole", { across: "3", depth: long }, ["20", "10", "1"], { along: "z" }));
+    const full: Design = { ...newDesign("b"), parts: [other], names: [{ name: "t", value: "2" }] };
+    expect(resolveDesign(full).parts[0].steps[1].v.depth).toBe(4);
+    const plain = setBoxWall(full, other.id, resolveDesign(full).parts[0].steps[0], 4);
+    expect(plain.parts[0].steps[1].sizes.depth).toBe("6");
+    const words = changesOf(full, plain);
+    expect(lines(words, "build.fix.plainSum")).toEqual([["Box", "hole", undefined]]);
+    expect(told(words.find((item) => item.key === "build.fix.plainSum")!)).toBe("Box, Hole: its size was written as a sum too long to add to, so it is now a plain number");
+    expect(says.es(words.find((item) => item.key === "build.fix.plainSum")!)).toContain("demasiado larga para añadirle más");
+  });
+
+  it("what lies on a lid goes up with the lid, whether the lid is held on the box or was put on it by numbers, and what lies on that goes too", () => {
+    for (const held of [true, false]) {
+      const box = newPart("Box", newStep("box", "mm", { length: "100", width: "60", height: "40", wall: "2", floor: "2" }), { material: "pla" });
+      const lid = newPart("Lid", newStep("lid", "mm", { length: "100", width: "60", thick: "2", lip: "5", inset: "2.3" }), { material: "pla", ...(held ? { seat: { on: box.id, end: "top" } } : { at: ["0", "0", "40"] }) });
+      const knob = newPart("Knob", newStep("bar", "mm", { length: "20", width: "10", height: "8" }), { material: "pla", at: ["10", "5", "42"] });
+      const label = newPart("Label", newStep("plate", "mm", { length: "10", width: "6", thick: "1" }), { material: "pla", at: ["10", "5", "50"] });
+      const lamp = newPart("Lamp", newStep("bar", "mm", { length: "20", width: "20", height: "5" }), { material: "pla", at: ["0", "0", "90"] });
+      const beside = newPart("Stand", newStep("bar", "mm", { length: "20", width: "20", height: "42" }), { material: "pla", at: ["80", "0", "0"] });
+      const design: Design = { ...newDesign("b"), parts: [box, lid, knob, label, lamp, beside] };
+      const next = setBoxHeight(design, box.id, resolveDesign(design).parts[0].steps[0], 46);
+      const [was, now] = [resolveDesign(design).parts, resolveDesign(next).parts];
+      expect(now.map((part, n) => part.pose.t[2] - was[n].pose.t[2]), String(held)).toEqual([0, 6, 6, 6, 0, 0]);
+      expect([next.parts[2].at, next.parts[3].at]).toEqual([["10", "5", "48"], ["10", "5", "56"]]);
+      const said = changesOf(design, next, "build.fix.lifted");
+      expect(said.filter((item) => item.key === "build.fix.onPart").map((item) => [(item.vars!.part as Msg).vars!.text, (item.vars!.on as Msg).vars!.text, (item.vars!.by as { mm: number }).mm])).toEqual([["Knob", "Lid", 6], ["Label", "Knob", 6]]);
+      expect(lines(said, "build.fix.onTop")).toEqual(held ? [] : [["Lid", undefined, 6]]);
+      expect(said.filter((item) => ["build.fix.lifted", "build.fix.moved"].includes(item.key))).toHaveLength(0);
+      for (const item of said) told(item);
+      expect(told(said.find((item) => item.key === "build.fix.onPart")!)).toBe("Knob: moved up 6 mm with Lid, so it lies on it as before");
+      expect(says.es(said.find((item) => item.key === "build.fix.onPart")!).replace(/\u00a0|\u202f/g, " ")).toBe("Knob: sube 6 mm con Lid, para seguir apoyándose encima como antes");
+    }
+  });
+
+  it("a lid put on a box by numbers is made as much wider as the box when its walls grow outwards, and its lip stays where the opening is", () => {
+    const box = newPart("Box", newStep("box", "mm", { length: "100", width: "60", height: "40", wall: "2", floor: "2" }), { material: "pla" });
+    const lid = newPart("Lid", newStep("lid", "mm", { length: "100", width: "60", thick: "2", lip: "5", inset: "2.3" }), { material: "pla", at: ["0", "0", "40"] });
+    // A plate laid on it the other way round: its length runs along the width of the box.
+    const cover = newPart("Cover", newStep("plate", "mm", { length: "60", width: "100", thick: "3" }), { material: "pla", at: ["0", "0", "40"], turn: ["0", "0", "90"] });
+    // As long as the box and narrower, with a lip: its one inset cannot be right on all four sides, so it is left alone and told of.
+    const strip = newPart("Strip", newStep("lid", "mm", { length: "100", width: "40", thick: "2", lip: "3", inset: "2.3" }), { material: "pla", at: ["0", "0", "40"] });
+    const handle = newPart("Handle", newStep("bar", "mm", { length: "120", width: "10", height: "8" }), { material: "pla", at: ["0", "20", "40"] });
+    // In the room, as wide as the room: not a lid.
+    const board = newPart("Board", newStep("plate", "mm", { length: "96", width: "56", thick: "1.6" }), { material: "pla", at: ["0", "0", "7"] });
+    for (const top of [lid, cover, strip]) {
+      const design: Design = { ...newDesign("b"), parts: [box, top, handle, board] };
+      const gap = (d: Design) => { const parts = resolveDesign(d).parts; return closureGap(parts[0], parts[1])?.gap; };
+      const next = setBoxWall(design, box.id, resolveDesign(design).parts[0].steps[0], 4);
+      const now = resolveDesign(next).parts;
+      expect([now[0].steps[0].v.length, now[0].steps[0].v.width], top.name).toEqual([104, 64]);
+      const said = changesOf(design, next);
+      const short = said.filter((item) => item.key === "build.fix.lidShort").map((item) => [(item.vars!.part as Msg).vars!.text, (item.vars!.on as Msg).vars!.text, (item.vars!.by as { mm: number }).mm]);
+      if (top === lid) {
+        expect([now[1].steps[0].v.length, now[1].steps[0].v.width, now[1].steps[0].v.inset]).toEqual([104, 64, expect.closeTo(4.3, 6)]);
+        // The lip is as far from the wall of the opening as it was.
+        expect(gap(next)).toBeCloseTo(gap(design)!, 6);
+        expect(gap(next)).toBeCloseTo(0.3, 6);
+      } else if (top === cover) expect([now[1].steps[0].v.length, now[1].steps[0].v.width]).toEqual([64, 104]);
+      else expect([now[1].steps[0].v.length, now[1].steps[0].v.width, now[1].steps[0].v.inset]).toEqual([100, 40, 2.3]);
+      expect(short, top.name).toEqual(top === strip ? [["Strip", "Box", expect.closeTo(2, 6)]] : []);
+      // The handle was longer than the box and the board is in it: neither is touched, and neither is told of.
+      expect([now[2].steps[0].v.length, now[3].steps[0].v.length], top.name).toEqual([120, 96]);
+      expect(next.parts.slice(1).map((part) => part.at), top.name).toEqual(design.parts.slice(1).map((part) => part.at));
+      for (const item of said) told(item);
+      if (top === strip) {
+        expect(told(said.find((item) => item.key === "build.fix.lidShort")!)).toBe("Strip: it was as wide as Box, which is now 2 mm wider on each side. The app could not widen it by itself. Make it wider by hand.");
+        expect(says.es(said.find((item) => item.key === "build.fix.lidShort")!).replace(/\u00a0|\u202f/g, " ")).toContain("tenía el mismo ancho que Box, que ahora mide 2 mm más por cada lado");
+      }
+    }
+  });
+
+  it("on a tube: a cap put on it by numbers gets a flange as wide as the tube is now, and a ring that was as wide is told of", () => {
+    const tube = newPart("Pot", newStep("tube", "mm", { outside: "40", wall: "3", length: "50", floor: "3" }), { material: "pla" });
+    const cap = newPart("Cap", newStep("cap", "mm", { fits: "33.8", flange: "40", thick: "4", plug: "6", wall: "2" }), { material: "pla", at: ["0", "0", "50"] });
+    const ring = newPart("Collar", newStep("ring", "mm", { outside: "40", inside: "30", height: "4" }), { material: "pla", at: ["0", "0", "50"] });
+    for (const top of [cap, ring]) {
+      const design: Design = { ...newDesign("p"), parts: [tube, top] };
+      const next = setWall(design, tube.id, resolveDesign(design).parts[0].steps[0], 5);
+      const now = resolveDesign(next).parts;
+      expect(now[0].steps[0].v.outside).toBe(44);
+      const said = changesOf(design, next);
+      const short = said.filter((item) => item.key === "build.fix.lidShort").map((item) => [(item.vars!.part as Msg).vars!.text, (item.vars!.on as Msg).vars!.text, (item.vars!.by as { mm: number }).mm]);
+      if (top === cap) expect([now[1].steps[0].v.flange, now[1].steps[0].v.fits, short]).toEqual([44, 33.8, []]);
+      else expect([now[1].steps[0].v.outside, short]).toEqual([40, [["Collar", "Pot", expect.closeTo(2, 6)]]]);
+      for (const item of said) told(item);
+    }
+  });
+
+  it("a lid held on a box that is larger than the box keeps its lip where the opening is", () => {
+    const box = newPart("Box", newStep("box", "mm", { length: "100", width: "60", height: "40", wall: "2", floor: "2" }), { material: "pla" });
+    const lid = newPart("Lid", newStep("lid", "mm", { length: "110", width: "70", thick: "2", lip: "5", inset: "7.3" }), { material: "pla", seat: { on: box.id, end: "top" } });
+    const design: Design = { ...newDesign("b"), parts: [box, lid] };
+    const gap = (d: Design) => { const parts = resolveDesign(d).parts; return closureGap(parts[0], parts[1])?.gap; };
+    expect(gap(design)).toBeCloseTo(0.3, 6);
+    const next = setBoxWall(design, box.id, resolveDesign(design).parts[0].steps[0], 4);
+    expect(resolveDesign(next).parts[1].steps[0].v).toMatchObject({ length: 110, width: 70, inset: 7.3 });
+    expect(gap(next)).toBeCloseTo(0.3, 6);
+  });
+
+  it("a cut of a kind the app does not follow is neither made longer nor said to end in the wall: the line says that it cannot tell", () => {
+    const box = newPart("Box", newStep("box", "mm", { length: "100", width: "60", height: "40", wall: "2", floor: "2" }), { material: "pla" });
+    box.steps.push(
+      // A ring of wire standing in the side wall: the middle of the space it takes is its hole.
+      cutOut("donut", { outside: "20", thick: "4" }, ["49", "0", "20"], {}, { turn: ["90", "0", "0"] }),
+      // Letters scratched into the floor from inside, far from every wall.
+      cutOut("text", { tall: "8", deep: "1" }, ["0", "0", "3"], { weight: "bold" }, { text: "OK" }),
+    );
+    const design: Design = { ...newDesign("b"), parts: [box] };
+    const next = setBoxWall(design, box.id, resolveDesign(design).parts[0].steps[0], 5);
+    expect(next.parts[0].steps.slice(1)).toEqual(design.parts[0].steps.slice(1));
+    const said = changesOf(design, next);
+    expect(lines(said, "build.fix.cutInDoubt")).toEqual([["Box", "donut", undefined]]);
+    expect(said.filter((item) => ["build.fix.throughWall", "build.fix.notThroughWall", "build.fix.through", "build.fix.notThrough"].includes(item.key))).toHaveLength(0);
+    expect(told(said.find((item) => item.key === "build.fix.cutInDoubt")!)).toBe("Box, Round ring: what this cut may go through is thicker now. The app cannot follow a cut of this kind, so look whether it still goes through.");
+    expect(says.es(said.find((item) => item.key === "build.fix.cutInDoubt")!)).toContain("La app no puede seguir un corte de este tipo");
+    // In a tank: a spring across the wall. A thread is solid along its middle line, so that one is followed and made longer.
+    const tank = newPart("Tank", newStep("tank", "mm", { outside: "60", wall: "5", length: "100" }, { ends: "flat" }), al);
+    tank.steps.push(cutOut("spring", { outside: "20", wire: "3", length: "40", turns: "4" }, ["10", "0", "50"], {}, { turn: ["0", "90", "0"] }),
+      cutOut("thread", { across: "8", pitch: "1.25", length: "9" }, ["23", "0", "30"], {}, { turn: ["0", "90", "0"] }));
+    const closed: Design = { ...newDesign("t"), parts: [tank] };
+    const thick = setWall(closed, tank.id, resolveDesign(closed).parts[0].steps[0], 8);
+    expect(thick.parts[0].steps[1]).toEqual(closed.parts[0].steps[1]);
+    expect(resolveDesign(thick).parts[0].steps[2].v.length).toBe(12);
+    const words = changesOf(closed, thick);
+    expect(lines(words, "build.fix.cutInDoubt")).toEqual([["Tank", "spring", undefined]]);
+    expect(lines(words, "build.fix.throughWall")).toEqual([["Tank", "thread", expect.closeTo(3, 6)]]);
+    for (const item of [...said, ...words]) told(item);
+  });
+
+  it("in a design in inches a sum is added to as well, with the number written as a design writes one", () => {
+    const box = newPart("Box", newStep("box", "in", { length: "4", width: "3", height: "2", wall: "t", floor: "t" }), { material: "pla" });
+    box.steps.push({ ...newStep("hole", "in", { across: "0.2", depth: "d" }, { along: "z" }), op: "cut", at: ["1", "0.5", "0.05"] });
+    const design: Design = { ...newDesign("b"), unit: "in", parts: [box], names: [{ name: "t", value: "0.1" }, { name: "d", value: "0.2" }] };
+    // 3.7 mm more: not a round number of inches.
+    const next = setBoxWall(design, box.id, resolveDesign(design).parts[0].steps[0], 2.54 + 3.7);
+    expect(next.parts[0].steps[1].sizes.depth).toBe("d + 0.14567");
+    expect(next.names.find((item) => item.name === "d")).toEqual({ name: "d", value: "0.2" });
+    expect(resolveDesign(next).parts[0].steps[1].v.depth).toBeCloseTo(0.2 * 25.4 + 3.7, 3);
+    expect(changesOf(design, next).filter((item) => item.key === "build.fix.plainSum")).toHaveLength(0);
+  });
+
+  it("a lid held on a box that is as long as the box and narrower, with a lip: left as it is, and told of", () => {
+    const box = newPart("Box", newStep("box", "mm", { length: "100", width: "60", height: "40", wall: "2", floor: "2" }), { material: "pla" });
+    const lid = newPart("Lid", newStep("lid", "mm", { length: "100", width: "58", thick: "2", lip: "5", inset: "2.3" }), { material: "pla", seat: { on: box.id, end: "top" } });
+    const design: Design = { ...newDesign("b"), parts: [box, lid] };
+    const next = setBoxWall(design, box.id, resolveDesign(design).parts[0].steps[0], 4);
+    expect(resolveDesign(next).parts[1].steps[0].v).toMatchObject({ length: 100, width: 58, inset: 2.3 });
+    const said = changesOf(design, next);
+    expect(said.filter((item) => item.key === "build.fix.lidShort").map((item) => [(item.vars!.part as Msg).vars!.text, (item.vars!.on as Msg).vars!.text, (item.vars!.by as { mm: number }).mm])).toEqual([["Lid", "Box", expect.closeTo(2, 6)]]);
+  });
+
+  it("a tank under pressure with a hole in its side: the fix that thickens the wall passes, and the hole still goes through", () => {
+    const body = newPart("Tank", newStep("tank", "mm", { outside: "80", wall: "1", length: "200" }, { ends: "domed" }), al);
+    body.steps.push(cutOut("hole", { across: "4", depth: "3" }, ["39.5", "0", "100"], { along: "x" }));
+    const design = under([body], 60);
+    const report = pressed(design);
+    expect([report.verdict, report.findings.filter((item) => item.level === "fail").map((item) => item.id)]).toEqual(["fail", expect.arrayContaining(["wall"])]);
+    expect(reallyOpen(design)).toBe(true);
+    const fix = suggestFixes(design, "pressure", report).find((item) => item.id === "stronger")!;
+    // Tried before it is offered: it passes.
+    expect(pressed(fix.design).verdict).toBe("pass");
+    const now = resolveDesign(fix.design).parts[0].steps;
+    const more = now[0].v.wall - 1;
+    expect(more).toBeGreaterThan(1);
+    expect(now[0].v.outside).toBeCloseTo(80 + 2 * more, 6);
+    expect(now[1].v.depth).toBeCloseTo(3 + more, 6);
+    expect(now[1].pose.t[0]).toBeCloseTo(39.5 + more / 2, 6);
+    expect(reallyOpen(fix.design)).toBe(true);
+    expect(lines(fix.changes, "build.fix.throughWall")).toEqual([["Tank", "hole", expect.closeTo(more, 6)]]);
+    expect(fix.changes.filter((item) => item.key === "build.fix.notThroughWall")).toHaveLength(0);
+    for (const item of fix.changes) told(item);
+  });
+});
+
+describe("a width measured on a drawn cut is said to be that of a round tool (W16)", () => {
+  // A long name for a part: the line still has to be short enough to read.
+  const NAME = "Depósito trasero de la bomba de agua n.º 2";
+  const drawn = (points: [number, number][], sizes: Record<string, string>, at: Step["at"], options: Record<string, string> = {}): Step =>
+    ({ ...newStep("drawn", "mm", sizes, { made: "pulled", ...options }), outline: points.map(([x, y]) => ({ x, y, r: 0 })), op: "cut", at });
+  const tankWith = (more: Partial<Part>, ...steps: Step[]): Design => {
+    const part = newPart(NAME, newStep("tank", "mm", { outside: "60", wall: "5", length: "100" }, { ends: "flat" }), { ...al, ...more });
+    part.steps.push(...steps);
+    return { ...newDesign("t"), parts: [part] };
+  };
+  const hole = (across: string): Step => ({ ...newStep("hole", "mm", { across, depth: "20" }, { along: "z" }), at: ["0", "0", "100"] });
+  // A slot 6 wide and 40 long through the end: a round bar of 6 goes through it, and a flat blade of nearly 40.
+  const slot = drawn([[0, 0], [40, 0], [40, 6], [0, 6]], { height: "10" }, ["-20", "-3", "93"]);
+  const about = (design: Design) => runTest(design, "make").findings.filter((item) => ["narrowIn", "narrowOut"].includes(item.id));
+
+  it("a slot drawn through the end of a tank: 6 wide, measured for a round tool, in both languages and short enough", () => {
+    const [found] = about(tankWith({}, slot));
+    expect([found.id, found.level, found.text.key]).toEqual(["narrowIn", "fail", "build.make.narrowInRound"]);
+    expect((found.text.vars as { size: { mm: number } }).size.mm).toBeCloseTo(6, 1);
+    expect(told(found.text)).toContain("opens only 6 mm wide, measured for a round tool, and is 50 mm wide inside");
+    expect(says.es(found.text).replace(/\u00a0|\u202f/g, " ")).toContain("solo se abre 6 mm, medido para una herramienta redonda, y por dentro mide 50 mm");
+    // The headline of the test is that finding.
+    const report = runTest(tankWith({}, slot), "make");
+    expect(report.verdict).toBe("fail");
+    expect(told(report.headline)).toContain("measured for a round tool");
+  });
+
+  it("a drilled hole, and a funnel that is spun, are round themselves: nothing is added to what is said of them", () => {
+    const [drilled] = about(tankWith({}, hole("10")));
+    expect([drilled.text.key, told(drilled.text)]).toEqual(["build.make.narrowIn", expect.not.stringContaining("round tool")]);
+    const funnel = drawn([[0, 0], [4, 0], [10, 12], [0, 12]], { round: "360" }, ["0", "0", "90"], { made: "spun" });
+    const [spun] = about(tankWith({}, funnel));
+    expect([spun.text.key, told(spun.text)]).toEqual(["build.make.narrowIn", expect.not.stringContaining("round tool")]);
+  });
+
+  it("a hole and a slot together: the hole is the wider way for a round tool, and the slot lets a wider flat one in, so the basis is still said", () => {
+    const [found] = about(tankWith({}, hole("10"), slot));
+    expect(found.text.key).toBe("build.make.narrowInRound");
+    expect((found.text.vars as { size: { mm: number } }).size.mm).toBe(10);
+    expect(told(found.text)).toContain("opens only 10 mm wide, measured for a round tool");
+  });
+
+  it("a printed tank: the caution about support plastic says it too", () => {
+    const [found] = about(tankWith({ material: "pla", making: "printed" }, slot));
+    expect([found.id, found.level, found.text.key]).toEqual(["narrowOut", "warn", "build.make.narrowOutRound"]);
+    expect(told(found.text)).toContain("through an opening of 6 mm, measured for a round tool. That may not work.");
+    expect(says.es(found.text).replace(/\u00a0|\u202f/g, " ")).toContain("por una abertura de 6 mm, medida para una herramienta redonda. Puede que no se pueda.");
+    const [plain] = about(tankWith({ material: "pla", making: "printed" }, hole("10")));
+    expect(plain.text.key).toBe("build.make.narrowOut");
   });
 });

@@ -10,8 +10,9 @@ const slope = (t: number) => [4 * t - 3, 4 - 8 * t, 4 * t - 1];
 /**
  * How many times this load it takes before the part suddenly gives way sideways, the way a thin ruler does when you press on its end.
  * Infinity when no amount of it would. Linear buckling, by Lanczos' method.
+ * `told` hears how far it is, from 0 to 1, after each of its sums: it may settle before the last round, so the last it hears of is below 1.
  */
-export function buckles(solid: Solid, moved: Float64Array, solve: ReturnType<typeof solver>, rounds = 9): number {
+export function buckles(solid: Solid, moved: Float64Array, solve: ReturnType<typeof solver>, rounds = 9, told: (share: number) => void = () => {}): number {
   const { points, grid, count } = solid;
   const n = count * 3;
   // At some spots in each brick: slopes of the shapes and the push there. In a brick that is cut, only where there is something:
@@ -60,6 +61,7 @@ export function buckles(solid: Solid, moved: Float64Array, solve: ReturnType<typ
   const wide = Math.max(...grid.planes.map((list) => list[list.length - 1] - list[0]));
   for (let p = 0; p < count; p += 1) for (let i = 0; i < 3; i += 1) v[p * 3 + i] = Math.sin(1 + i * 2.1 + ((i + 1) * solid.places[p * 3] + (3 - i) * 1.3 * solid.places[p * 3 + 1] + (1.7 + i) * solid.places[p * 3 + 2]) / wide);
   v = solve.solve(v, 1e-3).x as Float64Array<ArrayBuffer>;
+  told(1 / (rounds + 2));
   let [top, calm] = [0, 0];
   for (let k = 0; k < rounds; k += 1) {
     const kv = new Float64Array(n);
@@ -78,6 +80,7 @@ export function buckles(solid: Solid, moved: Float64Array, solve: ReturnType<typ
     top = now;
     if (k >= 3 && calm >= 2) break;
     if (k + 1 < rounds) v = solve.solve(worse, 1e-3).x as Float64Array<ArrayBuffer>;
+    told((k + 2) / (rounds + 2));
   }
   return top > 0 ? 1 / top : Infinity;
 }

@@ -128,6 +128,8 @@ export function boxSeenFrom(part: ResolvedPart, from: Pose): [Vec, Vec] {
 
 /** A cut with a hollow shape that goes through the wall leaves a loose plug behind, and the tank is as open as with a solid one. */
 const SOLID = ["hole", "screwhole", "bar", "plate", "ball", "cone", "polygon", "tube", "ring", "box", "drawn"];
+/** Whether a cut of this kind is followed spot by spot: `spotsIn` then says where it really is, not only what space it takes. */
+export const followsCut = (kind: string): boolean => SOLID.includes(kind);
 /** Spots along a line from end to end. */
 const alongLine = (from: Vec, to: Vec, steps: number): Vec[] => Array.from({ length: steps + 1 }, (_, n) => from.map((at, k) => at + ((to[k] - at) * n) / steps) as Vec);
 /** How many spots go across a flat side, each way. */
@@ -490,11 +492,14 @@ export function unsureCuts(steps: readonly ResolvedStep[], tank: ResolvedStep): 
  * How wide the widest cut is that goes through the wall of a tank to the room inside, mm. 0 when it is closed all round.
  * `opens` is what the real shape says of the cuts that are not followed here, by step: true where one goes through.
  * `unsure` are those it says nothing of. `unsized` is a cut that goes through, of a width that cannot be named.
+ * `round`: one of the ways in is a drawing pulled up. Its width is that of the widest round bar that goes through it, and a slot lets a flat
+ * thing through that is wider than that: whoever is told the width is told what it was measured for.
  */
-function openingOf(steps: readonly ResolvedStep[], tank: ResolvedStep, opens?: Readonly<Record<string, boolean>>): { most: number; unsure: ResolvedStep[]; unsized?: ResolvedStep } {
+function openingOf(steps: readonly ResolvedStep[], tank: ResolvedStep, opens?: Readonly<Record<string, boolean>>): { most: number; unsure: ResolvedStep[]; unsized?: ResolvedStep; round: boolean } {
   const { wall } = tank.v;
   let most = 0;
   let unsized: ResolvedStep | undefined;
+  let round = false;
   for (const cut of steps.slice(steps.indexOf(tank) + 1)) {
     if (cut.op !== "cut" || !SOLID.includes(cut.kind)) continue;
     const from = compose(invert(tank.pose), cut.pose);
@@ -514,6 +519,7 @@ function openingOf(steps: readonly ResolvedStep[], tank: ResolvedStep, opens?: R
     const wide = widthOf(tank, cut);
     if (wide > 0) most = Math.max(most, wide);
     else unsized ??= cut;
+    if (wide > 0 && cut.kind === "drawn" && cut.options.made !== "spun") round = true;
   }
   const unsure: ResolvedStep[] = [];
   for (const cut of unsureCuts(steps, tank)) {
@@ -521,7 +527,7 @@ function openingOf(steps: readonly ResolvedStep[], tank: ResolvedStep, opens?: R
     if (said === undefined) unsure.push(cut);
     else if (said) { const wide = widthOf(tank, cut); if (wide > 0) most = Math.max(most, wide); else unsized ??= cut; }
   }
-  return { most, unsure, unsized };
+  return { most, unsure, unsized, round };
 }
 
 function checkPart(design: Design, target: ResolvedPart, opens?: Readonly<Record<string, boolean>>): Finding[] {
@@ -557,7 +563,7 @@ function checkPart(design: Design, target: ResolvedPart, opens?: Readonly<Record
       if (step.kind === "bracket" && step.v.corner < step.v.thick / 2 - SAME_MM) say("warn", "sharpMould", { size: { mm: step.v.thick / 2 } }, { step: step.id, key: "corner", mm: step.v.thick / 2 });
     }
     if (step.kind === "tank") {
-      const [{ most: open, unsure, unsized }, room] = [openingOf(target.steps, step, opens), step.v.outside - 2 * step.v.wall];
+      const [{ most: open, unsure, unsized, round }, room] = [openingOf(target.steps, step, opens), step.v.outside - 2 * step.v.wall];
       const way = part.making === "printed" ? { level: "warn" as const, shut: "trapped", narrow: "narrowOut" } : { level: "fail" as const, shut: "closed", narrow: "narrowIn" };
       if (open < room - SAME_MM) {
         // What is not known here would stop a cut or moulded tank from being made. A printed one it would only make harder to clean out.
@@ -567,7 +573,8 @@ function checkPart(design: Design, target: ResolvedPart, opens?: Readonly<Record
         // A cut goes through, and how wide that way in is, is not known here: another part that is cut away, or a drawn cut that twists.
         else if (unsized) say(untold, "cutWidth", { what: msg(`build.kind.${unsized.kind}`) });
         else if (!open) say(way.level, way.shut);
-        else say(way.level, way.narrow, { size: { mm: open }, room: { mm: room } });
+        // The same finding in other words where a drawn cut is one of the ways in: its width is that of a round tool.
+        else out.push({ id: way.narrow, level: way.level, text: msg(`build.make.${way.narrow}${round ? "Round" : ""}`, { part: named, size: { mm: open }, room: { mm: room } }), part: target.id });
       }
     }
     if (part.making === "cut") {

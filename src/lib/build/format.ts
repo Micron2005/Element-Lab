@@ -1,3 +1,4 @@
+import { writeNumber, type Evaluated, type NumberLocale } from "./expr";
 import { MM_PER } from "./resolve";
 import type { Length, Msg, Unit } from "./types";
 
@@ -29,4 +30,17 @@ export function makeSay(t: Translate, locale: string, unit: Unit): (message: Msg
     return text.charAt(0).toLocaleUpperCase(locale) + text.slice(1);
   };
   return say;
+}
+
+/** The range a number box asks for. Its limits are written as the box itself writes a number, so that what is read there can be typed as it stands. */
+export const numberRange = (t: Translate, locale: NumberLocale, min: number, max: number): string => t("build.number.range", { min: writeNumber(min, locale), max: writeNumber(max, locale) });
+
+/**
+ * What a number box says under itself when the number typed in it is not used: why, and which value is still in use. Empty when it is used.
+ * Every number in it is written as the box writes one: under a box that shows 1000 it says "Still using 1000.", not "1,000", and a value of
+ * 1234.5 is not rounded to 1,235.
+ */
+export function numberProblem(t: Translate, locale: NumberLocale, read: Evaluated, value: number, min: number, max: number): string {
+  const why = read.error ? makeSay(t, locale === "es" ? "es" : "en-US", "mm")(read.error) : read.value < min || read.value > max ? numberRange(t, locale, min, max) : "";
+  return why && t("build.number.notUsed", { why, value: writeNumber(value, locale) });
 }

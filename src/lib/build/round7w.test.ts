@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { tr } from "../i18n";
 import { evaluate, readNumber, readSum, showSum, writeNumber, type Evaluated } from "./expr";
-import { makeSay } from "./format";
+import { makeSay, numberProblem } from "./format";
 import { buildEn } from "../i18n/messages/build";
 import { strongEn } from "../i18n/messages/strong";
 import { msg, type Msg } from "./types";
@@ -203,5 +203,39 @@ describe("a headline put together from two texts stays short enough to read (W11
       const headline = msg(fail, { part, bar: 123.45, safe: 123.45, limit: msg(`build.pressure.limit.${limit}`, { holds: 123.45, safe: 123.45, bar: 123.45 }) });
       for (const size of length(headline)) expect(size, `${fail} + ${limit}`).toBeLessThanOrEqual(220);
     }
+  });
+});
+
+describe("a number box names the value still in use the way the box shows it (W16)", () => {
+  const t = { en: (key: string, vars?: Record<string, string | number>) => tr("en", key as Parameters<typeof tr>[1], vars), es: (key: string, vars?: Record<string, string | number>) => tr("es", key as Parameters<typeof tr>[1], vars) };
+  /** What the box says under itself when this is typed in it while it holds `value`. */
+  const line = (lang: "en" | "es", text: string, value: number, min = 1, max = 100_000) => numberProblem(t[lang], lang, readNumber(text, lang), value, min, max);
+
+  it("out of range: the value and the limits are plain digits, as in the box, in both languages", () => {
+    expect(line("en", "5000000", 1000)).toBe("Use a number from 1 to 100000. Still using 1000.");
+    expect(line("es", "5000000", 1000)).toBe("Usa un número de 1 a 100000. Se sigue usando 1000.");
+    expect(line("es", "0", 16817.18, 0.5, 20000)).toBe("Usa un número de 0,5 a 20000. Se sigue usando 16817,2.");
+    for (const lang of ["en", "es"] as const) for (const value of [1000, 1234.5, 16817.18, 0.25, 2500000]) {
+      // Whatever it says is still used is what the box shows, sign for sign, so it reads back as the same number.
+      const shown = writeNumber(value, lang);
+      expect(line(lang, "0", value, 1, 1e7)).toContain(lang === "en" ? `Still using ${shown}.` : `Se sigue usando ${shown}.`);
+      expect(readNumber(shown, lang).value).toBe(Number(value.toPrecision(6)));
+      expect(line(lang, "0", value, 1, 1e7)).not.toMatch(/\d[.,]\d{3}[.,]|\d,\d{3}(?!\d)\.$/);
+    }
+    // Not rounded to three figures either: 1234.5 stays 1234.5.
+    expect(line("en", "0", 1234.5)).toBe("Use a number from 1 to 100000. Still using 1234.5.");
+  });
+
+  it("a number that could be two, and one that is no number: the same form", () => {
+    expect(line("en", "2.000", 1000)).toMatch(/Still using 1000\.$/);
+    expect(line("es", "2,500", 1000)).toMatch(/Se sigue usando 1000\.$/);
+    expect(line("en", "abc", 12500)).toMatch(/Still using 12500\.$/);
+    for (const lang of ["en", "es"] as const) expect(line(lang, "2.000", 1000).length).toBeLessThanOrEqual(220);
+  });
+
+  it("says nothing while the number is used", () => {
+    expect(line("en", "1,000", 1000)).toBe("");
+    expect(line("es", "1.000", 1000)).toBe("");
+    expect(line("en", "100000", 5)).toBe("");
   });
 });
