@@ -792,3 +792,22 @@ C11-14 [ ] LOW bench not said: fibre strengths as-spun or drawn; the bath's pric
 M10-14 [ ] LOW motors leftovers after round 10: 9 of 138 makers' stepper points still outside the range (17HS13 reads 0 from 742 rpm where its maker runs to 1,320; 14HS13 at 12 V about 1.4 times high at 270-360 rpm); the 8HS11's middle figure still 2-5 times its maker at 120-210 rpm (range and note are honest); when the pull exceeds both bearings and hands only the bearing caution shows; Kv too high is only a caution; unit choice only for torque fields; eddy drag in board motors has nothing measured to set it against; HTD 8M's 22 teeth, the axial-load rule and several bounds are from memory
 E9-13 [ ] LOW project leftovers after round 9: the Circuits section still says "never sets them together" for a mover that was only on too briefly (needs a change in circuit); the burn test does not say when a burning part is the program's doing; a servo's goal angle is not readable so "how far it got" is a swing figure only
 B10-11 [ ] LOW build leftovers after round 10: a tight pin in a tube bore or a tray in a box gets the warning but no fix button; an odd-shaped insert that does not touch gets no note; a pocket's walls are read only from box-shaped pieces; a squeeze under 3 % counts as none; thin-wall sideways sums stop at about 700 bricks; the unit change tries at most 8 names and 4 numbers a sum
+
+## Round 11: Build and strength review
+
+B11-1 [ ] HIGH strong/field.ts:486-489,361-367, limits.ts:47: in metal the stress that counts is read up to 15 % of the part's whole length away, so a peak that falls off along the part is missed (aluminium bar 200x20x10 gripped at both ends: safe 1,086 kg, hand first yield 563 kg, collapse 1,126 kg; boss on a block; a pin sticking out of a block)
+B11-2 [ ] HIGH strong/field.ts:375,458: the face the load sits on is never judged, so a shelf loaded on top is judged on its squeezed underside only (acrylic shelf: safe 28.7 kg, hand 15.5 kg; PLA with layers across: safe 7.92 kg, breaks at 5.7 kg; the formula path gets both right)
+B11-3 [ ] HIGH strong/field.ts:375,458: load on a small low boss or pad of metal: its crushing is not judged at all (10 mm boss: safe 18,329 kg, hand 2,210 kg)
+B11-4 [ ] HIGH strong/judge.ts:284,315: the sideways sum on coarse bricks overstates a slender slanted strut (bracket: 777 kg, finer bricks 528 kg, hand 457-522 kg)
+B11-5 [ ] MED strong/places.ts:117: slanted legs are gripped 12 % of the way up (splayed stool 351 kg, held at the feet 270 kg, hand 282 kg)
+B11-6 [ ] MED strong/grid.ts:73: a flat wall no thicker than 2 % of the part's width becomes a sliver brick with almost no bending stiffness: false sideways failure and a jump (tube wall 1.0: 1,534 kg; wall 0.8: 147 kg, hand 1,327 kg)
+B11-7 [ ] MED build/shape.ts:60, detail.ts:14, fit.ts:7,299: a round-bar shaft in a bore of its own size is called an overlap instead of a tight fit (96 flats against 48: 0.75 mm3)
+B11-8 [ ] MED strong/field.ts:520-525: the sharp-corner factor is put on the pulled stress of the opposite face when the corner itself is squeezed (acrylic L pushed down reads the same as pushed up; about 3.6 times low)
+B11-9 [ ] LOW strong: a part held by its own thread takes 2 minutes and 2.3 GB (14,964 bricks)
+B11-10 [ ] LOW build/fit.ts:26: "press fit" is said for any pin up to 2 % wider, also in metal (steel 204 in 200)
+B11-11 [ ] LOW strong/fixes.ts:16,119: no fix is found for the plainest buckling parts (a column drawn as a bar; table legs)
+B11-12 [ ] LOW build: in an inch design a gap of 0.01 mm reads "0 in."
+B11-13 [ ] LOW strong/report.ts: a pulled strip's "gives by 1.2 mm" is its own-weight sag, not labelled
+B11-14 [ ] LOW strong: Johnson's rule takes the first-yield load of the worst spot anywhere as "crushing"
+B11-15 [ ] LOW strong: sparse infill jumps at 100 % (99 % fill reads 20 % weaker than solid)
+B11-16 [ ] LOW strong: a TPU column at 71 % of its Euler load passes with no margin on collapse (said)
