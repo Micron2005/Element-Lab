@@ -9,12 +9,20 @@ import { freeSpot } from "./layout";
 import { burnsLikeWork, runTest } from "./tests";
 import { amount, msg, type Amount, type Circuit, type CircuitPart, type Finding, type Msg, type Ref, type TestId, type TestReport } from "./types";
 import { clock } from "./clock";
+import { ROOM_C } from "./engine";
 
 export interface Fix {
   id: string;
   /** The finding it takes care of. */
   finding: string;
   text: Msg;
+  /**
+   * Where the fix is more than one change: all of them in the order to do them, the first being `text`.
+   * Each is a line of its own for the page to lay out as a short list, so that no line grows with the number of changes.
+   */
+  steps?: Msg[];
+  /** With `steps`: why these changes go together. */
+  why?: Msg;
   circuit: Circuit;
   /** What still fails with this change in, as the test of it said. Without this the change puts everything right. */
   leaves?: Msg[];
@@ -311,9 +319,13 @@ function drafts(circuit: Circuit, finding: Finding, all: Finding[] = []): Draft[
         const volts = gets * (item.values.ohms + RELAY_OHMS);
         for (const ohms of less) {
           const heat = (volts / (ohms + RELAY_OHMS)) ** 2 * ohms;
-          const size = Number(item.options.watts) >= heat ? item.options.watts : ["0.5", "1", "5"].find((watts) => Number(watts) >= heat && Number(watts) > Number(item.options.watts)) ?? item.options.watts;
-          if (size === item.options.watts) say("smallerResistor", { part: { part: item.id }, ohms: amount(ohms, "Ω"), coil: me.part }, setPart(circuit, item.id, { ohms }), [part.id, item.id]);
-          else say("smallerResistorSize", { part: { part: item.id }, ohms: amount(ohms, "Ω"), size: amount(Number(size), "W"), coil: me.part }, setPart(circuit, item.id, { ohms }, { watts: size }), [part.id, item.id]);
+          // Which size it is, the burn test of the change says, the same on every tab: see where the fixes are tried. This reckoning only names the two to try, smallest first.
+          // It is made from what the coil gets in this test, so it can be a little off: a size is left out only if it would be used past 80 % with a tenth less heat than reckoned.
+          const sizes = ["0.25", "0.5", "1", "5"].filter((watts) => Number(watts) >= Number(item.options.watts) && Number(watts) * SIZE_ROOM >= 0.9 * heat).slice(0, 2);
+          for (const size of sizes) {
+            if (size === item.options.watts) say("smallerResistor", { part: { part: item.id }, ohms: amount(ohms, "Ω"), coil: me.part }, setPart(circuit, item.id, { ohms }), [part.id, item.id]);
+            else say("smallerResistorSize", { part: { part: item.id }, ohms: amount(ohms, "Ω"), size: amount(Number(size), "W"), coil: me.part }, setPart(circuit, item.id, { ohms }, { watts: size }), [part.id, item.id]);
+          }
         }
         if (meant >= 4.7) leave();
       }
@@ -690,6 +702,11 @@ function once(fixes: Fix[]): Fix[] {
 const fails = (report: TestReport) => report.findings.filter((item) => item.level === "fail");
 /** Fixes that put in a supply or a switch, which has to be strong enough for what hangs on it. */
 const SIZED = /^(replaceSupply|own|npn|fet)/;
+/**
+ * How much of what a resistor can take it may use, pushed to the worst, for its size to be called big enough: 80 %.
+ * It is the room the tests themselves ask for before they call a reading safe (see `burnsLikeWork`), and it keeps a part off the very edge of its rating, where its makers give it the shortest life.
+ */
+const SIZE_ROOM = 0.8;
 /** How many second changes are tried to settle what a first one would let burn. */
 const PAIR_TRIES = 8;
 
@@ -713,7 +730,7 @@ function search(circuit: Circuit, test: TestId, before: TestReport, milliseconds
   const whole = (list: typeof fixes) => [...list.filter((fix) => !fix.leaves?.length), ...list.filter((fix) => fix.leaves?.length)];
   let solved = false;
   // Once there is a wire that puts everything right, one that only silences a warning is no help.
-  const best = (): Fix[] => once(whole(fixes)).filter((fix) => !(solved && (((fix as { left?: number }).left && /\/joinPin$/.test(fix.id)) || (fix as { idle?: boolean }).idle))).map((fix) => ({ id: fix.id, finding: fix.finding, text: fix.text, circuit: fix.circuit, ...(fix.leaves?.length ? { leaves: fix.leaves } : {}) }));
+  const best = (): Fix[] => once(whole(fixes)).filter((fix) => !(solved && (((fix as { left?: number }).left && /\/joinPin$/.test(fix.id)) || (fix as { idle?: boolean }).idle))).map((fix) => ({ id: fix.id, finding: fix.finding, text: fix.text, ...(fix.steps && fix.why ? { steps: fix.steps, why: fix.why } : {}), circuit: fix.circuit, ...(fix.leaves?.length ? { leaves: fix.leaves } : {}) }));
   const old = new Set(fails(before).map((item) => item.id));
   const ran = new Set(before.findings.filter((item) => item.id.startsWith("works:")).map((item) => item.id));
   // Taking the power away helps against heat as well, but then nothing works any more.
@@ -760,12 +777,13 @@ function search(circuit: Circuit, test: TestId, before: TestReport, milliseconds
    * This looks one step further, for a second change that settles all of that, so that the two can be offered as one fix. Both tests are run with the two of them in.
    * `extra` is what the first change newly pushes past a limit, `keep` what may go on failing in this test, `ranWith` the test of whether it works with the first change alone.
    * It tries PAIR_TRIES second changes for one first change at most, and all such looks together get a quarter of the time of the whole search.
-   * With none found, the first change is shown alone and says what it leaves. That is also so where the only second change would take back part of the first.
+   * With none found, the first change is shown alone and says what it leaves. That is also so where the only second change would take back part of the first,
+   * but for a supply of its own in the place of a pin of the board: see `ownWith`.
    */
   let pairTime = milliseconds / 4;
   // Several findings can lead to the same first change. The look for its second one is taken once.
   const pairs = new Map<string, ReturnType<typeof paired>>();
-  const paired = (next: Circuit, first: Msg, extra: Finding[], all: Finding[], keep: Finding[], ranWith: TestReport): { circuit: Circuit; text: Msg; left: Finding[]; idle: boolean; key: string } | null => {
+  const paired = (next: Circuit, first: Msg, extra: Finding[], all: Finding[], keep: Finding[], ranWith: TestReport): { circuit: Circuit; steps: Msg[]; why: Msg; left: Finding[]; idle: boolean; key: string } | null => {
     const from = clock.now();
     const until = Math.min(end, from + pairTime);
     const each = () => Math.min(until, clock.now() + Math.max(2000, 10 * usual));
@@ -779,13 +797,42 @@ function search(circuit: Circuit, test: TestId, before: TestReport, milliseconds
     const set = (part: CircuitPart) => JSON.stringify([part.kind, part.values, part.options, part.code ?? ""]);
     const [wired, made] = [new Set(circuit.wires.map(ends)), new Map(circuit.parts.map((part) => [part.id, set(part)]))];
     const put = { wires: next.wires.map(ends).filter((wire) => !wired.has(wire)), parts: next.parts.filter((part) => made.get(part.id) !== set(part)) };
-    const holds = (both: Circuit) => { const wires = new Set(both.wires.map(ends)); return put.wires.every((wire) => wires.has(wire)) && put.parts.every((part) => both.parts.some((other) => other.id === part.id && set(other) === set(part))); };
+    const stay = (both: Circuit) => put.parts.every((part) => both.parts.some((other) => other.id === part.id && set(other) === set(part)));
+    const holds = (both: Circuit) => { const wires = new Set(both.wires.map(ends)); return put.wires.every((wire) => wires.has(wire)) && stay(both); };
+    // The one case in which the two can be said as one all the same: what the first change joined to a pin of the board gets a supply of its own instead.
+    // Then the supply is put in first, and the first change is said with the + of that supply in the place of the pin. Nothing is done and undone.
+    const swapped = (vars: Msg["vars"] = {}, pin: Ref, by: Msg | Ref): [Msg["vars"], number] => {
+      let count = 0;
+      const out = Object.fromEntries(Object.entries(vars).map(([name, value]): [string, typeof value] => {
+        if (typeof value !== "object" || "u" in value) return [name, value];
+        if ("key" in value) { const [inner, more] = swapped(value.vars, pin, by); count += more; return [name, { ...value, vars: inner }]; }
+        if (value.part === pin.part && value.pin === pin.pin) { count += 1; return [name, by]; }
+        return [name, value];
+      }));
+      return [out, count];
+    };
+    const ownWith = (key: string, vars: Msg["vars"] = {}, both: Circuit, fed: string[] = []): { steps: Msg[]; why: Msg } | null => {
+      if (!/^own(This|Usb|Cells)$/.test(key) || !stay(both)) return null;
+      const [pin, supply] = [vars.from as Ref, vars.supply as Ref | undefined];
+      // Where it hung on that pin before the first change, the second is said as it is: the supply goes where the pin was, which is true of the design as it stands.
+      const net = pin.pin === undefined ? undefined : now.netOf(pin.part, pin.pin);
+      if (net !== undefined && fed.some((id) => now.nets[net].some((node) => node.part.id === id))) return names(vars) ? { steps: [first, text(key, vars)], why: text("ownWhy", { from: pin, parts: vars.parts }) } : null;
+      const pole = supply ? partDef(circuit.parts.find((part) => part.id === supply.part)?.kind ?? "", circuit.own)?.plus : undefined;
+      const plus: Msg | Ref | null = key === "ownUsb" ? text("chargerPlus") : key === "ownCells" ? text("cellsPlus") : supply && pole ? { part: supply.part, pin: pole } : null;
+      if (!plus) return null;
+      const [said, count] = swapped(first.vars, pin, plus);
+      if (!count || !names(said)) return null;
+      const supplied = key === "ownUsb" ? text("ownAddUsb", { amps: vars.amps, to: vars.to }) : key === "ownCells" ? text("ownAddCells", { count: vars.count, to: vars.to }) : text("ownShare", { supply: supply!, to: vars.to });
+      return { steps: [supplied, { key: first.key, vars: said }], why: text("ownWhy", { from: pin, parts: vars.parts }) };
+    };
     const running = ranWith.findings.filter((item) => item.id.startsWith("works:"));
     const look = (): ReturnType<typeof paired> => {
       let tries = 0;
-      for (const sear of extra) for (const [key, vars, both] of drafts(next, sear, all)) {
+      for (const sear of extra) for (const [key, vars, both, about] of drafts(next, sear, all)) {
         if (tries >= PAIR_TRIES || clock.now() >= until) return null;
-        if (!fits(both) || !names(vars) || !holds(both)) continue;
+        if (!fits(both)) continue;
+        const said = holds(both) ? (names(vars) ? { steps: [first, text(key, vars)], why: text("both") } : null) : ownWith(key, vars, both, about);
+        if (!said) continue;
         tries += 1;
         // What ran with the first change still has to, and nothing may fail that did not with the first change alone.
         const work = tried(both, "work", each(), false);
@@ -804,7 +851,7 @@ function search(circuit: Circuit, test: TestId, before: TestReport, milliseconds
           if (!burn || !within(fails(burn), keep)) continue;
           [stands, report] = [fails(burn), burn];
         }
-        return { circuit: both, text: text("both", { first, then: text(key, vars) }), left: stands, idle: report.findings.some((item) => item.id.startsWith("noEffect:")), key };
+        return { circuit: both, ...said, left: stands, idle: report.findings.some((item) => item.id.startsWith("noEffect:")), key };
       }
       return null;
     };
@@ -825,9 +872,13 @@ function search(circuit: Circuit, test: TestId, before: TestReport, milliseconds
     let bestBurns: (() => number) | null = null;
     let bestSears = 0;
     let second: (() => (Fix & { left?: number; idle?: boolean }) | null) | null = null;
+    const sized = new Set<string>();
     for (const [key, vars, next, about] of drafts(circuit, finding, before.findings)) {
       if (clock.now() > end) return { fixes: best(), ranOut: true };
       if (!fits(next) || (key === "swapSupply" && solved)) continue;
+      // A change that chooses the size of a resistor: which resistor, and which choice it is a size for. The sizes of one choice come smallest first, and the first that is big enough is the one.
+      const sizing = key === "watts" && finding.part ? { part: finding.part, of: "watts" } : /^smallerResistor/.test(key) && about?.[1] ? { part: about[1], of: `${about[1]} ${(vars?.ohms as Amount | undefined)?.n}` } : null;
+      if (sizing && sized.has(sizing.of)) continue;
       // One wire more, and as many loose pins elsewhere left as the best so far leaves of everything: it cannot be better than that one.
       if (kept && key === "joinPin" && !bestWarns && stays(next) >= bestLeft) continue;
       const after = again(next, Math.min(end, clock.now() + Math.max(2000, 10 * usual)));
@@ -880,6 +931,20 @@ function search(circuit: Circuit, test: TestId, before: TestReport, milliseconds
       // A supply or a switch is chosen by what its load needs, and that shows best with everything held still. Of two that put as much right, the one with which nothing burns comes first. Asked only when it decides.
       let hot: TestReport | null | undefined;
       const burnt = () => (hot === undefined ? (hot = heat(next)) : hot);
+      // The size of a resistor is chosen the same way on every tab: the smallest with which, pushed to the worst, it warms by no more than 80 % of what it can take.
+      // That is asked of the burn test, also on the tab about working. A size that only does as the circuit is built would be another one there than here.
+      if (sizing) {
+        const then = test === "burn" ? after : burnt();
+        if (!then) { if (clock.now() >= end) return { fixes: best(), ranOut: true }; continue; }
+        const part = next.parts.find((item) => item.id === sizing.part);
+        const most = part && partDef(part.kind, next.own)?.thermal?.(part)?.max;
+        const warm = (then.findings.find((item) => item.id === `touch:${sizing.part}`)?.text.vars?.now as Amount | undefined)?.n;
+        // With the resistor failing in that test, how warm it would get is not told, and the size is not shown to be big enough.
+        if (then.findings.some((item) => item.part === sizing.part && item.level === "fail")) continue;
+        if (most !== undefined && warm !== undefined && warm - ROOM_C > SIZE_ROOM * (most - ROOM_C)) continue;
+        // This is the size. A bigger one puts nothing more right, and is not to win for staying cool to the touch.
+        sized.add(sizing.of);
+      }
       const burns = test === "work" && SIZED.test(key) ? () => { const then = burnt(); return then ? fails(then).length : 0; } : null;
       const cooler = burns && bestBurns && left.length === bestLeft && weak === bestWeak && burns() !== bestBurns() ? burns() < bestBurns() : null;
       // How it stands beside the one kept, by all that it leaves: what still fails in this test, and what would burn with it and did not before.
@@ -915,7 +980,7 @@ function search(circuit: Circuit, test: TestId, before: TestReport, milliseconds
       second = !extra.length ? null : () => {
         const alone = test === "work" ? after : works();
         const pair = alone ? paired(next, text(key, vars), extra, [...after.findings, ...seen], left.filter((item) => !limits.includes(item)), alone) : null;
-        return pair && { id: `${finding.id}/${key}+${pair.key}`, finding: finding.id, text: pair.text, circuit: pair.circuit, left: pair.left.length, idle: pair.idle, leaves: pair.left.map((item) => item.text) };
+        return pair && { id: `${finding.id}/${key}+${pair.key}`, finding: finding.id, text: pair.steps[0], steps: pair.steps, why: pair.why, circuit: pair.circuit, left: pair.left.length, idle: pair.idle, leaves: pair.left.map((item) => item.text) };
       };
       if (!left.length && !warns && !burns?.() && !sears.length) break;
     }
@@ -943,7 +1008,7 @@ function search(circuit: Circuit, test: TestId, before: TestReport, milliseconds
     if (found && seen && more && (!more.length || works?.findings.some((item) => item.id.startsWith("works:") && !ran.has(item.id)))) {
       solved = true;
       const pair = works ? paired(found.circuit, found.text, more, seen.findings, [], works) : null;
-      fixes.unshift(pair ? { ...found, id: `${found.id}+${pair.key}`, text: pair.text, circuit: pair.circuit } : { ...found, ...(more.length ? { leaves: more.map((item) => item.text) } : {}) });
+      fixes.unshift(pair ? { ...found, id: `${found.id}+${pair.key}`, text: pair.steps[0], steps: pair.steps, why: pair.why, circuit: pair.circuit } : { ...found, ...(more.length ? { leaves: more.map((item) => item.text) } : {}) });
     }
   }
   return { fixes: best(), ranOut: clock.now() > end };

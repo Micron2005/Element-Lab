@@ -174,3 +174,6 @@ html[data-motion="reduce"] :is(.circuit-flow, .circuit-spin) { animation: none; 
 .air-unknown { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: #ffcf9a; }
 .air-text textarea { min-height: 96px; padding: 10px 12px; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 16px; resize: vertical; }
 .circuit-own { scroll-margin-top: 90px; }
+/* A fix of more than one change: each change a numbered line, the reason under them. */
+.build-fixes .circuit-fix-steps { display: grid; gap: 4px; margin: 0; padding: 0 0 0 1.4em; list-style: decimal; }
+.build-fixes .circuit-fix-steps > li { min-width: 0; overflow-wrap: anywhere; }

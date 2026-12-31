@@ -11,6 +11,7 @@ import { useBeta } from "../BetaProvider";
 import { useT } from "../LocaleProvider";
 import ReportProblemButton from "../ReportProblemButton";
 import type { Chosen } from "./CircuitView";
+import { FixItem } from "./FixItem";
 import type { Edit } from "./PartPanel";
 
 interface Found {
@@ -132,7 +133,7 @@ export default function CircuitTests({ circuit, programs, test, onTest, say, edi
                   {note === "looking" ? <p className="build-hint">{t("circuit.test.fixing")}</p> : note !== "list" || !fixes ? <p className="build-hint">{t(note === "ranOut" ? "circuit.test.ranOut" : "circuit.test.nofix")}</p> : (
                     <>
                       <p className="build-hint">{t(fixHint(fixes) === "partly" ? "circuit.test.partly" : "circuit.test.checked")}</p>
-                      <ul>{fixes.map((fix) => <li key={fix.id}><div><strong>{say(fix.text)}</strong>{fix.leaves?.length ? <p className="build-hint">{t(fix.leaves.length > 1 ? "circuit.fix.leavesMore" : "circuit.fix.leaves", { count: fix.leaves.length })} {say(fix.leaves[0])}</p> : null}</div><button type="button" className="button button-primary" aria-label={`${t("circuit.fix.do")}: ${say(fix.text)}`} onClick={() => onFix(fix)}>{t("circuit.fix.do")}</button></li>)}</ul>
+                      <ul>{fixes.map((fix) => <FixItem key={fix.id} fix={fix} say={say} t={t} onFix={() => onFix(fix)} />)}</ul>
                       {found?.looking && <p className="build-hint">{t("circuit.test.more")}</p>}
                     </>
                   )}

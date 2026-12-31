@@ -71,13 +71,21 @@ describe("a servo and where it gets its power", { timeout: 120_000 }, () => {
     expect(found.verdict).toBe("fail");
     expect(found.ids).toContain("fedByPin:s");
     const fixes = cures(circuit);
-    expect(fixes.map((fix) => fix.key)).toContain("moveWire");
+    // Z13: the wire is moved to a charger of its own in one fix. Before, it was moved to 5 V of the board, with a note that this pin then gets too much when the servo is held still.
+    expect(fixes.map((fix) => fix.key)).toContain("moveWire+ownUsb");
     for (const fix of fixes) { expect(together(fix.circuit, "s.plus", "u.d9")).toBe(false); expect(together(fix.circuit, "s.signal", "u.d9")).toBe(true); }
   });
   it("with + forgotten is joined to a supply, never to a signal: Uno", async () => {
-    const fixes = cures(await coded(sweep, W({ u: uno, s: ["servo"] }, ["u.d9 s.signal", "u.gnd s.minus"])));
+    const circuit = await coded(sweep, W({ u: uno, s: ["servo"] }, ["u.d9 s.signal", "u.gnd s.minus"]));
+    const fixes = cures(circuit);
     expect(fixes.length).toBeGreaterThan(0);
-    for (const fix of fixes) expect(together(fix.circuit, "s.plus", "u.5v")).toBe(true);
+    // Z13: the supply is a charger of its own, as 5 V of the board cannot hold a servo that is held still. Before, it was joined to 5 V of the board, with a note.
+    for (const fix of fixes) {
+      const own = fix.circuit.parts.find((part) => part.kind === "usb" && !circuit.parts.some((old) => old.id === part.id))!;
+      expect(together(fix.circuit, "s.plus", `${own.id}.plus`)).toBe(true);
+      expect(together(fix.circuit, "s.plus", "u.d9")).toBe(false);
+      expect(ids(fix.circuit, "burn").verdict).toBe("pass");
+    }
   });
   it("with + forgotten is joined to a supply, never to a signal: Pico", async () => {
     const code = "from machine import Pin, PWM\nimport time\ns = PWM(Pin(15))\ns.freq(50)\nwhile True:\n    s.duty_u16(2500)\n    time.sleep(0.6)\n    s.duty_u16(7500)\n    time.sleep(0.6)\n";
