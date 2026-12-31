@@ -402,7 +402,7 @@ S4 [x] MED CircuitDesk OwnForm: "Make a part from its data sheet" opens out of v
 S5 [x] MED bench/compare.ts:191: a mix that never sets is shown as setting faster — fixed
 S6 [x] LOW KeepFocus: focus lands past the thing that just opened (quest, empty table, help me make it, new, show everything) — fixed
 S7 [x] LOW replaced.ts: missing or null values and unknown keys not told; an empty name is told wrongly — fixed
-S8 [ ] LOW motion: a fraction of a turn is used until reload, then rounded
+S8 [x] LOW motion: a fraction of a turn is used until reload, then rounded — checked in the browser at 1280, 390 (Spanish) and 320: 12.6 turns becomes 13 at once, stays 13 after reload, and every number on the page is the same before and after
 S9 [x] LOW board/parts.ts:15: Spanish parts list mixes decimal signs — fixed
 
 # ROUND 6 — A (circuits, code, boards)
@@ -431,15 +431,15 @@ U11 [x] LOW ghsSpanish.ts:155: joined hazard lines have small letters after full
 U12 [x] LOW inside/elements.ts: nobelium's card says 2+ and then that 3+ is most common — the card says why nobelium is the exception
 
 # ROUND 7 — A (circuits, code, boards). The reviewer confirmed T1, T3, T5, T6, T7, T8 and found these
-V1 [ ] HIGH circuit/power.ts:42, engine.ts:560: a step-up or step-down module on a supply too weak for it gives "could not follow this circuit" with no reason (coin cell, boost to 5 V, motor)
-V2 [ ] HIGH circuit/check.ts:129 fedByPin: false alarm when a pin only reads a rail that a transistor switches (PNP or P-MOSFET high side, plus on A0 as well)
-V3 [ ] MED circuit/fix.ts:318 npnLow: the fix drags everything else on the pin up to plus (a second relay stays pulled, an indicator light stays lit)
-V4 [ ] MED circuit/tests.ts:32: a servo that never gets near its angle (weak supply) is told "It works"
-V5 [ ] MED circuit/fix.ts:322: on an ESP32 the 5 V of VIN is never used as a feed: the servo is moved to 3.3 V (too little), and a relay or motor on a pin gets no fix
-V6 [ ] MED circuit/fix.ts:302: for a solenoid the offered small transistor cannot carry the load, and no further fix comes
-V7 [ ] MED circuit/fix.ts:571: with a loose button about, "Join − of LED 2 to the other end of the push button" is offered instead of GND
-V8 [ ] LOW circuit/tests.ts:230 lag(): neverOff is still switched off by 100 nF at a gate driven through 220 Ω, because the largest resistor on the net is taken
-V9 [ ] LOW circuit/catalog.ts:172: "holding the current at its limit" goes off while the supply is at its limit and its output is still rising
+V1 [x] HIGH circuit/power.ts:42, engine.ts:560: a step-up or step-down module on a supply too weak for it gives "could not follow this circuit" with no reason (coin cell, boost to 5 V, motor) — the converter model has a real cut-out and restart and always has an answer; the finding names the supply that is too weak
+V2 [x] HIGH circuit/check.ts:129 fedByPin: false alarm when a pin only reads a rail that a transistor switches (PNP or P-MOSFET high side, plus on A0 as well) — a pin that only listens to or switches a rail no longer counts as the feed
+V3 [x] MED circuit/fix.ts:318 npnLow: the fix drags everything else on the pin up to plus (a second relay stays pulled, an indicator light stays lit) — only the load and its diode move below the transistor; what else hangs on the pin stays
+V4 [x] MED circuit/tests.ts:32: a servo that never gets near its angle (weak supply) is told "It works" — new findings: the servo gives way (names the supply or what is in the way) or the code is too fast
+V5 [x] MED circuit/fix.ts:322: on an ESP32 the 5 V of VIN is never used as a feed: the servo is moved to 3.3 V (too little), and a relay or motor on a pin gets no fix — VIN of an ESP32 on its cable counts as a feed of about 5 V
+V6 [x] MED circuit/fix.ts:302: for a solenoid the offered small transistor cannot carry the load, and no further fix comes — gets a MOSFET that can carry it, then a supply of its own
+V7 [x] MED circuit/fix.ts:571: with a loose button about, "Join − of LED 2 to the other end of the push button" is offered instead of GND — the loose end goes to minus
+V8 [x] LOW circuit/tests.ts:230 lag(): neverOff is still switched off by 100 nF at a gate driven through 220 Ω, because the largest resistor on the net is taken — the lag is worked out from the resistor in the gate path
+V9 [x] LOW circuit/catalog.ts:172: "holding the current at its limit" goes off while the supply is at its limit and its output is still rising — the flag stays on while the supply is at its limit
 
 # ROUND 7 — B (mechanics): found while R2–R9 were fixed
 W1 [x] MED build/fromMotion.ts: an engine sent from Motors arrived with a piston face and cylinder end too thin for its own peak pressure, so its first test failed — fixed: both are made thick enough for the peak with the test's margin (about a tenth of the bore, as in real engines); the wall stays the person's choice
@@ -462,3 +462,10 @@ Y2 [ ] LOW bench/materialTests.ts heat test: coagulated latex with sulfur in it 
 Y3 [ ] LOW formula.ts (Lab): any amount of crosslinker makes alginate swell; the Bench asks for enough calcium
 Y4 [ ] LOW AssistantTool.tsx:192 prints "Effective pH" for a mix without water (the assistant page is switched off)
 Y5 [ ] LOW CustomIngredientForm: an own filler can still have the protein box ticked, though it now does nothing
+
+# ROUND 7 — left over from the circuit fixes (seen by the fixer, not fixed)
+Z1 [ ] MED circuit: a jammed servo is told "gets 5 V and 624 mA at most. That is too little to work", which names the wrong cause
+Z2 [ ] LOW circuit/fix.ts: looking for fixes on an Uno with two LEDs, one loose, and a button runs the full 25 s and stops for time
+Z3 [ ] MED circuit burn test: says "pass" for a converter that keeps cutting out, without a word about it
+Z4 [ ] LOW circuit/fix.ts: a motor driver on an overloaded 5 V pin gets no "supply of its own" fix; only coils and servos do
+Z5 [ ] LOW circuit texts: for driver chips the fedByPin text still says "a pin for 5 V or 3.3 V"

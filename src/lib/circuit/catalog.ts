@@ -115,6 +115,8 @@ function battery(curve: Curve, cells: (part: CircuitPart) => number, most: (part
   };
 }
 const poles = fixed(pin("plus", "give", "+"), pin("minus", "minus", "−"));
+/** What a bench supply has in line with its output. */
+const BENCH_OHMS = 0.01;
 const cellsOf = (part: CircuitPart) => Number(part.options.cells);
 
 const POWER: PartDef[] = [
@@ -164,12 +166,13 @@ const POWER: PartDef[] = [
         // One that can give little has little inside.
         const inside = new Reserve(() => Math.min(4.7e-4, part.values.most * 1e-3), part.values.volts);
         return {
-          stamp: (s: Stamps, view: View) => { source(s, view, 1, 0, part.values.volts, 0.01, part.values.most, 0); inside.stamp(s, view, 1, 0); },
+          stamp: (s: Stamps, view: View) => { source(s, view, 1, 0, part.values.volts, BENCH_OHMS, part.values.most, 0); inside.stamp(s, view, 1, 0); },
           settle: (view: View) => inside.settle(view, 1, 0),
         };
       })(),
       heat: () => 0,
-      read: (view, i) => ({ volts: view.v(0) - view.v(1), amps: -i[0], limiting: -i[0] > part.values.most * 0.999 ? 1 : 0 }),
+      // What its capacitor gives or takes is not what the supply itself gives: that shows in how far its voltage is below what it is set to.
+      read: (view, i) => ({ volts: view.v(0) - view.v(1), amps: -i[0], limiting: (part.values.volts - (view.v(0) - view.v(1))) / BENCH_OHMS > part.values.most * 0.999 ? 1 : 0 }),
     }) },
 ];
 
@@ -411,47 +414,70 @@ const MOVE: PartDef[] = [
       const line = new Inputs([2], 1, () => 1.8, () => 1.2);
       let [angle, goal, since, travelled] = [90, 90, -1, 0];
       let told = false;
-      const alive = new Awake(0, 1, () => 3.5);
+      const alive = new Awake(0, 1, () => SERVO_LEAST);
+      // Each new angle it is told is an order. It has kept one when it got near that angle before the next one came.
+      let [order, from, there] = [-1, 90, false];
+      // Those that asked it to go somewhere else, and how many of them it kept.
+      let [asked, kept, late, rushed, dips] = [0, 0, 0, 0, 0];
+      const near = () => Math.abs(goal - angle) <= SERVO_NEAR;
+      // Its own chip takes a moment to start, so power that only comes in pulses, as from a signal pin, never gets it going.
+      let up = false;
       const moving = () => Math.abs(goal - angle) > 1;
       /** What it carries is something real, which tells it by itself how heavy it is. */
       let real: ServoDrive | null = null;
       let share = 1;
       return {
-        shaft: () => (real ??= new ServoDrive(0.176, 500 * RAD, angle * RAD)),
+        shaft: () => (real ??= new ServoDrive(0.176, SERVO_SPEED * RAD, angle * RAD)),
         stamp: (s, view) => {
           s.g(2, 1, 1e-5);
-          if (real) return sink(s, view, 0, 1, (alive.on ? 0.01 + 0.64 * real.used * share : 0) + 1e-6);
+          if (real) return sink(s, view, 0, 1, (alive.on ? 0.01 + (up ? 0.64 * real.used * share : 0) : 0) + 1e-6);
           // Held still it takes all it can; moving freely about a third of that.
-          const most = !alive.on ? 0 : !moving() ? 0.01 : part.options.jam === "yes" ? 0.65 : 0.22;
+          const most = !alive.on ? 0 : !up || !moving() ? 0.01 : part.options.jam === "yes" ? 0.65 : 0.22;
           sink(s, view, 0, 1, most + 1e-6);
         },
         flips: (view) => line.flips(view),
         settle: (view) => {
           const was = line.on[0];
+          const fed = alive.on;
           line.settle(view);
           alive.settle(view);
+          // Its supply gave way under it while it had something to do.
+          if (fed && !alive.on && told && !near()) dips += 1;
+          up = alive.on && view.t - alive.from >= 0.02;
           if (line.on[0] && !was) since = view.t;
           if (!line.on[0] && was && since >= 0) {
             const wide = view.t - since;
             told = wide > 0.0004 && wide < 0.003;
-            if (told) goal = Math.max(0, Math.min(180, ((wide - 0.0005) / 0.0019) * 180));
+            const next = told ? Math.max(0, Math.min(180, ((wide - 0.0005) / 0.0019) * 180)) : goal;
+            if (told && (order < 0 || Math.abs(next - goal) > 2)) {
+              // Was there time to get to the last one at all? One that was not kept for want of time is the program's doing, not the supply's.
+              const needs = (Math.max(0, Math.abs(goal - from) - SERVO_NEAR) / SERVO_SPEED) * 1.2 + 0.02;
+              if (order >= 0 && !there) { if (view.t - order < needs) rushed += 1; else late += 1; }
+              [order, from, there] = [view.t, angle, false];
+              if (Math.abs(next - angle) > SERVO_NEAR) asked += 1;
+            }
+            goal = next;
           }
           share = Math.min(1.3, Math.max(0, view.v(0) - view.v(1)) / 5);
           if (real) {
-            real.go(view.dt, goal * RAD, alive.on && told, share);
+            real.go(view.dt, goal * RAD, up && told, share);
             travelled += Math.abs(real.at / RAD - angle);
             angle = real.at / RAD;
-          } else if (alive.on && moving() && part.options.jam !== "yes") {
-            const step = Math.min(Math.abs(goal - angle), 500 * view.dt);
+          } else if (up && moving() && part.options.jam !== "yes") {
+            const step = Math.min(Math.abs(goal - angle), SERVO_SPEED * view.dt);
             angle += Math.sign(goal - angle) * step;
             travelled += step;
+          }
+          if (told && up && near() && part.options.jam !== "yes" && !there) {
+            there = true;
+            if (Math.abs(goal - from) > SERVO_NEAR) kept += 1;
           }
         },
         next: (t) => (moving() ? t + 0.005 : Infinity),
         heat: (view, i) => Math.max(0, (view.v(0) - view.v(1)) * i[0]) * (part.options.jam === "yes" ? 1 : 0.6),
         limits: (view) => [...supply(view, 0, 1, 7), ...signals(view, [2], 1, 7)],
         // Told to stay where it already is, it holds that place.
-        read: () => ({ angle, moved: travelled, holds: told && alive.on && part.options.jam !== "yes" ? 1 : 0 }),
+        read: () => ({ angle, moved: travelled, holds: told && up && part.options.jam !== "yes" ? 1 : 0, asked, kept, late, rushed, dips, needs: SERVO_LEAST }),
       };
     }, sheet: { label: "Tower Pro SG90", url: "https://www.towerpro.com.tw/product/sg90-7/" } },
   { kind: "solenoid", group: "move", pins: two, look: "solenoid", inside: ["Cu", "Fe"], output: true, coil: [["1", "2"]], values: [], options: [], thermal: heat(18, 100, 105),
@@ -501,11 +527,15 @@ const regulatorPins = fixed(pin("in", "plus", "IN"), pin("gnd", "minus", "GND"),
 const ON = 0.7;
 const OFF = 0.3;
 const share = (plus: number, minus: number, part: number) => (view: View) => part * Math.max(0.5, view.v(plus) - view.v(minus));
+/** The way straight through a module that raises the voltage: its diode, with the wire of its coil. */
+/** A small servo: degrees a second with nothing on it (0.12 s for 60°), the volts below which its chip stops, and how near an angle counts as there. */
+const [SERVO_SPEED, SERVO_LEAST, SERVO_NEAR] = [500, 3.5, 10];
+const THROUGH: Junction = { is: DIODES["1N5819"].is, n: DIODES["1N5819"].n, rs: DIODES["1N5819"].rs + 0.1 };
 const DRIVE: PartDef[] = [
   { kind: "reg5", group: "drive", pins: regulatorPins, look: "to220", inside: ["Si", "P", "B"], values: [], options: [], thermal: heat(65, 60, 125), run: (part) => linear(5 * off(part, "volts"), 2, 1, 35, 0.005), sheet: { label: "LM7805 (TI µA7805)", url: "https://www.ti.com/product/UA7805" } },
   { kind: "reg33", group: "drive", pins: regulatorPins, look: "to220", inside: ["Si", "P", "B"], values: [], options: [], thermal: heat(90, 20, 125), run: (part) => linear(3.3 * off(part, "volts"), 1.2, 0.8, 15, 0.005), sheet: { label: "TLV1117-33", url: "https://www.ti.com/product/TLV1117" } },
-  { kind: "boost", group: "drive", pins: regulatorPins, look: "module", inside: ["Si", "Cu"], values: [value("volts", "V", 5, 5, 28)], options: [], thermal: heat(40, 30, 125), run: (part) => converter(() => part.values.volts, (vin) => vin > 2, () => Infinity, 1, 24, (vin) => Math.max(0, vin - 0.4)) },
-  { kind: "buck", group: "drive", pins: regulatorPins, look: "module", inside: ["Si", "Cu"], values: [value("volts", "V", 5, 1.3, 35)], options: [], thermal: heat(35, 40, 125), run: (part) => converter(() => part.values.volts, (vin) => vin > 4.5, (vin) => vin - 1.2, 2, 40), sheet: { label: "LM2596", url: "https://www.ti.com/product/LM2596" } },
+  { kind: "boost", group: "drive", pins: regulatorPins, look: "module", inside: ["Si", "Cu"], values: [value("volts", "V", 5, 5, 28)], options: [], thermal: heat(40, 30, 125), run: (part) => converter({ goal: () => part.values.volts, starts: 2, stops: 1.9, reach: () => Infinity, most: 1, limit: 24, through: THROUGH }) },
+  { kind: "buck", group: "drive", pins: regulatorPins, look: "module", inside: ["Si", "Cu"], values: [value("volts", "V", 5, 1.3, 35)], options: [], thermal: heat(35, 40, 125), run: (part) => converter({ goal: () => part.values.volts, starts: 4.5, stops: 4.2, reach: (vin) => vin - 1.2, most: 2, limit: 40 }), sheet: { label: "LM2596", url: "https://www.ti.com/product/LM2596" } },
   { kind: "driver1", group: "drive", pins: fixed(pin("oa", "out", "OA"), pin("vcc", "plus", "VCC"), pin("ob", "out", "OB"), pin("gnd", "minus", "GND"), pin("ia", "in", "IA"), pin("ib", "in", "IB")), look: "chip", inside: ["Si", "Cu"], values: [], options: [], thermal: heat(110, 10, 150),
     run: () => {
       const inputs = new Inputs([4, 5], 3, () => 2.5, () => 0.7);

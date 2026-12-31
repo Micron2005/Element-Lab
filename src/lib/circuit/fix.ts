@@ -1,6 +1,6 @@
 import { textOf } from "../air/room";
 import { chipOf } from "../code/boards";
-import { partDef } from "./catalog";
+import { BOARDS, partDef } from "./catalog";
 import { bothWays as turnsRound, partnerOf, polesOf } from "./check";
 import { fits } from "./clean";
 import { makePart, newId } from "./doc";
@@ -26,7 +26,8 @@ export function standard(ohms: number): number {
 }
 
 const text = (key: string, vars?: Msg["vars"]) => msg(`circuit.fix.${key}`, vars);
-type Draft = [key: string, vars: Msg["vars"], circuit: Circuit];
+/** The last part: what the change is for. It is not offered while one of these still gets too little. */
+type Draft = [key: string, vars: Msg["vars"], circuit: Circuit, about?: string[]];
 
 const setPart = (circuit: Circuit, id: string, values: Record<string, number>, options: Record<string, string> = {}, kind?: string): Circuit => ({
   ...circuit,
@@ -51,6 +52,30 @@ function swapRefs(circuit: Circuit, one: string, two: string): Circuit {
   return { ...circuit, wires: circuit.wires.map((wire) => ({ ...wire, a: move(wire.a), b: move(wire.b) })) };
 }
 
+/** A test with a time by which it must be done. One that was cut short there has not seen everything, so nothing is built on it. */
+function tried(circuit: Circuit, test: TestId, until: number, patient?: boolean): TestReport | null {
+  const after = patient === undefined ? runTest(circuit, test, until) : runTest(circuit, test, until, patient);
+  return Date.now() >= until ? null : after;
+}
+
+/** Takes pins out of the groups they are joined in. Each comes loose, and what is left of a group stays joined. */
+function detach(circuit: Circuit, graph: Graph, refs: readonly string[]): Circuit {
+  const wires = circuit.wires.filter((wire) => !refs.includes(wire.a) && !refs.includes(wire.b));
+  const nets = new Set(refs.map((ref) => graph.netOf(ref.split(".")[0], ref.split(".")[1])));
+  for (const net of nets) {
+    if (net === undefined) continue;
+    const stay = graph.nets[net].map((node) => node.ref).filter((ref) => !refs.includes(ref));
+    const group = new Map(stay.map((ref) => [ref, ref]));
+    const root = (ref: string): string => (group.get(ref) === ref ? ref : root(group.get(ref)!));
+    for (const wire of wires) if (group.has(wire.a) && group.has(wire.b)) group.set(root(wire.a), root(wire.b));
+    for (const ref of stay.slice(1)) if (root(ref) !== root(stay[0])) {
+      group.set(root(ref), root(stay[0]));
+      wires.push({ id: newId(), a: stay[0], b: ref });
+    }
+  }
+  return { ...circuit, wires };
+}
+
 /** One pin for each group of joined pins: the one whose name says most. */
 const clearest = (graph: Graph) => graph.nets.map((nodes) => nodes.find((node) => node.pin.role !== "end") ?? nodes[0]).filter(Boolean).map((node) => `${node.part.id}.${node.pin.id}`);
 
@@ -64,8 +89,8 @@ function missing(circuit: Circuit, finding: string, end: number, each: number): 
   // A knob at the end of its way can hold everything off. That is no missing wire.
   if (!/^(limit|broke):/.test(finding)) for (const warns of [false, true]) for (const knob of circuit.parts) if (knob.values.turn !== undefined) for (const turn of [50, 100, 0]) if (turn !== knob.values.turn && Date.now() < end) {
     const next = setPart(circuit, knob.id, { turn });
-    const after = runTest(next, "work", Math.min(end, Date.now() + each), false);
-    if (after.verdict === "pass" && (warns || !after.findings.some((item) => item.level === "warn"))) return { id: `${finding}/turnTo`, finding, text: text("turnTo", { part: { part: knob.id }, now: amount(turn, "%") }), circuit: next };
+    const after = tried(next, "work", Math.min(end, Date.now() + each), false);
+    if (after?.verdict === "pass" && (warns || !after.findings.some((item) => item.level === "warn"))) return { id: `${finding}/turnTo`, finding, text: text("turnTo", { part: { part: knob.id }, now: amount(turn, "%") }), circuit: next };
   }
   // Something here wants power or a signal, and nothing here gives it: the likeliest places for a missing wire.
   const roles = graph.nets.map((nodes) => new Set(nodes.map((node) => node.pin.role)));
@@ -80,15 +105,18 @@ function missing(circuit: Circuit, finding: string, end: number, each: number): 
   const { high } = polesOf(graph);
   const pulls = roles.map((has) => has.has("pull"));
   const ends = graph.nets.map((nodes) => nodes.some((node) => node.def.group === "switch" && ["c", "d"].includes(node.pin.id)));
-  const wrong = (i: number, k: number) => (pulls[i] && high.has(k)) || (ends[i] && signal[k]) || (ends[i] && base[k]);
+  // And what a part is fed from is never a pin that carries a signal.
+  const fed = roles.map((has) => has.has("plus"));
+  const io = graph.nets.map((nodes) => nodes.some((node) => node.def.group === "board" && node.pin.role === "both"));
+  const wrong = (i: number, k: number) => (pulls[i] && high.has(k)) || (ends[i] && signal[k]) || (ends[i] && base[k]) || (fed[i] && (io[k] || signal[k]) && !high.has(k));
   const rank = ([i, k]: readonly [number, number]) => (minus[i] && minus[k] ? -1 : wants[i] !== wants[k] ? 0 : wants[i] ? 1 : 2) + (roles[i].has("give") || roles[k].has("give") ? 0 : 0.5);
   for (const [i, k] of pairs.sort((a, b) => rank(a) - rank(b))) {
     if (Date.now() > end) return null;
     if (bridged(pins[i], pins[k]) || (base[i] && !signal[k]) || (base[k] && !signal[i]) || wrong(i, k) || wrong(k, i)) continue;
     const next = join(circuit, pins[i], pins[k]);
     if (!fits(next)) return null;
-    const after = runTest(next, "work", Math.min(end, Date.now() + each), false);
-    if (after.verdict !== "pass" || after.findings.some((item) => item.level === "warn")) continue;
+    const after = tried(next, "work", Math.min(end, Date.now() + each), false);
+    if (after?.verdict !== "pass" || after.findings.some((item) => item.level === "warn")) continue;
     const [pin, to] = [pins[i], pins[k]].map((ref) => ({ part: ref.split(".")[0], pin: ref.split(".")[1] }));
     return { id: `${finding}/joinPin`, finding, text: text("joinPin", { pin, to }), circuit: next };
   }
@@ -106,15 +134,18 @@ function crossed(circuit: Circuit, before: TestReport, end: number, each: number
     if (def.group === "board" || def.group === "power" || def.kind === "knob") continue;
     const joined = pins.filter((pin) => graph.netOf(part.id, pin.id) !== undefined);
     if (joined.length < 3 || joined.length > 8) continue;
+    const coils = new Set((def.coil ?? []).flat());
     for (const [i, a] of joined.entries()) for (const b of joined.slice(i + 1)) {
       if (graph.netOf(part.id, a.id) === graph.netOf(part.id, b.id)) continue;
+      // The two ends of a coil belong together. With one of them on a contact, a relay never pulls again.
+      if (coils.size && coils.size < pins.length && coils.has(a.id) !== coils.has(b.id)) continue;
       if (Date.now() > end) return null;
       const next = swap(circuit, part.id, a.id, b.id);
       // A chip that ends up fed by a signal may just run, but no one would build it like that.
       const then = graphOf(next);
       if (pins.some((pin) => pin.role === "plus" && then.netOf(part.id, pin.id) !== undefined && !high.has(then.netOf(part.id, pin.id)!) && [...high].length)) continue;
-      const after = runTest(next, "work", Math.min(end, Date.now() + each), false);
-      if (after.verdict === "pass" && !after.findings.some((item) => item.level === "warn" && !before.findings.some((other) => other.id === item.id && !item.id.startsWith("noEffect:")))) return { id: `${finding}/swapPins`, finding, text: text("swapPins", { a: { part: part.id, pin: a.id }, b: { part: part.id, pin: b.id } }), circuit: next };
+      const after = tried(next, "work", Math.min(end, Date.now() + each), false);
+      if (after?.verdict === "pass" && !after.findings.some((item) => item.level === "warn" && !before.findings.some((other) => other.id === item.id && !item.id.startsWith("noEffect:")))) return { id: `${finding}/swapPins`, finding, text: text("swapPins", { a: { part: part.id, pin: a.id }, b: { part: part.id, pin: b.id } }), circuit: next };
     }
   }
   return null;
@@ -144,11 +175,21 @@ function drafts(circuit: Circuit, finding: Finding): Draft[] {
   const [what] = finding.id.split(":");
   const reason = finding.id.split(":")[2];
   const list: Draft[] = [];
-  const say = (key: string, vars: Msg["vars"], next: Circuit) => list.push([key, vars, next]);
+  const say = (key: string, vars: Msg["vars"], next: Circuit, about?: string[]) => list.push([key, vars, next, about]);
   const me: Record<string, Ref> = part ? { part: { part: part.id } } : {};
   const sources = supplies(graph);
   const plusRef = (() => { const from = sources.find((item) => item.plus !== undefined); return from ? `${from.part.id}.plus` : null; })();
   const minusRef = sources.length ? `${sources[0].part.id}.${partDef(sources[0].part.kind)!.minus}` : null;
+  // The pins of boards that power can be taken from. One on its cable with no pin for 5 V passes on what comes in at the pin it is fed through.
+  const boardFeeds = (three: "first" | "last" | "none") => graph.parts.flatMap((item) => {
+    if (item.def.group !== "board") return [];
+    const spec = BOARDS[item.part.kind];
+    const gives = item.pins.filter((leg) => leg.role === "give").map((leg) => leg.id);
+    const strong = [...gives.filter((id) => id !== "3v3"), ...(spec && !spec.five && item.part.options.usb === "yes" ? [spec.feed] : [])];
+    const weak = gives.filter((id) => id === "3v3");
+    return (three === "first" ? [...weak, ...strong] : three === "last" ? [...strong, ...weak] : strong).map((id) => `${item.part.id}.${id}`);
+  });
+  const ownFeeds = sources.filter((item) => item.plus !== undefined && partDef(item.part.kind, circuit.own)?.group === "power").map((item) => `${item.part.id}.${partDef(item.part.kind, circuit.own)!.plus}`);
   if (part && what === "code.noRadio") say("radio", me, setPart(circuit, part.id, {}, { radio: "yes" }));
   if (part && what.startsWith("air.")) {
     const wants = networkIn(part.code ?? "");
@@ -268,6 +309,113 @@ function drafts(circuit: Circuit, finding: Finding): Draft[] {
         }
       }
     }
+    // A coil or a motor straight on a pin asks for more than the pin can give: a transistor carries it, and the pin only says when.
+    if (reason === "pin" && overloaded && finding.pin && def.group === "board") {
+      const net = graph.netOf(part.id, finding.pin);
+      const ref = `${part.id}.${finding.pin}`;
+      const pin = { part: part.id, pin: finding.pin };
+      const ground = `${part.id}.${def.minus}`;
+      const { high, low } = polesOf(graph);
+      // Everything with a coil that hangs on this pin, and where its other end goes.
+      const hung = (net === undefined ? [] : graph.nets[net]).filter((node, at, all) => node.part.id !== part.id && (node.def.coil ?? []).some((pair) => pair.includes(node.pin.id)) && all.findIndex((other) => other.part.id === node.part.id) === at).map((node) => {
+        const other = node.def.coil!.find((pair) => pair.includes(node.pin.id))!.find((id) => id !== node.pin.id)!;
+        return { id: node.part.id, ref: node.ref, end: `${node.part.id}.${other}`, far: graph.netOf(node.part.id, other) };
+      }).filter((item) => item.far !== undefined && item.far !== net);
+      // A small transistor for what is light, and a MOSFET that a pin can turn on fully for what takes more than that carries.
+      const model = chipOf(part.kind).volts >= 4.5 ? "IRLZ44N" : "AO3400A";
+      const switchOn = (from: Circuit, kind: "npn" | "nmos") => {
+        if (kind === "npn") {
+          const [more, npn] = add(from, "npn", part.id, { options: { model: "PN2222A" } });
+          const [next, base] = add(more, "resistor", part.id, { values: { ohms: 1000 } });
+          return { circuit: next, top: `${npn.id}.c`, drive: (now: Circuit) => join(join(join(now, ref, `${base.id}.1`), `${base.id}.2`, `${npn.id}.b`), `${npn.id}.e`, ground) };
+        }
+        const [more, fet] = add(from, "nmos", part.id, { options: { model } });
+        const [next, gate] = add(more, "resistor", part.id, { values: { ohms: 220 } });
+        const [all, down] = add(next, "resistor", part.id, { values: { ohms: 10000 } });
+        return { circuit: all, top: `${fet.id}.d`, drive: (now: Circuit) => join(join(join(join(join(now, ref, `${gate.id}.1`), `${gate.id}.2`, `${fet.id}.g`), `${fet.id}.s`, ground), `${down.id}.1`, `${fet.id}.g`), `${down.id}.2`, ground) };
+      };
+      const load = hung[0];
+      if (load && net !== undefined && high.has(load.far!)) for (const kind of ["npn", "nmos"] as const) {
+        const on = switchOn(circuit, kind);
+        const move = (at: string) => (at === ref ? on.top : at);
+        // Switched off, a coil pushes its current on. Without a diode across it that goes through the transistor.
+        const guarded = graph.parts.some((item) => ["diode", "schottky"].includes(item.def.kind) && graph.netOf(item.part.id, "k") === load.far && graph.netOf(item.part.id, "a") === net);
+        const [all, diode] = guarded ? [on.circuit, null] : add(on.circuit, "schottky", load.id);
+        const moved = on.drive({ ...all, wires: all.wires.map((wire) => ({ ...wire, a: move(wire.a), b: move(wire.b) })) });
+        const to = graph.nets[load.far!].find((node) => node.pin.role === "give" || node.pin.role === "plus") ?? graph.nets[load.far!].find((node) => node.ref === load.end)!;
+        say(`${kind === "npn" ? "npn" : "fet"}Between${diode ? "Diode" : ""}`, { pin, part: { part: load.id }, ...(kind === "nmos" ? { model } : {}), ...(diode ? { to: { part: to.part.id, pin: to.pin.id } } : {}) }, diode ? join(join(moved, `${diode.id}.k`, load.end), `${diode.id}.a`, load.ref) : moved, [load.id]);
+      } else if (load && net !== undefined && low.has(load.far!)) {
+        // They hang between the pin and minus. Each moves up to plus with the transistor below it, and what lay across it stays across it: its diode, a capacitor.
+        // All else that is on the pin stays there: a lamp that shows the pin is on, a resistor that holds it low.
+        const taken = new Set<string>();
+        const loads = hung.filter((item) => low.has(item.far!)).map((item) => {
+          const across = graph.parts.filter(({ part: other, def: kind, pins }) => ["diode", "schottky", "cap"].includes(kind.kind) && !taken.has(other.id) && pins.length === 2 && pins.every((leg) => [net, item.far].includes(graph.netOf(other.id, leg.id))) && graph.netOf(other.id, pins[0].id) !== graph.netOf(other.id, pins[1].id));
+          for (const { part: other } of across) taken.add(other.id);
+          const legs = (at: number) => across.map(({ part: other, pins }) => `${other.id}.${pins.find((leg) => graph.netOf(other.id, leg.id) === at)!.id}`);
+          // Switched off, a coil pushes its current on. Without a diode across it that goes through the transistor.
+          const guarded = across.some(({ part: other, def: kind }) => kind.kind !== "cap" && graph.netOf(other.id, "k") === net);
+          return { ...item, upper: legs(net), lower: legs(item.far!), guarded };
+        });
+        const build = (kind: "npn" | "nmos", feed: string, groups: (typeof loads)[]) => {
+          let now = circuit;
+          const made = groups.map((group) => {
+            const on = switchOn(now, kind);
+            const [next, diode] = group.every((item) => item.guarded) ? [on.circuit, null] : add(on.circuit, "schottky", group[0].id);
+            now = next;
+            return { group, on, diode };
+          });
+          let next = detach(now, graph, loads.flatMap((item) => [item.ref, item.end, ...item.upper, ...item.lower]));
+          for (const { group, on, diode } of made) {
+            for (const item of group) next = [...item.lower, item.end].reduce((all, leg) => join(all, leg, on.top), [...item.upper, item.ref].reduce((all, leg) => join(all, leg, feed), next));
+            if (diode) next = join(join(next, `${diode.id}.k`, group[0].ref), `${diode.id}.a`, on.top);
+            next = on.drive(next);
+          }
+          return { circuit: next, diode: made.some((item) => item.diode) };
+        };
+        const names = loads.map((item): Ref | Msg => ({ part: item.id })).reduceRight((rest, item) => text("two", { a: item, b: rest }));
+        for (const feed of new Set([...boardFeeds("none"), ...ownFeeds])) {
+          const to = { part: feed.split(".")[0], pin: feed.split(".")[1] };
+          const about = loads.map((item) => item.id);
+          for (const kind of ["npn", "nmos"] as const) for (const each of kind === "npn" && loads.length > 1 ? [false, true] : [false]) {
+            const made = build(kind, feed, each ? loads.map((item) => [item]) : [loads]);
+            const more: Record<string, string> = kind === "nmos" ? { model } : {};
+            if (loads.length === 1) say(`${kind === "npn" ? "npn" : "fet"}Low${made.diode ? "Diode" : ""}`, { pin, part: names, to, ...more }, made.circuit, about);
+            else say(`${kind === "npn" ? "npn" : "fet"}Low${each ? "Each" : "All"}`, { pin, parts: names, to, diode: made.diode ? text(each ? "diodeEach" : "diodeAll", { to }) : "", ...more }, made.circuit, about);
+          }
+        }
+      }
+    }
+    // The pin for 5 V of a board cannot carry what moves. That gets a supply of its own, and shares only the minus with the board.
+    if (reason === "five" && overloaded && finding.pin && def.group === "board") {
+      const net = graph.netOf(part.id, finding.pin);
+      const hungry = (net === undefined ? [] : graph.nets[net]).filter((node) => node.part.id !== part.id && ((node.def.group === "move" && node.pin.role === "plus") || (node.def.coil ?? []).some((pair) => pair.includes(node.pin.id))));
+      const ends = new Set(hungry.flatMap((node) => (node.def.coil ?? []).filter((pair) => pair.includes(node.pin.id)).map((pair) => graph.netOf(node.part.id, pair.find((id) => id !== node.pin.id)!))));
+      // The diode or capacitor across a coil goes where the coil goes.
+      const across = graph.parts.flatMap(({ part: other, def: kind, pins }) => (["diode", "schottky", "cap"].includes(kind.kind) && pins.length === 2 && pins.some((leg) => graph.netOf(other.id, leg.id) === net) && pins.some((leg) => graph.netOf(other.id, leg.id) !== net && ends.has(graph.netOf(other.id, leg.id))) ? [`${other.id}.${pins.find((leg) => graph.netOf(other.id, leg.id) === net)!.id}`] : []));
+      const moved = [...new Set([...hungry.map((node) => node.ref), ...across])];
+      const names = hungry.length ? [...new Set(hungry.map((node) => node.part.id))].map((id): Ref | Msg => ({ part: id })).reduceRight((rest, item) => text("two", { a: item, b: rest })) : null;
+      const feed = (plus: string, minus: string, from: Circuit) => {
+        const fed = moved.reduce((all, leg) => join(all, leg, plus), detach(from, graph, moved));
+        const [a, b] = [minus, `${part.id}.${def.minus}`].map((leg) => graph.netOf(leg.split(".")[0], leg.split(".")[1]));
+        return a !== undefined && a === b ? fed : join(fed, minus, `${part.id}.${def.minus}`);
+      };
+      const vars = { parts: names ?? "", from: { part: part.id, pin: finding.pin }, to: { part: part.id, pin: def.minus! } };
+      // A supply that is there already comes first.
+      if (names) for (const { part: own } of sources) {
+        const kind = partDef(own.kind, circuit.own);
+        if (kind?.group === "power" && graph.netOf(own.id, kind.plus!) !== net) say("ownThis", { ...vars, supply: { part: own.id } }, feed(`${own.id}.${kind.plus}`, `${own.id}.${kind.minus}`, circuit), hungry.map((node) => node.part.id));
+      }
+      if (names) for (const [kind, options] of [["usb", { most: "1.5" }], ["usb", { most: "3" }], ["aa", { cells: "4" }]] as const) {
+        const [next, fresh] = add(circuit, kind, hungry[0].part.id, { options });
+        const wired = feed(`${fresh.id}.plus`, `${fresh.id}.minus`, next);
+        say(kind === "usb" ? "ownUsb" : "ownCells", kind === "usb" ? { ...vars, amps: amount(Number(options.most), "A") } : { ...vars, count: Number(options.cells) }, wired, hungry.map((node) => node.part.id));
+      }
+    }
+    // Fed from a pin that carries a signal: it goes to a supply instead.
+    if (what === "fedByPin" && finding.pin) {
+      const ref = `${part.id}.${finding.pin}`;
+      for (const feed of new Set([...boardFeeds("last"), ...ownFeeds])) say("moveWire", { pin: { part: part.id, pin: finding.pin }, to: { part: feed.split(".")[0], pin: feed.split(".")[1] } }, join(detach(circuit, graph, [ref]), ref, feed), [part.id]);
+    }
     // A P-channel or PNP on the plus side that the pin of a board cannot shut: an NPN stage pulls its gate down, and a resistor pulls it up to where its S is.
     if (what === "neverOff" && (def.kind === "pmos" || def.kind === "pnp")) {
       const [gate, home] = def.kind === "pmos" ? ["g", "s"] : ["b", "e"];
@@ -368,7 +516,7 @@ function drafts(circuit: Circuit, finding: Finding): Draft[] {
     if (what === "lowSupply" || what === "headroom" || what === "tooHeavy" || what === "dim" || what === "tooLittle") higher();
     if ((what === "headroom" || overloaded) && def.kind === "reg5") say("buck", me, setPart(circuit, part.id, { volts: 5 }, {}, "buck"));
     if (what === "headroom" && def.kind === "reg5") say("boost", me, setPart(circuit, part.id, { volts: 5 }, {}, "boost"));
-    if (reason === "supply" || what === "tripped" || what === "sags" || what === "fuse" || what === "code.dips" || what === "code.lowVolts") stronger();
+    if (reason === "supply" || what === "tripped" || what === "sags" || what === "givesWay" || what === "fuse" || what === "code.dips" || what === "code.lowVolts") stronger();
     const mine = finding.pin ?? finding.id.split(".").pop()!;
     if (finding.goes) for (const to of finding.goes) say("joinPin", { pin: { part: part.id, pin: mine }, to: { part: to.split(".")[0], pin: to.split(".")[1] } }, join(circuit, `${part.id}.${mine}`, to));
     if (what === "module.noCard") say("cardIn", me, setPart(circuit, part.id, {}, { card: "yes" }));
@@ -403,7 +551,8 @@ function drafts(circuit: Circuit, finding: Finding): Draft[] {
       const nets = clearest(graph);
       const ends = graph.parts.flatMap((other) => other.def.pins(other.part).filter((item) => (!item.spare || other.def.kind === "relay" || (other.part.options[item.id] ?? "read") !== "read") && graph.netOf(other.part.id, item.id) === undefined).map((item) => `${other.part.id}.${item.id}`));
       // A pin for the supply can also be fed by a board, from its pin of 3.3 V or of 5 V.
-      const feeds = def.pins(part).find((item) => item.id === pin)?.role === "plus" ? graph.parts.flatMap((other) => (other.def.group === "board" ? other.def.pins(other.part).filter((item) => item.role === "give").sort((a, b) => Number(b.id === "3v3") - Number(a.id === "3v3")).map((item) => `${other.part.id}.${item.id}`) : [])) : [];
+      // What moves something wants the 5 V first.
+      const feeds = def.pins(part).find((item) => item.id === pin)?.role === "plus" ? boardFeeds(def.group === "move" ? "last" : "first") : [];
       for (const to of new Set([...feeds, minusRef, plusRef, ...ends, ...nets])) if (to && open(to)) say("joinPin", { pin: { part: part.id, pin }, to: { part: to.split(".")[0], pin: to.split(".")[1] } }, join(circuit, ref, to));
     }
     if (reason === "volts" && overloaded && def.kind === "cap") for (const rated of [16, 25, 50, 100]) if (rated > part.values.rated) say("rated", { ...me, now: amount(rated, "V") }, setPart(circuit, part.id, { rated }));
@@ -484,12 +633,15 @@ export function findFixes(circuit: Circuit, test: TestId, before: TestReport, mi
     let kept = 0;
     let bestLeft = Infinity;
     let bestWarns = Infinity;
-    for (const [key, vars, next] of drafts(circuit, finding)) {
+    for (const [key, vars, next, about] of drafts(circuit, finding)) {
       if (Date.now() > end) return { fixes: best(), ranOut: true };
       if (!fits(next) || (key === "swapSupply" && solved)) continue;
-      const after = runTest(next, test, Math.min(end, Date.now() + Math.max(2000, 10 * usual)));
+      const after = tried(next, test, Math.min(end, Date.now() + Math.max(2000, 10 * usual)));
+      if (!after) { if (Date.now() >= end) return { fixes: best(), ranOut: true }; continue; }
       if (after.blame === "fault" || (after.blame === "limit" && !staged)) continue;
       const left = fails(after);
+      // A transistor too small for its load, or a pin with too little voltage for what is moved to it, puts nothing right.
+      if (about && left.some((item) => /^(tooLittle|neverPulls):/.test(item.id) && about.includes(item.part ?? ""))) continue;
       // A fuse that lets more through than the rest can take protects nothing.
       if (key === "biggerFuse" && left.some((item) => /^(limit|broke):/.test(item.id))) continue;
       // And a stronger switch is no help when the current should not be there.
@@ -498,12 +650,16 @@ export function findFixes(circuit: Circuit, test: TestId, before: TestReport, mi
       // Unless something runs for the first time because of it: only then can be seen that it gets too much, which is the next thing to put right.
       const wakes = after.findings.some((item) => item.id.startsWith("works:") && !ran.has(item.id));
       const fresh = left.filter((item) => !old.has(item.id));
-      if (after.findings.some((item) => item.id === finding.id && (item.level === "fail" || finding.level !== "fail")) || (fresh.length > 0 && !((wakes || /Turned:/.test(finding.id)) && fresh.every((item) => item.id.startsWith("limit:"))) && !(staged && fresh.every((item) => item.id.startsWith("air."))))) continue;
+      // A wire that was missing may show for the first time that the program never uses what it leads to. The wire is right all the same.
+      // Only where it now goes to plus or to minus. Joined to another loose end, it is still out of use, and that is why nothing else shows.
+      const poled = () => { const then = graphOf(next); const pin = finding.pin ?? finding.id.split(".")[1]; const net = pin && finding.part ? then.netOf(finding.part, pin) : undefined; const { high, low } = polesOf(then); return net !== undefined && (high.has(net) || low.has(net)); };
+      const unused = /^loose:/.test(finding.id) && fresh.length > 0 && fresh.every((item) => item.id === `code.neverUsed:${finding.part}`) && poled();
+      if (after.findings.some((item) => item.id === finding.id && (item.level === "fail" || finding.level !== "fail")) || (fresh.length > 0 && !unused && !((wakes || /Turned:/.test(finding.id)) && fresh.every((item) => item.id.startsWith("limit:"))) && !(staged && fresh.every((item) => item.id.startsWith("air."))))) continue;
       if (key === "swapSupply" && (left.length || after.findings.some((item) => item.level === "warn" && !before.findings.some((other) => other.id === item.id)))) continue;
       if (finding.level === "fail" && left.length >= old.size && !wakes && !staged && !/Turned:/.test(finding.id)) continue;
       if (worked !== true && (worked.length || key === "cut")) {
-        const works = runTest(next, "work", Math.min(end, Date.now() + Math.max(2000, 10 * usual)), false).findings;
-        if (!worked.every((id) => works.some((item) => item.id === id)) || !works.some((item) => item.id.startsWith("works:"))) continue;
+        const works = tried(next, "work", Math.min(end, Date.now() + Math.max(2000, 10 * usual)), false)?.findings;
+        if (!works || !worked.every((id) => works.some((item) => item.id === id)) || !works.some((item) => item.id.startsWith("works:"))) continue;
       }
       // A wire or resistor that makes the rest run by taking a switch or a sensor out of use puts nothing right.
       if (/^(joinPin|pull|wake)/.test(key) && after.findings.some((item) => item.id.startsWith("noEffect:") && !before.findings.some((other) => other.id === item.id))) continue;

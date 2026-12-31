@@ -1,6 +1,6 @@
 import { hasRadio, usesAir } from "../air/room";
 import { chipOf } from "../code/boards";
-import type { PartDef } from "./catalog";
+import { BOARDS, type PartDef } from "./catalog";
 import type { Node } from "./graph";
 import { graphOf, reach, runsCode, supplies, type Graph } from "./graph";
 import { msg, type Circuit, type CircuitPart, type Finding } from "./types";
@@ -53,6 +53,36 @@ export function polesOf(graph: Graph, without?: string | readonly string[], /** 
   // With supplies one after another, the place where they meet is neither the highest nor the lowest.
   const [up, down] = [spread(new Set([...pluses].filter((net) => !minuses.has(net))), true), spread(new Set([...minuses].filter((net) => !pluses.has(net))), false)];
   return { high: new Set([...up].filter((net) => !down.has(net))), low: new Set([...down].filter((net) => !up.has(net))) };
+}
+
+/** The pins that power comes from when it leaves a part at this one: across a transistor, contacts, a fuse or a coil, next to no resistance, and a diode the right way round. */
+function comesFrom(def: PartDef, part: CircuitPart, at: string): string[] {
+  const other = (a: string, b: string) => (at === a ? [b] : at === b ? [a] : []);
+  if (def.kind === "npn" || def.kind === "pnp") return other("c", "e");
+  if (def.kind === "nmos" || def.kind === "pmos") return other("d", "s");
+  if (def.kind === "relay" || def.kind === "relayBoard") return at === "com" ? ["no", "nc"] : at === "no" || at === "nc" ? ["com"] : [];
+  if (def.kind === "diode" || def.kind === "schottky") return at === "k" ? ["a"] : [];
+  return ["button", "switch", "tilt", "fuse", "polyfuse", "coil"].includes(def.kind) || (def.kind === "resistor" && part.values.ohms <= 10) ? other("1", "2") : [];
+}
+/** Can power get to this net from a supply, a power pin, a regulator or the output of a driver, straight or through what switches and guards it? */
+export function fedFrom(graph: Graph, from: number, high: Set<number>, but: string): boolean {
+  const seen = new Set<number>();
+  const todo = [from];
+  while (todo.length) {
+    const net = todo.pop()!;
+    if (seen.has(net)) continue;
+    seen.add(net);
+    if (high.has(net)) return true;
+    for (const { part, def, pin } of graph.nets[net]) {
+      if (part.id === but) continue;
+      if (pin.role === "give" || (def.group === "drive" && pin.role === "out")) return true;
+      for (const id of comesFrom(def, part, pin.id)) {
+        const next = graph.netOf(part.id, id);
+        if (next !== undefined) todo.push(next);
+      }
+    }
+  }
+  return false;
 }
 
 /** Level shifters. Their boards have what they need to work. */
@@ -125,6 +155,16 @@ export function checkWiring(circuit: Circuit, graph: Graph = graphOf(circuit)): 
         const way = pull && runsCode(part) && !chip.listens.has(chip.ports.indexOf(pin.id)) ? (chip.lang === "python" ? `Pin.PULL_${pull === "needsPull" ? "DOWN" : "UP"}` : pull === "needsPull" ? "" : "INPUT_PULLUP") : "";
         add(`floating:${part.id}.${pin.id}`, "fail", def.kind === "pmos" || graph.nets[net].some((node) => node.pin.role === "pull") ? "needsPullUp" : way ? `${pull}Code` : pull ?? "floating", { pin: ref, ...(way ? { way } : {}) }, ref);
       }
+    }
+    // Something that moves takes far more than a pin can give, and a pin that carries a signal is not there all the time.
+    if (def.group === "move" || def.group === "drive") for (const pin of pins) {
+      const net = pin.role === "plus" ? graph.netOf(part.id, pin.id) : undefined;
+      // Only when nothing but that pin can feed it. A pin that listens on a wire which a transistor or a switch feeds from a supply does no harm there.
+      const from = net === undefined || fedFrom(graph, net, high, part.id) ? undefined : graph.nets[net].find((node) => node.def.group === "board" && node.pin.role === "both");
+      // What moves needs the 5 V, so it is told which pin of that board gives them: the one for 5 V, or on a board with none the pin its cable feeds.
+      const spec = from && def.group === "move" ? BOARDS[from.part.kind] : undefined;
+      const five = !spec ? undefined : spec.five && (from!.part.options.usb === "yes" || (from!.part.kind === "uno" && graph.netOf(from!.part.id, spec.feed) !== undefined)) ? spec.five : !spec.five && from!.part.options.usb === "yes" ? spec.feed : undefined;
+      if (from) add(`fedByPin:${part.id}`, "fail", five ? "fedByPinFive" : spec ? "fedByPinOwn" : "fedByPin", { pin: { part: part.id, pin: pin.id }, from: { part: from.part.id, pin: from.pin.id }, ...(five ? { to: { part: from.part.id, pin: five } } : {}) }, { part: part.id, pin: pin.id });
     }
     // A chip and a board fed by nothing, or by one side only.
     const minus = pins.find((pin) => pin.role === "minus" && !pin.spare);

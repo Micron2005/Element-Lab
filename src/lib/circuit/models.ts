@@ -64,8 +64,9 @@ export function source(s: Stamps, view: View, minus: number, plus: number, volts
   const free = (volts - v) / ohms;
   const region = s.region(free > most ? 1 : free < least ? -1 : 0);
   const held = region > 0 ? most : region < 0 ? least : free;
-  // Never quite flat, so there is always one answer.
-  const soft = region ? 1e-5 : 1;
+  // Never quite flat, so there is always one answer. With a small limit the slope is smaller still, or what leaks past it would be a good part of the limit itself.
+  const limit = Math.abs(region > 0 ? most : least);
+  const soft = !region ? 1 : limit > 0 && Number.isFinite(limit) ? Math.min(1e-5, (5e-5 * limit * ohms) / Math.max(1, Math.abs(volts))) : 1e-5;
   const g = soft / ohms;
   s.gm(from, plus, minus, plus, g);
   s.i(from, plus, held + (free - held) * soft + g * v);
@@ -160,6 +161,8 @@ export class Inputs {
 /** A chip that only works above some voltage. After dropping out it needs a moment to start again, as real ones do. */
 export class Awake {
   on = false;
+  /** When it last came on. */
+  from = 0;
   private since = -1;
   constructor(private readonly plus: number, private readonly minus: number, private readonly least: () => number) {}
   settle(view: View) {
@@ -167,7 +170,10 @@ export class Awake {
     if (this.on && v < this.least() * 0.92) {
       this.on = false;
       this.since = view.t;
-    } else if (!this.on && v > this.least() && (this.since < 0 || view.t - this.since > 0.02)) this.on = true;
+    } else if (!this.on && v > this.least() && (this.since < 0 || view.t - this.since > 0.02)) {
+      this.on = true;
+      this.from = view.t;
+    }
   }
 }
 
