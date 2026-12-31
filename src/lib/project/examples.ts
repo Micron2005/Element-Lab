@@ -10,11 +10,12 @@ import { emptyDesign } from "../motion/doc";
 import { LIBRARY } from "../motion/library";
 import { easyJob } from "../motion/size";
 import { newProject } from "./clean";
+import { EXAMPLE_IDS, type ExampleId } from "./keys";
 import sketches from "./sketches.data.json";
 import type { Project } from "./types";
 
-export type ExampleId = "soap" | "bolt" | "pump";
-export const EXAMPLES: ExampleId[] = ["soap", "bolt", "pump"];
+export type { ExampleId };
+export const EXAMPLES: ExampleId[] = [...EXAMPLE_IDS];
 /** A body, a circuit and the project that joins them, each ready to be saved in its own store. */
 export interface Made { design: Design; circuit: Circuit; project: Project }
 /** Names and the notes in the code come from the caller, in the reader's language. */
@@ -73,13 +74,13 @@ function bolt(say: Say): Made {
   const rod = newPart(say("project.part.bolt"), newStep("bar", "mm", sized({ length: 70, width: 10, height: 10 }), { shape: "round" }), { at: ["100", "0", "15"] });
   design.parts = [box, lid, rod];
   design.joins = [joined(box, lid, "screwed")];
-  // What it takes to slide the bolt, at its end, with the other end held in the housing.
+  // What it takes to slide the bolt, at its end, with the other end held in the housing. The actuator pushes along the bolt, straight into its end: the link says so.
   design.tests.load = { ...design.tests.load, part: rod.id, kg: 0.3, where: "tip", held: "one", staysOn: false };
 
   const code = sketch(sketches.bolt, [say("project.code.rest"), say("project.code.shut"), say("project.code.once")]);
   const circuit = rebuilt(wired("actuonix-pq12-63-12", design.name), "p.plus", "p.minus", { p: ["lithium", { cells: "3", ah: 2, most: 4 }], k: ["button"] }, ["p.plus u.vin", "u.d2 k.1", "k.2 u.gnd2"], code, { usb: "no" });
   const mover = circuit.parts.find((part) => part.kind.startsWith(OWN))!.id;
-  const project: Project = { ...newProject(design.name), body: design.id, circuit: circuit.id, sits: box.id, links: [{ mover, does: "push", part: rod.id }] };
+  const project: Project = { ...newProject(design.name), body: design.id, circuit: circuit.id, sits: box.id, links: [{ mover, does: "push", part: rod.id, way: "in" }] };
   return { design, circuit, project };
 }
 

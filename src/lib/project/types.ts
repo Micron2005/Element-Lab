@@ -1,9 +1,13 @@
-import type { Design, Length, TestId as BodyTestId, TestReport as BodyReport } from "../build/types";
+import type { Design, Length, Side, TestId as BodyTestId, TestReport as BodyReport } from "../build/types";
 import type { Amount, Circuit, Ref, TestId as CircuitTestId, TestReport as CircuitReport } from "../circuit/types";
 
 /** What a mover does to the body: nothing, pushes on a part, turns a part, presses on what is in a container, or opens its way out. */
 export type Does = "free" | "push" | "twist" | "squeeze" | "valve";
 export const DOES: Does[] = ["free", "push", "twist", "squeeze", "valve"];
+
+/** The ways a part can be pushed: towards one of its sides, or straight into or out of the face it is pushed on. */
+export type Way = Side | "in" | "out";
+export const WAYS: Way[] = ["bottom", "top", "left", "right", "front", "back", "in", "out"];
 
 /** How one mover of the circuit belongs to the body. Lengths are in mm. */
 export interface Link {
@@ -12,6 +16,8 @@ export interface Link {
   does: Does;
   /** The id of a part of the body. */
   part?: string;
+  /** For push: which way it pushes on the part, as the strength test of Build names the ways. Left out: the way that test is set. */
+  way?: Way;
   /** For squeeze: how far across the piston is. */
   bore?: number;
   /** For a turning mover that pushes, or a pushing one that turns: the length of the lever or the radius of the drum. */

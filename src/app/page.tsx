@@ -12,10 +12,11 @@ const tools = [
   { number: "04", title: "home.motorsTitle", href: "/motors", label: "home.motorsLabel", copy: "home.motorsCopy", action: "home.motorsAction" },
   { number: "05", title: "home.machinesTitle", href: "/machines", label: "home.machinesLabel", copy: "home.machinesCopy", action: "home.machinesAction" },
   { number: "06", title: "home.robotsTitle", href: "/robots", label: "home.robotsLabel", copy: "home.robotsCopy", action: "home.robotsAction" },
-  { number: "07", title: "home.labTitle", href: "/lab", label: "home.labLabel", copy: "home.labCopy", action: "home.labAction" },
-  { number: "08", title: "home.chemicalsTitle", href: "/chemicals", label: "home.chemicalsLabel", copy: "home.chemicalsCopy", action: "home.chemicalsAction" },
-  { number: "09", title: "home.elementsTitle", href: "/elements", label: "home.elementsLabel", copy: "home.elementsCopy", action: "home.elementsAction" },
-  { number: "10", title: "home.assistantTitle", href: "/assistant", label: "home.assistantLabel", copy: "home.assistantCopy", action: "home.assistantAction" },
+  { number: "07", title: "home.projectTitle", href: "/project", label: "home.projectLabel", copy: "home.projectCopy", action: "home.projectAction" },
+  { number: "08", title: "home.labTitle", href: "/lab", label: "home.labLabel", copy: "home.labCopy", action: "home.labAction" },
+  { number: "09", title: "home.chemicalsTitle", href: "/chemicals", label: "home.chemicalsLabel", copy: "home.chemicalsCopy", action: "home.chemicalsAction" },
+  { number: "10", title: "home.elementsTitle", href: "/elements", label: "home.elementsLabel", copy: "home.elementsCopy", action: "home.elementsAction" },
+  { number: "11", title: "home.assistantTitle", href: "/assistant", label: "home.assistantLabel", copy: "home.assistantCopy", action: "home.assistantAction" },
 ].filter(({ href }) => ASSISTANT_ENABLED || href !== "/assistant");
 
 export async function generateMetadata() {

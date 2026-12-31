@@ -1,4 +1,4 @@
-import { DOES, type Does, type Link, type Project } from "./types";
+import { DOES, WAYS, type Does, type Link, type Project, type Way } from "./types";
 
 export const LIMITS = { name: 60, links: 30 };
 
@@ -14,7 +14,7 @@ export const newId = (): string => `${Date.now().toString(36)}${(count += 1).toS
 export const newProject = (name: string): Project => ({ v: 1, id: newId(), name, body: null, circuit: null, sits: null, links: [] });
 
 /** Which of the boxes each job needs: a page shows only these. Anything else is dropped, so an old lever does not act on a new job. */
-export const NEEDS: Record<Does, (keyof Link)[]> = { free: [], push: ["part", "arm", "lead"], twist: ["part", "arm"], squeeze: ["part", "bore", "arm", "lead"], valve: ["part"] };
+export const NEEDS: Record<Does, (keyof Link)[]> = { free: [], push: ["part", "way", "arm", "lead"], twist: ["part", "arm"], squeeze: ["part", "bore", "arm", "lead"], valve: ["part"] };
 
 function cleanLink(raw: Raw): Link | null {
   if (!isId(raw.mover) || !DOES.includes(raw.does as Does)) return null;
@@ -22,6 +22,7 @@ function cleanLink(raw: Raw): Link | null {
   const keeps = NEEDS[does];
   const link: Link = { mover: raw.mover, does };
   if (keeps.includes("part") && isId(raw.part)) link.part = raw.part;
+  if (keeps.includes("way") && WAYS.includes(raw.way as Way)) link.way = raw.way as Way;
   const bore = size(raw.bore, 0.1, 2000);
   if (keeps.includes("bore") && bore !== undefined) link.bore = bore;
   const arm = size(raw.arm, 0, 5000);

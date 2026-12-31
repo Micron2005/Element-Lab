@@ -42,19 +42,55 @@ const rod = (): Design => {
 const plain = (): Circuit => wire("Plain", { p: ["nine"], s: ["switch"], m: ["solenoid"] }, ["p.plus s.1", "s.2 m.1", "m.2 p.minus"], []);
 
 describe("a mover that pushes a part", () => {
-  it("works, and says what happens to the part if it jams", async () => {
+  it("works, and says what happens to the part if it jams, pushed the way the link says", async () => {
     const made = examples.bolt(say);
+    expect(made.project.links[0].way).toBe("in");
     const report = await run(made);
     const link = find(report, "link.m")!;
     // 0.3 kg at the end of the bolt is 2.94 N, and the actuator gives far more.
     expect(link).toMatchObject({ level: "ok", text: { key: "project.push.ok" } });
     expect(figureOf(link, "n.needs")).toBeCloseTo(0.3 * G, 6);
     expect(figureOf(link, "n.gives")!).toBeGreaterThan(20);
-    // Held still it pushes with all it has, and that goes into the strength test of the bolt: more than the bolt holds. The body is to change.
+    // Build's own strength test bends the bolt sideways. The actuator pushes along it, so what it takes to move it is tried that way as well.
+    const takes = find(report, "link.m.takes")!;
+    expect(takes).toMatchObject({ level: "ok", text: { key: "project.push.holds", vars: { force: { n: 0.3 * G, u: "N" } } } });
+    expect(takes.numbers![0]).toEqual({ label: { key: "project.n.way" }, value: { key: "build.test.way.in" } });
+    // Held still it pushes with all it has, and that goes into the strength test of the bolt, along the bolt: a 10 mm bar holds that.
     const jam = find(report, "link.m.jam")!;
-    expect(jam).toMatchObject({ level: "warn", blame: "body", open: "build", text: { key: "project.jam.breaks" } });
+    expect(jam).toMatchObject({ level: "ok", text: { key: "project.jam.holds" } });
     expect(jam.text.vars!.force).toEqual({ n: figureOf(link, "n.gives"), u: "N" });
+    expect(jam.numbers![0]).toEqual({ label: { key: "project.n.way" }, value: { key: "build.test.way.in" } });
+    // The way was said here, so nothing has to be taken on trust about it.
+    expect(jam.notes!.map((note) => note.key)).toEqual(["project.jam.note.burn"]);
     expect(report.verdict).not.toBe("fail");
+  }, SLOW);
+
+  it("left as the strength test of Build is set, it is tried that way, and the answer says so", async () => {
+    const made = examples.bolt(say);
+    const link = made.project.links[0];
+    const asSet = await run({ ...made, project: { ...made.project, links: [{ mover: link.mover, does: "push", part: link.part }] } });
+    // Sideways at its end, as Build's test is set, the bolt is far weaker: the same push would break it. Whether the mover pushes that way is for the reader to check.
+    const jam = find(asSet, "link.m.jam")!;
+    expect(jam).toMatchObject({ level: "warn", blame: "body", open: "build", text: { key: "project.jam.breaks" } });
+    expect(jam.notes!.map((note) => note.key)).toEqual(["project.jam.note.way", "project.jam.note.burn"]);
+    expect(jam.numbers!.some((item) => item.label.key === "project.n.way")).toBe(false);
+    expect(find(asSet, "link.m.takes")).toBeUndefined();
+    expect(asSet.verdict).not.toBe("fail");
+    // Said to be the very way Build's test is set (down, on the same part): Build's own answer already covers what it takes, and the note is not needed.
+    const same = await run({ ...made, project: { ...made.project, links: [{ ...link, way: "bottom" }] } });
+    expect(find(same, "link.m.takes")).toBeUndefined();
+    expect(find(same, "link.m.jam")).toMatchObject({ level: "warn", blame: "body", text: { key: "project.jam.breaks" } });
+    expect(find(same, "link.m.jam")!.notes!.map((note) => note.key)).toEqual(["project.jam.note.burn"]);
+    expect(find(same, "link.m.jam")!.text.vars!.says).toEqual(jam.text.vars!.says);
+  }, SLOW);
+
+  it("fails, blaming the body, when the part does not hold what it takes to move it, pushed that way", async () => {
+    const made = examples.bolt(say);
+    // Down on its end the bolt holds about 2 kg with the margin. Pushed to the side instead, 5 kg is as much too much, and Build's own test does not show it: it pushes down.
+    made.design.tests.load = { ...made.design.tests.load, kg: 5 };
+    const report = await run({ ...made, project: { ...made.project, links: [{ ...made.project.links[0], way: "front" }] } });
+    expect(find(report, "link.m.takes")).toMatchObject({ level: "fail", blame: "body", open: "build", text: { key: "project.push.breaks" } });
+    expect(report.verdict).toBe("fail");
   }, SLOW);
 
   it("fails, blaming the circuit, when the mover is too weak", async () => {
@@ -223,6 +259,18 @@ describe("pieces that are missing, and faults", () => {
     expect(report.verdict).toBe("unknown");
     wordsOf(report, "mm", null);
   });
+
+  it("fails, blaming the program, when a program could not be built", async () => {
+    const made = examples.bolt(say);
+    const board = made.circuit.parts.find((part) => part.code)!.id;
+    // The page builds the programs. One that has a mistake is not there, and the page says which board that is.
+    const report = await testProject(made.project, made.design, coded(made.circuit, "void setup() {"), tools, { broken: [board, "nobody"] });
+    expect(find(report, `code.${board}`)).toMatchObject({ level: "fail", blame: "code", open: "circuits", text: { key: "project.code.broken" } });
+    expect(find(report, "code.nobody")).toBeUndefined();
+    expect(report.sections.find((section) => section.id === "circuit")!.findings[0].id).toBe(`code.${board}`);
+    expect(report.verdict).toBe("fail");
+    expect(wordsOf(report, made.design.unit, made.circuit).en[0].length).toBeGreaterThan(0);
+  }, SLOW);
 
   it("turns a crash inside into a finding, and never into a pass", async () => {
     const made = examples.bolt(say);

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { cleanProject, linkOf, newProject, setLink, LIMITS } from "./clean";
+import { cleanProject, linkOf, newProject, setLink, LIMITS, NEEDS } from "./clean";
+import { WAYS } from "./types";
 import { examples } from "./examples";
 import { PROJECT_KEY, PROJECT_OPEN_KEY } from "./store";
 import { en, tr } from "../i18n";
@@ -20,6 +21,18 @@ describe("cleanProject", () => {
     })!;
     expect(cleaned).toEqual({ v: 1, id: "abc", name: "My dispenser", body: "b1", circuit: "c1", sits: "p1", links: [{ mover: "m", does: "push", part: "rod", arm: 15 }, { mover: "v", does: "valve", part: "bottle" }] });
     expect(Object.keys(cleaned)).toEqual(["v", "id", "name", "body", "circuit", "sits", "links"]);
+  });
+
+  it("keeps the way a mover pushes only where it means something", () => {
+    const links = (list: unknown[]) => cleanProject({ v: 1, id: "abc", name: "x", links: list })!.links;
+    // Every way the strength test of Build knows, except twisting: that is a job of its own.
+    for (const way of WAYS) expect(links([{ mover: "m", does: "push", part: "rod", way }])).toEqual([{ mover: "m", does: "push", part: "rod", way }]);
+    expect(WAYS).toEqual(["bottom", "top", "left", "right", "front", "back", "in", "out"]);
+    for (const way of ["twist", "up", "", 3, null, ["in"], { in: 1 }, "constructor"]) expect(links([{ mover: "m", does: "push", part: "rod", way }])).toEqual([{ mover: "m", does: "push", part: "rod" }]);
+    // No other job has a way.
+    for (const does of ["twist", "squeeze", "valve", "free"]) expect(links([{ mover: "m", does, way: "in" }])[0]).not.toHaveProperty("way");
+    expect(NEEDS.push).toContain("way");
+    expect(setLink(newProject("x"), { mover: "m", does: "push", part: "rod", way: "in" }).links).toEqual([{ mover: "m", does: "push", part: "rod", way: "in" }]);
   });
 
   it("mends what is wrong inside a project", () => {

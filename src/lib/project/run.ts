@@ -29,6 +29,8 @@ const SOFT_NEAR = 10;
 export interface Options {
   /** How long the circuit is followed, in seconds. A program that has not got round twice by then gets as long again. */
   seconds?: number;
+  /** The boards whose program could not be built, by their ids. They run nothing, and the report says so. */
+  broken?: string[];
 }
 
 type Says = BodyReport | CircuitReport;
@@ -147,6 +149,7 @@ export async function testProject(project: Project, body: Design | null, circuit
     } catch (error) { sections.body.push(fault(`body.${id}`, error)); }
   }
   const circuitSaid: Partial<Record<CircuitTestId, CircuitReport>> = {};
+  for (const id of options.broken ?? []) if (circuit?.parts.some((part) => part.id === id)) sections.circuit.push(found(`code.${id}`, "fail", msg("project.code.broken", { board: { part: id } }), "code"));
   for (const id of circuitTests) {
     tell("circuit", "project.step.test", { test: msg(`project.test.${id}`) });
     try {
@@ -369,11 +372,25 @@ export async function testProject(project: Project, body: Design | null, circuit
       // The most it gives, held still, goes into the strength test of the part it works on.
       const onPart = lever!.toBody(gives);
       const force = link.does === "push" ? { n: onPart, u: "N" as const } : { n: onPart, u: "N·m" as const };
-      const tried: Design = { ...body, tests: { ...body.tests, load: { ...body.tests.load, part: link.part!, ...(link.does === "push" ? { kg: onPart / G } : { way: "twist" as const, turn: onPart }) } } };
+      // A push goes the way the link says. Left out, it goes the way the strength test is set in Build, and the answer says so.
+      const way = link.does === "push" ? link.way : undefined;
+      const pushed = (kg: number): Design => ({ ...body, tests: { ...body.tests, load: { ...body.tests.load, part: link.part!, kg, ...(way ? { way } : {}) } } });
+      const wayFigure: Figure[] = way ? [figure("way", msg(`build.test.way.${way}`))] : [];
+      // What it takes to move the part is a number from Build's strength test. Pushed another way than that test is set, the part has to hold it that way too.
+      if (way && (way !== (body.tests.load.way ?? "bottom") || link.part !== body.tests.load.part)) {
+        const moved = await tools.bodyTest(pushed(body.tests.load.kg), "load");
+        const takes = { n: body.tests.load.kg * G, u: "N" as const };
+        const more = { numbers: [...wayFigure, ...moved.numbers] };
+        together.push(moved.verdict === "pass" ? found(`${id}.takes`, "ok", msg("project.push.holds", { part, force: takes }), undefined, more)
+          : moved.verdict === "fail" ? found(`${id}.takes`, "fail", msg("project.push.breaks", { part, force: takes, says: moved.headline }), "body", { ...more, open: "build" })
+          : found(`${id}.takes`, "unknown", msg("project.push.unsure", { part, force: takes, says: moved.headline }), moved.blame === "fault" ? "fault" : "limit", { numbers: wayFigure }));
+      }
+      const tried: Design = link.does === "push" ? pushed(onPart / G) : { ...body, tests: { ...body.tests, load: { ...body.tests.load, part: link.part!, way: "twist" as const, turn: onPart } } };
       const strength = await tools.bodyTest(tried, "load");
-      const jamNotes = [msg("project.jam.note.way"), msg(circuit.tests.burn.jam ? "project.jam.note.burn" : "project.jam.note.noBurn")];
-      together.push(strength.verdict === "pass" ? found(`${id}.jam`, "ok", msg("project.jam.holds", { mover: who, part, force }), undefined, { notes: jamNotes, ...(strength.numbers.length ? { numbers: strength.numbers } : {}) })
-        : strength.verdict === "fail" ? found(`${id}.jam`, "warn", msg("project.jam.breaks", { mover: who, part, force, says: strength.headline }), "body", { notes: jamNotes, ...(strength.numbers.length ? { numbers: strength.numbers } : {}) })
+      const jamNotes = [...(link.does === "push" && !way ? [msg("project.jam.note.way")] : []), msg(circuit.tests.burn.jam ? "project.jam.note.burn" : "project.jam.note.noBurn")];
+      const jamNumbers = wayFigure.length + strength.numbers.length ? { numbers: [...wayFigure, ...strength.numbers] } : {};
+      together.push(strength.verdict === "pass" ? found(`${id}.jam`, "ok", msg("project.jam.holds", { mover: who, part, force }), undefined, { notes: jamNotes, ...jamNumbers })
+        : strength.verdict === "fail" ? found(`${id}.jam`, "warn", msg("project.jam.breaks", { mover: who, part, force, says: strength.headline }), "body", { notes: jamNotes, ...jamNumbers })
         : found(`${id}.jam`, "unknown", msg("project.jam.unsure", { mover: who, part, force, says: strength.headline }), strength.blame === "fault" ? "fault" : "limit", { notes: jamNotes }));
     } catch (error) { together.push(fault(id, error)); }
   };

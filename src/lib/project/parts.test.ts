@@ -2,12 +2,13 @@ import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { wire } from "../circuit/doc";
 import { en, es, tr } from "../i18n";
-import { examples } from "./examples";
+import { examples, EXAMPLES } from "./examples";
 import { followCircuit, FOLLOW_S, PRESS } from "./follow";
 import { hollowsOf } from "./hollows";
 import { BLAMES, DOES_KEYS, LIMIT_KEYS, SECTION_KEYS, VERDICT_KEYS } from "./keys";
 import { moversOf } from "./movers";
 import { ready } from "./testing";
+import { DOES, WAYS } from "./types";
 import { typicalOf } from "./weights";
 
 const say = (key: string) => tr("en", key as keyof typeof en);
@@ -89,7 +90,9 @@ describe("followCircuit", () => {
 
 describe("the words", () => {
   const files = readdirSync(__dirname).filter((name) => name.endsWith(".ts") && !name.endsWith(".test.ts") && name !== "testing.ts");
-  const source = files.map((name) => readFileSync(`${__dirname}/${name}`, "utf8")).join("\n");
+  // The page is where the rest of the words are used.
+  const page = `${__dirname}/../../components/project`;
+  const source = [...files.map((name) => `${__dirname}/${name}`), ...readdirSync(page).filter((name) => /\.tsx?$/.test(name)).map((name) => `${page}/${name}`)].map((path) => readFileSync(path, "utf8")).join("\n");
   const ours = Object.keys(en).filter((key) => key.startsWith("project."));
 
   it("has every key that the code names, in both languages", () => {
@@ -104,8 +107,18 @@ describe("the words", () => {
   it("has no key that nothing uses", () => {
     // Some keys are put together from a stem and an id: the tests of the two tools, the figures, push and twist.
     const stems = ["project.test.", "project.n.", "project.push.", "project.twist."];
-    for (const key of ours) expect(source.includes(`"${key}"`) || stems.some((stem) => key.startsWith(stem)), key).toBe(true);
-    for (const built of ["`project.test.${", "`project.n.${", "`project.${words}."]) expect(source.includes(built), built).toBe(true);
+    // The page builds some from an id as well: what a mover does with its explanation, the two pieces, the levels, the examples, where a finding leads, and why saving failed.
+    const built = [/^project\.does\.[a-z]+(\.hint)?$/, /^project\.(body|circuit)(\.(none|go|open))?$/, /^project\.gone\.(body|circuit)$/, /^project\.level\.[a-z]+$/, /^project\.example\.[a-z]+(\.copy)?$/, /^project\.open\.[a-z]+$/, /^project\.save\.[a-z]+$/];
+    for (const key of ours) expect(source.includes(`"${key}"`) || stems.some((stem) => key.startsWith(stem)) || built.some((shape) => shape.test(key)), key).toBe(true);
+    for (const made of ["`project.test.${", "`project.n.${", "`project.${words}.", "`project.does.${", "`project.${what}", "`project.level.${", "`project.example.${", "`project.open.${", "`project.save.${"]) expect(source.includes(made), made).toBe(true);
+    // And each of those is there for every id it can be built from.
+    for (const does of DOES) for (const end of ["", ".hint"]) expect(en, does).toHaveProperty([`project.does.${does}${end}`]);
+    for (const what of ["body", "circuit"]) for (const end of ["", ".none", ".go", ".open"]) expect(en, what).toHaveProperty([`project.${what}${end}`]);
+    for (const level of ["ok", "warn", "fail", "unknown"]) expect(en, level).toHaveProperty([`project.level.${level}`]);
+    for (const id of EXAMPLES) expect(en, id).toHaveProperty([`project.example.${id}.copy`]);
+    for (const where of ["build", "circuits", "project"]) expect(en, where).toHaveProperty([`project.open.${where}`]);
+    for (const how of ["full", "limit", "blocked"]) expect(en, how).toHaveProperty([`project.save.${how}`]);
+    for (const way of WAYS) expect(en, way).toHaveProperty([`build.test.way.${way}`]);
   });
 
   it("names the built test of each tool and each figure", () => {

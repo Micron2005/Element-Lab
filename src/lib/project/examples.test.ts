@@ -107,27 +107,32 @@ describe("the examples", () => {
   }, SLOW);
 
   /**
-   * Door bolt: PASS, with one warning that only the two pieces together show.
+   * Door bolt: PASS.
    * Sliding the bolt takes 0.3 kg at its end, 2.94 N, and the small linear actuator gives up to about 68 N: it does its job.
-   * But held still it puts those 68 N on the bolt, and a 10 mm PETG bolt held at one end is good for about 3 kg with the margin: if it ever jams, the bolt breaks. Blame: the body.
+   * The link says the actuator pushes along the bolt, straight into its end. That way a 10 mm PETG bolt is good for about 17 kg with the margin,
+   * so it holds what it takes to move it, and it holds the 68 N (6.9 kg) the actuator puts on it if it ever jams.
+   * (Sideways at its end, the way Build's own strength test is set, it would be good for about 2 kg only: links.test.ts tries that.)
    * The program runs the actuator for 1.5 s and then switches it off, so held still it only gets hot to the touch (about 82 °C of 130 °C) and nothing burns.
    * The battery lasts about 18 h switched on, mostly spent on the idle board. Board and battery take 46% of the housing, which stays under 30 °C inside.
    */
-  it("door bolt: passes, and warns that the actuator breaks the bolt if it jams", async () => {
+  it("door bolt: passes, and the bolt holds the actuator's whole push along it if it jams", async () => {
     const made = examples.bolt(say);
     const report = await whole(made);
     expect(report.verdict).toBe("pass");
     expect(levels(report, "body")).toMatchObject({ "body.fit": "ok", "body.load": "ok" });
     expect(Object.keys(levels(report, "body"))).toEqual(["body.fit", "body.make", "body.load"]);
     for (const level of Object.values(levels(report, "circuit"))) expect(["ok", "warn"]).toContain(level);
-    expect(Object.keys(levels(report, "together"))).toEqual(["link.m", "link.m.jam", "weight", "room", "power", "warmth"]);
+    expect(levels(report, "together")).toEqual({ "link.m": "ok", "link.m.takes": "ok", "link.m.jam": "ok", weight: "ok", room: "ok", power: "ok", warmth: "ok" });
 
     const link = find(report, "link.m")!;
     expect(link).toMatchObject({ level: "ok", text: { key: "project.push.ok" } });
     expect(figureOf(link, "n.needs")).toBeCloseTo(0.3 * 9.81, 6);
     expect(figureOf(link, "n.gives")!).toBeGreaterThan(40);
     expect(figureOf(link, "n.gives")!).toBeLessThan(100);
-    expect(find(report, "link.m.jam")).toMatchObject({ level: "warn", blame: "body", open: "build", text: { key: "project.jam.breaks" } });
+    expect(find(report, "link.m.takes")).toMatchObject({ level: "ok", text: { key: "project.push.holds" } });
+    expect(find(report, "link.m.jam")).toMatchObject({ level: "ok", text: { key: "project.jam.holds" } });
+    // The safe push along the bolt is well above what the actuator gives.
+    expect(figureOf(find(report, "link.m.jam"), "safeLoad")! * 9.81).toBeGreaterThan(figureOf(link, "n.gives")!);
     expect(find(report, "room")).toMatchObject({ level: "ok" });
     expect(figureOf(find(report, "power"), "n.hours")).toBe(batteryHours(report));
     expect(batteryHours(report)!).toBeGreaterThan(8);
