@@ -8,6 +8,7 @@ import { MIX, PLAIN_FLUIDS } from "@/lib/build/mixes";
 import type { Resolved } from "@/lib/build/resolve";
 import { SIDES, TEST_IDS, type Design, type Msg, type TestId, type TestReport, type TestSettings } from "@/lib/build/types";
 import { boresOf } from "@/lib/strong/judge";
+import { seeksFixes } from "@/lib/strong/report";
 import { vesselBodies } from "@/lib/build/vessel";
 import { useBeta } from "../BetaProvider";
 import { useT } from "../LocaleProvider";
@@ -51,6 +52,8 @@ export default function TestsPanel({ design, resolved, test, onTest, report, onF
   }, [input]);
   const fixes = byStrong ? strong.fixes : quick;
   const settled = byStrong || input.report === report;
+  // Changes are tried only after a failure they can mend: not for a part in pieces, which no size or material joins.
+  const sought = byStrong && seeksFixes(report);
 
   function key(event: KeyboardEvent) {
     const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
@@ -80,6 +83,8 @@ export default function TestsPanel({ design, resolved, test, onTest, report, onF
             <p className="build-headline">{report.blame && !waiting && <strong>{t(`build.test.blame.${report.blame}`)} </strong>}{say(report.headline)}</p>
           </div>
           {waiting && test === "load" && <progress className="build-progress" max={100} value={Math.round(strong.share * 100)} aria-label={t("build.strong.progress")} />}
+          {waiting && test === "load" && strong.asked?.soft && <p className="build-hint">{t("build.strong.waitingSoft")}</p>}
+          {test === "load" && !byStrong && report.verdict === "pass" && strong.pending && <p className="build-hint" role="status">{t("build.strong.checkingSecond")}</p>}
           {report.blame === "limit" && !waiting && <p className="build-hint">{t("build.test.limit")}</p>}
           {report.blame === "fault" && !isOn("report-problem") && <ReportProblemButton />}
 
@@ -97,8 +102,8 @@ export default function TestsPanel({ design, resolved, test, onTest, report, onF
               </ul>
             </div>
           )}
-          {byStrong && strong.trying && failed && <p className="build-hint" role="status">{t("build.strong.trying")}</p>}
-          {settled && failed && !fixes.length && !(byStrong && strong.trying) && report.blame === "design" && report.findings.some((item) => item.used) && <p className="build-hint">{t("build.test.nofix")}</p>}
+          {sought && strong.trying && <p className="build-hint" role="status">{t("build.strong.trying")}</p>}
+          {settled && failed && !fixes.length && !(sought && strong.trying) && report.blame === "design" && report.findings.some((item) => item.used) && <p className="build-hint">{t("build.test.nofix")}</p>}
 
           {report.numbers.length > 0 && <dl className="build-facts">{report.numbers.map((item) => <div key={item.label.key}><dt>{say(item.label)}</dt><dd>{say(item.value)}</dd></div>)}</dl>}
           {report.findings.length > 0 && !(report.findings.length === 1 && say(report.findings[0].text) === say(report.headline)) && (

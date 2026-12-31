@@ -64,7 +64,7 @@ export interface Answer {
   pushedArea: number;
   heldArea: number;
 }
-export type Trouble = "nothingHeld" | "nothingPushed" | "same" | "loose" | "thin" | "folds";
+export type Trouble = "nothingHeld" | "nothingPushed" | "same" | "loose" | "thin" | "folds" | "slow" | "pieces";
 export class CannotRun extends Error { constructor(readonly why: Trouble) { super(why); } }
 
 const GRAVITY = 9.81;
@@ -85,15 +85,65 @@ function lineOf(spots: readonly Skin[], toward: Vec): Skin[] {
 /** The spots on the skin do not hang on how the inside is cut up: finer looks at the same part use the same ones. */
 export interface KeptSkin { side?: number; skin?: Skin[] }
 
-/** Cuts the part up and puts the forces on it. `kept`: the skin of an earlier look at the same part, to be used again and filled in. */
-export function setUp(job: Job, tri: Triangles, fine: Fine, onlyHeld = false, kept?: KeptSkin): Setup {
+/** How a side that leans on a wall presses on it: with all of itself, with the edge that lies furthest this way, or not at all. */
+type Pressed = { all: true } | { all: false; toward: Vec | null };
+/** Found once for each side that leans. */
+const PRESSED = new WeakMap<Region, Pressed>();
+
+/**
+ * Finds where a side that leans on a wall presses on it, with coarse bricks. The push is put on with nothing but the screws holding. Where
+ * the side would then go furthest into the wall, the wall is taken to hold it: all of it when it is pushed flat against the wall, else the
+ * edge it tips over, as one line. A strip, held this firmly, would grip that edge like a vice and keep it from tilting, and a wall cannot do
+ * that: it does not pull. What goes in less than the edge lifts off as soon as the edge bears. A side that moves away from the wall all over
+ * is not held by it at all. The part's own weight is left out: the answer must serve every push, and a push counts for more than the weight.
+ */
+function pressedOf(job: Job, tri: Triangles, region: Region & { kind: "leans" }): Pressed {
+  const setup = setUp(job, tri, { size: sizeFor(tri, 150) }, false, undefined, true);
+  const { solid } = setup;
+  const all = pickSkin(tri, region)(setup.skin);
+  const moved = solver(solid.stiff, solid.ways).solve(setup.force).x;
+  let most = 0;
+  for (let i = 0; i < moved.length; i += 1) most = Math.max(most, Math.abs(moved[i]));
+  const into = all.map((q) => { const found = findBrick(solid, q.at, q.out); return found ? dot(movedAt(solid, moved, found), region.toward) : 0; });
+  const deepest = Math.max(0, ...into);
+  if (!(deepest > 1e-3 * most)) return { all: false, toward: null };
+  const deep = all.filter((_, i) => into[i] > 0.9 * deepest);
+  if (deep.length > 0.9 * all.length) return { all: true };
+  const middle = (list: Skin[]) => { const area = list.reduce((sum, q) => sum + q.area, 0); return [0, 1, 2].map((i) => list.reduce((sum, q) => sum + q.at[i] * q.area, 0) / area) as Vec; };
+  const [from, to] = [middle(all), middle(deep)];
+  // Along the wall, from the middle of the side to where it goes in deepest.
+  const line = to.map((v, i) => v - from[i]) as Vec;
+  const off = dot(line, region.toward);
+  const flat = line.map((v, i) => v - off * region.toward[i]) as Vec;
+  const l = Math.hypot(...flat);
+  return l > 0 ? { all: false, toward: flat.map((v) => v / l) as Vec } : { all: true };
+}
+
+/**
+ * Cuts the part up and puts the forces on it. `kept`: the skin of an earlier look at the same part, to be used again and filled in.
+ * `bare`: without any wall to lean on, to find out where the part would press on one.
+ */
+export function setUp(job: Job, tri: Triangles, fine: Fine, onlyHeld = false, kept?: KeptSkin, bare = false): Setup {
   const grid = cutUp(tri, { ...fine, hollow: job.hollow });
   const solid = assemble(grid, job.stuff);
   const wide = Math.max(...tri.high.map((v, i) => v - tri.low[i]));
   const side = Math.min(fine.size / 2, wide / 24);
   const skin = kept?.skin && kept.side === side ? kept.skin : skinOf(tri, side, undefined, 60_000);
   if (kept) { kept.side = side; kept.skin = skin; }
-  const take = (regions: Region[]) => { const found = new Set(regions.flatMap((region) => pickSkin(tri, region)(skin))); return skin.filter((q) => found.has(q)); };
+  /** What a wall holds of the side that leans on it: the spots that count as held, and where exactly they are held. */
+  const leaning = (region: Region & { kind: "leans" }, spots: Skin[]): { spots: Skin[]; at: Skin[] } => {
+    if (bare) return { spots: [], at: [] };
+    let pressed = PRESSED.get(region);
+    if (!pressed) { pressed = pressedOf(job, tri, region); PRESSED.set(region, pressed); }
+    if (pressed.all) return { spots, at: spots };
+    if (!pressed.toward) return { spots: [], at: [] };
+    const at = lineOf(spots, pressed.toward);
+    const along = (q: Skin) => dot(q.at, pressed.toward!);
+    const edge = Math.min(...at.map(along));
+    return { spots: spots.filter((q) => along(q) >= edge - 1e-9), at };
+  };
+  const parts = job.hold.map((region) => { const spots = pickSkin(tri, region)(skin); return region.kind === "leans" ? { region, ...leaning(region, spots) } : { region, spots, at: spots }; });
+  const take = (regions: Region[]) => { const found = new Set(regions.flatMap((region) => parts.find((part) => part.region === region)?.spots ?? pickSkin(tri, region)(skin))); return skin.filter((q) => found.has(q)); };
   const held = take(job.hold);
   const wanted = take(job.push);
   if (!held.length) throw new CannotRun("nothingHeld");
@@ -110,6 +160,16 @@ export function setUp(job: Job, tri: Triangles, fine: Fine, onlyHeld = false, ke
     const rests = job.hold.filter((region) => region.kind === "rest").map((region) => pickSkin(tri, region)(skin));
     hold(solid, rests.flatMap((spots, i) => lineOf(spots, job.hold.filter((region) => region.kind === "rest")[i].toward)), (300 * E) / thick, 0);
     hold(solid, rests[0] ?? held, 0, (3e-4 * E) / thick);
+  } else if (job.hold.some((region) => region.kind === "leans" || ((region.kind === "bores" || region.kind === "heel") && region.grip))) {
+    // Each in its own way: a wall pushes back and lets slide, a screw with a head holds every way, anything else as below.
+    const [firm, slide] = [(300 * E) / thick, (0.6 * E) / thick];
+    const done = new Set<Skin>();
+    for (const { region, spots, at } of parts) {
+      if (region.kind === "leans") { hold(solid, at, firm, 0); continue; }
+      const left = spots.filter((q) => !done.has(q));
+      for (const q of left) done.add(q);
+      hold(solid, left, firm, (region.kind === "bores" || region.kind === "heel") && region.grip ? firm : slide);
+    }
   } else hold(solid, held, (300 * E) / thick, (0.6 * E) / thick);
   const area = pushed.reduce((sum, q) => sum + q.area, 0);
   let push: (q: Skin) => Vec;

@@ -232,7 +232,10 @@ describe("fixes", () => {
   it("changes the name when a size is only a name", () => {
     const design = bottle();
     expect(setSize(design, design.parts[0].steps[0].id, "wall", 3).names[1].value).toBe("3");
-    expect(setSize(design, design.parts[0].steps[0].id, "outside", 40).parts[0].steps[0].sizes.outside).toBe("40");
+    // A sum is added to, so it still follows the names in it (W17): it was replaced by the plain number before.
+    const wider = setSize(design, design.parts[0].steps[0].id, "outside", 40);
+    expect(wider.parts[0].steps[0].sizes.outside).toBe("inside + 2*wall + 6");
+    expect(resolveDesign(wider).parts[0].steps[0].v.outside).toBeCloseTo(40, 9);
   });
 });
 

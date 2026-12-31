@@ -1,7 +1,8 @@
 import Module from "manifold-3d";
 import type { BuildReply, BuildRequest, Contact, PartShape } from "./protocol";
 import { compose, invert, isSound, resolveDesign, type Resolved, type ResolvedPart } from "./resolve";
-import { unsureCuts } from "./making";
+import { roughOf, unsureCuts } from "./making";
+import { factsOfShape, type ShapeFacts } from "./real";
 import { buildDesign, cutOpens, meshOf, placed, trackShapes, weldParts, type BuiltPart } from "./shape";
 
 /** Parts further apart than this are not said to have a gap. */
@@ -37,6 +38,9 @@ function shapeKeys(resolved: Resolved): Map<string, string> {
 /** `opens` is kept by the step's place in the list, as the errors are. */
 const known = new Map<string, Omit<PartShape, "id" | "key" | "mesh" | "opens"> & { opens: [number, boolean][] }>();
 
+/** What each finished shape says about making it, by shape and way of making: the same shape is read anew when it is to be made another way. */
+const facts = new Map<string, ShapeFacts>();
+
 async function answer({ run, design, have, contacts, weld }: BuildRequest): Promise<BuildReply> {
   const { k, freeAll } = await ready;
   const start = performance.now();
@@ -50,7 +54,8 @@ async function answer({ run, design, have, contacts, weld }: BuildRequest): Prom
   }
   const keys = shapeKeys(resolved);
   const held = new Set(have);
-  const missing = resolved.parts.filter((part) => !held.has(keys.get(part.id)!) || !known.has(keys.get(part.id)!));
+  const read = (part: ResolvedPart) => `${keys.get(part.id)!}|${part.part.making}`;
+  const missing = resolved.parts.filter((part) => !held.has(keys.get(part.id)!) || !known.has(keys.get(part.id)!) || !facts.has(read(part)));
   try {
     const built = contacts || missing.length ? buildDesign(k, resolved, contacts ? undefined : new Set(missing.map((part) => part.id))) : new Map<string, BuiltPart>();
     const transfer: PartShape[] = resolved.parts.map((part) => {
@@ -67,11 +72,18 @@ async function answer({ run, design, have, contacts, weld }: BuildRequest): Prom
         known.set(key, { volume: now.shape.isEmpty() ? 0 : now.shape.volume(), errors: Object.fromEntries(Object.entries(now.errors).map(([id, why]) => [part.steps.findIndex((step) => step.id === id), why])) as PartShape["errors"], opens });
       }
       const { volume, errors, opens } = known.get(key)!;
+      const mesh = now && missing.includes(part) ? meshOf(now.shape) : undefined;
+      if (now && mesh && !facts.has(read(part))) {
+        // A shape that cannot be read is told as not looked at, and never stops the shapes from being shown.
+        try { facts.set(read(part), factsOfShape(now.shape, part.part.making, roughOf(part))); } catch { /* left out */ }
+      }
+      const said = facts.get(read(part));
       return {
         id: part.id, key, volume, errors: Object.fromEntries(Object.entries(errors).map(([index, why]) => [part.steps[Number(index)]?.id ?? "", why])),
         // Copies of a cut share its name: it goes through where any of them does.
         ...(opens.length ? { opens: opens.reduce<Record<string, boolean>>((all, [index, open]) => { const id = part.steps[index]?.id ?? ""; return { ...all, [id]: Boolean(all[id]) || open }; }, {}) } : {}),
-        ...(now && missing.includes(part) ? { mesh: meshOf(now.shape) } : {}),
+        ...(said ? { facts: said } : {}),
+        ...(mesh ? { mesh } : {}),
       };
     });
     let found: Contact[] | null = null;
@@ -86,6 +98,7 @@ async function answer({ run, design, have, contacts, weld }: BuildRequest): Prom
       }
     }
     for (const key of known.keys()) if (known.size > 400 && ![...keys.values()].includes(key)) known.delete(key);
+    for (const key of facts.keys()) if (facts.size > 800 && ![...keys.values()].includes(key.split("|")[0])) facts.delete(key);
     return { run, parts: transfer, contacts: found, ms: performance.now() - start };
   } finally {
     freeAll();

@@ -60,8 +60,11 @@ export interface Bent {
   moved: Float64Array;
 }
 
-/** `solid` still without what holds it; `held` the same rows with only that in it. */
-export function bendFar(solid: Solid, held: Blocks, force: Float64Array, own: Float64Array, rubber: Rubber, shares: readonly number[], told: (step: Bent) => boolean | void = () => {}, late: () => boolean = () => false): { steps: Bent[]; stopped: "wild" | "late" | null } {
+/**
+ * `solid` still without what holds it; `held` the same rows with only that in it. `late` is asked again and again how much of the push is on
+ * (1 = all that was asked about) and says when nobody waits any longer: then what was found so far is the answer.
+ */
+export function bendFar(solid: Solid, held: Blocks, force: Float64Array, own: Float64Array, rubber: Rubber, shares: readonly number[], told: (step: Bent) => boolean | void = () => {}, late: (done: number) => boolean = () => false): { steps: Bent[]; stopped: "wild" | "late" | null } {
   const { points, count, grid } = solid;
   const n = count * 3;
   const bricks = grid.bricks.length;
@@ -177,8 +180,8 @@ export function bendFar(solid: Solid, held: Blocks, force: Float64Array, own: Fl
   let last: { x: Float64Array; share: number } | null = null;
   for (const goal of shares) {
     while (done < goal - 1e-9) {
-      // Past what was asked about, only as long as somebody is willing to wait.
-      if (done >= 1 && late()) return { steps, stopped: "late" };
+      // Only as long as somebody is willing to wait.
+      if (late(done)) return { steps, stopped: "late" };
       const want = Math.min(goal, done + step);
       const load = new Float64Array(n);
       for (let i = 0; i < n; i += 1) load[i] = own[i] + want * force[i];
@@ -208,7 +211,7 @@ export function bendFar(solid: Solid, held: Blocks, force: Float64Array, own: Fl
         if (careful) [y, now] = [x, now0];
         let from = careful ? undefined : ahead;
         for (let round = 0; round < (careful ? 30 : 12); round += 1) {
-          if (done >= 1 && late()) return { steps, stopped: "late" };
+          if (late(done)) return { steps, stopped: "late" };
           const back = inner(y, tangent, from);
           if (!back) break;
           const rest = load.map((v, i) => v - back[i]);

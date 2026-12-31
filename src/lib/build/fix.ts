@@ -2,6 +2,7 @@ import { tidy } from "./doc";
 import { closureGap } from "./fit";
 import { evaluate, readNumber, resolveNames } from "./expr";
 import { boundsOf, boxSeenFrom, followsCut, sideOf, spotsIn, unsureCuts } from "./making";
+import { MATERIALS, type MaterialId } from "./materials";
 import { makingsOf } from "./mixes";
 import { kindDef, sizeName } from "./parts";
 import { applyPose, compose, invert, isSound, MM_PER, resolveDesign, SAME_MM, type Resolved, type ResolvedPart, type ResolvedStep } from "./resolve";
@@ -19,13 +20,17 @@ export interface Fix {
   design: Design;
 }
 
-/** Sets a size in mm. A size that is only a name changes the name; any other sum is replaced by the number. */
+/**
+ * Sets a size in mm. A size that is only a name changes the name. A sum is kept and added to, so it still follows what it followed:
+ * "t / 2" becomes "t / 2 + 3.5". Only a sum too long to add to, or one that cannot be read, becomes the plain number.
+ */
 export function setSize(design: Design, stepId: string, key: string, mm: number): Design {
-  const text = tidy(mm / MM_PER[design.unit]);
   const current = design.parts.flatMap((part) => part.steps).find((step) => step.id === stepId)?.sizes[key]?.trim() ?? "";
   if (design.names.some((item) => item.name === current)) {
-    return { ...design, names: design.names.map((item) => (item.name === current ? { ...item, value: text } : item)) };
+    return { ...design, names: design.names.map((item) => (item.name === current ? { ...item, value: tidy(mm / MM_PER[design.unit]) } : item)) };
   }
+  const now = current && readNumber(current).value === undefined ? evaluate(current, resolveNames(design.names)).value : undefined;
+  const text = now === undefined ? tidy(mm / MM_PER[design.unit]) : Math.abs(mm - now * MM_PER[design.unit]) < 1e-9 ? current : plus(design, current, mm - now * MM_PER[design.unit]);
   return {
     ...design,
     parts: design.parts.map((part) => (part.steps.some((step) => step.id === stepId)
@@ -159,25 +164,38 @@ function throughWall(first: ResolvedStep, cut: ResolvedStep): boolean {
  * In a tank: one whose space reaches both the room and the open. In a tube or a box: one whose space reaches into the room and down to
  * the underside, or out to the side of the container as it was.
  */
-function cutInDoubt(first: ResolvedStep, cut: ResolvedStep, floor: boolean, wall: boolean): boolean {
+function cutInDoubt(first: ResolvedStep, cut: ResolvedStep, floor: boolean, wall: boolean, other?: Box | null): boolean {
   if (cut.op !== "cut" || cut === first || sureSpots(cut).length > 0) return false;
   if (first.kind === "tank") return unsureCuts([first, cut], first).length > 0;
   const room = roomOf(first);
-  if (!room || cut.kind === "part") return false;
-  const [low, high] = stepBox(first, cut);
+  // A cut made by another part takes the room that part takes: `other`. Without it nothing can be said.
+  if (!room || (cut.kind === "part" && !other)) return false;
+  const [low, high] = cut.kind === "part" ? other! : stepBox(first, cut);
   const inRoom = [0, 1].every((i) => low[i] < room.half[i] - SAME_MM && high[i] > -room.half[i] + SAME_MM) && high[2] > room.floor + SAME_MM && low[2] < room.top - SAME_MM;
   const down = floor && low[2] < SAME_MM;
   const out = wall && high[2] > SAME_MM && low[2] < room.top - SAME_MM && [0, 1].some((i) => high[i] > room.outer[i] - SAME_MM || low[i] < -room.outer[i] + SAME_MM);
   return inRoom && (down || out);
 }
 
+/** The room that a cut made by another part takes, in the coordinates of the first step of the part it is cut from. */
+function partCutBox(all: Resolved, body: ResolvedPart, first: ResolvedStep, cut: ResolvedStep): Box | null {
+  const other = cut.kind === "part" ? all.byId.get(cut.source ?? "") : undefined;
+  return other && other.steps.some((step) => step.op === "add") ? boxSeenFrom(other, compose(body.pose, compose(invert(cut.pose), first.pose))) : null;
+}
+
+/** Every copy of a step, in the order they are made. They share its name. */
+const copiesOf = (part: ResolvedPart | undefined, id: string): ResolvedStep[] => part?.steps.filter((step) => step.id === id) ?? [];
+
 /**
  * A cut made longer at one of its ends, so that it goes `through` again: by the first of `amounts` that does it. Its other end stays where
  * it is, and it gets no wider. Whichever of its sizes does just that is the one changed: a plain number becomes the new number, and a name
  * or a sum is added to. `baseId` is the tube, box or tank it is cut into. Null when no size does it.
  */
-function keepThrough(design: Design, partId: string, baseId: string, cutId: string, amounts: number[], through: (first: ResolvedStep, cut: ResolvedStep) => boolean): Design | null {
-  const steps = (d: Design) => { const part = resolveDesign(d).byId.get(partId); return part && isSound(part) ? [baseId, cutId].map((id) => part.steps.find((step) => step.id === id)) : []; };
+function keepThrough(design: Design, partId: string, baseId: string, cutId: string, amounts: number[], through: (first: ResolvedStep, cut: ResolvedStep) => boolean, went: boolean[] = [true]): Design | null {
+  const found = (d: Design) => { const part = resolveDesign(d).byId.get(partId); return part && isSound(part) ? part : undefined; };
+  const steps = (d: Design) => { const part = found(d); return part ? [baseId, cutId].map((id) => part.steps.find((step) => step.id === id)) : []; };
+  // Of a cut with copies, each copy that went through has to go through again: `went`, by copy.
+  const allThrough = (d: Design): boolean => { const part = found(d); const base = part?.steps.find((step) => step.id === baseId); const copies = copiesOf(part, cutId); return Boolean(base) && went.every((must, i) => !must || (copies[i] !== undefined && through(base!, copies[i]))); };
   const [first, cut] = steps(design);
   const typed = design.parts.find((part) => part.id === partId)?.steps.find((step) => step.id === cutId);
   if (!first || !cut || !typed) return null;
@@ -199,8 +217,7 @@ function keepThrough(design: Design, partId: string, baseId: string, cutId: stri
         const back = [0, 1, 2].map((j) => before[j === i ? 1 - end : 0][j] - after[j === i ? 1 - end : 0][j]);
         const to = longer.pose.t.map((n, k) => n + AXES.reduce((sum, axis, j) => sum + back[j] * axisOf(longer.pose, axis)[k], 0)) as Vec;
         const next = placeStepAt(sized, partId, cutId, to);
-        const [base, put] = steps(next);
-        if (base && put && through(base, put)) return next;
+        if (allThrough(next)) return next;
       }
     }
   }
@@ -226,18 +243,23 @@ function liftRoom(was: Resolved, next: Design, body: ResolvedPart, step: Resolve
     if (Math.abs(by) > 1e-9) out = placeAt(out, part.id, part.pose.t.map((n, i) => n + by * up[i]) as Vec);
   }
   const own = axisOf(step.pose, "z");
+  const done = new Set<string>();
   for (const later of body.steps.slice(body.steps.findIndex((item) => item.id === step.id) + 1)) {
-    if (later.kind === "part") continue;
+    // A step with copies is one step: it is moved once, by where its first copy is, and its cut is judged by every copy.
+    if (later.kind === "part" || done.has(later.id)) continue;
+    done.add(later.id);
     const box = stepBox(step, later);
     // A hole drilled in a post goes up with the post. One that comes out under the floor does not stand in the room.
     const by = stepStandsIn(room, box, later.kind === "hole" || later.kind === "screwhole") ? more : restsOn(room, box) ? higher : 0;
     if (Math.abs(by) > 1e-9) { out = placeStepAt(out, body.id, later.id, later.pose.t.map((n, i) => n + by * own[i]) as Vec); continue; }
-    if (later.op !== "cut" || !(more > 1e-9) || !goesThroughFloor(step, later)) continue;
+    const went = copiesOf(body, later.id).map((copy) => goesThroughFloor(step, copy));
+    if (later.op !== "cut" || !(more > 1e-9) || !went.some(Boolean)) continue;
     // As it is now: one whose length follows the floor by its own sum has grown already.
     const now = resolveDesign(out).byId.get(body.id);
-    const [base, cut] = [step.id, later.id].map((id) => now?.steps.find((item) => item.id === id));
-    if (!base || !cut || goesThroughFloor(base, cut)) continue;
-    out = keepThrough(out, body.id, step.id, later.id, [more], goesThroughFloor) ?? out;
+    const base = now?.steps.find((item) => item.id === step.id);
+    const copies = copiesOf(now, later.id);
+    if (!base || !copies.length || went.every((must, i) => !must || (copies[i] !== undefined && goesThroughFloor(base, copies[i])))) continue;
+    out = keepThrough(out, body.id, step.id, later.id, [more], goesThroughFloor, went) ?? out;
   }
   // What lies on a part that has gone up goes with it: a handle on a lid, whether the lid is held on the container or was put there by numbers.
   const free = was.parts.filter((part) => part !== body && !part.placeError && part.steps.length);
@@ -272,13 +294,22 @@ function keepWallCuts(was: Resolved, next: Design, partId: string, step: Resolve
   const from = body?.steps.findIndex((item) => item.id === step.id) ?? -1;
   if (!body || from < 0 || !(more > 1e-9)) return next;
   let out = next;
+  const done = new Set<string>();
   for (const later of body.steps.slice(from + 1)) {
-    if (later.op !== "cut" || later.kind === "part" || !throughWall(step, later)) continue;
+    if (later.op !== "cut" || later.kind === "part" || done.has(later.id)) continue;
+    done.add(later.id);
+    const went = copiesOf(body, later.id).map((copy) => throughWall(step, copy));
+    if (!went.some(Boolean)) continue;
     const now = resolveDesign(out).byId.get(partId);
-    const [base, cut] = [step.id, later.id].map((id) => now?.steps.find((item) => item.id === id));
-    if (!base || !cut || throughWall(base, cut)) continue;
+    const base = now?.steps.find((item) => item.id === step.id);
+    const copies = copiesOf(now, later.id);
+    if (!base || !copies.length || went.every((must, i) => !must || (copies[i] !== undefined && throughWall(base, copies[i])))) continue;
+    // Through the wall as it would be with the floor as it was: one that has ended up in a thicker floor is not helped by being longer, and is
+    // told of. It is still made long enough for the wall, so that moving it up is all that is left to do.
+    const reaches = (first: ResolvedStep, cut: ResolvedStep) => throughWall(first.kind === "tank" ? first : { ...first, v: { ...first.v, floor: step.v.floor } }, cut);
+    if (went.every((must, i) => !must || (copies[i] !== undefined && reaches(base, copies[i])))) continue;
     // A cut that meets the wall at a slant needs more than the wall got thicker.
-    out = keepThrough(out, partId, step.id, later.id, [1, 1.5, 2, 3].map((times) => times * more), throughWall) ?? out;
+    out = keepThrough(out, partId, step.id, later.id, [1, 1.5, 2, 3].map((times) => times * more), reaches, went) ?? out;
   }
   return out;
 }
@@ -525,16 +556,21 @@ export function describe(before: Design, after: Design, moved: "build.fix.moved"
     const [room, now] = [roomOf(old.steps[0]), roomOf(next.steps[0])];
     const thicker = room && now && now.floor - room.floor > 1e-6 ? now.floor - room.floor : 0;
     const stouter = Boolean(room && now && Math.max(...grownOut(room, now)) > 1e-6);
+    // A step with copies is told of once. Its cut is judged by every copy that went through.
+    const seen = new Set<string>();
     for (const step of next.steps) {
+      if (seen.has(step.id)) continue;
+      seen.add(step.id);
       const was = old.steps.find((item) => item.id === step.id);
+      const copies = copiesOf(old, step.id).flatMap((before, i): [ResolvedStep, ResolvedStep][] => { const after = copiesOf(next, step.id)[i]; return after ? [[before, after]] : []; });
       const typed = [part, old.part].map((of) => of.steps.find((item) => item.id === step.id)?.at);
       const put = Boolean(typed[0] && typed[1] && typed[0].some((text, i) => text !== typed[1]![i]));
       const wrote = [part, old.part].map((of) => of.steps.find((item) => item.id === step.id)?.sizes);
       const what = msg(`build.kind.${step.kind}`);
-      if (was && was !== old.steps[0] && step.op === "cut" && step.kind !== "part" && thicker && room && now && throughFloor(room, cutSpots(old.steps[0], was))) {
-        const spots = cutSpots(next.steps[0], step);
-        if (!throughFloor(now, spots)) { out.push(msg("build.fix.notThrough", { part: named, what })); continue; }
-        const longer = reachOf(spots)[1][2] - reachOf(cutSpots(old.steps[0], was))[1][2];
+      const down = was && was !== old.steps[0] && step.op === "cut" && step.kind !== "part" && thicker && room && now ? copies.filter(([before]) => throughFloor(room, cutSpots(old.steps[0], before))) : [];
+      if (was && room && now && down.length) {
+        if (down.some(([, after]) => !throughFloor(now, cutSpots(next.steps[0], after)))) { out.push(msg("build.fix.notThrough", { part: named, what })); continue; }
+        const longer = reachOf(cutSpots(next.steps[0], down[0][1]))[1][2] - reachOf(cutSpots(old.steps[0], down[0][0]))[1][2];
         if (put || kindDef(step.kind).sizes.some((size) => !size.type && Math.abs(was.v[size.key] - step.v[size.key]) > 1e-3)) {
           out.push(msg("build.fix.through", { part: named, what, by: { mm: longer } }));
           if (plainNow(wrote[1], wrote[0])) out.push(msg("build.fix.plainSum", { part: named, what }));
@@ -542,10 +578,12 @@ export function describe(before: Design, after: Design, moved: "build.fix.moved"
         }
       }
       // A cut of a kind that is not followed: said plainly, not guessed. What else was done to it is told below as for any step.
-      if (was && (thicker || stouter) && cutInDoubt(old.steps[0], was, thicker > 0, stouter)) out.push(msg("build.fix.cutInDoubt", { part: named, what }));
-      // The same for a cut out through a wall that has grown outwards.
-      if (was && was !== old.steps[0] && step.op === "cut" && step.kind !== "part" && stouter && throughWall(old.steps[0], was)) {
-        if (!throughWall(next.steps[0], step)) { out.push(msg("build.fix.notThroughWall", { part: named, what })); continue; }
+      if (was && (thicker || stouter) && cutInDoubt(old.steps[0], was, thicker > 0, stouter, partCutBox(a, old, old.steps[0], was))) out.push(msg("build.fix.cutInDoubt", { part: named, what }));
+      // The same for a cut out through a wall that has grown outwards. One that is in a thicker floor now no longer opens into the room.
+      const side = was && was !== old.steps[0] && step.op === "cut" && step.kind !== "part" && (stouter || thicker) ? copies.filter(([before]) => throughWall(old.steps[0], before)) : [];
+      if (was && side.length) {
+        const shut = side.filter(([, after]) => !throughWall(next.steps[0], after));
+        if (shut.length) { out.push(msg(shut.every(([, after]) => inFloor(old.steps[0], next.steps[0], after)) ? "build.fix.inFloor" : "build.fix.notThroughWall", { part: named, what })); continue; }
         const longer = Math.max(...kindDef(step.kind).sizes.map((size) => (size.type ? 0 : step.v[size.key] - was.v[size.key])));
         if (longer > 1e-3) {
           out.push(msg("build.fix.throughWall", { part: named, what, by: { mm: longer } }));
@@ -596,6 +634,9 @@ export function describe(before: Design, after: Design, moved: "build.fix.moved"
   return out;
 }
 
+/** A cut that no longer goes out through the wall only because the floor is thicker: with the floor as it was, it still would. */
+const inFloor = (before: ResolvedStep, first: ResolvedStep, cut: ResolvedStep): boolean => first.kind !== "tank" && first.v.floor > before.v.floor + 1e-6 && throughWall({ ...first, v: { ...first.v, floor: before.v.floor } }, cut);
+
 /** A size that was written as a name or a sum and is a plain number now. */
 const plainNow = (before: Record<string, string> | undefined, after: Record<string, string> | undefined): boolean => Boolean(before && after
   && Object.keys(after).some((key) => before[key] !== undefined && before[key] !== after[key] && readNumber(before[key]).value === undefined && readNumber(after[key]).value !== undefined));
@@ -617,6 +658,12 @@ export function suggestFixes(design: Design, test: TestId, report: TestReport): 
   if (test === "make" || test === "fit") {
     // One button for each warning or failure that a single size settles.
     for (const finding of report.findings) {
+      // The finished shape says which way up prints without the trouble. What the sizes say of that way up is tried here.
+      const turned = test === "make" && finding.turn && finding.part ? withPart(design, finding.part, { up: finding.turn }) : null;
+      if (turned && finding.turn && failures(runTest(turned, "make")) <= failures(report)) {
+        const part = design.parts.find((item) => item.id === finding.part);
+        offer(`up-${finding.turn}:${finding.part}`, msg("build.fix.label.up"), turned, [msg("build.fix.up", { part: msg("build.plainText", { text: part?.name ?? "" }), axis: msg(`build.axis.${finding.turn}`) })]);
+      }
       if (!finding.lever || finding.level === "ok") continue;
       const { step, key, mm } = finding.lever;
       const next = setSize(design, step, key, mm);
@@ -705,8 +752,26 @@ export function suggestFixes(design: Design, test: TestId, report: TestReport): 
   const culprit = report.findings.find((finding) => finding.level === "fail")?.part;
   const part = design.parts.find((item) => item.id === culprit);
   if (part) {
-    if (part.making === "printed") {
-      for (const up of AXES) if (up !== part.up) offer(`up-${up}`, msg("build.fix.label.up"), makes(withPart(design, part.id, { up })), [msg("build.fix.up", { part: msg("build.plainText", { text: part.name }), axis: msg(`build.axis.${up}`) })]);
+    const named = msg("build.plainText", { text: part.name });
+    // Which way it is printed, or its grain runs, changes no size at all. Where that alone is not enough, it may still take less material
+    // than making the part as it lies stout enough: then the turn and the smaller change are offered together.
+    const turns: { id: string; label: Msg; next: Design; says: Msg }[] = [
+      ...(part.making === "printed" ? AXES.filter((up) => up !== part.up).map((up) => ({ id: `up-${up}`, label: msg("build.fix.label.up"), next: withPart(design, part.id, { up }), says: msg("build.fix.up", { part: named, axis: msg(`build.axis.${up}`) }) })) : []),
+      ...(test === "load" && MATERIALS[part.material as MaterialId]?.family === "wood" ? AXES.filter((grain) => grain !== part.grain).map((grain) => ({ id: `grain-${grain}`, label: msg("build.fix.label.grain"), next: withPart(design, part.id, { grain }), says: msg("build.fix.grain", { part: named, axis: msg(`build.axis.${grain}`) }) })) : []),
+    ];
+    let alone = false;
+    for (const turn of turns) {
+      const good = makes(turn.next);
+      if (good) { offer(turn.id, turn.label, good, [turn.says]); alone = true; }
+    }
+    if (test === "load" && !alone) {
+      const bulk = (of: Design | null): number => { const first = of && resolveDesign(of).byId.get(part.id)?.steps[0]; return first ? Object.values(first.v).reduce((all, v) => (v > 0 ? all * v : all), 1) : Infinity; };
+      const both = turns.flatMap((turn) => {
+        const first = runTest(turn.next, test);
+        const stout = first.verdict === "fail" ? strengthen(turn.next, test, first) : null;
+        return stout && makes(stout) ? [{ ...turn, stout, bulk: bulk(stout) }] : [];
+      }).sort((a, b) => a.bulk - b.bulk)[0];
+      if (both && both.bulk < bulk(strong) * 0.999) offer(`${both.id}-stronger`, both.label, both.stout, [both.says, ...describe(both.next, both.stout)]);
     }
     for (const making of makingsOf(part.material)) {
       if (making !== part.making) offer(`make-${making}`, msg(`build.fix.label.${making}`), makes(withPart(design, part.id, { making })), [msg("build.fix.making", { part: msg("build.plainText", { text: part.name }), making: msg(`build.making.${making}`) })]);

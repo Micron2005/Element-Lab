@@ -1,3 +1,4 @@
+import type { Lump } from "../build/real";
 import { applyPose, type ResolvedPart } from "../build/resolve";
 import { bendsOff, between, givesWay } from "../build/tried";
 import { msg, type Design, type Finding, type Msg, type TestReport, type Vec } from "../build/types";
@@ -55,6 +56,8 @@ export function strongReport(design: Design, asked: Asked, strong: Strong): Stro
   let sagsAt: number;
   // The place that is used most under a given push. It need not be the one that was worst under the push typed when the sums were done.
   let weakest: ((f: number) => Strong["spots"][number]) | null = null;
+  /** The push that the bend and the worst place were seen at, where that is less than what was asked. */
+  let reached: number | null = null;
   if (strong.bent) {
     const { steps, stopped } = strong.bent;
     const at = steps.find((step) => step.force >= force * 0.999) ?? null;
@@ -65,7 +68,15 @@ export function strongReport(design: Design, asked: Asked, strong: Strong): Stro
     holds = reaches(strength, 1 / margin);
     breaks = reaches(strength, 1);
     sagsAt = reaches(steps.map((step) => ({ force: step.force, v: step.moves })), allowed);
-    if (!at) {
+    if (!at && (stopped === "slow" || stopped === "torn")) {
+      // It tore before the whole push was on, or the time ran out on the way there. What is told is what was seen, at the push it was seen at.
+      reached = last.force;
+      holds = Math.min(holds, last.force);
+      if (stopped === "slow") {
+        findings.push({ id: "not-followed", level: "unknown", part: target.id, text: msg("build.strong.check.notFollowed", { load: amount(last.force), droop: { mm: last.moves } }) });
+        notes.push(msg("build.strong.note.slow", { reached: amount(last.force), load: amount(force) }));
+      }
+    } else if (!at) {
       // It ran away before the whole push was on.
       findings.push({ id: "runs-away", level: "fail", used: Math.max(1.01, force / last.force), part: target.id, place: inDesign(place), text: msg("build.strong.check.runsAway", { load: amount(last.force), droop: { mm: last.moves } }) });
       holds = Math.min(holds, last.force);
@@ -108,10 +119,14 @@ export function strongReport(design: Design, asked: Asked, strong: Strong): Stro
   const broke = fails.strength || fails.sideways || fails.away;
   // The headline gives the load to count on, and says which limit sets it. What the other limit would allow goes in a note, to keep it short.
   const lowest = realAt < byMargin ? "real" : sagsAt < holdsAll * 0.995 ? "sag" : "margin";
-  const countOn = (after: "breaks" | "real"): Msg => msg(`build.strong.limit.${after === "breaks" ? lowest : lowest === "real" ? "count" : "countSag"}`, { holds: amount(holdsAll), safe: amount(safe), load: amount(force) });
+  // What gives way under its own weight has no load to count on.
+  const none = !twisted && safe <= 1e-9;
+  const countOn = (after: "breaks" | "real"): Msg => (none ? msg("build.load.limit.own") : msg(`build.strong.limit.${after === "breaks" ? lowest : lowest === "real" ? "count" : "countSag"}`, { holds: amount(holdsAll), safe: amount(safe), load: amount(force) }));
+  // Only a weight that hangs on it makes it sag. Pulled, pushed in or pushed sideways it gives.
+  const sags = (load.way ?? "bottom") === "bottom";
 
   findings.push({ id: "strength", level: fails.strength ? "fail" : "ok", used, part: target.id, place: inDesign(place), text: msg(`build.strong.check.${way}`, { percent: (used / margin) * 100 }) });
-  if (known && !twisted) findings.push({ id: "droop", level: fails.droop ? "fail" : "ok", used: droop / allowed, part: target.id, ...(fails.droop ? { place: inDesign(furthest(strong, force)) } : {}), text: msg("build.load.check.droop", { droop: { mm: droop }, limit: { mm: allowed } }) });
+  if (known && !twisted) findings.push({ id: "droop", level: fails.droop ? "fail" : "ok", used: droop / allowed, part: target.id, ...(fails.droop ? { place: inDesign(furthest(strong, force)) } : {}), text: msg(sags ? "build.load.check.droop" : "build.strong.check.gives", { droop: { mm: droop }, limit: { mm: allowed } }) });
   if (sideways < 100 * Math.max(force, holds)) findings.push({ id: "sideways", level: fails.sideways ? "fail" : "ok", used: over, part: target.id, place: inDesign(furthest(strong, force)), text: msg("build.strong.check.sideways", { load: amount(sideways) }) });
   if (lowest === "real") {
     findings.push({ id: "real", level: fails.real ? "fail" : "ok", used: force / Math.max(1e-12, realAt), part: target.id, place: inDesign(place), text: msg("build.strong.check.real", { safe: amount(realAt) }) });
@@ -120,7 +135,8 @@ export function strongReport(design: Design, asked: Asked, strong: Strong): Stro
   if (!known) findings.push({ id: "droop-unknown", level: "unknown", text: msg("build.load.droopUnknown", { material: stock.name }), part: target.id });
 
   // What is held and pushed is only a picture of the real thing.
-  notes.push(msg(asked.rests ? "build.load.note.rests" : load.held === "holes" ? "build.load.note.screws" : "build.load.note.fixed"));
+  if (asked.leans) notes.push(msg("build.load.note.screws"), msg("build.strong.note.leans"));
+  else notes.push(msg(asked.rests ? "build.load.note.rests" : load.held === "holes" ? "build.load.note.screws" : "build.load.note.fixed"));
   if (way === "layers" && broke) notes.push(msg("build.pressure.note.layers"));
   if (way === "grain" && broke) notes.push(msg("build.load.note.grain"));
   // One kind of load at a time: a wheel, drum or belt on a shaft also pulls it sideways.
@@ -135,23 +151,28 @@ export function strongReport(design: Design, asked: Asked, strong: Strong): Stro
   if (stock.density === null) notes.push(msg("build.load.note.noWeight"));
 
   const off = bendsOff(stock, staysOn) + (strong.bent ? 0.15 : 0);
-  const verdict = broke || fails.real || fails.droop ? "fail" : known ? "pass" : "unknown";
+  // Followed only part of the way and nothing wrong so far: that is no pass and no fail.
+  const short = reached !== null && strong.bent?.stopped === "slow";
+  const verdict = broke || fails.real || fails.droop ? "fail" : short ? "unknown" : known ? "pass" : "unknown";
+  const seenAt = amount(reached ?? force);
   const kind = fails.away ? "away" : fails.sideways && over > used ? "sideways" : way === "stuff" && stock.family === "metal" ? "bent" : way;
   return {
     verdict, target, worstUsed: Math.max(used, over),
     ...(verdict === "pass" ? {} : { blame: verdict === "fail" ? "design" as const : "limit" as const }),
     headline: broke ? msg(`build.strong.fail.${kind}`, { part: named, load: amount(force), safe: amount(safe), limit: countOn("breaks") })
       : fails.real ? msg("build.strong.fail.real", { part: named, load: amount(force), real: amount(realAt), safe: amount(safe), limit: countOn("real") })
-      : fails.droop ? msg("build.strong.fail.droop", { part: named, load: amount(force), safe: amount(sagsAt), droop: { mm: droop } })
+      : fails.droop && !twisted && sagsAt <= 1e-9 ? msg("build.load.fail.droopOwn", { part: named, droop: { mm: droop } })
+      : fails.droop ? msg("build.strong.fail.droop", { part: named, load: seenAt, safe: amount(sagsAt), droop: { mm: droop } })
+      : short ? msg("build.strong.slow", { part: named, load: amount(force), reached: seenAt, droop: { mm: droop } })
       : !known ? msg("build.strong.halfKnown", { load: amount(force), material: stock.name })
       : twisted ? msg("build.strong.passTwist", { part: named, load: amount(force), angle: (strong.turns * force * 180) / Math.PI })
       : msg("build.strong.pass", { part: named, load: amount(force), droop: { mm: droop } }),
     findings: findings.sort((a, b) => (b.used ?? 0) - (a.used ?? 0)),
     notes,
     numbers: [
-      ...(Number.isFinite(safe) ? [{ label: msg("build.number.safeLoad"), value: amount(safe) }] : []),
+      ...(Number.isFinite(safe) ? [{ label: msg(twisted ? "build.strong.number.safeTwist" : "build.number.safeLoad"), value: amount(safe) }] : []),
       ...(Number.isFinite(breaking) ? [{ label: msg("build.number.breaks"), value: twisted ? msg("build.between", { low: amount(breaking * low * (1 - spread)), high: amount(breaking * high * (1 + spread)) }) : between((breaking / GRAVITY), [low * (1 - spread), high * (1 + spread)], "kg") }] : []),
-      ...(known && !twisted ? [{ label: msg("build.number.droop"), value: msg("build.unit.length", { n: { mm: droop } }) }, { label: msg("build.number.droopReal"), value: msg("build.between", { low: msg("build.unit.length", { n: { mm: droop * (1 - off) } }), high: msg("build.unit.length", { n: { mm: droop * (1 + off) } }) }) }] : []),
+      ...(known && !twisted ? [{ label: msg(sags ? "build.number.droop" : "build.strong.number.gives"), value: msg("build.unit.length", { n: { mm: droop } }) }, { label: msg(sags ? "build.number.droopReal" : "build.strong.number.givesReal"), value: msg("build.between", { low: msg("build.unit.length", { n: { mm: droop * (1 - off) } }), high: msg("build.unit.length", { n: { mm: droop * (1 + off) } }) }) }] : []),
     ],
     ...(Number.isFinite(safe) ? { safeKg: safe / (twisted ? 1000 : GRAVITY) } : {}),
   };
@@ -173,6 +194,22 @@ function furthest(strong: Strong, force: number): Vec {
     if (m > top) [best, top] = [i, m];
   }
   return [at[best], at[best + 1], at[best + 2]];
+}
+
+/**
+ * Whether changes are looked for after this answer: only after a failure that a change of size, material or direction can mend. A part in
+ * pieces, or one that could not be followed, is not helped by any of them, so the page must not say that changes are being tried.
+ */
+export const seeksFixes = (report: TestReport): boolean => report.verdict === "fail" && report.headline.key.startsWith("build.strong.fail");
+
+/** A part in pieces that do not touch carries nothing from one to the other: said at once, with the loose piece's size, and nothing is worked out. */
+export function piecesReport(target: ResolvedPart, pieces: readonly Lump[]): StrongReport {
+  const loose = pieces[1];
+  const size = (i: number) => ({ mm: loose.high[i] - loose.low[i] });
+  return {
+    verdict: "fail", blame: "design", findings: [], notes: [], numbers: [], target,
+    headline: msg("build.strong.pieces", { part: msg("build.plainText", { text: target.part.name }), n: pieces.length, x: size(0), y: size(1), z: size(2) }),
+  };
 }
 
 /** Why the solver gave no answer, in plain words. */

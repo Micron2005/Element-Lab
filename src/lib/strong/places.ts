@@ -18,9 +18,15 @@ export type Region =
   | { kind: "open"; toward: Vec }
   /** The same, but only a strip across the middle of its length. */
   | { kind: "middle"; toward: Vec; along: Vec }
-  /** The lowest strip of the side that leans on something. */
-  | { kind: "heel"; toward: Vec; down: Vec }
-  | { kind: "bores"; bores: Bore[] }
+  /** The lowest strip of the side that leans on something. `grip`: held every way, as by a fixing. */
+  | { kind: "heel"; toward: Vec; down: Vec; grip?: boolean }
+  /**
+   * The flat side that lies against a wall. A wall only pushes back: it holds the part where the part presses on it, against moving into it,
+   * and nowhere else. It does not pull and it does not stop sliding. Where the part presses is found from the push itself.
+   */
+  | { kind: "leans"; toward: Vec }
+  /** `grip`: a screw with a head sits in each, so they also hold against being pulled along the hole. Without it they are pins. */
+  | { kind: "bores"; bores: Bore[]; grip?: boolean }
   /** The whole face or rounding that each of these spots lies on. */
   | { kind: "faces"; at: Vec[] };
 
@@ -115,6 +121,11 @@ export function pickSkin(tri: Triangles, region: Region): (skin: readonly Skin[]
       for (const band of [0.03, 0.08, 0.2]) { const found = open(skin.filter((q) => off(q) < band)); if (found.length) return found; }
       return open(skin);
     };
+    case "leans": {
+      const side = span(tri, region.toward)[1];
+      const size = Math.max(...tri.high.map((v, i) => v - tri.low[i]));
+      return (skin) => skin.filter((q) => dot(q.out, region.toward) > 0.9 && side - dot(q.at, region.toward) < 0.01 * size);
+    }
     case "heel": {
       const [side, foot] = [span(tri, region.toward)[1], span(tri, region.down)];
       const size = Math.max(...tri.high.map((v, i) => v - tri.low[i]));

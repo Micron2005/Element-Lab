@@ -4,7 +4,8 @@ import { cannotJudge, unknown } from "./pressure";
 import { applyPose, applyRotation, compose, invert, isSound, SAME_MM, type Resolved, type ResolvedPart, type ResolvedStep } from "./resolve";
 import { screwHeights } from "./shape";
 import { bendsOff, between, givesWay } from "./tried";
-import { apart, strongReport, troubleReport, type Solved } from "../strong/report";
+import { apart, piecesReport, strongReport, troubleReport, type Solved } from "../strong/report";
+import type { ShapeFacts } from "./real";
 import { forceOf, type Asked } from "../strong/judge";
 import { axisOf, dot, holdAlong } from "./strength";
 import { msg, type Design, type Finding, type Msg, type TestReport, type Vec } from "./types";
@@ -38,6 +39,8 @@ export interface LoadReport extends TestReport {
   target?: ResolvedPart;
   /** Most weight that keeps the margin and the droop limit, kg. */
   safeKg?: number;
+  /** Set on a pass by the formulas that lies above what the solver calls safe: the solver's safe weight, kg. The headline says so. */
+  lowerKg?: number;
 }
 
 const TESTABLE = ["bar", "plate", "bracket"];
@@ -52,7 +55,10 @@ export const loadTarget = (design: Design, resolved: Resolved): ResolvedPart | u
   return targets.find((part) => part.id === design.tests.load.part) ?? targets[0];
 };
 /** What the beam formulas cannot do and the solver can. */
-const FOR_SOLVER = ["build.load.tilted", "build.load.stubby", "build.load.otherShape", "build.load.oddHole", "build.load.closeHoles", "build.load.bracketUp", "build.cannot.hollow", "build.cannot.stretchy"];
+const FOR_SOLVER: readonly string[] = ["build.load.tilted", "build.load.stubby", "build.load.otherShape", "build.load.oddHole", "build.load.closeHoles", "build.load.bracketUp", "build.cannot.hollow", "build.cannot.stretchy"];
+
+/** True when the page shows the solver's answer for this design and not the formula's: `report` is what the formulas alone say of it. */
+export const forSolver = (report: TestReport): boolean => FOR_SOLVER.includes(report.headline.key);
 
 /** Roark-style stress raiser for the inside corner of an L in bending. */
 export const cornerFactor = (radius: number, thick: number): number => Math.max(1, 0.907 * (Math.max(radius, 0.1) / thick) ** -0.333);
@@ -117,9 +123,12 @@ export function flopsOver(b: Beam, stiffness: number, family: Family, held: "one
  * Bars, plates and brackets are judged by formula, at once. Everything else is judged by the solver, which needs a moment and works elsewhere:
  * `solved` is null until it has answered, and left out by whoever does not ask it. Where both can answer, the solver checks the formula.
  */
-export function testLoad(design: Design, resolved: Resolved, solved?: Solved, asked?: Asked | null): LoadReport {
+export function testLoad(design: Design, resolved: Resolved, solved?: Solved, asked?: Asked | null, facts?: Readonly<Record<string, ShapeFacts>>): LoadReport {
   const report = byFormula(design, resolved);
   const { target } = report;
+  // A part in pieces that do not touch is no bar and no bracket, whatever its first step says: told before any sum is believed.
+  const pieces = !target ? undefined : asked ? asked.pieces : facts?.[target.id]?.pieces;
+  if (target && pieces && pieces.length > 1 && isSound(target)) return piecesReport(target, pieces);
   if (!target || solved === undefined) return report;
   if (!FOR_SOLVER.includes(report.headline.key)) {
     const droop = report.findings.find((item) => item.id === "droop")?.text.vars?.droop;
@@ -127,7 +136,17 @@ export function testLoad(design: Design, resolved: Resolved, solved?: Solved, as
     const off = apart(solved, forceOf(design.tests.load), droop.mm);
     const second = strongReport(design, asked, solved);
     const says = msg("build.strong.note.second", { bricks: solved.bricks, safe: second.safeKg ?? 0, droop: second.findings.find((item) => item.id === "droop")?.text.vars?.droop ?? "?" });
-    return { ...report, notes: [says, ...(off > METHODS_APART ? [msg("build.strong.note.apart", { percent: off * 100 })] : []), ...report.notes] };
+    const notes = [says, ...(off > METHODS_APART ? [msg("build.strong.note.apart", { percent: off * 100 })] : []), ...report.notes];
+    // A pass by the formulas that lies above what the second way calls safe says so where it is read first, and counts on the lower.
+    const { kg } = design.tests.load;
+    const lower = second.safeKg;
+    if (report.verdict === "pass" && lower !== undefined && kg > lower * (1 + 1e-9)) {
+      // The lower weight stands beside the formulas' own, so the row of numbers does not show only the higher one.
+      const at = report.numbers.findIndex((item) => item.label.key === "build.number.safeLoad") + 1;
+      const numbers = [...report.numbers.slice(0, at), { label: msg("build.load.number.safeSecond"), value: msg("build.unit.kg", { n: lower }) }, ...report.numbers.slice(at)];
+      return { ...report, lowerKg: lower, headline: msg("build.load.passLower", { part: msg("build.plainText", { text: target.part.name }), kg, lower }), notes, numbers };
+    }
+    return { ...report, notes };
   }
   if (!solved || !asked) return { verdict: "unknown", headline: msg("build.strong.waiting"), findings: [], notes: [], numbers: [], target };
   return "trouble" in solved ? troubleReport(target, solved) : strongReport(design, asked, solved);
@@ -179,7 +198,9 @@ function finish(design: Design, target: ResolvedPart, stock: Stock, named: Msg, 
   const sagKg = upTo.find((item) => item.id === "droop")?.kg ?? Infinity;
   // The headline gives the weight to count on, and says which limit sets it. What the other limit would allow goes in a note, to keep it short.
   const lowest = realKg < byMargin ? "real" : sagKg < holdsKg * 0.995 ? "sag" : "margin";
-  const limit = (after: "breaks" | "real"): Msg => msg(`build.load.limit.${after === "breaks" ? lowest : lowest === "real" ? "count" : "countSag"}`, { holds: holdsKg, safe: safeKg, kg });
+  // What gives way under its own weight has no weight to count on.
+  const none = safeKg <= 1e-9;
+  const limit = (after: "breaks" | "real"): Msg => (none ? msg("build.load.limit.own") : msg(`build.load.limit.${after === "breaks" ? lowest : lowest === "real" ? "count" : "countSag"}`, { holds: holdsKg, safe: safeKg, kg }));
   const off = bendsOff(stock, staysOn);
   const droop = checks.find((check) => check.id === "droop");
   const findings: Finding[] = checks.map((check) => ({
@@ -205,6 +226,7 @@ function finish(design: Design, target: ResolvedPart, stock: Stock, named: Msg, 
     ...(verdict === "pass" ? {} : { blame: verdict === "fail" ? "design" as const : "limit" as const }),
     headline: breaks ? msg(`build.load.fail.${breaks.id}`, { part: named, kg, safe: safeKg, limit: limit("breaks") })
       : tooReal ? msg("build.load.fail.real", { part: named, kg, real: realKg, safe: safeKg, limit: limit("real") })
+      : !passes && worst.id === "droop" && none ? msg("build.load.fail.droopOwn", { part: named, droop: { mm: droop?.value ?? 0 } })
       : !passes ? msg(`build.load.fail.${worst.id}`, { part: named, kg, safe: safeKg, droop: { mm: droop?.value ?? 0 } })
       : verdict === "unknown" ? msg("build.load.halfKnown", { kg, material: stock.name }) : msg("build.load.pass", { part: named, kg, droop: { mm: droop!.value } }),
     findings: findings.sort((a, b) => (b.used ?? 0) - (a.used ?? 0)),
@@ -331,7 +353,8 @@ function bracket(design: Design, target: ResolvedPart, stock: Stock, named: Msg)
     if (stock.grade.stiffnessGPa !== null) {
       const weakBend = stock.family === "wood" && hold.weak ? stock.grade.stiffAcross ?? 1 : 1;
       const EI = stock.grade.stiffnessGPa * 1000 * weakBend * (staysOn ? LASTING_STIFFNESS[stock.family] : 1) * secondMoment(b);
-      const free = screw > 0 ? screwHeights(step.v)[0] - t : 0;
+      // The back gives too, from the arm up to what holds it: its top screw, or its top end when it has no screw holes.
+      const free = (screw > 0 ? screwHeights(step.v)[0] : step.v.height) - t;
       const tipDrop = where === "tip" ? (force * reach ** 3) / 3 : (force * reach ** 3) / 8;
       const droop = (tipDrop + (own * reach ** 3) / 8 + (moment * free * reach) / 3) / EI;
       checks.push({ id: "droop", value: droop, limit: arm / limit, used: droop / (arm / limit), weak: false, place: at([arm, 0, t]) });

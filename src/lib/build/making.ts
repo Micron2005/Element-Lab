@@ -1,9 +1,10 @@
 import { makingsOf, stockOf } from "./mixes";
 import { flatsFor, ROUND, STROKE, wide } from "./detail";
 import { boxOfLoop, loopOf } from "./outline";
+import type { Lump, Rough, ShapeFacts } from "./real";
 import { applyPose, compose, invert, nozzleEntry, SAME_MM, type Pose, type Resolved, type ResolvedPart, type ResolvedStep } from "./resolve";
 import { axisOf } from "./strength";
-import { AXES, msg, type Design, type Finding, type TestReport, type Vec } from "./types";
+import { AXES, msg, type Design, type Finding, type Msg, type TestReport, type Vec } from "./types";
 
 /** A common home printer. An app assumption, shown with the result. */
 export const PRINTER: Vec = [220, 220, 250];
@@ -530,7 +531,48 @@ function openingOf(steps: readonly ResolvedStep[], tank: ResolvedStep, opens?: R
   return { most, unsure, unsized, round };
 }
 
-function checkPart(design: Design, target: ResolvedPart, opens?: Readonly<Record<string, boolean>>): Finding[] {
+/**
+ * Where on a part its finished shape is not read. Faces are not read for overhangs and corners in the room of a thread, whose turns are drawn
+ * with few flat faces. Thin is no fault in the room of letters: their strokes are no walls.
+ */
+export function roughOf(target: ResolvedPart): Rough | undefined {
+  const inRooms = (kind: string) => {
+    const rooms = target.steps.filter((step) => step.kind === kind).map((step) => ({ into: invert(step.pose), ends: boundsOf(step) }));
+    return rooms.length ? (at: Vec) => rooms.some(({ into, ends: [low, high] }) => { const p = applyPose(into, at); return [0, 1, 2].every((k) => p[k] >= low[k] - 0.5 && p[k] <= high[k] + 0.5); }) : undefined;
+  };
+  const [faces, walls] = [inRooms("thread"), inRooms("text")];
+  return faces || walls ? { ...(faces ? { faces } : {}), ...(walls ? { walls } : {}) } : undefined;
+}
+
+/** The step, added to the part, whose own room the middle of a piece lies in: the last such step, which is the one that put it there. */
+function stepOf(target: ResolvedPart, lump: Lump): number {
+  const mid = lump.low.map((n, i) => (n + lump.high[i]) / 2) as Vec;
+  return target.steps.findLastIndex((step) => {
+    if (step.op !== "add") return false;
+    const [low, high] = boundsOf(step);
+    const p = applyPose(invert(step.pose), mid);
+    return [0, 1, 2].every((k) => p[k] >= low[k] - SAME_MM && p[k] <= high[k] + SAME_MM);
+  });
+}
+
+/** Why a part is in pieces, as far as its steps say: a step that stands apart, letters that do not touch, or something that goes right through. */
+function inPieces(target: ResolvedPart, named: Msg, pieces: readonly Lump[]): Finding {
+  const loose = pieces[1];
+  const [main, made] = [stepOf(target, pieces[0]), stepOf(target, loose)];
+  const size = { x: { mm: loose.high[0] - loose.low[0] }, y: { mm: loose.high[1] - loose.low[1] }, z: { mm: loose.high[2] - loose.low[2] } };
+  const letters = made >= 0 && target.steps[made].kind === "text";
+  // Letters alone on a part come out as loose letters, which can be what is wanted: a warning. Anything else in pieces is not one part.
+  if (letters && made === main) return { id: "pieces", level: "warn", part: target.id, text: msg("build.make.pieces.letters", { part: named, n: pieces.length }) };
+  const text = made >= 0 && made !== main
+    ? msg("build.make.pieces.step", { part: named, n: pieces.length, what: msg(`build.kind.${target.steps[made].kind}`), step: made + 1 })
+    : msg(target.steps.some((step) => step.op === "cut") ? "build.make.pieces.cut" : "build.make.pieces.apart", { part: named, n: pieces.length, ...size });
+  return { id: "pieces", level: "fail", part: target.id, text };
+}
+
+/** Smaller than this, what hangs in the air prints as a short bridge, mm². */
+const BRIDGE = 50;
+
+function checkPart(design: Design, target: ResolvedPart, opens?: Readonly<Record<string, boolean>>, facts?: ShapeFacts): Finding[] {
   const out: Finding[] = [];
   const { part } = target;
   const named = msg("build.plainText", { text: part.name });
@@ -547,6 +589,12 @@ function checkPart(design: Design, target: ResolvedPart, opens?: Readonly<Record
   }
   const { grade } = stock;
   const adds = target.steps.filter((step) => step.op === "add");
+  // What the finished shape says, when it was read for this way of making.
+  const real = facts && facts.making === part.making ? facts : undefined;
+  if (real && real.pieces.length > 1) {
+    out.push(inPieces(target, named, real.pieces));
+    if (out[0].level === "fail") return out;
+  }
   // Copies are as easy or hard to make as the first one, so it is said once.
   const once = target.steps.filter((step, i) => target.steps.findIndex((other) => other.id === step.id) === i);
   for (const step of once.filter((item) => item.op === "add")) {
@@ -584,7 +632,8 @@ function checkPart(design: Design, target: ResolvedPart, opens?: Readonly<Record
         const near = sizes.reduce((a, b) => (Math.abs(b - wanted) < Math.abs(a - wanted) ? b : a));
         if (Math.abs(near - wanted) > 0.02) say("warn", "sheet", { size: { mm: wanted }, near: { mm: near } }, { step: step.id, key: "thick", mm: near });
       }
-      if (step.kind === "box") say("warn", "squareCorners");
+      if (step.kind === "box" && !real) say("warn", "squareCorners");
+      if (step.kind === "spring") say("warn", "wound");
       if (step.kind === "bracket" && step.v.corner < 0.5 - SAME_MM) say("warn", "sharpCut", {}, { step: step.id, key: "corner", mm: 3 });
       if (step.kind === "tube" && (step.v.length - step.v.floor) / (step.v.outside - 2 * step.v.wall) > DEEP) say("warn", "deep", { times: DEEP });
       if (stock.family === "wood" && step.kind !== "bar" && step.kind !== "plate" && step.kind !== "ring") say("warn", "woodShape");
@@ -617,22 +666,58 @@ function checkPart(design: Design, target: ResolvedPart, opens?: Readonly<Record
     const [a, b, tall] = order.map((i) => size[i]);
     const fits = tall <= PRINTER[2] + SAME_MM && Math.min(a, b) <= PRINTER[1] + SAME_MM && Math.max(a, b) <= PRINTER[0] + SAME_MM;
     if (!fits) say("fail", "tooBig", { x: { mm: PRINTER[0] }, y: { mm: PRINTER[1] }, z: { mm: PRINTER[2] } });
-    if (part.up !== "z" && ["tube", "tank", "cap", "nozzle", "box", "thread", "gear", "spring", "polygon", "cone"].includes(adds[0].kind)) say("warn", "supports");
-    if (part.up === "z" && ["cap", "nozzle", "lid", "bracket", "ball", "donut", "spring"].includes(adds[0].kind) && adds[0].options.part !== "half") say("warn", "overhang");
+    const lies = real?.printed?.[AXES.indexOf(part.up)];
+    if (lies) {
+      // Measured on the shape as it lies: what looks down over empty space, and how much of it touches the bed at all.
+      // Another way up that has neither trouble, by the same reading, is offered as a fix: the one with the widest foot.
+      const good = (way: typeof lies) => way.hangs <= BRIDGE && way.foot >= 0.02 * way.box;
+      const turn = good(lies) ? undefined : AXES.filter((axis) => axis !== part.up && good(real.printed![AXES.indexOf(axis)])).sort((p, q) => real.printed![AXES.indexOf(q)].foot - real.printed![AXES.indexOf(p)].foot)[0];
+      const told = (id: string, vars: Msg["vars"] = {}) => out.push({ id, level: "warn", part: target.id, text: msg(`build.make.${id}`, { part: named, ...vars }), ...(turn ? { turn } : {}) });
+      if (lies.hangs > BRIDGE) told("hangs", { percent: Math.max(1, Math.round((lies.hangs / real.area) * 100)) });
+      if (lies.foot < 0.02 * lies.box) told("littleFoot");
+    } else if (part.up !== "z" && ["tube", "tank", "cap", "nozzle", "box", "thread", "gear", "spring", "polygon", "cone"].includes(adds[0].kind)) say("warn", "supports");
+    if (!lies && part.up === "z" && ["cap", "nozzle", "lid", "bracket", "ball", "donut", "spring"].includes(adds[0].kind) && adds[0].options.part !== "half") say("warn", "overhang");
+  }
+  if (real) {
+    // A hollow closed in all round. In a tank that is told above, with what can be done about it.
+    const told = out.some((item) => ["closed", "trapped", "cutUnsure", "cutWidth"].includes(item.id));
+    if (real.hollows.length && !told) say(part.making === "printed" ? "warn" : "fail", part.making === "printed" ? "hollowPrinted" : "hollow");
+    // A leftover thinner than can be made, wherever it is. The sizes of the steps above only know their own walls.
+    if (real.thin && real.thin.mm < grade.minWall - SAME_MM && !out.some((item) => item.id === "thin")) say("fail", "thinPlace", { size: { mm: real.thin.mm }, least: { mm: grade.minWall } });
+    if (part.making === "cut") {
+      if (real.corners?.count) say("warn", "insideCorners", { n: real.corners.count });
+      if (!real.hollows.length && (real.unreached ?? 0) > Math.max(5, 0.002 * real.area)) say("fail", "unreached");
+    }
+    if (part.making === "moulded" && real.undercut && !real.hollows.length) {
+      // The mould opens along whichever way catches least.
+      const caught = Math.min(...real.undercut);
+      if (caught > Math.max(5, 0.002 * real.area)) say("warn", "undercut");
+    }
   }
   if (part.making === "moulded" && !out.some((item) => item.level === "fail")) say("warn", "draft");
-  if (!out.length) say("ok", "fine", { how: msg(`build.making.${part.making}`) });
+  // Without the finished shape only the sizes of the steps were looked at, and that is all that is said.
+  if (!out.length) out.push({ id: "fine", level: "ok", part: target.id, text: msg(real ? "build.make.fine" : "build.make.fineSizes", { part: named, how: msg(`build.making.${part.making}`) }) });
   return out;
 }
 
-/** `opens`: what the real shape says of cuts in a tank that are not followed here, by step. Without it such a cut is said not to be known. */
-export function testMaking(design: Design, resolved: Resolved, opens?: Readonly<Record<string, boolean>>): TestReport {
+/**
+ * `opens`: what the real shape says of cuts in a tank that are not followed here, by step. Without it such a cut is said not to be known.
+ * `facts`: what the finished shape of each part says, by part. Without it only the sizes of the steps are looked at, and the result says so.
+ */
+export function testMaking(design: Design, resolved: Resolved, opens?: Readonly<Record<string, boolean>>, facts?: Readonly<Record<string, ShapeFacts>>): TestReport {
   const visible = resolved.parts.filter((part) => !part.part.hidden);
   if (!visible.length) {
     const text = msg("build.make.nothing");
     return { verdict: "unknown", blame: "limit", headline: text, findings: [{ id: "nothing", level: "unknown", text }], notes: [], numbers: [] };
   }
-  const findings = visible.flatMap((part) => checkPart(design, part, opens));
+  const findings = visible.flatMap((part) => checkPart(design, part, opens, facts?.[part.id]));
+  // Which looks were taken at the finished shapes, and which were not: said every time, so that a pass claims no more than was looked at.
+  const read = (part: ResolvedPart) => facts?.[part.id]?.making === part.part.making;
+  const looks = visible.every(read) ? [...new Set(visible.map((part) => part.part.making))].map((making) => msg(`build.make.note.looked.${making === "printed" || making === "cut" || making === "moulded" ? making : "other"}`)) : [msg("build.make.note.notLooked")];
+  if (visible.every(read) && visible.some((part) => part.part.making !== "moulded" && roughOf(part)?.faces)) looks.push(msg("build.make.note.thread"));
+  // The two rules of thumb the reading goes by are said too, so that nobody takes them for more than they are.
+  if (visible.every(read) && visible.some((part) => part.part.making === "printed")) looks.push(msg("build.make.note.ledge"));
+  if (visible.every(read) && visible.some((part) => facts?.[part.id]?.sampled)) looks.push(msg("build.make.note.sampled"));
   for (const join of design.joins) {
     const closure = [join.a, join.b].map((id) => resolved.byId.get(id)).find((part) => part?.part.seat);
     const base = closure && resolved.byId.get(closure.part.seat!.on);
@@ -648,9 +733,9 @@ export function testMaking(design: Design, resolved: Resolved, opens?: Readonly<
   return {
     verdict: bad ? "fail" : unsure ? "unknown" : "pass",
     ...(bad ? { blame: "design" as const } : unsure ? { blame: "limit" as const } : {}),
-    headline: bad?.text ?? unsure?.text ?? msg(warnings ? "build.make.passCare" : "build.make.pass"),
+    headline: bad?.text ?? unsure?.text ?? msg(warnings ? "build.make.passCare" : visible.every(read) ? "build.make.pass" : "build.make.passSizes"),
     findings,
-    notes: visible.some((part) => part.part.making === "printed") ? [msg("build.make.note.printer", { x: { mm: PRINTER[0] }, y: { mm: PRINTER[1] }, z: { mm: PRINTER[2] } })] : [],
+    notes: [...looks, ...(visible.some((part) => part.part.making === "printed") ? [msg("build.make.note.printer", { x: { mm: PRINTER[0] }, y: { mm: PRINTER[1] }, z: { mm: PRINTER[2] } })] : [])],
     numbers: [],
   };
 }

@@ -277,9 +277,9 @@ describe("the headline gives the weight to count on, and says which limit it is 
     expect(report.headline.vars!.safe).toBe(report.safeKg);
     expect(limit.vars!.safe).toBe(report.safeKg);
     const safe = nice(report.safeKg!, "en-US");
-    expect(says.en(report.headline)).toContain(`from ${safe} kg it sags more than you allow. Count on ${safe} kg, not 5.`);
+    expect(says.en(report.headline)).toContain(`from ${safe} kg it sags more than you allow. Count on ${safe} kg, not 5 kg.`);
     expect(says.en({ key: "build.unit.kg", vars: { n: report.safeKg! } })).toBe(says.en(report.numbers.find((item) => item.label.key === "build.number.safeLoad")!.value));
-    expect(says.es(report.headline)).toContain(`Cuenta con ${nice(report.safeKg!, "es")} kg, no 5.`);
+    expect(says.es(report.headline)).toContain(`Cuenta con ${nice(report.safeKg!, "es")} kg, no 5 kg.`);
   });
   it("never names a weight above the safe weight as what it holds, whatever limits", () => {
     let seen = 0;

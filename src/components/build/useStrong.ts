@@ -11,7 +11,7 @@ import { startStrong, strongKey, type StrongEngine } from "@/lib/strong/engine";
 import { trianglesOf } from "@/lib/strong/grid";
 import { askFor, type Asked } from "@/lib/strong/judge";
 import { faceAt } from "@/lib/strong/places";
-import { shown, strongReport, type Solved } from "@/lib/strong/report";
+import { seeksFixes, shown, strongReport, type Solved } from "@/lib/strong/report";
 import type { ScenePart } from "./scene";
 
 /** What the panel and the picture need to know about the solver at work. */
@@ -23,6 +23,8 @@ export interface StrongState {
   /** Changes that passed so far, and whether more are being tried. */
   fixes: Fix[];
   trying: boolean;
+  /** The solver has been asked and has not answered yet. */
+  pending: boolean;
 }
 
 const KEEP = 12;
@@ -66,9 +68,9 @@ export function useStrong(on: boolean, design: Design, resolved: Resolved, shape
 
   const id = fixesKey(design, key);
   const mine = found.key === id ? found : null;
-  const state: StrongState = { asked, solved, share: share.key === key ? share.share : 0, fixes: mine?.fixes ?? [], trying: !mine?.done };
+  const state: StrongState = { asked, solved, share: share.key === key ? share.share : 0, fixes: mine?.fixes ?? [], trying: !mine?.done, pending: wanted };
   /** Looks for changes once a part that only the solver can judge has failed. */
-  const seek = (report: TestReport) => report.verdict === "fail" && Boolean(solved) && report.headline.key.startsWith("build.strong.fail");
+  const seek = (report: TestReport) => Boolean(solved) && seeksFixes(report);
   return { state, id, seek, find: () => { if (found.key === id) return; setFound({ key: id, fixes: [], done: false }); engine.current?.fixes(id, now.current.design, part); } };
 }
 

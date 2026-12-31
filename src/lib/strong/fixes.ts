@@ -2,14 +2,13 @@ import { describe, failures, setBoxHeight, setBoxWall, setSize, setWall, withPar
 import { MATERIALS, MATERIAL_IDS, type MaterialId } from "../build/materials";
 import { isSound, resolveDesign, type ResolvedStep } from "../build/resolve";
 import { buildDesign, meshOf, type Kernel } from "../build/shape";
+import { forSolver, loadTarget, type LoadReport } from "../build/load";
 import { runTest } from "../build/tests";
-import { AXES, msg, type Design, type Msg } from "../build/types";
+import { AXES, msg, type Design, type Msg, type TestReport } from "../build/types";
 import { CannotRun } from "./field";
-import { askFor, judge } from "./judge";
+import { askFor, judge, type Asked } from "./judge";
 import { strongReport, type StrongReport } from "./report";
 
-/** Fewer bricks than the first look: a try has to be quick, and each one still goes through the whole test. */
-const TRY_POINTS = 7000;
 const MOST = 4;
 /** Nobody wants a part that is more than about three times as thick to hold the same thing. */
 const MUCH = 3.2;
@@ -18,14 +17,20 @@ const STOUTER = ["thick", "wall", "height", "wire", "width", "across", "outside"
 
 const rounded = (mm: number): number => (mm < 2 ? Math.ceil(mm * 10) / 10 : Math.ceil(mm * 2) / 2);
 
-export function judgeDesign(k: Kernel, design: Design, partId: string): StrongReport | null {
-  const target = resolveDesign(design).byId.get(partId);
+/** Everything the solver needs to judge one part of a design, or null when the part cannot be built. */
+function askOf(k: Kernel, design: Design, partId: string): Asked | null {
+  const resolved = resolveDesign(design);
+  const target = resolved.byId.get(partId);
   if (!target || !isSound(target)) return null;
-  const built = buildDesign(k, resolveDesign(design), new Set([partId])).get(partId);
+  const built = buildDesign(k, resolved, new Set([partId])).get(partId);
   if (!built || Object.keys(built.errors).length || built.shape.isEmpty()) return null;
-  const asked = askFor(design, target, meshOf(built.shape));
+  return askFor(design, target, meshOf(built.shape));
+}
+
+/** What the solver says of a part, with the same bricks as the page uses: a change that only just passes with fewer would fail there. */
+export function judgeDesign(k: Kernel, design: Design, partId: string): StrongReport | null {
+  const asked = askOf(k, design, partId);
   if (!asked) return null;
-  asked.job.most = TRY_POINTS;
   try {
     // A rough look first: what clearly fails there needs no closer one. What passes goes through the whole test.
     if (!asked.soft) {
@@ -39,6 +44,30 @@ export function judgeDesign(k: Kernel, design: Design, partId: string): StrongRe
   }
 }
 
+/**
+ * The very answer the page gives once this design is on it: by the formulas where they serve, with the solver as the second way, and by the
+ * solver alone where they do not. A change is only worth offering if it passes this, and not some other test.
+ */
+export function shownFor(k: Kernel, design: Design, partId: string): TestReport | null {
+  const resolved = resolveDesign(design);
+  if (loadTarget(design, resolved)?.id !== partId) return judgeDesign(k, design, partId);
+  const formula = runTest(design, "load", null, resolved);
+  if (forSolver(formula)) return judgeDesign(k, design, partId);
+  // What the formulas fail, the page fails. What they pass is checked the second way too, as on the page.
+  if (formula.verdict !== "pass") return formula;
+  const asked = askOf(k, design, partId);
+  if (!asked) return formula;
+  try {
+    return runTest(design, "load", null, resolved, judge(asked), asked);
+  } catch (error) {
+    if (error instanceof CannotRun) return formula;
+    throw error;
+  }
+}
+
+/** Passes, and the headline does not take it back: a pass by the formulas that the second way does not bear out says so there. */
+export const holdsOnPage = (report: TestReport | null): boolean => report?.verdict === "pass" && (report as LoadReport).lowerKg === undefined;
+
 /** Tries changes one after another and tells of each one that passes the same test. */
 export function tryFixes(k: Kernel, design: Design, partId: string, report: StrongReport, tell: (fix: Fix) => void, free: () => void): void {
   const part = design.parts.find((item) => item.id === partId);
@@ -51,7 +80,7 @@ export function tryFixes(k: Kernel, design: Design, partId: string, report: Stro
   const sag = before.find((item) => item.id === "droop")?.used ?? 1;
   let told = 0;
   const seen = new Set<string>();
-  const good = (next: Design): StrongReport | null => { const found = judgeDesign(k, next, partId); free(); return found; };
+  const good = (next: Design): TestReport | null => { const found = shownFor(k, next, partId); free(); return found; };
   // The wall of a tube, tank or box grows outwards, so the room inside stays.
   // A box made taller takes what lies on its top edge up with it.
   const sized = (from: Design, step: ResolvedStep, key: string, mm: number) => (key === "height" && step.kind === "box" && step === steps[0] ? setBoxHeight(from, partId, step, mm)
@@ -69,21 +98,21 @@ export function tryFixes(k: Kernel, design: Design, partId: string, report: Stro
 
   if (part.making === "printed" && part.hollowInfill) {
     const next = withPart(design, partId, { hollowInfill: false });
-    if (makes(next) && good(next)?.verdict === "pass") offer("solid", "solid", next, [msg("build.fix.solid", { part: named })]);
+    if (makes(next) && holdsOnPage(good(next))) offer("solid", "solid", next, [msg("build.fix.solid", { part: named })]);
   }
   // Which way it was printed, or runs its grain, changes no size at all.
   if (strength > 1 && part.making === "printed") {
     for (const up of AXES) {
       if (up === part.up) continue;
       const next = withPart(design, partId, { up });
-      if (makes(next) && good(next)?.verdict === "pass") { offer(`up-${up}`, "up", next, [msg("build.fix.up", { part: named, axis: msg(`build.axis.${up}`) })]); break; }
+      if (makes(next) && holdsOnPage(good(next))) { offer(`up-${up}`, "up", next, [msg("build.fix.up", { part: named, axis: msg(`build.axis.${up}`) })]); break; }
     }
   }
   if (MATERIALS[part.material as MaterialId]?.family === "wood") {
     for (const grain of AXES) {
       if (grain === part.grain) continue;
       const next = withPart(design, partId, { grain });
-      if (good(next)?.verdict === "pass") { offer(`grain-${grain}`, "grain", next, [msg("build.fix.grain", { part: named, axis: msg(`build.axis.${grain}`) })]); break; }
+      if (holdsOnPage(good(next))) { offer(`grain-${grain}`, "grain", next, [msg("build.fix.grain", { part: named, axis: msg(`build.axis.${grain}`) })]); break; }
     }
   }
   // Stouter where it counts: first the shape it starts from, then what was added to it.
@@ -100,7 +129,7 @@ export function tryFixes(k: Kernel, design: Design, partId: string, report: Stro
       if (!isSound(resolveDesign(next).byId.get(partId)!)) break;
       const found = good(next);
       if (!found) break;
-      if (found.verdict === "pass") {
+      if (holdsOnPage(found)) {
         if (makes(next)) { offer(`size-${step.id}-${key}`, "stronger", next, describe(design, next, "build.fix.lifted")); stouter += 1; }
         break;
       }
@@ -121,7 +150,7 @@ export function tryFixes(k: Kernel, design: Design, partId: string, report: Stro
       const next = together.reduce((now, { step, key }) => sized(now, step, key, rounded(step.v[key] * by)), design);
       if (!isSound(resolveDesign(next).byId.get(partId)!)) break;
       const found = good(next);
-      if (found?.verdict === "pass") { if (makes(next)) offer("size-all", "stronger", next, describe(design, next, "build.fix.lifted")); break; }
+      if (holdsOnPage(found)) { if (makes(next)) offer("size-all", "stronger", next, describe(design, next, "build.fix.lifted")); break; }
       by *= Math.max(1.08, Math.cbrt(Math.max(1, ...(found?.findings ?? []).map((item) => (item.level === "fail" ? item.used ?? 1 : 0)))) * 1.05);
     }
   }
@@ -138,7 +167,7 @@ export function tryFixes(k: Kernel, design: Design, partId: string, report: Stro
     })).sort((a, b) => a.cost - b.cost).slice(0, 2);
     for (const { id, making } of others) {
       const next = withPart(design, partId, { material: id, making });
-      if (makes(next) && good(next)?.verdict === "pass") offer(`stuff-${id}-${making}`, "stuff", next, [msg("build.fix.stuff", { part: named, material: msg(`build.material.${id}`), making: msg(`build.making.${making}`) })]);
+      if (makes(next) && holdsOnPage(good(next))) offer(`stuff-${id}-${making}`, "stuff", next, [msg("build.fix.stuff", { part: named, material: msg(`build.material.${id}`), making: msg(`build.making.${making}`) })]);
     }
   }
 }

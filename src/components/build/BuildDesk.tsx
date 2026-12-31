@@ -220,7 +220,9 @@ export default function BuildDesk() {
   const { state: strong, id: strongId, seek, find } = useStrong(test === "load", design, resolved, shapes);
   // What the real shapes say of cuts in a tank that the making test cannot follow by itself.
   const opens = useMemo(() => (shapes?.design === design ? Object.assign({}, ...shapes.parts.map((part) => part.opens ?? {})) as Record<string, boolean> : undefined), [shapes, design]);
-  const report = useMemo(() => runTest(design, test, contacts, resolved, strong.solved, strong.asked, opens), [design, test, contacts, resolved, strong.solved, strong.asked, opens]);
+  // What each finished shape says about making it. While new shapes are on their way the last reading stands, so the result does not flicker.
+  const facts = useMemo(() => Object.fromEntries((shapes?.parts ?? []).flatMap((part) => (part.facts && part.volume !== undefined ? [[part.id, part.facts] as const] : []))), [shapes]);
+  const report = useMemo(() => runTest(design, test, contacts, resolved, strong.solved, strong.asked, opens, facts), [design, test, contacts, resolved, strong.solved, strong.asked, opens, facts]);
   const seeks = seek(report);
   const look = useRef(find);
   useEffect(() => { look.current = find; });

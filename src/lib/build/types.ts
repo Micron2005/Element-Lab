@@ -160,6 +160,8 @@ export interface Finding {
   place?: Vec;
   /** A single size that would settle it. */
   lever?: { step: string; key: string; mm: number };
+  /** Another way up for printing that would settle it, as the finished shape says. */
+  turn?: Axis;
 }
 
 export type TestId = "load" | "fit" | "make" | "pressure" | "spray";
