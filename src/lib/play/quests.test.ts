@@ -131,7 +131,9 @@ describe("play quests", () => {
       { id: "mfp5", pct: 5 },
       { id: "water", pct: 93 },
       { id: "sodium-bicarbonate", pct: 2 },
-    ]);
+      // C17: at the pH of baking soda air needs about four days to link the glue (one hour gave an adhesive before, when
+      // the time did not follow pH), so the weaker recipe is given the same four days as the quest's own.
+    ], { cureMinutes: 5760 });
     expect(sticky.grade(weakerGlue, run(weakerGlue)).stars).toBe(1);
 
     const strand = questById("mix-strand") as MixQuest;

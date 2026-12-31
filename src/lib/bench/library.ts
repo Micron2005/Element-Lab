@@ -26,6 +26,8 @@ type IngredientOptions = Partial<
     | "boilC"
     | "enzyme"
     | "dissolvesOnlyBelowPH"
+    | "foodAtAnyShare"
+    | "edibleUpToPct"
     | "notes"
     | "bonding"
     | "pubchemName"
@@ -56,6 +58,7 @@ const legacy = (
     skin: source.skin,
     edible: source.edible,
     edibleUpToPct: source.edibleUpToPct,
+    foodAtAnyShare: source.foodAtAnyShare,
     water: source.water,
     biodegradable: source.biodegradable,
     notes: source.notes,
@@ -281,6 +284,8 @@ export const benchLibrary: BenchIngredient[] = [
     toxicity: 0,
     skin: 0,
     edible: true,
+    // C18: a food protein, eaten as a main ingredient.
+    foodAtAnyShare: true,
     water: "swells",
     biodegradable: true,
     notes: "Approximate dry-film properties; collagen type and processing vary widely.",
@@ -305,6 +310,8 @@ export const benchLibrary: BenchIngredient[] = [
     toxicity: 0,
     skin: 0,
     edible: true,
+    // C18: a food protein, eaten as a main ingredient.
+    foodAtAnyShare: true,
     water: "swells",
     biodegradable: true,
     notes: "Approximate protein-film properties; composition and humidity matter.",
@@ -321,6 +328,8 @@ export const benchLibrary: BenchIngredient[] = [
     toxicity: 0,
     skin: 0,
     edible: true,
+    // C18: a food protein, eaten as a main ingredient.
+    foodAtAnyShare: true,
     water: "dissolves",
     biodegradable: true,
     notes: "Approximate film properties; real results depend on formulation.",
@@ -337,6 +346,8 @@ export const benchLibrary: BenchIngredient[] = [
     toxicity: 0,
     skin: 0,
     edible: true,
+    // C18: a food protein, eaten as a main ingredient.
+    foodAtAnyShare: true,
     water: "swells",
     biodegradable: true,
     notes: "Approximate protein-film properties; real results depend on processing.",
@@ -350,6 +361,8 @@ export const benchLibrary: BenchIngredient[] = [
     toxicity: 0,
     skin: 0,
     edible: true,
+    // C18: a food protein, eaten as a main ingredient.
+    foodAtAnyShare: true,
     water: "resists",
     biodegradable: true,
     notes: "A water-resistant corn protein; approximate film properties.",

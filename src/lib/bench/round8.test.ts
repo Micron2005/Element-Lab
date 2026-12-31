@@ -398,12 +398,13 @@ describe("C14: ice and saturated air", () => {
     // Before: "dries in 5 min" at −20 °C at confidence 85 %, with no word of ice.
     expect(texts(strand)).toContain(tr(locale, key("bench.model.warning.frozen"), { temperature: "-20" }));
     expect(strand.notModelled).toContain(tr(locale, key("bench.model.outside.frozen")));
-    expect(strand.confidence).toBeLessThanOrEqual(0.3);
-    expect(at({ gelatin: 10, water: 90 }, { tempC: -3 }, locale).confidence).toBeLessThanOrEqual(0.3);
+    // C17: it no longer shows a product with little trust: it shows no piece at all (see round9.test.ts).
+    expect(strand).toMatchObject({ product: "nothing", frozen: true, setSeconds: 0, tensileMPa: 0 });
+    expect(at({ gelatin: 10, water: 90 }, { tempC: -3 }, locale)).toMatchObject({ product: "nothing", frozen: true });
     // Above freezing nothing changes.
     const room = at({ pva: 10, water: 90 }, { forming: "extrude-air", tempC: 1 }, locale);
     expect(texts(room).join(" ")).not.toMatch(/ice|hielo/);
-    expect(room.confidence).toBeGreaterThan(0.3);
+    expect(room.frozen).toBeUndefined();
   });
   it("lowers the freezing point with salt and alcohol, by one rule for the run and the tests", () => {
     expect(waterFreezesBelowC(mix({ pva: 10, water: 90 }).parts)).toBeCloseTo(0, 6);

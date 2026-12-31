@@ -103,7 +103,7 @@ function buildFormulaLabState(locale: Locale): string | null {
         tr(locale, "assistant.state.toxicityMixing", { value: hazardWord(result.wetToxicity, locale) }),
         tr(locale, "assistant.state.toxicityCured", { value: hazardWord(result.curedToxicity, locale) }),
         tr(locale, "assistant.state.skinHazard", { value: hazardWord(result.skin, locale) }),
-        tr(locale, "assistant.state.edible", { value: tr(locale, result.edible ? "assistant.state.yes" : "assistant.state.no") }),
+        tr(locale, "assistant.state.edible", { value: result.edibleUnknown ? tr(locale, "bench.edible.unknown").toLocaleLowerCase(locale) : tr(locale, result.edible ? "assistant.state.yes" : "assistant.state.no") }),
         tr(locale, "assistant.state.waterBehavior", {
           water: waterLabel(result.water, locale),
           time: result.dissolveTime,

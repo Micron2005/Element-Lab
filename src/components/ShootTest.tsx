@@ -22,7 +22,7 @@ import {
 import type { Experiment, Part, RunResult } from "@/lib/bench/types";
 import { entries, keepUnread, readKept } from "@/lib/keep";
 import { useT } from "./LocaleProvider";
-import { BENCH_TEST_STATUS_LABEL_KEYS } from "@/lib/bench/displayLabels";
+import { BENCH_TEST_STATUS_LABEL_KEYS, noSetKey } from "@/lib/bench/displayLabels";
 import type { TestSummary } from "@/lib/labReport";
 import JetViewer from "./JetViewer";
 import RangeNumberField from "./RangeNumberField";
@@ -428,7 +428,7 @@ export default function ShootTest({
                     <dd>
                       {twoPartReport.combined.result.setSeconds > 0
                         ? fmtTime(twoPartReport.combined.result.setSeconds, locale)
-                        : t(twoPartReport.combined.result.nothingToSet ? "bench.model.nothingToSet.short" : "bench.test.doesNotSet")}
+                        : t(noSetKey(twoPartReport.combined.result, "bench.test.doesNotSet"))}
                     </dd>
                   </div>
                   <div>
@@ -509,7 +509,7 @@ export default function ShootTest({
             </div>
             <div>
               <dt>{t("bench.test.setTime")}</dt>
-              <dd>{fluid.setSeconds > 0 ? fmtTime(fluid.setSeconds, locale) : t(result.nothingToSet ? "bench.model.nothingToSet.short" : "bench.test.doesNotSet")}</dd>
+              <dd>{fluid.setSeconds > 0 ? fmtTime(fluid.setSeconds, locale) : t(noSetKey(result, "bench.test.doesNotSet"))}</dd>
             </div>
           </dl>
         </section>

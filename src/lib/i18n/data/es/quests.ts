@@ -259,8 +259,8 @@ export const QUEST_TEXT_ES: Record<BuiltinQuestId, QuestTextOverlay> = {
     story: "Una muestra debe mantener unidas dos superficies sin poner nervioso al equipo del laboratorio.",
     // EN goal: "Form an adhesive with useful tack and a low skin-hazard score."
     goal: "Forma un adhesivo con buena adherencia y un nivel bajo de riesgo para la piel.",
-    // EN hint: "Mussel foot protein contains catechol groups that can form adhesive links. Air makes them slowly, in a mix that is slightly basic: leave it overnight (set the cure time to 1440 minutes)."
-    hint: "La proteína del biso de los mejillones contiene grupos catecol que pueden formar enlaces adhesivos. El aire los forma despacio, en una mezcla algo básica: déjala toda la noche (pon el tiempo de curado en 1440 minutos).",
+    // EN hint: "Mussel foot protein contains catechol groups that can form adhesive links. Air makes them slowly, and faster the more basic the mix: with baking soda (about pH 8) leave it four days (set the cure time to 5760 minutes)."
+    hint: "La proteína del biso de los mejillones contiene grupos catecol que pueden formar enlaces adhesivos. El aire los forma despacio, y más rápido cuanto más básica es la mezcla: con bicarbonato (cerca de pH 8) déjala cuatro días (pon el tiempo de curado en 5760 minutos).",
     // EN learn: "Catechol groups can oxidize into links that help some natural proteins adhere to surfaces."
     learn: "Los grupos catecol pueden oxidarse y formar enlaces que ayudan a algunas proteínas naturales a adherirse a superficies.",
     // EN starGoals: ["The product is an adhesive.","Tack is at least 4.8/10.","Skin hazard is level 1 or lower."]

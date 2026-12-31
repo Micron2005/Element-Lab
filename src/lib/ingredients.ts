@@ -47,8 +47,15 @@ export interface Ingredient {
   /** 3: burns or is toxic through skin (H314, H310, H311), or bonds skin; 2: sensitises skin or damages eyes (H317, H318, H312); 1: irritates skin or eyes (H315, H319); 0: none. */
   skin: Hazard;
   edible: boolean;
-  /** The largest share of a mix, in percent, at which an edible ingredient is still food. Without it, any amount. */
+  /** The largest share of a mix, in percent, at which an edible ingredient is still food, where a figure is published (the source stands beside each). */
   edibleUpToPct?: number;
+  /** A food eaten as a main ingredient (water, gelatin, milk and plant proteins, weak vinegar): any share of it is food. */
+  foodAtAnyShare?: true;
+  // Edible ingredients with neither have no published share. US food law lists them "with no limitation other than
+  // current good manufacturing practice": citric acid (21 CFR 184.1033), sodium bicarbonate (184.1736) and potassium
+  // chloride (184.1622), checked on ecfr.gov; table salt (182.1), sodium citrate (184.1751), calcium carbonate
+  // (184.1191) and glycerin (182.1320), from memory. For those, and for chitosan, silk fibroin, cellulose fibres and
+  // the enzyme, the Bench says above FOOD_MAIN_SHARE_PCT of a mix that the app does not know a safe share.
   /** How water treats the cured material. */
   water: "dissolves" | "swells" | "resists";
   biodegradable: boolean;
@@ -160,6 +167,9 @@ export const INGREDIENTS: Ingredient[] = [
     toxicity: 0,
     skin: 0,
     edible: true,
+    // C18: sodium alginate, 21 CFR 184.1724(c): at most 10 % of a food as served (hard candy); 6 % in pimento ribbon, 4 % in
+    // gelatins and puddings, 1 % in other foods. https://www.ecfr.gov/current/title-21/section-184.1724
+    edibleUpToPct: 10,
     // The sodium salt dissolves. Only the gel that calcium, iron, zinc or copper makes of it does not.
     water: "dissolves",
     biodegradable: true,
@@ -181,6 +191,8 @@ export const INGREDIENTS: Ingredient[] = [
     toxicity: 0,
     skin: 0,
     edible: true,
+    // C18: a food eaten as a main ingredient (a jelly is 5 to 10 % gelatin, gummy sweets more).
+    foodAtAnyShare: true,
     water: "dissolves",
     biodegradable: true,
     costPerKg: 10,
@@ -439,6 +451,9 @@ export const INGREDIENTS: Ingredient[] = [
     toxicity: 0,
     skin: 0,
     edible: true,
+    // C18: 21 CFR 184.1835(d): up to 99 % of hard candy (98 % of soft candy, 12 % of other foods). Over 50 g a day it
+    // loosens the bowels (paragraph (e)). https://www.ecfr.gov/current/title-21/section-184.1835
+    edibleUpToPct: 99,
     water: "dissolves",
     biodegradable: true,
     costPerKg: 3,
@@ -493,6 +508,7 @@ export const INGREDIENTS: Ingredient[] = [
     toxicity: 0,
     skin: 0,
     edible: true,
+    foodAtAnyShare: true,
     water: "dissolves",
     biodegradable: true,
     costPerKg: 0,
@@ -529,6 +545,9 @@ export const INGREDIENTS: Ingredient[] = [
     toxicity: 1,
     skin: 1,
     edible: true,
+    // C18: this is vinegar at 2 % acetic acid, weaker than table vinegar: at any share under the 9 % of acetic acid
+    // allowed in condiments (21 CFR 184.1005(d), https://www.ecfr.gov/current/title-21/section-184.1005).
+    foodAtAnyShare: true,
     water: "dissolves",
     biodegradable: true,
     costPerKg: 1,

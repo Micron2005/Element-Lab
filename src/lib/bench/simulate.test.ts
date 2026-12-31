@@ -343,8 +343,9 @@ describe("what forms in a beaker", () => {
     expect(mix([...alginate, ["trypsin", 1]], { tempC: 37 }).product).toBe("gel");
   });
   it("says what water does to salts and liquids", () => {
-    for (const id of ["kcl", "nacl", "ethanol", "water", "acetic-acid"]) expect(mix([[id, 100]]).water, id).toBe("dissolves");
-    expect(mix([["silica", 100]]).water).toBe("resists");
-    expect(mix([["graphene", 100]]).water).toBe("resists");
+    // C17: none of these is a piece, so the page gives no water answer; what water does to the loose mix is kept for the pot test.
+    for (const id of ["kcl", "nacl", "ethanol", "water", "acetic-acid"]) expect(mix([[id, 100]]), id).toMatchObject({ product: "nothing", water: "none", looseWater: "dissolves" });
+    expect(mix([["silica", 100]])).toMatchObject({ water: "none", looseWater: "resists" });
+    expect(mix([["graphene", 100]])).toMatchObject({ water: "none", looseWater: "resists" });
   });
 });

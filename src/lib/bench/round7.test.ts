@@ -7,13 +7,13 @@ import { dropSaved, saveAs, stillFits, type SavedFormula } from "./labSaved";
 import { benchById, setCustomIngredients } from "./library";
 import { DEFAULT_DISSOLVE, DEFAULT_HEAT, DEFAULT_STICK, dissolveTest, heatTest, stickTest } from "./materialTests";
 import { benchPresets } from "./presets";
-import { genipinWarmth, SETS_FROM, SULFUR_FULL, SULFUR_LEAST } from "./reactions";
+import { catecholPHSlowdown, genipinWarmth, SETS_FROM, SULFUR_FULL, SULFUR_LEAST } from "./reactions";
 import { eventParticipantIds } from "./participants";
 import { buildMixScene } from "./scene";
 import { DEFAULT_SHOT, fluidFromMix, shootTest } from "./shootTest";
 import { DEFAULT_RATIO, tipOutcome, twoPartShoot } from "./twoPart";
 import { holdsAfter, isNotSolid, MOSTLY_DONE, shareDone, simulate } from "./simulate";
-import { assistantNumbersLine, benchConfidenceLine } from "./displayLabels";
+import { assistantNumbersLine, benchConfidenceLine, noSetKey } from "./displayLabels";
 import { benchReport, formulaReport } from "../labReport";
 import { analyze, fmtTime, LAB_CONDITIONS, LAB_TIMES, labBenchLink, labConditions, labConditionsLine, labMinutes, labRun, labTimeLabel, PRESETS, reactionLine, reactsWith } from "../formula";
 import { byId, INGREDIENTS, localizeIngredient } from "../ingredients";
@@ -622,11 +622,14 @@ describe("Y6: the Lab and the Bench give one answer about water", () => {
     expect(both({ gelatin: 10, water: 90 })).toEqual(["dissolves", "dissolves"]);
   });
   it("fibres that only swell do not dissolve, and with nothing to hold them the Lab no longer says they resist", () => {
-    expect(both({ cnf: 100 })).toEqual(["swells", "swells"]);
-    expect(both({ cnf: 60, water: 40 })).toEqual(["swells", "swells"]);
-    expect(both({ "graphene-oxide": 100 })).toEqual(["swells", "swells"]);
-    expect(both({ cnf: 24, "acetic-acid": 76 })).toEqual(["dissolves", "dissolves"]);
-    expect(both({ glycerol: 100 })).toEqual(["dissolves", "dissolves"]);
+    // C17: loose fibres are no piece, so neither page gives a water answer for them; the pot test still knows they only swell.
+    expect(both({ cnf: 100 })).toEqual(["none", "none"]);
+    expect(both({ cnf: 60, water: 40 })).toEqual(["none", "none"]);
+    expect(simulate(mix({ cnf: 100 }, LAB_CONDITIONS)).looseWater).toBe("swells");
+    expect(both({ "graphene-oxide": 100 })).toEqual(["none", "none"]);
+    expect(both({ cnf: 24, "acetic-acid": 76 })).toEqual(["none", "none"]);
+    expect(both({ glycerol: 100 })).toEqual(["none", "none"]);
+    expect(([{ "graphene-oxide": 100 }, { cnf: 24, "acetic-acid": 76 }, { glycerol: 100 }] as Record<string, number>[]).map((parts) => simulate(mix(parts, LAB_CONDITIONS)).looseWater)).toEqual(["swells", "dissolves", "dissolves"]);
     expect(both({ pva: 5, ethanol: 95 })).toEqual(["dissolves", "dissolves"]);
   });
   it.each(LOCALES)("gives the Bench's line on how fast, and asks for a crosslinker only where there are chains to link, in %s", (locale) => {
@@ -680,7 +683,8 @@ describe("Y6: the Lab and the Bench give one answer about water", () => {
       else if (onLab.dissolveTime !== onBench.dissolveTime) differ.push(`${JSON.stringify(parts)}: Lab "${onLab.dissolveTime}", Bench "${onBench.dissolveTime}"`);
     }
     expect(differ).toEqual([]);
-    expect([...seen].sort()).toEqual(["dissolves", "resists", "swells"]);
+    // C17: "none" where no piece was made.
+    expect([...seen].sort()).toEqual(["dissolves", "none", "resists", "swells"]);
   });
 });
 
@@ -1140,9 +1144,17 @@ describe("Y9: the Lab shows the Bench's answer for a strand pushed out into room
   it.each(LOCALES)("tells of a reaction that was stopped in the Bench's words, and of a crosslinker with nothing to link, in %s", (locale) => {
     const silk = analyze(PRESETS.find(({ nameKey }) => nameKey === "formula.preset.silkAdhesive")!.parts, locale);
     const stopped = labRun(PRESETS.find(({ nameKey }) => nameKey === "formula.preset.silkAdhesive")!.parts, locale).events.find(({ id }) => id === "catechol-oxidation")!;
-    expect(stopped.status).toBe("blocked");
-    expect(silk.checks).toContainEqual({ level: "warn", text: reactionLine(stopped, locale) });
-    expect(reactionLine(stopped, locale)).toContain(tr(locale, "bench.reaction.status.blocked" as never));
+    // C17: air oxidises the dopamine at any pH, only slowly at pH 7: the reaction is under way, not stopped.
+    expect(stopped.status).toBe("partial");
+    // How far it has come is said once, in the run's own line: the reaction's line carries the rest of its reasons.
+    expect(silk.checks).toContainEqual({ level: "warn", text: reactionLine({ ...stopped, reasons: stopped.reasons.slice(1) }, locale) });
+    expect(reactionLine(stopped, locale)).toContain(tr(locale, "bench.reaction.status.partial" as never));
+    // In vinegar it is over a thousand times slower: that one is stopped, and told in the Bench's words too.
+    const sour = [{ id: "spider-silk", pct: 20 }, { id: "dopamine", pct: 2 }, { id: "acetic-acid", pct: 78 }];
+    const blocked = labRun(sour, locale).events.find(({ id }) => id === "catechol-oxidation")!;
+    expect(blocked.status).toBe("blocked");
+    expect(analyze(sour, locale).checks).toContainEqual({ level: "warn", text: reactionLine(blocked, locale) });
+    expect(reactionLine(blocked, locale)).toContain(tr(locale, "bench.reaction.status.blocked" as never));
     expect(reactionLine(stopped, locale)).not.toMatch(/\{|undefined/);
     const idle = (parts: Record<string, number>) => analyze(listed(parts), locale).checks.some(({ text }) => text === tr(locale, "formula.check.crosslinkNoMatch" as never, { name: localizeIngredient(byId.borax, locale).name, worksOn: localizeIngredient(byId.pva, locale).name }));
     expect(idle({ gelatin: 10, borax: 1, water: 89 })).toBe(true);
@@ -1445,9 +1457,11 @@ describe("Y12: what was not given its time has not happened yet", () => {
     const linked = (minutes: number) => at(enzyme, { cureMinutes: minutes }).events.find(({ id }) => id === "transglutaminase")!;
     // Y16: at 25 °C the enzyme needs 5.6 h here (da Silva et al. 2014: 3.5 h at 37 °C), where the model had 101 minutes.
     // Y15: 25 minutes of that is 20 % of the links on the curve (52 % of the 101 minutes before).
-    expect(linked(20).progress).toBe(0.199);
+    // C17: on the smooth temperature curve the enzyme runs at 23 % of its best at 25 °C (44 % on the straight line): 7.7 h, and 15 % after 25 minutes.
+    expect(linked(20).progress).toBe(0.151);
     expect(linked(20).activity).toBeLessThan(linked(60).activity);
-    expect(linked(120).progress).toBe(0.67);
+    // C17: 56 % after two hours (67 % on the straight temperature line).
+    expect(linked(120).progress).toBe(0.558);
     expect(linked(600).progress).toBeUndefined();
     // Gelatin sets on standing, in half an hour: the stirring does not count for it.
     const jelly = (minutes: number) => at({ gelatin: 10, water: 90 }, { cureMinutes: minutes }).events.find(({ id }) => id === "gelatin-thermogel")!;
@@ -1486,7 +1500,8 @@ describe("Y12: what was not given its time has not happened yet", () => {
     // before). Never more than four times slower. 576 minutes are the share of a day that four minutes were of ten.
     const glue = (tempC: number) => at({ pu: 100 }, { forming: "extrude-air", cureMinutes: 576, tempC });
     expect([5, 25, 35].map((tempC) => glue(tempC).setSeconds)).toEqual([345600, 86400, 43200]);
-    expect(glue(0).setSeconds).toBe(345600);
+    // C18: no flat stretch any more: at 0 °C it is 5.7 times slower than at 25 °C (it stopped at four times).
+    expect(glue(0).setSeconds).toBe(488752.2);
     // Y15: in the cold it holds with a quarter of its links; at half that time it still flows.
     expect([5, 25, 35].map((tempC) => glue(tempC).tensileMPa)).toEqual([12.3, 33.1, 43.1]);
     expect(at({ pu: 100 }, { forming: "extrude-air", cureMinutes: 288, tempC: 5 }).product).toBe("solution");
@@ -1522,7 +1537,8 @@ describe("Y12: what was not given its time has not happened yet", () => {
         // Given four days at room conditions everything has had its time: the slowest, genipin on silk, needs 96 hours
         // (Y16: it was 20 hours, and a day was given).
         const day = simulate(mix(parts, { forming, cureMinutes: 5760 }));
-        if (day.stillWet !== undefined || day.events.some(({ progress }) => progress !== undefined)) broken.push(`${JSON.stringify(parts)} ${forming}: not finished after four days`);
+        // C17: all but the dopamine, which air oxidises ten times more slowly for each pH unit below 9: about a month at pH 7.
+        if (day.stillWet !== undefined || day.events.some(({ id, progress }) => progress !== undefined && !(id === "catechol-oxidation" && day.effectivePH < 8.9))) broken.push(`${JSON.stringify(parts)} ${forming}: not finished after four days`);
         for (const minutes of [0, 0.2, 3, 60]) {
           const locale: Locale = index % 2 ? "es" : "en";
           const run = simulate(mix(parts, { forming, cureMinutes: minutes }), locale);
@@ -1689,7 +1705,8 @@ describe("Y13: an estimate is called one, and a preset is what its name says", (
     expect(PRESETS.map(({ minutes }) => minutes)).toEqual([60, 1440, 60, 5760]);
     for (const { parts, minutes } of PRESETS) {
       expect(analyze(parts, locale, minutes).solid).toBe(true);
-      expect(labRun(parts, locale, minutes).waitingFor).toBeUndefined();
+      // C17: but for the dopamine in the silk strand, which with no base needs about a month: its description says so.
+      expect(labRun(parts, locale, minutes).waitingFor).toBe(parts.some(({ id }) => id === "dopamine") ? "catechol-oxidation" : undefined);
     }
     // PVA with borax: a dried strand here, slime in a beaker, and the words say both.
     const slime = preset("formula.preset.slime");
@@ -1721,7 +1738,9 @@ describe("Y13: an estimate is called one, and a preset is what its name says", (
     const silk = labRun(preset("formula.preset.silkAdhesive").parts);
     expect(silk.tensileMPa).toBeGreaterThan(100);
     expect(silk.tack).toBeLessThan(3);
-    expect(silk.events.find(({ id }) => id === "catechol-oxidation")).toMatchObject({ status: "blocked" });
+    // C17: the dopamine is not stopped at pH 7, only very slow: under way, with about 1 % done after the hour.
+    expect(silk.events.find(({ id }) => id === "catechol-oxidation")).toMatchObject({ status: "partial" });
+    expect(silk.events.find(({ id }) => id === "catechol-oxidation")!.progress).toBeLessThan(0.02);
     expect(tr(locale, "formula.preset.silkAdhesive")).not.toMatch(/^Silk adhesive|^Adhesivo/);
     expect(tr(locale, "formula.presetAbout.silkAdhesive")).toMatch(locale === "es" ? /apenas pega/ : /hardly sticky/);
     // Fibroin with genipin: the silk has folded, the genipin has hardly begun.
@@ -2066,7 +2085,9 @@ describe("Y16: the timed routes take the time published work gives them", () => 
     // Peroxidase with peroxide on silk at 37 °C: 40 to 52 min to the plateau (Hasturk et al. 2020). It was 40 s.
     within(needs({ "silk-fibroin": 10, water: 89, hrp: 0.5, "hydrogen-peroxide": 0.5 }, { tempC: 37 }), 40 * 60, HOUR);
     // Catechol groups linked by air in a slightly basic mix: 16 h (Alfieri et al. 2018). It was 10 min.
-    expect(needs(mussel)).toBe(16 * HOUR);
+    // C17: the 16 h are at pH 9; this mix has pH 8.7, where the model has it a little slower (16.7 h).
+    expect(catecholPHSlowdown(9)).toBe(1);
+    within(needs(mussel), 16 * HOUR, 17 * HOUR);
     // Silk folding in a pot with alcohol: an hour (Zhao et al. 2021: soaks of 20 min to an hour). It was 5 min.
     expect(needs({ "silk-fibroin": 10, ethanol: 30, water: 60 })).toBe(HOUR);
   });
@@ -2295,7 +2316,8 @@ describe("Y16: the examples and the quests are given the time they now need", ()
     expect(left("chitosan-film", 120).product).toBe("gel");
     expect(simulate(example("mussel-glue")).tack).toBeGreaterThan(4);
     expect(left("mussel-glue", 60).tack).toBeLessThan(2);
-    expect(simulate(example("enzyme-gelatin")).setSeconds).toBe(9000);
+    // C17: 108 minutes at the enzyme's best temperature, which keeps the measured 3.5 h at 37 °C on the smooth curve (it was 150).
+    expect(simulate(example("enzyme-gelatin")).setSeconds).toBe(6480);
     expect(left("enzyme-gelatin", 60).waitingFor).toBe("transglutaminase");
   });
   it.each(LOCALES)("tells the player of the two slow quests how long to leave the mix, and they still earn three stars, in %s", (locale) => {
@@ -2303,8 +2325,10 @@ describe("Y16: the examples and the quests are given the time they now need", ()
     for (const quest of quests) expect(quest.grade(quest.reference, simulate(quest.reference)).stars, quest.id).toBe(3);
     for (const id of ["mix-vanishing-film", "mix-sticky-situation"]) {
       const quest = quests.find((item) => item.id === id)!;
-      expect(quest.reference.conditions.cureMinutes, id).toBe(1440);
-      expect(localizeQuest(quest, locale).hint, id).toContain("1440");
+      // C17: with baking soda (pH 7.9) air needs four days for the mussel glue, not one night.
+      const minutes = id === "mix-sticky-situation" ? 5760 : 1440;
+      expect(quest.reference.conditions.cureMinutes, id).toBe(minutes);
+      expect(localizeQuest(quest, locale).hint, id).toContain(String(minutes));
       // Left for the hour the Bench starts with, it does not earn them: so the hint has to say it.
       const hour = { ...quest.reference, conditions: { ...quest.reference.conditions, cureMinutes: 60 } };
       expect(quest.grade(hour, simulate(hour)).stars, id).toBeLessThan(3);
@@ -2469,7 +2493,10 @@ describe("Y17: the Bench can leave a mix up to ten days", () => {
     expect(page).toContain('aria-label={t("bench.cure.setTo", { time: longTime(minutes, locale) })}');
   });
   it("says \"Nothing to set\" for a gum on the Bench page too", () => {
-    expect(page).toContain('return result.nothingToSet ? tr(locale, "bench.model.nothingToSet.short") : showTime(result.setSeconds, locale);');
+    // The rule now lives in displayLabels (noSetKey), shared with the nozzle card, and also covers a frozen mix.
+    expect(page).toContain('return result.frozen || result.nothingToSet ? tr(locale, noSetKey(result, "bench.notSet")) : showTime(result.setSeconds, locale);');
+    expect(noSetKey({ nothingToSet: true }, "bench.notSet")).toBe("bench.model.nothingToSet.short");
+    expect(noSetKey({}, "bench.notSet")).toBe("bench.notSet");
     expect(page).toContain('<Metric label={t("bench.setTime")} value={showSet(result, locale)} />');
     expect(page).toContain("<span>{showSet(candidate.result, locale)}</span>");
     expect(page).not.toMatch(/showTime\((candidate\.)?result\.setSeconds, locale\)\}/);

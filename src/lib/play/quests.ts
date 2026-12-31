@@ -407,7 +407,7 @@ const mixQuests: MixQuest[] = [
     title: "Sticky situation",
     story: "A sample must hold two surfaces together without making the lab crew nervous.",
     goal: "Form an adhesive with useful tack and a low skin-hazard score.",
-    hint: "Mussel foot protein contains catechol groups that can form adhesive links. Air makes them slowly, in a mix that is slightly basic: leave it overnight (set the cure time to 1440 minutes).",
+    hint: "Mussel foot protein contains catechol groups that can form adhesive links. Air makes them slowly, and faster the more basic the mix: with baking soda (about pH 8) leave it four days (set the cure time to 5760 minutes).",
     learn: "Catechol groups can oxidize into links that help some natural proteins adhere to surfaces.",
     starGoals: [
       "The product is an adhesive.",
@@ -418,7 +418,8 @@ const mixQuests: MixQuest[] = [
       { id: "mfp5", pct: 20 },
       { id: "water", pct: 78 },
       { id: "sodium-bicarbonate", pct: 2 },
-    ], { cureMinutes: 1440 }),
+      // At the pH of baking soda (about 7.9) air needs about four days: see catecholPHSlowdown.
+    ], { cureMinutes: 5760 }),
     grade: (_experiment, result, locale = DEFAULT_LOCALE) => {
       if (result.product !== "adhesive") {
         return { stars: 0, feedback: [tr(locale, "play.grade.notAdhesive")] };

@@ -24,13 +24,31 @@ export function waterFreezesBelowC(parts: Experiment["parts"]): number | undefin
   const amount = (wanted: (id: string) => boolean) => parts.reduce((sum, part) => sum + (part.pct > 0 && benchById[part.id] && wanted(part.id) ? part.pct : 0), 0);
   const water = amount((id) => WATER_BEARING.includes(id));
   if (water < 1) return undefined;
-  const lowers = amount((id) => !WATER_BEARING.includes(id) && ["salt", "solvent", "acid-base", "additive"].includes(benchById[id].category));
+  const lowers = amount((id) => !WATER_BEARING.includes(id) && IN_THE_WATER.includes(benchById[id].category));
   return -FREEZE_DROP_PER_PCT * ((100 * lowers) / (lowers + water));
 }
 /** The water in this mix is ice at the temperature set. One rule for the run and for every test on it. */
 export function waterFrozen({ parts, conditions }: Experiment): boolean {
   const freezes = waterFreezesBelowC(parts);
   return freezes !== undefined && conditions.tempC < freezes;
+}
+/** What dissolves in the water and so lowers its freezing point (see waterFreezesBelowC). */
+const IN_THE_WATER = ["salt", "solvent", "acid-base", "additive"];
+/**
+ * The mix as a whole is frozen: its water is ice, and the water (with what is dissolved in it) is more than the
+ * liquids that are not water and do not mix into it. A little ice in a liquid glue or in mercury leaves that a liquid.
+ * One rule for the run and for every test on it.
+ */
+export function mixFrozen({ parts, conditions }: Experiment): boolean {
+  if (!waterFrozen({ parts, conditions })) return false;
+  let [watery, other] = [0, 0];
+  for (const part of parts) {
+    const item = benchById[part.id];
+    if (!item || !(part.pct > 0) || stateOf(part.id) !== "liquid") continue;
+    if (WATER_BEARING.includes(part.id) || IN_THE_WATER.includes(item.category)) watery += part.pct;
+    else other += part.pct;
+  }
+  return watery > other;
 }
 /** What a mix is that did not set: not all of them can be poured. */
 export function looseState({ parts, conditions }: Experiment): Loose {
@@ -39,7 +57,6 @@ export function looseState({ parts, conditions }: Experiment): Loose {
   if (share.gas > 0 && share.liquid + share.solid === 0) return "gas";
   // A few drops only make a powder damp.
   if (share.solid > 0 && share.liquid < share.solid * 0.1) return "powder";
-  const water = parts.reduce((sum, part) => sum + (part.id === "water" ? part.pct : 0), 0);
   // Salt, alcohol or acid lowers the point where water turns to ice: see waterFreezesBelowC.
-  return water > share.liquid * 0.9 && waterFrozen({ parts, conditions }) ? "frozen" : "liquid";
+  return mixFrozen({ parts, conditions }) ? "frozen" : "liquid";
 }

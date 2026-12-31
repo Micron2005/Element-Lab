@@ -87,8 +87,10 @@ export interface BenchIngredient {
   toxicity: Hazard;
   skin: Hazard;
   edible: boolean;
-  /** The largest share of a mix, in percent, at which an edible ingredient is still food. Without it, any amount. */
+  /** The largest share of a mix, in percent, at which an edible ingredient is still food, where a figure is published. */
   edibleUpToPct?: number;
+  /** A food eaten as a main ingredient: any share of it is food. With neither, see FOOD_MAIN_SHARE_PCT. */
+  foodAtAnyShare?: true;
   water: WaterBehavior;
   biodegradable: boolean;
   acidBase?: AcidBase;
@@ -164,8 +166,15 @@ export interface RunResult {
   curedToxicity: Hazard;
   skin: Hazard;
   edible: boolean;
-  water: WaterBehavior;
+  /** Every ingredient is edible, but one with no published limit is a main part of the mix: "edible" is false, and the page says "not known" instead of "no". */
+  edibleUnknown?: true;
+  /** What water does to the piece. "none" where no piece was made: no useful solid, or a mix that is frozen. */
+  water: WaterBehavior | "none";
+  /** Where no piece was made: what water does to the loose mix itself (salt dissolves, sand does not). The pot test asks it; the pages show `water`. */
+  looseWater?: WaterBehavior;
   dissolveTime: string;
+  /** The water in the mix is ice: nothing reacted or dried, and the result is the mix, kept. */
+  frozen?: true;
   /** How much of the mix stays when its liquid has gone, in parts of 100. */
   solidsPct?: number;
   /** Set where the numbers are for the piece after its liquid has gone. */

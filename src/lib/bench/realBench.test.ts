@@ -27,7 +27,9 @@ describe("what a real bench would say", () => {
   });
   it("leaves a glue liquid until it cures", () => {
     for (const id of ["pu", "cyanoacrylate"]) expect(run([[id, 100]], { ...film, atmosphere: "nitrogen" }).product, id).toBe("solution");
-    expect(run([["latex", 97], ["sulfur", 3]], { ...oven, tempC: -20 }).product).toBe("solution");
+    // C17: at −20 °C the water of the latex is ice, and the run says "frozen" instead of naming a liquid. In the cold above freezing it is the liquid.
+    expect(run([["latex", 97], ["sulfur", 3]], { ...oven, tempC: -20 })).toMatchObject({ product: "nothing", frozen: true });
+    expect(run([["latex", 97], ["sulfur", 3]], { ...oven, tempC: 5 }).product).toBe("solution");
     expect(run([["latex", 97], ["sulfur", 3]], { ...oven, tempC: 150, cureMinutes: 0 }).product).toBe("solution");
     expect(run([["latex", 97], ["sulfur", 3]], { ...oven, tempC: 150 })).toMatchObject({ product: "solid", tensileMPa: 30 });
     expect(run([["pu", 90], ["water", 10]], { atmosphere: "nitrogen" }).product).toBe("solid");

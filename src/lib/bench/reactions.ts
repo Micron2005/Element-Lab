@@ -49,7 +49,11 @@ export interface Reaction {
   id: string;
   name: string;
   needs: (experiment: Experiment, present: Set<string>) => boolean;
-  fit: (ctx: ReactionContext) => { activity: number; reasons: string[] };
+  /**
+   * `activity` is how far the reaction goes when it is given all the time it needs. `slow` (1 or more) is how many
+   * times longer it takes for a reason that does not change where it ends: an enzyme in the cold links as much, later.
+   */
+  fit: (ctx: ReactionContext) => { activity: number; reasons: string[]; slow?: number };
   network: number;
   networkFor?: (ctx: ReactionContext) => number;
   setSeconds: number;
@@ -63,6 +67,8 @@ export interface EvaluatedReaction {
   activity: number;
   /** How far it goes when it is given all the time it needs. */
   full: number;
+  /** How many times longer it takes than the rule's time for a reason that leaves its end unchanged (see Reaction.fit). */
+  slow?: number;
   /** The share of that reached in the time given: 1 when it has finished. */
   progress: number;
   status: EventStatus;
@@ -173,6 +179,19 @@ export const PU_LEAST_HUMIDITY = 1;
  * Engineering Journal Advances, Dec. 2020, hot-melt polyurethane film at 85 % humidity). The straight proportion is
  * this model's reading of that, not a measured curve.
  */
+/**
+ * Above about this many °C a moisture-cure polyurethane cures so fast that the carbon dioxide from isocyanate and
+ * water cannot leave: it foams and blisters. That gas causes bubbles when it forms faster than it escapes is in the
+ * makers' patents (search summaries); the 60 °C is this model's own line: data sheets give 5 to about 35 °C for
+ * putting such glues on (from memory).
+ */
+export const PU_BUBBLES_FROM_C = 60;
+/**
+ * From about this many °C urethane links begin to come apart again into isocyanate and alcohol: about 160 °C in one
+ * maker's patent, with breakdown in steps between 200 and 300 °C in a review (search summaries; the sources do not
+ * agree to better than that). The heat test has polyurethane break down at 250 °C, in the middle of that range.
+ */
+export const PU_LINKS_LET_GO_C = 160;
 export const puHumiditySlowdown = (humidityPct: number): number => PU_SHEET_HUMIDITY / clamp(humidityPct, PU_LEAST_HUMIDITY, 100);
 /** The temperatures, in °C, over which genipin's speed was measured (see genipinWarmth). Outside them the result says so. */
 export const GENIPIN_MEASURED_C: readonly [number, number] = [25, 55];
@@ -256,37 +275,104 @@ export function pHActivity(
   return share < 0.01 ? 0 : share;
 }
 
+/** The pKa of the first hydroxyl group of dopamine's catechol ring: about 8.9 (from memory). */
+export const CATECHOL_PKA = 8.9;
+/** The share of its links that iron makes with catechol groups in a sour mix (pH 6.5 and below). */
+export const IRON_SOUR_SHARE = 0.4;
+/**
+ * How many times more slowly air oxidises a catechol at a pH than at pH 9, where the rule's 16 h were measured.
+ * Herlinger, Jameson and Linert, "Spontaneous autoxidation of dopamine", J. Chem. Soc., Perkin Trans. 2, 1995
+ * (https://pubs.rsc.org/en/Content/ArticleLanding/1995/P2/P29950000259): between pH 7 and 9 the rate is first order in
+ * dopamine and in oxygen and falls tenfold for each pH unit lower, because oxygen takes a hydrogen atom from the form
+ * of dopamine that has given up one proton. So the rate follows the share of that form, 1 / (1 + 10^(pKa - pH)):
+ * tenfold per pH unit below the pKa, levelling off above it. Their rate constant (0.47 L/mol/s at 25 °C) with the
+ * oxygen of air-saturated water (about 0.26 mmol/L; from memory) gives 95 % in about half a day at pH 9, which agrees
+ * with the 16 h of the rule. Measured for dopamine; used for mussel protein too, whose catechol is a little less acid.
+ */
+export const CATECHOL_TOO_SLOW = 1000;
+export const catecholPHSlowdown = (pH: number): number => {
+  const share = (value: number) => 1 / (1 + 10 ** (CATECHOL_PKA - value));
+  return share(9) / share(clamp(pH, 0, 14));
+};
+
+const GAS_R = 8.314;
+/**
+ * What an enzyme's reaction needs to start, in kJ/mol. About 50 is the usual textbook figure: it makes the rate double
+ * for every 10 °C near room temperature (Q10 of 2; from memory, e.g. Cornish-Bowden, "Fundamentals of Enzyme
+ * Kinetics", the chapter on temperature). One figure for all enzymes here: none of them has a measured one in the library.
+ */
+export const ENZYME_ACTIVATION_KJ = 50;
+const enzymeCurves = new Map<string, { unfoldingKJ: number; midK: number }>();
+
+/** The rate of an enzyme at a temperature in kelvin, before it is set against its best: the rise times the share still folded. */
+const enzymeRate = (kelvin: number, curve: { unfoldingKJ: number; midK: number }) =>
+  Math.exp((-ENZYME_ACTIVATION_KJ * 1000) / (GAS_R * kelvin)) /
+  (1 + Math.exp(((curve.unfoldingKJ * 1000) / GAS_R) * (1 / curve.midK - 1 / kelvin)));
+
+/** The heat of unfolding and the half-way temperature that put the peak at the best temperature and 1 % of it where the enzyme is listed as denatured. */
+function enzymeCurve(optT: number, denatureT: number): { unfoldingKJ: number; midK: number } {
+  const key = `${optT}/${denatureT}`;
+  const known = enzymeCurves.get(key);
+  if (known) return known;
+  const best = optT + 273.15;
+  const gone = denatureT + 273.15;
+  // The top of the curve is where the rise and the unfolding balance: there K = Ea / (dH - Ea).
+  const curveFor = (unfoldingKJ: number) => ({
+    unfoldingKJ,
+    midK: 1 / (1 / best + (GAS_R * Math.log(ENZYME_ACTIVATION_KJ / (unfoldingKJ - ENZYME_ACTIVATION_KJ))) / (unfoldingKJ * 1000)),
+  });
+  let low = ENZYME_ACTIVATION_KJ * 1.05;
+  let high = 5000;
+  for (let step = 0; step < 60; step += 1) {
+    const middle = (low + high) / 2;
+    const curve = curveFor(middle);
+    if (enzymeRate(gone, curve) / enzymeRate(best, curve) > 0.01) low = middle;
+    else high = middle;
+  }
+  const curve = curveFor((low + high) / 2);
+  enzymeCurves.set(key, curve);
+  return curve;
+}
+
+/**
+ * How fast an enzyme works at a temperature, against its best rate (0 to 1): one smooth curve, with no edge.
+ * Below the best temperature the rate rises as for any reaction (Arrhenius, with ENZYME_ACTIVATION_KJ). Above it the
+ * enzyme unfolds: the share still folded is 1 / (1 + K), with K = exp(dH/R (1/Tm - 1/T)), the two-state picture of
+ * unfolding that also underlies the "equilibrium model" of Daniel and Danson ("The dependence of enzyme activity on
+ * temperature: determination and validation of parameters", Biochem. J. 2007: https://pubmed.ncbi.nlm.nih.gov/17092210/).
+ * The heat of unfolding dH and the half-way temperature Tm are not measured values: they are worked out for each
+ * enzyme so that the top of the curve lies at its listed best temperature and the rate is 1 % of the best at the
+ * temperature where it is listed as denatured (they come out at 300 to 600 kJ/mol, the size found for small proteins;
+ * from memory). Cold only slows an enzyme: at 5 °C one with its best at 37 °C still runs at about a tenth.
+ * Under a hundredth of the best rate counts as none, as for pH.
+ */
+export function enzymeWarmth(tempC: number, enzyme: Pick<NonNullable<BenchIngredient["enzyme"]>, "optT" | "denatureT">): number {
+  if (!(enzyme.denatureT > enzyme.optT)) return tempC <= enzyme.optT ? 1 : 0;
+  if (tempC >= enzyme.denatureT) return 0;
+  const curve = enzymeCurve(enzyme.optT, enzyme.denatureT);
+  const share = clamp01(enzymeRate(tempC + 273.15, curve) / enzymeRate(enzyme.optT + 273.15, curve));
+  return share < 0.01 ? 0 : share;
+}
+
 export function enzymeActivity(
   ingredient: BenchIngredient,
   ctx: ReactionContext,
-): { activity: number; reasons: string[] } {
+): { activity: number; reasons: string[]; slow: number } {
   const enzyme = ingredient.enzyme;
   if (!enzyme) {
-    return { activity: 0, reasons: [tr("en", "bench.reaction.reason.enzymeParameters")] };
+    return { activity: 0, reasons: [tr("en", "bench.reaction.reason.enzymeParameters")], slow: 1 };
   }
   const reasons: string[] = [];
   const temp = ctx.experiment.conditions.tempC;
-  let temperatureFactor = 0;
-  if (temp < enzyme.minT) {
-    reasons.push(tr("en", "bench.reaction.reason.minimumTemperature", { min: enzyme.minT }));
-  } else if (temp >= enzyme.denatureT) {
-    reasons.push(tr("en", "bench.reaction.reason.denatured", { temperature: temp }));
-  } else if (temp <= enzyme.optT) {
-    temperatureFactor =
-      enzyme.optT === enzyme.minT
-        ? 1
-        : (temp - enzyme.minT) / (enzyme.optT - enzyme.minT);
-    if (temperatureFactor < 1) {
-      reasons.push(tr("en", "bench.reaction.reason.belowOptimum", { temperature: temp, optimum: enzyme.optT }));
-    }
-  } else {
-    temperatureFactor =
-      enzyme.denatureT === enzyme.optT
-        ? 0
-        : (enzyme.denatureT - temp) / (enzyme.denatureT - enzyme.optT);
-    if (temperatureFactor > 0) {
-      reasons.push(tr("en", "bench.reaction.reason.aboveOptimum", { temperature: temp, optimum: enzyme.optT }));
-    }
+  const temperatureFactor = enzymeWarmth(temp, enzyme);
+  if (temperatureFactor === 0) {
+    reasons.push(tr("en", temp > enzyme.optT ? "bench.reaction.reason.denatured" : "bench.reaction.reason.tooColdEnzyme", { temperature: temp }));
+  } else if (temperatureFactor < 0.995) {
+    reasons.push(tr("en", temp < enzyme.optT ? "bench.reaction.reason.belowOptimum" : "bench.reaction.reason.aboveOptimum", {
+      temperature: temp,
+      optimum: enzyme.optT,
+      percent: Math.max(1, Math.round(temperatureFactor * 100)),
+    }));
   }
 
   const phFactor = pHActivity(ctx.effectivePH, enzyme.pHRange, enzyme.optPH);
@@ -319,9 +405,15 @@ export function enzymeActivity(
     reasons.push(tr("en", "bench.reaction.reason.tooDry"));
   }
 
+  // Short of being denatured an enzyme is only slow: given the time it links or cuts as much (`slow`). Below its best
+  // temperature it is simply colder; above it, in the picture the curve comes from (Daniel and Danson, see
+  // enzymeWarmth), a share of it is folded out of shape at any moment and folds back, which slows it without wearing
+  // it out. Lasting damage is the "denatured" line, where it stops.
+  const onlySlow = temperatureFactor > 0;
   return {
-    activity: clamp01(temperatureFactor * phFactor * oxygenFactor * waterFactor),
+    activity: clamp01((onlySlow ? 1 : temperatureFactor) * phFactor * oxygenFactor * waterFactor),
     reasons,
+    slow: onlySlow ? 1 / temperatureFactor : 1,
   };
 }
 
@@ -383,15 +475,16 @@ export function latexAlcohol(ctx: Pick<ReactionContext, "amount" | "waterPct">):
 function enzymeFit(
   ctx: ReactionContext,
   enzymeIds: readonly string[],
-): { activity: number; reasons: string[]; selected?: string } {
+): { activity: number; reasons: string[]; slow: number; selected?: string } {
+  // The fastest of the enzymes present does the work.
   const candidates = enzymeIds
     .filter((id) => ctx.present.has(id))
     .map((id) => ({ id, ...enzymeActivity(benchById[id], ctx) }))
-    .sort((a, b) => b.activity - a.activity);
+    .sort((a, b) => b.activity / b.slow - a.activity / a.slow);
   const best = candidates[0];
   return best
-    ? { activity: best.activity, reasons: best.reasons, selected: best.id }
-    : { activity: 0, reasons: [tr("en", "bench.reaction.reason.requiredEnzyme")] };
+    ? { activity: best.activity, reasons: best.reasons, slow: best.slow, selected: best.id }
+    : { activity: 0, reasons: [tr("en", "bench.reaction.reason.requiredEnzyme")], slow: 1 };
 }
 
 function crosslinkProteinFactor(ctx: ReactionContext): number {
@@ -436,7 +529,8 @@ export const PROTEASES: readonly string[] = ["trypsin", "papain", "proteinase-k"
 const PROTEASE_HOUR = 3600;
 /** How fast the protease in this mix works against its best rate, 0 to 1: its warmth and its pH. */
 export function proteaseRate(ctx: ReactionContext): number {
-  return enzymeFit(ctx, PROTEASES).activity * proteinaseTargetFactor(ctx);
+  const enzyme = enzymeFit(ctx, PROTEASES);
+  return (enzyme.activity / enzyme.slow) * proteinaseTargetFactor(ctx);
 }
 /**
  * The seconds a protease needs to cut about 95 % of what it will. Half the rate takes twice as long, and so does half
@@ -574,16 +668,18 @@ export const REACTIONS: Reaction[] = [
       const reasons = [...enzyme.reasons, ...amount.reasons];
       if (target === 0) reasons.push(tr("en", "bench.reaction.reason.transglutaminaseTarget"));
       if (target < 1 && target > 0) reasons.push(tr("en", "bench.reaction.reason.reducedProteinCrosslink"));
-      return { activity, reasons };
+      return { activity, reasons, slow: enzyme.slow };
     },
     network: 0.6,
-    // 150 min at the enzyme's best (50 °C, pH 6), which the rule turns into 3.5 h at 37 °C, where it was measured:
+    // 108 min at the enzyme's best (50 °C, pH 6), which the rule turns into 3.5 h at 37 °C, where it was measured:
     // 10 % gelatin with chitosan (buffered near pH 5) and 10–40 U/g of enzyme gels after 4–18 min, is left 3.5 h, and
     // is stiffest after 210 min.
     // da Silva et al., "Enzymatically Cross-Linked Gelatin/Chitosan Hydrogels", Macromol. Biosci. 2014: https://pmc.ncbi.nlm.nih.gov/articles/PMC5412957
     // C2: it was 100 min while an enzyme's rate fell in a straight line to nothing at the edge of its pH range. With
     // the bell-shaped curve the enzyme is faster at pH 7, so the figure at its best is set anew to keep the measured 3.5 h.
-    setSeconds: 9000,
+    // C17: with the smooth temperature curve (enzymeWarmth) the enzyme runs at 51 % of its best at 37 °C, not 71 %,
+    // so the figure at its best becomes 108 min: 108 min / 0.514 is the measured 3.5 h.
+    setSeconds: 6480,
     effects: {},
     mechanism: "Transglutaminase forms covalent isopeptide links between protein chains.",
   }),
@@ -600,7 +696,7 @@ export const REACTIONS: Reaction[] = [
       const reasons = [...enzyme.reasons, ...amount.reasons];
       if (target === 0) reasons.push(tr("en", "bench.reaction.reason.oxidaseTarget"));
       if (target < 1 && target > 0) reasons.push(tr("en", "bench.reaction.reason.reducedGelatinCrosslink"));
-      return { activity, reasons };
+      return { activity, reasons, slow: enzyme.slow };
     },
     network: 0.5,
     // 1 h at the enzyme's best on a protein it links well, which the rule turns into about 5 h for gelatin with chitosan
@@ -635,12 +731,14 @@ export const REACTIONS: Reaction[] = [
       if (target > 0 && target < 1) reasons.push(tr("en", "bench.reaction.reason.weakGelatinTarget"));
       const amount = enough(ctx, ["hrp"], catecholTargets, 0.0005);
       reasons.push(...amount.reasons);
-      return { activity: enzyme.activity * peroxideFactor * target * amount.factor, reasons };
+      return { activity: enzyme.activity * peroxideFactor * target * amount.factor, reasons, slow: enzyme.slow };
     },
     network: 0.55,
     // 40 min: silk fibroin with peroxidase at 37 °C gels after 4–23 min and has 90 % of its links after 1600–2400 s.
     // Hasturk et al., "Enzymatically crosslinked silk and silk-gelatin hydrogels with tunable gelation kinetics…", Biomaterials 2020: https://pmc.ncbi.nlm.nih.gov/articles/PMC7667870
-    setSeconds: 2400,
+    // C17: 34 min at the enzyme's best (30 °C), which the smooth temperature curve (enzymeWarmth) turns into the same
+    // 52 min at 37 °C, where it was measured, that the rule gave before (it was 40 min at its best with the straight line).
+    setSeconds: 2040,
     effects: {},
     mechanism: "HRP uses a small amount of peroxide to couple compatible groups.",
   }),
@@ -648,20 +746,25 @@ export const REACTIONS: Reaction[] = [
     id: "catechol-oxidation",
     name: "Catechol oxidation",
     needs: (_exp, present) => hasAny(present, ["dopamine", "mfp5"]),
+    // No pH switches it on: air oxidises a catechol at any pH, only ever more slowly in a sourer mix. The pH is in
+    // its time (catecholPHSlowdown), so the result says how far it has come in the time given.
     fit: (ctx) => {
-      const reasons: string[] = [];
-      let activity = 1;
-      if (ctx.effectivePH < 7.5) {
-        activity = 0;
-        reasons.push(tr("en", "bench.reaction.reason.catecholPHMinimum"));
-      }
       if (ctx.experiment.conditions.atmosphere !== "air") {
-        activity = 0;
-        reasons.push(tr("en", "bench.reaction.reason.catecholOxygen"));
+        return { activity: 0, reasons: [tr("en", "bench.reaction.reason.catecholOxygen")] };
       }
-      return { activity, reasons };
+      const slower = catecholPHSlowdown(ctx.effectivePH);
+      // Over a thousand times slower (below about pH 5.6) is 95 % after two years: under a twentieth even in the ten
+      // days the Bench can wait. That counts as none, as under a hundredth of an enzyme's rate does.
+      if (slower >= CATECHOL_TOO_SLOW) {
+        return { activity: 0, reasons: [tr("en", "bench.reaction.reason.catecholVerySlowPH", { ph: reasonPH(ctx.effectivePH) })] };
+      }
+      const reasons = slower >= 1.5
+        ? [tr("en", "bench.reaction.reason.catecholSlowPH", { ph: reasonPH(ctx.effectivePH), times: Number(slower.toPrecision(2)) })]
+        : [];
+      return { activity: 1, reasons };
     },
     network: 0,
+    // The time at pH 9; simulate.ts multiplies it by catecholPHSlowdown for the pH of the mix.
     // 16 h: air turns dopamine at pH 9 into its film fastest in the first hours and hardly at all after 23 h.
     // Alfieri et al., "The Chemistry of Polydopamine Film Formation: The Amine-Quinone Interplay", Biomimetics 2018: https://pmc.ncbi.nlm.nih.gov/articles/PMC6352855
     setSeconds: 57600,
@@ -676,9 +779,15 @@ export const REACTIONS: Reaction[] = [
     fit: (ctx) => {
       const amount = enough(ctx, ["fecl3"], ["dopamine", "mfp5"], 0.05);
       if (ctx.effectivePH < 7.5) {
+        // Sourer, iron holds a catechol by fewer arms and ties fewer chains: 40 % of the links from pH 6.5 down, rising
+        // evenly to all of them at pH 7.5, with no switch there. Holten-Andersen et al., "pH-induced metal-ligand
+        // cross-links inspired by mussel yield self-healing polymer networks", PNAS 2011, found one arm below about
+        // pH 5.6, two up to about 9.1 and three above, each passing into the next over a pH unit or so (from memory;
+        // the 40 % and the 6.5 are this model's own).
+        const share = IRON_SOUR_SHARE + (1 - IRON_SOUR_SHARE) * clamp01(ctx.effectivePH - 6.5);
         return {
-          activity: 0.4 * amount.factor,
-          reasons: [tr("en", "bench.reaction.reason.weakIronCoordination"), ...amount.reasons],
+          activity: share * amount.factor,
+          reasons: [tr("en", "bench.reaction.reason.weakIronCoordination", { ph: reasonPH(ctx.effectivePH), percent: Math.round(share * 100) }), ...amount.reasons],
         };
       }
       const factor = windowActivity(ctx.effectivePH, 7.5, 9, 1);
@@ -1050,24 +1159,30 @@ function localizeReactionReason(reason: string, locale: Locale): string {
       minimumFractionDigits: decimal ? 1 : 0,
       maximumFractionDigits: 1,
     });
-  let match = reason.match(/^below minimum temperature \(([\d.]+) °C\)$/);
-  if (match) return tr(locale, "bench.reaction.reason.minimumTemperature", { min: number(match[1]) });
-  match = reason.match(/^denatured at ([\d.]+) °C$/);
+  let match = reason.match(/^too cold at (-?[\d.]+) °C: under a hundredth of the enzyme's best rate$/);
+  if (match) return tr(locale, "bench.reaction.reason.tooColdEnzyme", { temperature: number(match[1]) });
+  match = reason.match(/^denatured at (-?[\d.]+) °C$/);
   if (match) return tr(locale, "bench.reaction.reason.denatured", { temperature: number(match[1]) });
-  match = reason.match(/^temperature ([\d.]+) °C is below the enzyme optimum of ([\d.]+) °C$/);
+  match = reason.match(/^at (-?[\d.]+) °C the enzyme runs at about (\d+) % of its best rate \(best at ([\d.]+) °C\)$/);
   if (match) {
     return tr(locale, "bench.reaction.reason.belowOptimum", {
       temperature: number(match[1]),
-      optimum: number(match[2]),
+      percent: number(match[2]),
+      optimum: number(match[3]),
     });
   }
-  match = reason.match(/^temperature ([\d.]+) °C is above the enzyme optimum of ([\d.]+) °C$/);
+  match = reason.match(/^at (-?[\d.]+) °C heat is unfolding the enzyme: about (\d+) % of its best rate \(best at ([\d.]+) °C\)$/);
   if (match) {
     return tr(locale, "bench.reaction.reason.aboveOptimum", {
       temperature: number(match[1]),
-      optimum: number(match[2]),
+      percent: number(match[2]),
+      optimum: number(match[3]),
     });
   }
+  match = reason.match(/^at pH ([\d.]+) air oxidises catechol about ([\d.]+) times more slowly than at pH 9$/);
+  if (match) return tr(locale, "bench.reaction.reason.catecholSlowPH", { ph: number(match[1], true), times: number(match[2]) });
+  match = reason.match(/^at pH ([\d.]+) air oxidises catechol more than a thousand times more slowly than at pH 9: nothing shows$/);
+  if (match) return tr(locale, "bench.reaction.reason.catecholVerySlowPH", { ph: number(match[1], true) });
   match = reason.match(/^pH far outside the enzyme's range of ([\d.]+)–([\d.]+):/);
   if (match) {
     return tr(locale, "bench.reaction.reason.phRange", {
@@ -1095,6 +1210,8 @@ function localizeReactionReason(reason: string, locale: Locale): string {
   if (match) return tr(locale, "bench.reaction.reason.alginatePhEdge", { ph: number(match[1], true) });
   match = reason.match(/^pH ([\d.]+) is below 8, so only part of the borate is in its active borate-ion form/);
   if (match) return tr(locale, "bench.reaction.reason.boraxPhLow", { ph: number(match[1], true) });
+  match = reason.match(/^at pH ([\d.]+) iron holds catechol by fewer arms: about ([\d.]+) % of the links it makes at pH 7\.5 to 9$/);
+  if (match) return tr(locale, "bench.reaction.reason.weakIronCoordination", { ph: number(match[1], true), percent: number(match[2]) });
   match = reason.match(/^effective pH ([\d.]+) is near the edge of the pH 7\.5–9 coordination window$/);
   if (match) return tr(locale, "bench.reaction.reason.catecholPhEdge", { ph: number(match[1], true) });
   match = reason.match(/^at ([\d.]+) % humidity the cure takes about ([\d.]+) times/);

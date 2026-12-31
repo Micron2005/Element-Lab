@@ -7,6 +7,7 @@ import { eventParticipantIds } from "./bench/participants";
 import type { Conditions, Experiment, Product, RunResult } from "./bench/types";
 import { holdsAfter, isNotSolid, simulate } from "./bench/simulate";
 import { fmtTime } from "./bench/time";
+import { catecholPHSlowdown } from "./bench/reactions";
 import { shareUrl } from "./share";
 
 export interface Part {
@@ -47,7 +48,10 @@ export interface FormulaResult {
   curedToxicity: Hazard;
   skin: Hazard;
   edible: boolean;
-  water: "dissolves" | "swells" | "resists";
+  /** The Bench's "not known": every ingredient is edible, but one with no published limit is a main part of the mix. */
+  edibleUnknown?: true;
+  /** "none" where the Bench made no piece: no useful solid, or a frozen mix. */
+  water: RunResult["water"];
   dissolveTime: string;
   biodegradable: boolean;
   costPerKg: number;
@@ -78,7 +82,7 @@ const CURE_KEYS: Record<CureMechanism, Parameters<typeof tr>[1]> = {
   covalent: "formula.cure.covalent",
   none: "formula.cure.none",
 };
-export const WATER_LABEL_KEYS: Record<FormulaResult["water"], MessageKey> = {
+export const WATER_LABEL_KEYS: Record<Exclude<FormulaResult["water"], "none">, MessageKey> = {
   dissolves: "formula.water.dissolves",
   swells: "formula.water.swells",
   resists: "formula.water.resists",
@@ -89,7 +93,8 @@ export const hazardWord = (h: Hazard, locale: Locale = DEFAULT_LOCALE) =>
 export const cureLabel = (cure: CureMechanism, locale: Locale = DEFAULT_LOCALE) =>
   tr(locale, CURE_KEYS[cure]);
 export const waterLabel = (water: FormulaResult["water"], locale: Locale = DEFAULT_LOCALE) =>
-  tr(locale, WATER_LABEL_KEYS[water]);
+  // No piece, no answer: the reason stands beside it (the result's dissolveTime).
+  water === "none" ? "—" : tr(locale, WATER_LABEL_KEYS[water]);
 
 function normalize(parts: Part[]) {
   const total = parts.reduce((s, p) => s + Math.max(0, p.pct), 0) || 1;
@@ -221,7 +226,8 @@ export function analyze(parts: Part[], locale: Locale = DEFAULT_LOCALE, minutes:
     const hasDopamine = items.some((i) => i.ing.id === "dopamine");
     const catechol = run.events.find((event) => event.id === "catechol-oxidation");
     const key = !hasDopamine ? "formula.check.lowTack"
-      : catechol?.status === "blocked" && run.effectivePH < 7.5 ? "formula.check.lowTackNeedsPH"
+      // Air makes it sticky at any pH, only ever more slowly in a sourer mix (see catecholPHSlowdown).
+      : catechol && (catechol.status === "blocked" || (catechol.progress ?? 1) < 1) && catecholPHSlowdown(run.effectivePH) >= 1.5 ? "formula.check.lowTackNeedsPH"
       : catechol?.progress !== undefined && catechol.progress < 1 ? "formula.check.lowTackOnWay"
       : "formula.check.lowTackHas";
     checks.push({ level: "warn", text: tr(locale, key) });
@@ -286,6 +292,7 @@ export function analyze(parts: Part[], locale: Locale = DEFAULT_LOCALE, minutes:
     curedToxicity: run.curedToxicity,
     skin: run.skin,
     edible: run.edible,
+    ...(run.edibleUnknown ? { edibleUnknown: true as const } : {}),
     water: run.water,
     dissolveTime: run.dissolveTime,
     biodegradable: run.biodegradable,
@@ -345,11 +352,12 @@ export const PRESETS = [
     // Genipin needs four days on silk, which has few amines for it.
     minutes: 5760,
     parts: [
+      // C17: no dopamine here any more. With no base in the mix air turns it sticky only over about a month (see
+      // catecholPHSlowdown), so after the four days the example would be a third-finished glue, not the fibre it is named.
       { id: "silk-fibroin", pct: 18 },
       { id: "genipin", pct: 0.5 },
-      { id: "dopamine", pct: 1.5 },
       { id: "glycerol", pct: 3 },
-      { id: "water", pct: 77 },
+      { id: "water", pct: 78.5 },
     ],
   },
 ] satisfies {

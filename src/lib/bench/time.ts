@@ -4,7 +4,11 @@ import { DEFAULT_LOCALE, tr, type Locale } from "../i18n";
 export function fmtTime(s: number, locale: Locale = DEFAULT_LOCALE) {
   if (s < 60) return `${Math.round(s).toLocaleString(locale === "es" ? "es" : "en-US")} s`;
   if (s < 3600) return `${Math.round(s / 60).toLocaleString(locale === "es" ? "es" : "en-US")} min`;
-  return `${(s / 3600).toLocaleString(locale === "es" ? "es" : "en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} h`;
+  // Up to ten days, the longest the Bench can wait, in hours; beyond that in days, and from three years in years.
+  if (s <= 240 * 3600) return `${(s / 3600).toLocaleString(locale === "es" ? "es" : "en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} h`;
+  const days = Math.round(s / 86400);
+  if (days < 1096) return tr(locale, "bench.time.days", { count: days.toLocaleString(locale === "es" ? "es" : "en-US") });
+  return tr(locale, "bench.time.years", { count: Math.round(days / 365.25).toLocaleString(locale === "es" ? "es" : "en-US") });
 }
 
 /**

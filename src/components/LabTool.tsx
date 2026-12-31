@@ -419,7 +419,7 @@ export default function LabTool() {
               <div className="info-item"><span className="metric-label">{t("lab.ui.toxicityMixing")}</span><strong className={result.wetToxicity >= 2 ? "bad" : result.wetToxicity === 1 ? "warn" : "good"}>{hazardWord(result.wetToxicity, locale)}</strong></div>
               <div className="info-item"><span className="metric-label">{t("lab.ui.toxicityCured")}</span><strong className={result.curedToxicity >= 2 ? "bad" : result.curedToxicity === 1 ? "warn" : "good"}>{hazardWord(result.curedToxicity, locale)}</strong></div>
               <div className="info-item"><span className="metric-label">{t("lab.ui.skinContact")}</span><strong>{hazardWord(result.skin, locale)}</strong></div>
-              <div className="info-item"><span className="metric-label">{t("lab.ui.edible")}</span><strong>{result.edible ? t("report.yes") : t("report.no")}</strong></div>
+              <div className="info-item"><span className="metric-label">{t("lab.ui.edible")}</span><strong>{result.edibleUnknown ? t("bench.edible.unknown") : result.edible ? t("report.yes") : t("report.no")}</strong></div>
               <div className="info-item"><span className="metric-label">{t("lab.ui.water")}</span><strong>{waterLabel(result.water, locale)} · {result.dissolveTime}</strong></div>
               <div className="info-item"><span className="metric-label">{t("lab.ui.breakdown")}</span><strong>{result.biodegradable ? t("report.biodegradable") : t("lab.ui.notBiodegradable")}</strong></div>
               <div className="info-item"><span className="metric-label">{t("lab.ui.costEstimate")}</span><strong>${fixed(result.costPerKg, 2, locale)} / kg</strong></div>

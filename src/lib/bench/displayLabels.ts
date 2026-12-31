@@ -8,7 +8,7 @@ import type {
   StretchVerdict,
 } from "./materialTests";
 import type { ShotVerdict } from "./shootTest";
-import type { Category, EventStatus, Hazard, Product, WaterBehavior } from "./types";
+import type { Category, EventStatus, Hazard, Product, RunResult, WaterBehavior } from "./types";
 import { isNotSolid } from "./simulate";
 
 export type IngredientFilter =
@@ -246,6 +246,20 @@ export function benchBooleanLabel(value: boolean, locale: Locale): string {
   return tr(locale, value ? BENCH_BOOLEAN_LABEL_KEYS.yes : BENCH_BOOLEAN_LABEL_KEYS.no);
 }
 
+/** The answer to "edible": yes, no, or "not known" where an edible ingredient with no published limit is a main part of the mix. */
+export function edibleLabel(result: { edible: boolean; edibleUnknown?: true }, locale: Locale): string {
+  return result.edibleUnknown ? tr(locale, "bench.edible.unknown") : benchBooleanLabel(result.edible, locale);
+}
+
 export function benchScenePhaseBadgeLabel(id: BenchScenePhaseId, locale: Locale): string {
   return tr(locale, BENCH_SCENE_PHASE_LABEL_KEYS[id]);
+}
+
+/**
+ * The words for a run with no set time to show. A frozen mix and a piece that was solid from the start are not
+ * mixes that fail to set, so each gets its own words; `otherwise` is the page's "does not set" text.
+ */
+export function noSetKey(result: Pick<RunResult, "frozen" | "nothingToSet">, otherwise: MessageKey): MessageKey {
+  if (result.frozen) return "bench.model.setTime.frozen";
+  return result.nothingToSet ? "bench.model.nothingToSet.short" : otherwise;
 }

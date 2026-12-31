@@ -99,9 +99,11 @@ export const benchPresets: BenchPreset[] = [
     experiment: {
       parts: [
         { id: "mfp5", pct: 15 },
-        { id: "water", pct: 80.75 },
+        { id: "water", pct: 80.6 },
         { id: "fecl3", pct: 1 },
-        { id: "sodium-hydroxide", pct: 0.25 },
+        // Enough lye for about pH 8.7: there the air needs most of a day (it is about ten times slower per pH unit
+        // below 9, see catecholPHSlowdown; with 0.25 % the mix is at pH 8 and would need three days).
+        { id: "sodium-hydroxide", pct: 0.4 },
         { id: "sodium-bicarbonate", pct: 3 },
       ],
       conditions: {

@@ -24,6 +24,8 @@ import {
   BENCH_PRODUCT_LABEL_KEYS,
   BENCH_WATER_LABEL_KEYS,
   benchBooleanLabel,
+  edibleLabel,
+  noSetKey,
   benchCategoryLabel,
   benchConfidenceLine,
   type IngredientFilter,
@@ -169,8 +171,9 @@ function showTime(seconds: number, locale: "en" | "es" = "en"): string {
 }
 
 /** The set time of a run. A piece that was solid from the start (a gum) has nothing to set, and is told so, as on the Lab. */
-function showSet(result: Pick<RunResult, "setSeconds" | "nothingToSet">, locale: "en" | "es" = "en"): string {
-  return result.nothingToSet ? tr(locale, "bench.model.nothingToSet.short") : showTime(result.setSeconds, locale);
+function showSet(result: Pick<RunResult, "setSeconds" | "nothingToSet" | "frozen">, locale: "en" | "es" = "en"): string {
+  // A frozen mix is not one that fails to set either: nothing sets until it thaws.
+  return result.frozen || result.nothingToSet ? tr(locale, noSetKey(result, "bench.notSet")) : showTime(result.setSeconds, locale);
 }
 
 /** Quick choices for the cure time, in minutes: an hour, a day, four days, and the longest there is. */
@@ -1393,7 +1396,7 @@ export default function BenchTool() {
               <SafetyMetric label={t("bench.toxicityMixing")} value={hazardLabel(result.wetToxicity, locale)} />
               <SafetyMetric label={t("bench.curedToxicity")} value={hazardLabel(result.curedToxicity, locale)} />
               <SafetyMetric label={t("bench.skinContact")} value={hazardLabel(result.skin, locale)} />
-              <SafetyMetric label={t("bench.edible")} value={benchBooleanLabel(result.edible, locale)} />
+              <SafetyMetric label={t("bench.edible")} value={edibleLabel(result, locale)} />
               <SafetyMetric
                 label={t("bench.waterBehavior")}
                 value={`${waterLabel(result.water, locale)} · ${result.dissolveTime}`}

@@ -3,7 +3,7 @@ import { CUSTOM_PREFIX } from "./custom";
 import { atomicNumber, elementFacts } from "../inside/elements";
 import { elementSymbolOf, isGasElement, WATER_REACTIVE_METAL_IDS } from "./elementIngredients";
 import { benchById, localizeBenchIngredient, missingFrom } from "./library";
-import { waterFrozen } from "./state";
+import { mixFrozen } from "./state";
 import { fmtTime } from "./time";
 import { DEFAULT_LOCALE, fixed, tr, type Locale, type MessageKey } from "../i18n";
 import {
@@ -35,6 +35,9 @@ import {
   proteaseRate,
   proteaseSeconds,
   puHumiditySlowdown,
+  PU_BUBBLES_FROM_C,
+  PU_LINKS_LET_GO_C,
+  catecholPHSlowdown,
 } from "./reactions";
 import { clashes } from "./violent";
 import { eventParticipantIds } from "./participants";
@@ -245,14 +248,24 @@ const GEL_SET_TIME_DEFAULTS: Record<string, number> = {
 
 /**
  * Links that form by a chemical reaction go faster when warm. The rule of thumb is twice as fast for every 10 °C
- * (it holds near room temperature for reactions that need about 50 kJ/mol to start), reckoned from 25 °C and kept
- * between 16 times faster and 4 times slower. Enzymes follow their own best temperature, gelatin sets on cooling,
- * and ions and drying have their own rules, so none of those is in this list.
+ * (it holds near room temperature for reactions that need about 50 kJ/mol to start), reckoned from 25 °C and carried
+ * from −20 to 100 °C with no other bound, so the time has no flat stretch in between. It is a rule of thumb: no
+ * activation energy could be found in print for these three routes (two papers on the moisture cure of polyurethane
+ * report one, but their figures could not be read; for glutaraldehyde on collagen one search summary gave 75 to
+ * 80 kJ/mol with no title to cite), and each route's time note says so. Enzymes follow their own curve (enzymeWarmth),
+ * genipin a measured law, gelatin sets on cooling, and ions and drying have their own rules.
  */
 // Genipin has a measured law of its own: see genipinWarmth.
 const FASTER_WHEN_WARM = new Set(["glutaraldehyde-amine", "catechol-oxidation", "pu-moisture-cure"]);
 const HOUR = 60 * 60;
-const warmthFactor = (tempC: number) => clamp(2 ** ((25 - clamp(tempC, 0, 100)) / 10), 1 / 16, 4);
+/**
+ * Above this share of the mix, in percent, an ingredient is a main part of it and no longer an additive. For an
+ * edible ingredient with no published limit (salt, baking soda, citric acid, glycerol and others are allowed in food
+ * "at good manufacturing practice", with no figure) the app then says that it does not know a safe share, and does
+ * not answer "edible: yes". A tenth is the app's own line, not a published one.
+ */
+export const FOOD_MAIN_SHARE_PCT = 10;
+const warmthFactor = (tempC: number) => 2 ** ((25 - clamp(tempC, -20, 100)) / 10);
 
 function eventSetSeconds(
   evaluated: EvaluatedReaction,
@@ -287,16 +300,19 @@ function eventSetSeconds(
   if (reaction.id === "protease-digestion") return proteaseSeconds(context);
   if (reaction.setSeconds <= 0) return GEL_SET_TIME_DEFAULTS[reaction.id] ?? 0;
   const scaled = (reaction.setSeconds * warmth) / Math.max(activity, 0.01);
+  // An enzyme below its best temperature: the cold comes on top of the bound, as it does for genipin and for catechol.
+  const slow = evaluated.slow ?? 1;
   switch (reaction.id) {
     // With little of what links, or at the edge of its range, a route takes longer, but not without end: the longest published times.
     case "transglutaminase":
-      return Math.min(24 * HOUR, scaled);
+      return Math.min(24 * HOUR, scaled) * slow;
     case "phenol-oxidase":
-      return Math.min(24 * HOUR, scaled);
+      return Math.min(24 * HOUR, scaled) * slow;
     case "hrp-crosslinking":
-      return Math.min(4 * HOUR, scaled);
+      return Math.min(4 * HOUR, scaled) * slow;
     case "catechol-oxidation":
-      return Math.min(48 * HOUR, scaled);
+      // The 48 h bound is for the cold at pH 9. The pH comes on top, with no bound: a sour mix really takes months.
+      return Math.min(48 * HOUR, scaled) * catecholPHSlowdown(context.effectivePH);
     case "genipin-amine":
       // Solorio et al. 2010 (see the rule): the slower kind of gelatin has 80 % of its links only after 96 h. That
       // bound is for too little genipin at room temperature; cold makes it slower still, and warmth faster.
@@ -789,7 +805,12 @@ function productWhileWet(
     // Rubber gloves and threads are made this way: salt or acid in the bath makes latex set.
     const latexBath = active.has("latex-cure") && !vulcanizes(context);
     if (alginateBath || silkBath || chitosanBath || latexBath) return "fiber";
-    return "solution";
+    // Silk that alcohol in the mix has folded is a gel before it reaches the bath, as it is in a pot: one answer.
+    const alcoholInMix = experiment.parts.some((part) => ["ethanol", "methanol"].includes(part.id) && part.pct > 0);
+    if (alcoholInMix && active.has("silk-beta-sheet") && !digested && context.waterPct + context.amount("formic-acid") >= 30) return "gel";
+    // Alginate with calcium, iron, zinc or copper already in the mix has set before it leaves the nozzle ("at once",
+    // below): it is what it is in a pot, by the rules that follow. Everything else is a liquid let out into a bath.
+    if (!active.has("alginate-calcium") && !active.has("alginate-fe-zn")) return "solution";
   }
   if (experiment.conditions.forming === "extrude-air") {
     if (active.has("cyanoacrylate") && context.waterPct === 0) return "adhesive";
@@ -817,7 +838,10 @@ function productWhileWet(
   if (active.has("latex-cure")) return vulcanizes(context) ? "solid" : "clumps";
   if (active.has("pu-moisture-cure")) return "solid";
   const proteinGel = ["gelatin-thermogel", "heat-gel", "transglutaminase", "phenol-oxidase", "hrp-crosslinking", "genipin-amine", "glutaraldehyde-amine"].some((id) => active.has(id)) ||
-    (active.has("silk-beta-sheet") && context.waterPct >= 30);
+    // Folded silk comes out of the liquid that carried it and holds it as a gel, whether that liquid is water or
+    // formic acid: methanol and ethanol are what silk spun from formic acid is set with (Um et al., "Wet spinning of
+    // silk polymer", Int. J. Biol. Macromol. 2004; from memory). So one answer in a pot: a gel that water does not dissolve.
+    (active.has("silk-beta-sheet") && context.waterPct + context.amount("formic-acid") >= 30);
   if (active.has("chitosan-solubility") || (proteinGel && !digested)) return "gel";
   if (active.has("bicarbonate-bubbles")) return "solution";
   return "solution";
@@ -883,9 +907,18 @@ function simulateAt(experiment: Experiment, locale: Locale, forcedCure?: number)
         ],
         setSeconds: 0,
         full: activity,
+        slow: fit.slow ?? 1,
         progress: 1,
       };
     });
+  // In ice nothing dissolves, reacts or dries until it thaws. Sodium and what blows up do not wait for that.
+  const frozen = mixFrozen(partsExperiment);
+  if (frozen) {
+    for (const event of evaluated) {
+      if (["sodium-water", "violent-mix"].includes(event.reaction.id)) continue;
+      Object.assign(event, { activity: 0, full: 0, status: "blocked", reasons: [tr("en", "bench.reaction.reason.frozen")] });
+    }
+  }
   const alginateSet = evaluated.some((event) => ["alginate-calcium", "alginate-fe-zn"].includes(event.reaction.id) && event.activity >= SETS_FROM);
   const undissolved = inputParts.flatMap((part) => {
     const why = whyUndissolved(partsExperiment, part.id, ph, alginateSet);
@@ -977,8 +1010,14 @@ function simulateAt(experiment: Experiment, locale: Locale, forcedCure?: number)
   const evaporationFast = solventBoiling && !waterBoiling;
 
   const warnings: Warning[] = [];
+  /** Warnings that are true of the mix whatever happens to it: they stay when all the others are taken back (a frozen mix). */
+  const always: Warning[] = [];
+  const warnAlways = (warning: Warning) => {
+    warnings.push(warning);
+    always.push(warning);
+  };
   const missing = missingFrom(experiment).length > 0;
-  if (missing) warnings.push({ level: "bad", text: tr(locale, "bench.model.warning.missing") });
+  if (missing) warnAlways({ level: "bad", text: tr(locale, "bench.model.warning.missing") });
   // Nanopaper and graphene-oxide paper hold together without a polymer.
   const sheetMass = conditions.forming === "cast-film" && structureMass === 0 ? SHEET_FORMERS.reduce((sum, id) => sum + partAmount(partsExperiment, id), 0) : 0;
   if (!sheetMass && !inputParts.some((part) => ["protein", "polymer"].includes(benchById[part.id]?.category ?? ""))) {
@@ -1077,7 +1116,7 @@ function simulateAt(experiment: Experiment, locale: Locale, forcedCure?: number)
   const silkWarning: Warning = { level: "warn", text: tr(locale, silkInFormic ? "bench.model.warning.silkInFormic" : liquidShare(context) < 1 ? "bench.model.warning.silkDry" : "bench.model.warning.silk") };
   if (silkUnfolded) warnings.push(silkWarning);
   if (evaluated.some((event) => event.reaction.id === "cyanoacrylate" && event.activity > 0 && waterPct >= 1)) {
-    warnings.push({ level: "bad", text: tr(locale, "bench.model.warning.cyanoacrylate") });
+    warnAlways({ level: "bad", text: tr(locale, "bench.model.warning.cyanoacrylate") });
   }
   const foams = present.has("pu") && waterPct >= 1;
   if (foams) warnings.push({ level: "warn", text: tr(locale, "bench.model.warning.foams") });
@@ -1087,9 +1126,9 @@ function simulateAt(experiment: Experiment, locale: Locale, forcedCure?: number)
   const named = (id: string) => localizeBenchIngredient(benchById[id], locale).name;
   for (const { why, a, b } of clashes(experiment)) warnings.push({ level: "bad", text: tr(locale, `bench.model.warning.violent.${why}`, { a: named(a), b: named(b) }) });
   const rays = inputParts.filter(({ id }) => isRadioactive(id));
-  if (rays.length) warnings.push({ level: "bad", text: tr(locale, "bench.model.warning.radioactive", { ingredient: rays.map(({ id }) => named(id)).join(", ") }) });
+  if (rays.length) warnAlways({ level: "bad", text: tr(locale, "bench.model.warning.radioactive", { ingredient: rays.map(({ id }) => named(id)).join(", ") }) });
   // Mercury opens the skin of aluminium, and then the whole piece turns to powder.
-  if (present.has("element-al") && present.has("element-hg")) warnings.push({ level: "bad", text: tr(locale, "bench.model.warning.amalgam") });
+  if (present.has("element-al") && present.has("element-hg")) warnAlways({ level: "bad", text: tr(locale, "bench.model.warning.amalgam") });
 
   let tensileBase = 0;
   let elongationBase = 0;
@@ -1397,9 +1436,10 @@ function simulateAt(experiment: Experiment, locale: Locale, forcedCure?: number)
   const { notModelled: unknownPairs, count } = notModelledInteractions(partsExperiment, evaluated, locale);
   // Where the mix is outside what the model knows, say so and trust the answer less, rather than give a sure wrong one.
   const outside: string[] = [];
-  const frozen = waterFrozen(partsExperiment);
-  if (frozen) {
-    warnings.push({ level: "bad", text: tr(locale, "bench.model.warning.frozen", { temperature: fixed(conditions.tempC, 0, locale) }) });
+  // A frozen mix is not a piece: it is the mix, kept. Only what is true of the mix itself stays beside that.
+  const frozenMix = frozen && product !== "dangerous";
+  if (frozenMix) {
+    warnings.splice(0, warnings.length, { level: "bad", text: tr(locale, "bench.model.warning.frozen", { temperature: fixed(conditions.tempC, 0, locale) }) }, ...always);
     outside.push(tr(locale, "bench.model.outside.frozen"));
   }
   const genipinEvent = evaluated.find((event) => event.reaction.id === "genipin-amine" && event.full > 0);
@@ -1408,11 +1448,28 @@ function simulateAt(experiment: Experiment, locale: Locale, forcedCure?: number)
     outside.push(tr(locale, "bench.model.outside.genipin", { low: GENIPIN_MEASURED_C[0], high: GENIPIN_MEASURED_C[1], temperature: fixed(conditions.tempC, 0, locale) }));
   }
   const waterInIt = inputParts.some((part) => (WATERY.includes(part.id) || part.id === "latex") && part.pct > 0);
-  if (waterInIt && ["extrude-air", "cast-film"].includes(conditions.forming) && saturatedAir(conditions)) {
+  if (!frozenMix && waterInIt && ["extrude-air", "cast-film"].includes(conditions.forming) && saturatedAir(conditions)) {
     warnings.push({ level: "warn", text: tr(locale, "bench.model.warning.saturatedAir") });
   }
-  const notModelled = product === "dangerous" ? unknownPairs : [...unknownPairs, ...outside, ...timeNotes(partsExperiment, context, evaluated, madeByDrying, locale)];
-  const confidence = missing ? 0.2 : Math.min(frozen ? 0.3 : 1, clamp(1 - 0.15 * (count + outside.length), 0.2, 1));
+  // Polyurethane cured hot: say what the heat does instead of a time alone (see PU_BUBBLES_FROM_C).
+  const puHot = !frozenMix && conditions.tempC > PU_BUBBLES_FROM_C && evaluated.some((event) => event.reaction.id === "pu-moisture-cure" && event.full >= SETS_FROM);
+  const puLetsGo = puHot && conditions.tempC >= PU_LINKS_LET_GO_C;
+  if (puHot) {
+    warnings.push(puLetsGo
+      ? { level: "bad", text: tr(locale, "bench.model.warning.puLetsGo") }
+      : { level: "warn", text: tr(locale, "bench.model.warning.puBubbles") });
+    outside.push(tr(locale, "bench.model.outside.puHot"));
+  }
+  // Pushed into a bath, a mix that sets by itself in a pot (gelatin on cooling, a crosslinker, an enzyme) is taken as a
+  // liquid: the model has no rule for whether the strand holds together in the bath until it has set. It says so.
+  const SETS_IN_A_POT = ["gelatin-thermogel", "heat-gel", "transglutaminase", "phenol-oxidase", "hrp-crosslinking", "genipin-amine", "glutaraldehyde-amine", "silk-beta-sheet", "borax-pva", "catechol-oxidation", "catechol-iron"];
+  if (!frozenMix && conditions.forming === "extrude-bath" && product === "solution" && SETS_IN_A_POT.some((id) => activeEventIds.has(id))) {
+    outside.push(tr(locale, "bench.model.outside.bathUnknown"));
+  }
+  const notModelled = product === "dangerous" ? unknownPairs : [...unknownPairs, ...outside, ...(frozenMix ? [] : timeNotes(partsExperiment, context, evaluated, madeByDrying, locale))];
+  // That a frozen mix does nothing is sure. What is not known, what it is once thawed, is said in the note.
+  // Where heat takes the links apart again, the piece shown is not the piece made: trust it little.
+  const confidence = missing ? 0.2 : Math.min(puLetsGo ? 0.3 : 1, clamp(1 - 0.15 * (count + outside.length), 0.2, 1));
   const networkFormerHazard = inputParts.reduce((highest, part) => {
     const ingredient = benchById[part.id];
     return ["protein", "polymer"].includes(ingredient.category)
@@ -1473,6 +1530,12 @@ function simulateAt(experiment: Experiment, locale: Locale, forcedCure?: number)
     const most = benchById[part.id].edibleUpToPct;
     return benchById[part.id].edible && most !== undefined && part.pct > most;
   });
+  // An edible ingredient with no published limit that is a main part of the mix: the app cannot say yes.
+  const shareNotKnown = inputParts.filter((part) => {
+    const item = benchById[part.id];
+    return item.edible && item.edibleUpToPct === undefined && !item.foodAtAnyShare && part.pct > FOOD_MAIN_SHARE_PCT;
+  });
+  let edibleUnknown = false;
   let edible =
     inputParts.length > 0 &&
     inputParts.every((part) => benchById[part.id].edible) &&
@@ -1487,10 +1550,15 @@ function simulateAt(experiment: Experiment, locale: Locale, forcedCure?: number)
       percent: fixed(part.pct, part.pct < 10 ? 1 : 0, locale),
     }) });
   }
+  if (edible && shareNotKnown.length > 0) {
+    edible = false;
+    edibleUnknown = true;
+  }
   if (ph <= 2 || ph >= 12.5) {
     wetToxicity = Math.max(wetToxicity, 2) as RunResult["wetToxicity"];
     skin = 3;
     edible = false;
+    edibleUnknown = false;
     // Without water there is no pH to give: the acid burns all the same.
     warnings.push({ level: "bad", text: hasWater(partsExperiment) ? tr(locale, "bench.model.warning.corrosive", { ph: fixed(ph, 1, locale) }) : tr(locale, "bench.model.warning.corrosiveAcid") });
   } else if (ph >= 11) {
@@ -1498,6 +1566,14 @@ function simulateAt(experiment: Experiment, locale: Locale, forcedCure?: number)
   } else if (ph <= 3) {
     // As sour as vinegar or lemon juice: it stings a cut and the eyes, but does not harm whole skin.
     skin = Math.max(skin, 1) as RunResult["skin"];
+  }
+  if (edibleUnknown) {
+    for (const part of shareNotKnown) {
+      warnings.push({ level: "warn", text: tr(locale, "bench.model.warning.foodShareUnknown", {
+        name: localizeBenchIngredient(benchById[part.id], locale).name,
+        percent: fixed(part.pct, 0, locale),
+      }) });
+    }
   }
   // Latex that has not dried, clotted or cured is still rubber in water: more water thins it and washes it away.
   const formerMass = inputParts.reduce((sum, part) => sum + (["protein", "polymer"].includes(benchById[part.id]?.category ?? "") ? part.pct : 0), 0);
@@ -1582,6 +1658,7 @@ function simulateAt(experiment: Experiment, locale: Locale, forcedCure?: number)
     curedToxicity: curedToxicity as RunResult["curedToxicity"],
     skin,
     edible,
+    ...(edibleUnknown ? { edibleUnknown: true as const } : {}),
     water: baseWater.water,
     dissolveTime: baseWater.dissolveTime,
     solidsPct: roundTo(solidsPct, 2),
@@ -1597,6 +1674,23 @@ function simulateAt(experiment: Experiment, locale: Locale, forcedCure?: number)
     notModelled: notModelled,
     confidence: roundTo(confidence, 2),
   };
+  // No piece was made: there is nothing to pull, to stick or to put in water, on any page that reads this.
+  if (product === "nothing" || frozenMix) {
+    Object.assign(result, { tack: 0, water: "none", looseWater: baseWater.water, dissolveTime: tr(locale, frozenMix ? "bench.model.water.frozen" : "bench.model.water.noPiece") });
+  }
+  if (frozenMix) {
+    Object.assign(result, {
+      product: "nothing",
+      productLabel: tr(locale, "bench.model.product.frozen"),
+      summary: tr(locale, "bench.model.summary.frozen"),
+      tensileMPa: 0,
+      elongationPct: 0,
+      toughnessMJm3: 0,
+      setSeconds: 0,
+      frozen: true,
+    });
+    for (const key of ["uncured", "partCured", "nothingToSet", "holdsSeconds", "dried", "stillWet", "waitingFor"] as const) delete result[key];
+  }
   return { result, cure };
 }
 

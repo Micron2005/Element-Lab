@@ -1059,12 +1059,17 @@ function stickTestCore(
       : 0;
   const adhesion = Math.max(grip, cured * cureFrac) * factors[setup.surface];
   const cohesion = result.tensileMPa > 0 ? result.tensileMPa : grip;
-  const bondMPa = Math.min(adhesion, cohesion);
+  const bondMPa = result.product === "solution" || result.product === "nothing" ? 0 : Math.min(adhesion, cohesion);
   const holdsKg = (bondMPa * 1e6 * setup.areaCm2 * 1e-4) / 9.81;
   const cohesiveFailure = adhesion > cohesion;
   const loose = result.product === "solution" || result.product === "nothing" ? looseState(experiment) : null;
-  const liquidNoStick = loose !== null && (result.tack < 1 || loose !== "liquid");
-  const runsOff = tr(locale, loose === null || loose === "liquid" ? "bench.model.material.runsOff" : `bench.model.material.runsOff.${loose}`);
+  // What is still a liquid, a powder, ice or a gas holds no weight, however tacky: a liquid wets the surface and
+  // runs. The grip of a tacky liquid is no bond; its numbers are for the piece once it has set.
+  const liquidNoStick = loose !== null;
+  const surface = tr(locale, STICK_SURFACE_LABEL_KEYS[setup.surface]);
+  const runsOff = loose === "liquid" && result.tack >= 1
+    ? tr(locale, "bench.model.material.stillLiquid", { surface })
+    : tr(locale, loose === null || loose === "liquid" ? "bench.model.material.runsOff" : `bench.model.material.runsOff.${loose}`);
   const verdict: StickVerdict = liquidNoStick
     ? "no-stick"
     : holdsKg >= 0.1
@@ -1088,8 +1093,8 @@ function stickTestCore(
       tr(locale, "bench.model.material.skinCaution"),
     );
   }
-  if (liquidNoStick) notes.splice(0, notes.length, runsOff);
-  const surface = tr(locale, STICK_SURFACE_LABEL_KEYS[setup.surface]);
+  // A liquid that goes on to set keeps the note that says how long to press it.
+  if (liquidNoStick) notes.splice(0, 1);
   return {
     verdict,
     tone: verdict === "sticks" ? "good" : "warn",
@@ -1105,7 +1110,7 @@ function stickTestCore(
       { label: tr(locale, "bench.model.material.set"), value: result.nothingToSet ? tr(locale, "bench.model.nothingToSet.short") : `${Math.round(cureFrac * 100)}%` },
       {
         label: tr(locale, "bench.model.material.howFails"),
-        value: cohesiveFailure ? tr(locale, "bench.model.material.tearsInside") : tr(locale, "bench.model.material.peelsCleanly"),
+        value: liquidNoStick ? "—" : cohesiveFailure ? tr(locale, "bench.model.material.tearsInside") : tr(locale, "bench.model.material.peelsCleanly"),
       },
     ],
     confidence: result.confidence,
@@ -1259,7 +1264,8 @@ export function dissolveTest(
   setup: DissolveSetup,
   locale: Locale = DEFAULT_LOCALE,
 ): DissolveReport {
-  return dissolveTestCore(experiment, result, setup, locale);
+  // Where no piece was made the test is on the loose mix: a powder or a liquid, with its own answer about water.
+  return dissolveTestCore(experiment, result.water === "none" && result.looseWater ? { ...result, water: result.looseWater } : result, setup, locale);
 }
 
 export function stickTest(

@@ -205,7 +205,7 @@ export function benchReport(
         [tr(locale, "report.wetToxicity"), hazardWord(result.wetToxicity, locale)],
         [tr(locale, "report.curedToxicity"), hazardWord(result.curedToxicity, locale)],
         [tr(locale, "report.skinContact"), hazardWord(result.skin, locale)],
-        [tr(locale, "report.edible"), result.edible ? tr(locale, "report.yes") : tr(locale, "report.no")],
+        [tr(locale, "report.edible"), result.edibleUnknown ? tr(locale, "bench.edible.unknown") : result.edible ? tr(locale, "report.yes") : tr(locale, "report.no")],
         [tr(locale, "report.biodegradable"), result.biodegradable ? tr(locale, "report.yes") : tr(locale, "report.no")],
       ],
       ...(result.warnings.length
@@ -385,7 +385,7 @@ export function formulaReport(
         [tr(locale, "report.wetToxicity"), hazardWord(result.wetToxicity, locale)],
         [tr(locale, "report.curedToxicity"), hazardWord(result.curedToxicity, locale)],
         [tr(locale, "report.skinContact"), hazardWord(result.skin, locale)],
-        [tr(locale, "report.edible"), result.edible ? tr(locale, "report.yes") : tr(locale, "report.no")],
+        [tr(locale, "report.edible"), result.edibleUnknown ? tr(locale, "bench.edible.unknown") : result.edible ? tr(locale, "report.yes") : tr(locale, "report.no")],
         [tr(locale, "report.biodegradable"), result.biodegradable ? tr(locale, "report.yes") : tr(locale, "report.no")],
       ],
     },

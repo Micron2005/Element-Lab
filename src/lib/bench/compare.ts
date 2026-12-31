@@ -87,7 +87,9 @@ function formatCost(value: number, locale: Locale): string {
 }
 
 /** A piece that was solid from the start has no set time either, but it is no mix that fails to set: it gets its own words. */
-function formatTime({ setSeconds, nothingToSet }: RunResult, locale: Locale): string {
+function formatTime({ setSeconds, nothingToSet, frozen }: RunResult, locale: Locale): string {
+  // A frozen mix is not one that fails to set: nothing sets until it thaws.
+  if (frozen) return tr(locale, "bench.model.setTime.frozen");
   return setSeconds > 0 ? fmtTime(setSeconds, locale) : tr(locale, nothingToSet ? "bench.model.nothingToSet" : "bench.model.compare.noSet");
 }
 

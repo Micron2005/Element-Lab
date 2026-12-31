@@ -29,12 +29,16 @@ describe("a trace of what links the chains", () => {
     expect(event(with_(0.02, { tempC }), "gelatin-thermogel")?.status).toBe("blocked");
     expect(event(with_(1, { tempC }), "gelatin-thermogel")?.status).not.toBe("blocked");
     const melts = (share: number) => {
-      const run = with_(share, { tempC: 24 });
+      // C17: at 24 °C the enzyme runs at about a fifth of its best rate on the smooth curve (it was 42 % on the straight
+      // line), so an hour is not enough for it: it is given four, as the measured gels were (da Silva et al. 2014: 3.5 h).
+      const run = with_(share, { tempC: 24, ...(linker === "transglutaminase" ? { cureMinutes: 240 } : {}) });
       return heatTest(run, simulate(run), { maxTempC: 60, minutes: 10, atmosphere: "air" }).events.some(({ kind }) => kind === "melt");
     };
     expect([melts(0.02), melts(2)]).toEqual([true, false]);
     const warm = (share: number) => {
-      const run = with_(share, { tempC: 24 });
+      // C17: at 24 °C the enzyme runs at about a fifth of its best rate on the smooth curve (it was 42 % on the straight
+      // line), so an hour is not enough for it: it is given four, as the measured gels were (da Silva et al. 2014: 3.5 h).
+      const run = with_(share, { tempC: 24, ...(linker === "transglutaminase" ? { cureMinutes: 240 } : {}) });
       return dissolveTest(run, simulate(run), { ...DEFAULT_DISSOLVE, tempC: 45 }).verdict;
     };
     expect(warm(0.02)).toBe("dissolves");
