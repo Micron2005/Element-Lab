@@ -950,7 +950,7 @@ Found by trying blank and half-made robots after that:
 - [x] **Z17-20 MED** A weak USB plug is blamed on the gripper, and the supply is never named.
 - [x] **Z17-21 MED** Drone with SDA and SCL swapped: the code is blamed, not the wiring.
 - [ ] **Z17-22 MED** Battery life when the work is done once in setup(): the hours ignore it, with no note.
-- [ ] **Z17-23 MED** Projects: a PWM level too low is not explained (and the bolt names the pulse as the on-time).
+- [x] **Z17-23 MED** Projects: a PWM level too low is not explained (and the bolt names the pulse as the on-time).
 - [x] **Z17-24 LOW** NE555 on 2xAA (below its 4.5 V) passes with no warning.
 - [x] **Z17-25 LOW** 555 astable with DIS unconnected: the light comes on once and the app says it does its job.
 - [x] **Z17-27 HIGH** Battery life: a try that ran out of time was read as drawing nothing, so a solenoid switched on now and then came out as "lasts as long as on a shelf" (ten years) instead of about a day. Fixed: only a try that finished counts, and where none above a level did, the nearest one below it stands in.

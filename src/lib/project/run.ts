@@ -706,7 +706,8 @@ export async function testProject(project: Project, body: Design | null, circuit
       const notStrength = (): Finding => {
         const fed = track.fed;
         const base = { mover: who, needs: { n: needs, u: unit }, gives: { n: gives, u: unit } };
-        const fedFor = fed ? [figure("fedFor", time(fed.longest))] : [];
+        // Z17-23: where the program dims it, the current comes in pulses of the level, and that is not the time it was switched on for.
+        const fedFor = fed ? [figure(follow.dims ? "pulse" : "fedFor", time(fed.longest))] : [];
         const sheet = mover.behaviour === "travels" ? mover.own?.numbers : undefined;
         if (sheet && fed && fed.longest > 0 && sheet.each > 0 && sheet.ohms > 0 && sheet.far > 0) {
           // How fast it goes against this load, by its own sheet: the volts it got are its current at the first moment, standing, times its ohms.
@@ -716,11 +717,12 @@ export async function testProject(project: Project, body: Design | null, circuit
           const went = track.most.moved ?? 0;
           if (speed > 0) {
             const whole = sheet.far / speed + SPIN_UP_S;
-            return found(id, "fail", msg("project.link.brief", { ...base, on: time(fed.longest), went: { mm: went }, far: { mm: sheet.far }, time: time(whole) }), blameOf(why, pace()),
+            return found(id, "fail", msg(follow.dims ? "project.link.briefPulse" : "project.link.brief", { ...base, on: time(fed.longest), went: { mm: went }, far: { mm: sheet.far }, time: time(whole) }), blameOf(why, follow.dims ? "code" : pace()),
               { numbers: [...numbers, ...fedFor, figure("went", msg("project.amount", { n: { mm: went } })), figure("pace", msg("project.perSecond", { n: { mm: speed } })), figure("travelTime", time(whole))], notes: [...notes, msg("project.link.note.brief"), ...saysNote] });
           }
         }
-        return found(id, "fail", msg("project.link.stuck", { ...base, least: { n: needs / 2 ** CARRY_TRIES, u: unit } }), blameOf(why, pace()), { numbers: [...numbers, ...fedFor], notes: [...notes, ...saysNote] });
+        // Z17-23: with the program dimming it, "look at how it is driven" is the level in the code, and that is said instead.
+        return found(id, "fail", msg(follow.dims ? "project.link.stuckPulse" : "project.link.stuck", { ...base, least: { n: needs / 2 ** CARRY_TRIES, u: unit } }), blameOf(why, follow.dims ? "code" : pace()), { numbers: [...numbers, ...fedFor], notes: [...notes, ...saysNote] });
       };
 
       if (link.does === "squeeze") {
