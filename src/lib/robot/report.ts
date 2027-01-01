@@ -55,6 +55,8 @@ function codeKeeps(circuit: Circuit, trip: Trip, id: string) {
 }
 
 const need = (level: Finding["level"], id: string, text: Msg, more: Partial<Finding> = {}): Finding => ({ id, level, text, ...more });
+/** A program that asks this many addresses of the two-wire bus is looking for what is there, and most of them answer nothing on purpose. */
+const SCANNING = 16;
 
 /** The nearest the end of an arm gets to a place when every joint may stand anywhere between its two ends, in metres. Each joint in turn takes its best angle, from many starts, as one start can get stuck. */
 export function nearestOf(joints: Joint[], [x, y]: [number, number]): number {
@@ -214,6 +216,29 @@ export function reportOf(robot: Robot, trip: Trip): Report {
   for (const item of idle) { const why = kept.get(item.part); findings.push(need("fail", `idle:${item.part}`, why ? why.text : msg("robot.find.idle", { part: part(item.part) }), { about: item.part })); }
   if (driven.length && idle.length === driven.length) { if (idle.every(inCode)) blame("code", "idleCode", undefined, true); else blame("circuit", trip.boards.size ? "idle" : "idleNoCode", undefined, true); }
   if (idle.length) { if (inCode(idle[0])) blame("code", "oneCode", { part: part(idle[0].part) }, true); else blame("circuit", "one", { part: part(idle[0].part) }, true); }
+  /**
+   * Z17-21: a sensor on the two-wire bus that never answered, because its two wires are the wrong way round or one is loose.
+   * The program then steers on readings of nothing, and the trip alone shows only that it went wrong, so the code used to get
+   * the blame. A program that looks for every address in turn asks many that answer nothing on purpose: those are not counted.
+   */
+  if (circuit) for (const { part: board, uses } of codeOf(circuit, trip)) {
+    const asked = new Map<number, { line: number; answered: boolean; crossed: boolean }>();
+    for (const use of uses) for (const [address, item] of use.asked) { const was = asked.get(address); asked.set(address, was ? { ...was, answered: was.answered || item.answered, crossed: was.crossed || item.crossed } : item); }
+    if (asked.size >= SCANNING) continue;
+    for (const [, item] of [...asked].filter(([, one]) => !one.answered).slice(0, 2)) {
+      const key = item.crossed ? "crossedBus" : "noAnswer";
+      findings.push(need("fail", `${key}:${board.id}`, msg(`robot.find.${key}`, { board: part(board.id) }), { about: board.id }));
+      blame("circuit", key, { board: part(board.id) }, true, true);
+    }
+  }
+  /**
+   * Z17-20: a supply that cut out under the load. Three servos on a 0.5 A plug hold nothing, and what looks like fingers
+   * that are too weak, or a program that lets go, is the plug. It is named before the body or the code is blamed.
+   */
+  for (const item of trip.supplies) if (item.tripped > 0.1) {
+    findings.push(need("fail", `supply:${item.part}`, msg("robot.find.supplyCut", { part: part(item.part), most: amount(item.most, "A"), t: at(item.tripped) }), { about: item.part }));
+    blame("circuit", "supplyCut", { part: part(item.part) }, true, true);
+  }
   /**
    * Z17-15: mistakes in the wiring that the trip itself cannot show. Two boards that share no minus pass signals here,
    * where a real pair would read nothing at all, so the same check the Circuits tab makes is asked of the robot too.

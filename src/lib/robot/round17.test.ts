@@ -38,3 +38,46 @@ describe("Z17-18: a motor that gets no power is named before the body or the cod
     expect(report.findings.some((item) => item.id === `idle:${part}` || item.id === `loose:${part}.${pin}` || item.id === `floating:${part}.${pin}`)).toBe(true);
   });
 });
+
+describe("Z17-20: a plug that cannot give what the motors ask", { timeout: 170_000 }, () => {
+  /** The gripper example on a plug of this size. */
+  async function onPlug(most: string) {
+    const from = exampleOf("grip", "x");
+    const robot: Robot = { ...from, circuit: { ...from.circuit!, parts: from.circuit!.parts.map((part) => (part.kind === "usb" ? { ...part, options: { ...part.options, most } } : part)) } };
+    for (const part of robot.circuit!.parts) if (part.code !== undefined && !programs.has(part.code)) programs.set(part.code, (part.kind === "uno" ? await build(part.code) : check(part.code)).program!);
+    return reportOf(robot, trip(robot, { seed: 1 }));
+  }
+  it("half an amp: the plug is named, not the fingers", async () => {
+    const report = await onPlug("0.5");
+    expect(report.verdict).toBe("fail");
+    expect(report.where).toBe("circuit");
+    expect(report.headline.key).toBe("robot.fail.supplyCut");
+    expect(report.findings.some((item) => item.id.startsWith("supply:"))).toBe(true);
+  });
+  it("three amps: the same gripper does its job", async () => {
+    const report = await onPlug("3");
+    expect(report.verdict).toBe("pass");
+    expect(report.findings.some((item) => item.id.startsWith("supply:"))).toBe(false);
+  });
+});
+
+describe("Z17-21: a sensor whose two bus wires are the wrong way round", { timeout: 170_000 }, () => {
+  /** SDA and SCL of the board swapped over. */
+  async function crossed(id: Parameters<typeof exampleOf>[0], swap = true) {
+    const from = exampleOf(id, "x");
+    const other = (end: string) => (swap && end === "p.a4" ? "p.a5" : swap && end === "p.a5" ? "p.a4" : end);
+    const robot: Robot = { ...from, circuit: { ...from.circuit!, wires: from.circuit!.wires.map((wire) => ({ ...wire, a: other(wire.a), b: other(wire.b) })) } };
+    for (const part of robot.circuit!.parts) if (part.code !== undefined && !programs.has(part.code)) programs.set(part.code, (part.kind === "uno" ? await build(part.code) : check(part.code)).program!);
+    return reportOf(robot, trip(robot, { seed: 1 }));
+  }
+  it.each(["drone", "balance"] as const)("%s: the wiring is blamed, not the program", async (id) => {
+    const report = await crossed(id);
+    expect(report.verdict).toBe("fail");
+    expect(report.where).toBe("circuit");
+    expect(report.headline.key).toBe("robot.fail.crossedBus");
+  });
+  it.each(["drone", "balance"] as const)("%s: with the wires the right way round, nothing is said of the bus", async (id) => {
+    const report = await crossed(id, false);
+    expect(report.findings.some((item) => item.id.startsWith("crossedBus:") || item.id.startsWith("noAnswer:"))).toBe(false);
+  });
+});
