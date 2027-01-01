@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { programs } from "../code/brains";
 import { build } from "../code/testing";
+import { wire } from "../circuit/doc";
 import { check } from "../python/check";
 import { ideas, rewires } from "./better";
 import { exampleOf } from "./examples";
-import { reportOf } from "./report";
+import { ranOf, reportOf } from "./report";
 import { trip } from "./sim";
 import type { Robot } from "./types";
 
@@ -36,7 +37,7 @@ describe("R10-1: a slope that is too steep for the tyres is not blamed on the mo
 const swapped = (robot: Robot, x: string, y: string): Robot => { const other = (ref: string) => (ref === x ? y : ref === y ? x : ref); return { ...robot, circuit: { ...robot.circuit!, wires: robot.circuit!.wires.map((wire) => ({ ...wire, a: other(wire.a), b: other(wire.b) })) } }; };
 const tried = async (robot: Robot) => {
   for (const part of robot.circuit!.parts) if (part.code !== undefined && !programs.has(part.code)) programs.set(part.code, (part.kind === "uno" ? await build(part.code) : check(part.code)).program!);
-  const report = reportOf(robot, trip(robot, { seed: 1 }));
+  const report = ranOf(robot, trip(robot, { seed: 1 }), (other) => trip(other, { seed: 1 })).report;
   return { report, works: (id: RegExp) => ideas(robot, report).filter((idea) => id.test(idea.id) && reportOf(idea.robot, trip(idea.robot, { seed: 1 })).verdict === "pass") };
 };
 describe("R10-2: two wires changed round are found, and the code is not what is left to blame", { timeout: 170_000 }, () => {
@@ -102,6 +103,19 @@ describe("a motor that was left off its wheel", { timeout: 170_000 }, () => {
     expect([report.verdict, report.headline.key, report.where]).toEqual(["fail", "robot.fail.unjoined", "body"]);
     expect(report.headline.vars).toEqual({ part: { part: from.wheels[0].motor } });
     expect(works(/^take$/).map(({ robot }) => robot.wheels[0].motor)).toEqual([from.wheels[0].motor]);
+  });
+  it.each(["drive(-100, -100)", "drive(0, 0)"])("Z16-7: a fan beside a wheel without a motor does not take the blame for %s", async (told) => {
+    const from = exampleOf("ramp", "x");
+    const main = from.circuit!;
+    const pack = main.parts.find((part) => ["aa", "nine", "lithium"].includes(part.kind))!;
+    const made = wire("x", { fan: ["motor"] }, []).parts[0];
+    const code = main.parts.find((part) => part.code)!;
+    const loop = code.code!.replace(/^(\s+)drive\(.*\)$/gm, `$1${told}`);
+    expect(loop).not.toBe(code.code);
+    const circuit = { ...main, parts: [...main.parts.map((part) => (part === code ? { ...part, code: loop } : part)), made], wires: [...main.wires, { ...main.wires[0], id: "fan1", a: `${made.id}.1`, b: `${pack.id}.plus` }, { ...main.wires[0], id: "fan2", a: `${made.id}.2`, b: `${pack.id}.minus` }] };
+    const { report } = await tried({ ...from, circuit, wheels: [...from.wheels, { ...from.wheels[0], id: "free", motor: "", x: from.wheels[0].x - 60 }] });
+    expect(report.verdict).toBe("fail");
+    expect(report.headline.key).not.toBe("robot.fail.unjoined");
   });
   it("one motor for both tracks is told of once", async () => {
     const from = exampleOf("tracks", "x");

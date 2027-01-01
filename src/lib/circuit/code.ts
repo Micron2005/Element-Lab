@@ -13,7 +13,7 @@ import { amount, msg, type Circuit, type CircuitPart, type Finding, type Msg } f
 /** Is it the code or the wiring? Compares what the program was seen to do with what is joined to each pin. */
 
 /** What reads differently for a board that runs Python. */
-const PYTHON = new Set(["noPinMode", "watchdog", "pullupPlus", "pulldownMinus", "slowLook", "brief", "servoFast"]);
+const PYTHON = new Set(["noPinMode", "watchdog", "pullupPlus", "pulldownMinus", "slowLook", "brief", "servoFast", "noWait"]);
 const python = (part: CircuitPart) => langOf(part.kind) === "python";
 const say = (board: CircuitPart, key: string, vars: Msg["vars"]) => msg(`circuit.code.${python(board) && PYTHON.has(key) ? "py." : ""}${key}`, vars);
 const levelName = (board: CircuitPart, level: Level) => (python(board) ? (level === "low" ? "0" : "1") : level === "low" ? "LOW" : "HIGH");
@@ -67,7 +67,7 @@ export const usesOf = (all: Board[]): Map<string, PinMode> => new Map(all.flatMa
 /** Everything that stands at plus or minus by itself. */
 const rails = (graph: Graph): number[] => [...supplies(graph).flatMap(({ plus, minus }) => [plus, minus]), ...graph.parts.flatMap(({ part, pins }) => pins.filter((pin) => pin.role === "give" || pin.role === "minus").map((pin) => graph.netOf(part.id, pin.id)))].filter((net): net is number => net !== undefined);
 /** The pins of a board that lead to a part without going through a supply. */
-function pinsNear(graph: Graph, board: CircuitPart, part: CircuitPart): number[] {
+export function pinsNear(graph: Graph, board: CircuitPart, part: CircuitPart): number[] {
   const mine = graph.parts.find((item) => item.part.id === part.id)!.pins.map((pin) => graph.netOf(part.id, pin.id));
   const near = reach(graph, mine, { nets: rails(graph), parts: (item, def) => def.group === "board" });
   return Array.from({ length: pinsOf(board) }, (_, n) => n).filter((n) => { const net = graph.netOf(board.id, pinId(board.kind, n)); return net !== undefined && near.has(net); });
@@ -95,6 +95,18 @@ export function mentions(board: CircuitPart, n: number): boolean {
 /** Mistakes with an explanation of their own. */
 const FAULTS = new Set(["NameError", "AttributeError", "TypeError", "ValueError", "IndexError", "KeyError", "ZeroDivisionError", "ImportError", "OSError", "MemoryError", "RuntimeError", "AssertionError"]);
 const HANDS = ["button", "switch", "tilt", "knob"];
+/** So many changes a second come of a loop in which nothing waits. By hand nobody dims a light faster than that. */
+const WAITLESS = 20000;
+/** Pins that are switched on and off again without any wait between, where that is for a light, a motor or the like: a chip that is talked to may well be told things that fast. */
+export function noWait(graph: Graph, all: Board[]): Finding[] {
+  return all.flatMap(({ part, pins, seconds }) => pins.flatMap((pin, n): Finding[] => {
+    if (!pin.output || pin.pwmLine || pin.tone || pin.servo || pin.changes < 200 || pin.changes < WAITLESS * seconds) return [];
+    const near = graph.nets[graph.netOf(part.id, pinId(part.kind, n)) ?? -1] ?? [];
+    if (near.length < 2 || near.some((node) => node.part.id !== part.id && ["module", "sense", "drive", "board"].includes(node.def.group))) return [];
+    const at = pinId(part.kind, n);
+    return [{ id: `code.noWait:${part.id}.${at}`, level: "fail", part: part.id, pin: at, where: "code", text: say(part, "noWait", { pin: ref(part, n), line: line(pin.wroteHigh || pin.wroteLow) }) }];
+  }));
+}
 /** Things in the code, or between the code and the wiring, that are wrong or about to be, whatever the circuit is for. `idle`: something does not work. */
 export function codeTrouble(graph: Graph, all: Board[], idle: boolean): Finding[] {
   const found: Finding[] = [];

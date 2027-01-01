@@ -1,4 +1,4 @@
-import { through } from "../circuit/round";
+import { inOrder } from "../circuit/round";
 import { fluidById, stockOf } from "../build/mixes";
 import { resolveDesign, type Resolved } from "../build/resolve";
 import { runTest as runBody } from "../build/tests";
@@ -453,6 +453,9 @@ export async function testProject(project: Project, body: Design | null, circuit
     if (stuck?.level === "fail" && stuck.id.startsWith("code.endless")) return found(`link.${id}`, "fail", msg("project.link.never.says", { mover: who, says: stuck.text as Msg }), "code", { notes: [followNote()] });
     // A program that had not got through its loop once by the end has not shown what it does. Not seen is another thing than not done.
     if (follow?.coded && follow.rounds !== null && follow.rounds < 1) return found(`link.${id}`, "unknown", msg("project.link.never.waiting", { mover: who, seconds: follow.seconds }), "limit", { open: "circuits", notes: [followNote()] });
+    // Seen to come on when the program was followed for longer, or not known to the work test either: then it is a wait, and no mistake.
+    if (follow?.later?.includes(id)) return found(`link.${id}`, "unknown", msg("project.link.never.later", { mover: who, seconds: follow.seconds }), "limit", { open: "circuits", notes: [followNote()] });
+    if (follow?.coded && saidOf(id)?.level === "unknown") return found(`link.${id}`, "unknown", msg("project.link.never.yet", { mover: who, seconds: follow.seconds }), "limit", { open: "circuits", notes: [followNote()] });
     const where = circuitSaid.work?.findings.find((item) => item.part === id && item.where)?.where;
     // One with a signal wire has current all the time. What it lacks is being told where to go.
     if (mover.behaviour === "servo") return found(`link.${id}`, "fail", msg("project.link.never.signal", { mover: who }), (where ? where === "code" : coded()) ? "code" : "circuit", { notes: [followNote()] });
@@ -996,10 +999,10 @@ export async function testProject(project: Project, body: Design | null, circuit
       let early = false;
       const hoursOf = (cell: CircuitPart): number => {
         const even = lasts(cell, use.drawn[cell.id]);
-        const steps = follow.whole?.steps[cell.id] ?? [];
-        if (!steps.length || follow.whole!.seconds / 3600 <= even / 4) return even;
-        early = true;
-        return through(steps, (amps) => (amps > 1e-9 ? 1 / lasts(cell, amps) : 0), 1);
+        const steps = follow.whole?.steps[cell.id];
+        const hours = steps ? inOrder(steps, (amps) => (amps > 1e-9 ? 1 / lasts(cell, amps) : 0), 1) : null;
+        if (hours !== null) early = true;
+        return hours ?? even;
       };
       const first = giving.length ? giving.reduce((a, b) => (hoursOf(b) < hoursOf(a) ? b : a)) : null;
       const amps = first ? use.drawn[first.id] : null;
@@ -1029,17 +1032,18 @@ export async function testProject(project: Project, body: Design | null, circuit
       const [warmth, warms] = follow.whole ? [follow.whole.busiest.watts, follow.whole.busiest.heat] : [watts, use!.heat];
       const [high, low] = SKIN_W.map((each) => ROOM_C + warmth / (each * skin));
       // Which part makes most of it. Air holes help a box whose parts are within their own limits: a part that is itself too hot has to be mended in the circuit.
-      const [hottest, most] = Object.entries(warms).reduce((top, one) => (one[1] > top[1] ? one : top), ["", 0] as [string, number]);
+      // The heat of a board itself is in no part. Where that is nearly all there is, no part is named.
+      const [hottest, most] = Object.entries(warms).reduce((top, one) => (one[1] > top[1] ? one : top), ["", 0.2 * warmth] as [string, number]);
       const burns = circuitSaid.burn?.verdict === "fail";
       // The circuit, unless the burn test itself says that it is the program that drives the part too hard.
       const where: Blame = burns ? blameOf(circuitSaid.burn?.findings.find((item) => item.level === "fail" && item.where), "circuit") : "body";
-      const notes = [msg("project.warm.note"), ...(most > 0 ? [msg(burns ? "project.warm.note.burns" : "project.warm.note.hottest", { part: { part: hottest }, watts: { n: most, u: "W" } })] : []), followNote()];
-      const numbers = [figure("inside", amount(warmth, "W")), ...(most > 0 ? [figure("hottest", msg("project.warm.from", { part: { part: hottest }, watts: { n: most, u: "W" } }))] : []), figure("temp", msg("project.range", { low: amount(low, "°C"), high: amount(high, "°C") })), ...(stock?.softC ? [figure("soft", amount(stock.softC, "°C"))] : [])];
+      const notes = [msg("project.warm.note"), ...(hottest ? [msg(burns ? "project.warm.note.burns" : "project.warm.note.hottest", { part: { part: hottest }, watts: { n: most, u: "W" } })] : []), followNote()];
+      const numbers = [figure("inside", amount(warmth, "W")), ...(hottest ? [figure("hottest", msg("project.warm.from", { part: { part: hottest }, watts: { n: most, u: "W" } }))] : []), figure("temp", msg("project.range", { low: amount(low, "°C"), high: amount(high, "°C") })), ...(stock?.softC ? [figure("soft", amount(stock.softC, "°C"))] : [])];
       if (!stock?.softC) together.push(found("warmth", "unknown", msg("project.warm.noMaterial", { part, low, high }), "limit", { numbers, notes, open: "build" }));
       else {
         const vars = { part, watts: { n: warmth, u: "W" as const }, low, high, material: stock.name, soft: stock.softC };
         // A part that burns by itself is not cooled by air holes: then the sentence names it, and it is the circuit that has to change.
-        const hot = (key: "fail" | "near") => (burns && most > 0 ? msg("project.warm.part", { ...vars, from: { part: hottest } }) : msg(key === "fail" ? "project.warm.fail" : "project.warm.near", vars));
+        const hot = (key: "fail" | "near") => (burns && hottest ? msg("project.warm.part", { ...vars, from: { part: hottest } }) : msg(key === "fail" ? "project.warm.fail" : "project.warm.near", vars));
         together.push(high > stock.softC ? found("warmth", "fail", hot("fail"), where, { numbers, notes }) : high > stock.softC - SOFT_NEAR ? found("warmth", "warn", hot("near"), where, { numbers, notes }) : found("warmth", "ok", msg("project.warm.ok", vars), undefined, { numbers, notes }));
       }
     } catch (error) { together.push(fault("warmth", error)); }

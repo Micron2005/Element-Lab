@@ -1,3 +1,4 @@
+import type { Course } from "../circuit/round";
 import type { Design, Length, Side, TestId as BodyTestId, TestReport as BodyReport } from "../build/types";
 import type { Amount, Circuit, Ref, TestId as CircuitTestId, TestReport as CircuitReport } from "../circuit/types";
 
@@ -144,10 +145,12 @@ export interface Followed {
   dims?: boolean;
   /** Parts that broke while it ran. */
   broke: string[];
+  /** Movers that only came on later, when the program was followed for a whole round. */
+  later?: string[];
   /** Parts that got more volts or amps than they stand. Told only when it ran with all the power the program holds back. */
   over?: string[];
   /** The averages over one whole round of the program, which may take far longer than it was followed. Null when none could be made out, and left out where nothing repeats. */
-  whole?: { /** 0 when it goes on the same for ever. */ seconds: number; drawn: Record<string, number>; watts: number; heat: Record<string, number>; /** Seconds and amps one after the other, for each supply, where a round is long enough for that to matter. */ steps: Record<string, [number, number][]>; /** While a small closed box is at its warmest: what is given in all, and what each part gives off. */ busiest: { watts: number; heat: Record<string, number> } } | null;
+  whole?: { /** 0 when it goes on the same for ever. */ seconds: number; drawn: Record<string, number>; watts: number; heat: Record<string, number>; /** Seconds and amps one after the other, for each supply, where a round is long enough for that to matter. */ steps: Record<string, Course>; /** While a small closed box is at its warmest: what is given in all, and what each part gives off. */ busiest: { watts: number; heat: Record<string, number> } } | null;
 }
 
 /** Which step runs now, for the page to show. */

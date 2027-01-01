@@ -101,7 +101,7 @@ export function checkWiring(circuit: Circuit, graph: Graph = graphOf(circuit)): 
   for (const { part, plus, minus } of sources) if (plus !== undefined && plus === minus) add(`short:${part.id}`, "fail", "short", { part: { part: part.id } }, { part: part.id });
 
   // A button or a switch from plus straight to minus is that same short, each time it is closed.
-  for (const [id, { leg, plus, minus }] of shortedBy(graph)) add(`shortBy:${id}`, "fail", graph.parts.some(({ part }) => runsCode(part)) ? "shortBy" : "shortByPlain", { part: { part: id }, plus, minus }, { part: id, pin: leg });
+  for (const [id, { leg, plus, minus, rests }] of shortedBy(graph)) add(`shortBy:${id}`, "fail", graph.parts.some(({ part }) => part.id === id && /^relay/.test(part.kind)) ? (rests ? "shortByRest" : "shortByRelay") : graph.parts.some(({ part }) => runsCode(part)) ? "shortBy" : "shortByPlain", { part: { part: id }, plus, minus }, { part: id, pin: leg });
 
   // A regulator or a board gives power too, and its own way out can be shorted just as well.
   for (const { part, pins } of graph.parts) {
@@ -354,27 +354,58 @@ function toWhich(graph: Graph, net: number): "needsPull" | "needsPullPlus" | nul
   return beyond.length > 0 && beyond.every((other) => graph.nets[other].some((node) => node.pin.role === "minus")) ? "needsPullPlus" : "needsPull";
 }
 
-/** Does something always set this input's voltage, even with every switch open? */
+/** Contacts that join two places when they close: a button, a switch, and the two ways of a relay. */
+const pairsOf = (def: PartDef): [string, string][] => (["button", "switch", "tilt"].includes(def.kind) ? [["1", "2"]] : def.kind === "relay" || def.kind === "relayBoard" ? [["com", "no"], ["com", "nc"]] : []);
+/** Parts that only guard what runs through them. */
+const GUARDS = new Set(["fuse", "polyfuse"]);
+interface Across { leg: string; other: string; plus: { part: string; pin: string }; minus: { part: string; pin: string }; /** Fuses and contacts on the way from the supply to it. */ past: Set<string>; /** A relay that does it while its coil has no current. */ rests: boolean }
 /**
- * Buttons and switches whose two legs sit straight on the plus and the minus of a supply: which leg is on plus, and the pins of the supply they join.
+ * Buttons, switches and relays whose contacts join the plus and the minus of a supply: which leg is on plus, and the pins of the supply they join.
  * A pin of a board that listens there reads the same whether it is pressed or not, and pressing it shorts the supply.
+ * A fuse on the way changes nothing about it, and nor does another switch that is on.
  */
-export function shortedBy(graph: Graph): Map<string, { leg: string; plus: { part: string; pin: string }; minus: { part: string; pin: string } }> {
-  const [up, down] = [new Map<number, { part: string; pin: string }>(), new Map<number, { part: string; pin: string }>()];
-  const put = (map: typeof up, part: string, pin: string | undefined) => { const net = pin === undefined ? undefined : graph.netOf(part, pin); if (net !== undefined && !map.has(net)) map.set(net, { part, pin: pin! }); };
+export function shortedBy(graph: Graph): Map<string, Across> {
+  type Pole = { part: string; pin: string; past: string[] };
+  const [up, down] = [new Map<number, Pole>(), new Map<number, Pole>()];
+  const put = (map: typeof up, part: string, pin: string | undefined) => { const net = pin === undefined ? undefined : graph.netOf(part, pin); if (net !== undefined && !map.has(net)) map.set(net, { part, pin: pin!, past: [] }); };
   for (const { part, def, pins } of graph.parts) {
     if (def.group === "power") { put(up, part.id, def.plus); put(down, part.id, def.minus); }
-    if (def.group === "board") for (const pin of pins) { if (pin.role === "give") put(up, part.id, pin.id); if (pin.role === "minus") put(down, part.id, pin.id); }
+    else for (const pin of pins) { if (pin.role === "give") put(up, part.id, pin.id); if (def.group === "board" && pin.role === "minus") put(down, part.id, pin.id); }
   }
-  const found = new Map<string, { leg: string; plus: { part: string; pin: string }; minus: { part: string; pin: string } }>();
-  for (const { part, def, pins } of graph.parts) if (["button", "switch", "tilt"].includes(def.kind) && pins.length === 2) {
-    const [a, b] = pins.map((pin) => graph.netOf(part.id, pin.id));
-    if (a === undefined || b === undefined || a === b) continue;
-    if (up.has(a) && down.has(b)) found.set(part.id, { leg: pins[0].id, plus: up.get(a)!, minus: down.get(b)! });
-    else if (up.has(b) && down.has(a)) found.set(part.id, { leg: pins[1].id, plus: up.get(b)!, minus: down.get(a)! });
-  }
+  const poles = [...up.keys(), ...down.keys()];
+  /** On from every net of it through these parts, for as far as they go. */
+  const through = (map: typeof up, ways: (def: PartDef) => [string, string][]) => {
+    const all = new Map(map);
+    for (const [net, pole] of all) for (const { part, def, pin } of graph.nets[net]) for (const [a, b] of ways(def)) {
+      const far = pin.id === a ? b : pin.id === b ? a : null;
+      const next = far === null ? undefined : graph.netOf(part.id, far);
+      if (next !== undefined && !all.has(next) && !poles.includes(next)) all.set(next, { ...pole, past: [...pole.past, part.id] });
+    }
+    return all;
+  };
+  const guarded = (def: PartDef): [string, string][] => (GUARDS.has(def.kind) ? [["1", "2"]] : []);
+  const [plus, minus] = [through(up, guarded), through(down, guarded)];
+  const any = (def: PartDef) => [...guarded(def), ...pairsOf(def)];
+  const [far, low] = [through(plus, any), through(minus, any)];
+  const found = new Map<string, Across>();
+  const look = (high: typeof up, deep: typeof up, loaded: boolean) => {
+    for (const { part, def } of graph.parts) for (const [one, two] of pairsOf(def)) for (const [leg, other] of [[one, two], [two, one]]) {
+      const [a, b] = [graph.netOf(part.id, leg), graph.netOf(part.id, other)];
+      if (found.has(part.id) || a === undefined || b === undefined || a === b || !high.has(a) || !deep.has(b)) continue;
+      const [from, to] = [high.get(a)!, deep.get(b)!];
+      const past = new Set([...from.past, ...to.past]);
+      if (past.has(part.id)) continue;
+      // Of two switches in a row, the one that is beside a load is the one that shorts it. The other is in line with it, where it belongs.
+      if (loaded && !reach(graph, [a], { parts: (item, its) => item.id === part.id || past.has(item.id) || its.group === "power" || pairsOf(its).length > 0, nets: poles.filter((net) => net !== a && net !== b), current: true }).has(b)) continue;
+      found.set(part.id, { leg, other, plus: { part: from.part, pin: from.pin }, minus: { part: to.part, pin: to.pin }, past, rests: other === "nc" || leg === "nc" });
+    }
+  };
+  look(plus, minus, false);
+  look(far, minus, true);
+  look(plus, low, true);
   return found;
 }
+/** Does something always set this input's voltage, even with every switch open? */
 function holds(graph: Graph, net: number, self: { part: string }, been: ReadonlySet<number> = new Set()): boolean {
   // Another input of the same chip with a resistor inside holds it too, as RESET joined to SLEEP does.
   if (graph.nets[net].some((node) => node.part.id === self.part && node.pin.held && graph.nets[net].length > 1)) return true;

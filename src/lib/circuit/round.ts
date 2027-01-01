@@ -113,14 +113,16 @@ const skipOf = (brain: Coded): Skip => {
 };
 const bare = (brain: Brain): Skip => (brain instanceof Uno ? unoSkip(brain) : brain instanceof Micro && !(brain as unknown as { wireless?: unknown }).wireless ? microSkip(brain) : NO_SKIP);
 
+/** What a battery goes through. */
+export interface Course { lead: [number, number][]; round: [number, number][] }
 /** What a whole round came to. */
 export interface Round {
   /** How long one takes. Nothing when it goes on the same for ever. */
   seconds: number;
   /** Average amps out of the first pin of each part. */
   amps: (id: string) => number;
-  /** The same piece by piece, from where the round begins: seconds, and amps in them. Empty for a round that is over in no time. */
-  steps: (id: string) => [number, number][];
+  /** The same piece by piece, as seconds and amps in them: `lead` is what comes once, before the round that is then gone through again and again. */
+  steps: (id: string) => Course;
   /** What all supplies with these volts give, and what each part gives off, when it is at its hottest in something that takes so many seconds to warm up. */
   busiest: (lasts: number, volts: Map<string, number>) => { watts: number; parts: Map<string, number> };
   watts: (id: string) => number;
@@ -131,12 +133,20 @@ export interface Round {
 }
 
 /** Hours until a battery is flat that goes through such rounds from the start. `share` is the part of it that an hour at so many amps takes, and `has` what there is. */
-export function through(steps: readonly [number, number][], share: (amps: number) => number, has: number): number {
+export function through(steps: readonly [number, number][], share: (amps: number) => number, has: number, /** What comes once, before the first of them. */ lead: readonly [number, number][] = []): number {
+  let before = 0;
+  for (const [seconds, amps] of lead) {
+    const takes = (seconds / 3600) * share(amps);
+    if (takes > 0 && takes >= has) return before + has / share(amps);
+    has -= takes;
+    before += seconds / 3600;
+  }
   const each = steps.map(([seconds, amps]) => (seconds / 3600) * share(amps));
   const round = each.reduce((sum, item) => sum + item, 0);
   if (!(round > 0)) return Infinity;
-  const whole = Math.floor(has / round);
-  let hours = whole * steps.reduce((sum, [seconds]) => sum + seconds / 3600, 0);
+  // The last of them is gone through step by step, also where it comes out even: it is flat with the last of the work, and not with the rest after it.
+  const whole = Math.max(0, Math.ceil(has / round - 1e-9) - 1);
+  let hours = before + whole * steps.reduce((sum, [seconds]) => sum + seconds / 3600, 0);
   let left = has - whole * round;
   for (const [k, [seconds, amps]] of steps.entries()) {
     if (each[k] >= left) return hours + (each[k] > 0 ? left / share(amps) : 0);
@@ -144,6 +154,17 @@ export function through(steps: readonly [number, number][], share: (amps: number
     hours += seconds / 3600;
   }
   return hours;
+}
+
+/**
+ * The same, but only where the order matters: when something that lasts as long as a good part of it goes on. Null where the average says it as well or better.
+ * A battery that gives a second of work at a time is used up by the average of it, and not as if it worked all the time.
+ */
+export function inOrder({ lead, round }: Course, share: (amps: number) => number, has: number): number | null {
+  const [before, each] = [lead, round].map((steps) => steps.reduce((sum, [seconds]) => sum + seconds / 3600, 0));
+  if (before + each < 1 / 60) return null;
+  const hours = through(round, share, has, lead);
+  return Number.isFinite(hours) && Math.max(before, round.length > 1 ? each : 0) > hours / 4 ? hours : null;
 }
 
 /** A stretch in which everything flowed as it did, on average. */
@@ -163,6 +184,8 @@ const ALIKE = 0.05;
 /** Rounds this short say nothing about what the program does in the end: it only looks at the clock or at its pins. */
 const SHORT = 0.25;
 const MOST_ROUNDS = 12;
+/** Words with which a program lets chance have a say. */
+const CHANCE = /\b(?:random|randint|randrange|uniform|urandom|getrandbits|rand|choices?|shuffle|sample|gauss|triangular|normalvariate)\s*\(/;
 /** With chance in a program, so many looks at it have to say the same to within this, as the spread of their average. */
 const [LOOKS, SPREAD] = [8, 0.05];
 /** So many seconds are really followed for it at most, the ones that went by at once not counted. For an Uno that is some three seconds of work, and Python takes far less. */
@@ -199,7 +222,7 @@ export class Rounds {
     this.skips = [...brains.values()].map(skipOf);
     this.at = sim.t;
     this.sums = sim.sums();
-    this.chance = codes.some((code) => /\b(?:random|randint|randrange|uniform|urandom|getrandbits|rand)\s*\(/.test(code));
+    this.chance = codes.some((code) => CHANCE.test(code));
     this.clocked = codes.some((code) => /\b(?:millis|micros|ticks_\w+|time|time_ns|RTC|datetime|localtime|now)\s*\(/.test(code));
   }
 
@@ -378,27 +401,33 @@ export class Rounds {
       seconds: seconds ?? dt,
       amps: (id) => mean(`${id}|q`),
       steps: (id) => {
-        const out: [number, number][] = [];
-        if (dt > 60 && seconds !== 0) for (const piece of span) {
-          const [amps, last] = [Math.max(0, piece.rates.get(`${id}|q`) ?? 0), out[out.length - 1]];
-          if (last && Math.abs(last[1] - amps) <= 0.01 * Math.max(amps, last[1]) + 1e-6) { last[1] = (last[0] * last[1] + piece.dt * amps) / (last[0] + piece.dt); last[0] += piece.dt; } else out.push([piece.dt, amps]);
-        }
-        return out;
+        const course = (list: Piece[]) => {
+          const out: [number, number][] = [];
+          for (const piece of list) {
+            const [amps, last] = [Math.max(0, piece.rates.get(`${id}|q`) ?? 0), out[out.length - 1]];
+            if (last && Math.abs(last[1] - amps) <= 0.01 * Math.max(amps, last[1]) + 1e-6) { last[1] = (last[0] * last[1] + piece.dt * amps) / (last[0] + piece.dt); last[0] += piece.dt; } else out.push([piece.dt, amps]);
+          }
+          return out;
+        };
+        return { lead: course(pieces.slice(0, from)), round: seconds === 0 ? [[3600, Math.max(0, mean(`${id}|q`))]] : course(span) };
       },
       busiest: (lasts, volts) => {
         const now = new Map<string, number>();
         let [best, most, all] = [new Map<string, number>(), -1, 0];
         const given = (piece: Piece) => [...volts].reduce((sum, [id, each]) => sum + Math.max(0, (piece.rates.get(`${id}|q`) ?? 0) * each), 0);
         const keys = [...new Set(span.flatMap((piece) => [...piece.rates.keys()]))].filter((key) => key.endsWith("|j"));
-        // Twice through: the second time it starts as warm as the round before left it, and longer rounds than that are at rest at their end anyway.
-        for (let turn = 0; turn < Math.min(50, 2 + Math.ceil((3 * lasts) / dt)); turn += 1) for (const piece of span) {
+        const go = (list: Piece[]) => { for (const piece of list) {
           const gain = 1 - Math.exp(-piece.dt / lasts);
           for (const key of keys) { const was = now.get(key) ?? 0; now.set(key, was + (Math.max(0, piece.rates.get(key) ?? 0) - was) * gain); }
           all += (given(piece) - all) * gain;
           if (all > most) { most = all; best = new Map(now); }
-        }
-        // Rounds far shorter than that are all average.
-        if (dt < lasts / 15) [best, most] = [new Map(keys.map((key) => [key, Math.max(0, mean(key))])), span.reduce((sum, piece) => sum + piece.dt * given(piece), 0) / dt];
+        } };
+        // What comes only once can be the warmest of all.
+        go(pieces.slice(0, from));
+        const even = span.reduce((sum, piece) => sum + piece.dt * given(piece), 0) / dt;
+        // Rounds far shorter than that are all average. Otherwise it is gone through until it starts as warm as the round before left it.
+        if (seconds === 0 || dt < lasts / 15) { if (even >= most) [best, most] = [new Map(keys.map((key) => [key, Math.max(0, mean(key))])), even]; }
+        else for (let turn = 0; turn < Math.min(50, 2 + Math.ceil((3 * lasts) / dt)); turn += 1) go(span);
         return { watts: Math.max(0, most), parts: new Map([...best].map(([key, watts]) => [key.slice(0, -2), watts])) };
       },
       watts: (id) => mean(`${id}|j`),

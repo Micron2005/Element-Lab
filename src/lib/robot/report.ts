@@ -9,7 +9,7 @@ import type { Trial } from "../circuit/trial";
 import { wayToWork } from "../circuit/whatIf";
 import { amount, msg, type Amount, type Circuit, type Msg } from "../circuit/types";
 import { BARELY, climbOf, holdOf, legHold, pushOf, SPARE, squeezeOf, wrongRollers } from "./limits";
-import { fastest, isServo, moversOf, strongest, unjoined } from "./parts";
+import { fastest, isServo, joinUp, moversOf, strongest, unjoined } from "./parts";
 import type { Did, Trip } from "./sim";
 import { DEG, footOf, isLoop, lineLong, nearLine, onLine, slopeAt, touches, turnBy, wallsOf } from "./world";
 import type { Finding, Joint, Ran, Report, Robot, Where } from "./types";
@@ -413,10 +413,8 @@ export function reportOf(robot: Robot, trip: Trip): Report {
   if (trip.fault) return { verdict: "unknown", where: "fault", headline: msg("robot.fault", { detail: trip.fault }), findings: [], notes: [], numbers: [] };
   if (trip.unsettled) return { verdict: "unknown", where: "fault", headline: msg("robot.unsettled", { t: at(trip.t) }), findings, notes, numbers };
   if (trip.cut) return { verdict: "unknown", where: "limit", headline: msg("robot.cut", { t: at(trip.t) }), findings, notes, numbers };
-  // A motor that was left lying beside its wheel: nothing the program does makes up for that.
-  const lying = unjoined(robot).motors;
-  for (const id of lying) findings.push(need("warn", `unjoined:${id}`, msg("robot.find.unjoined", { part: part(id) }), { about: id }));
-  if (lying.length) blame("body", "unjoined", { part: part(lying[0]) }, false, true);
+  // A motor that was left lying beside its wheel. Whether that is what stops the robot, or it is there for something else, shows once it is tried joined up.
+  for (const id of unjoined(robot).motors) findings.push(need("warn", `unjoined:${id}`, msg("robot.find.unjoined", { part: part(id) }), { about: id }));
   // One motor that turns two wheels is told of once.
   for (let k = findings.length - 1; k > 0; k -= 1) if (findings.findIndex((item) => item.id === findings[k].id && item.level === findings[k].level) < k) findings.splice(k, 1);
   const order = { fail: 0, unknown: 1, warn: 2, ok: 3 };
@@ -436,6 +434,8 @@ export function ranOf(robot: Robot, trip: Trip, again?: (robot: Robot) => Trip):
   let report = reportOf(robot, trip);
   // One that drives the wrong way gets no nearer with a full battery, but it does get much further.
   const helps = (other: Robot) => { const out = again!(other); return reportOf(other, out).verdict === "pass" || progress(other, out) > progress(robot, trip) + 0.2 || (robot.kind === "wheels" && out.tipped === null && out.went > 3 * trip.went + 0.1); };
+  const lying = unjoined(robot).motors;
+  if (again && report.verdict === "fail" && lying.length && helps(joinUp(robot))) report = { ...report, where: "body", headline: msg("robot.fail.unjoined", { part: { part: lying[0] } }) };
   const low = flatOnes(robot);
   if (again && report.verdict === "fail" && low.length && helps(freshOnes(robot))) {
     // With more than one, a full one in place of each shows which it was. If none of them helps alone, the emptiest is named.

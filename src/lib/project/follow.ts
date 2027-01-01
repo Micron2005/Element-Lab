@@ -213,6 +213,6 @@ export function followCircuit(circuit: Circuit, seconds: number = FOLLOW_S, { bu
   }
   return {
     seconds: lasted, finished, movers: Object.fromEntries(tracks), drawn, watts, heat, ...(rounds ? { whole } : {}),
-    pressed: done > 0 ? [PRESS[0], Math.min(PRESS[1], lasted)] : null, inTurn, inputs: comes.length, rounds: got, round: roundS, coded: circuit.parts.some((part) => runsCode(part) && brains.has(part.id)), drove, broke, ...(full ? { over } : {}), ...(dims ? { dims } : {}),
+    pressed: done > 0 ? [PRESS[0], Math.min(PRESS[1], lasted)] : null, inTurn, inputs: comes.length, rounds: got, round: roundS, coded: circuit.parts.some((part) => runsCode(part) && brains.has(part.id)), drove, broke, ...(full ? { over } : {}), ...(dims ? { dims } : {}), ...(later.size ? { later: [...later].filter((id) => !tracks.get(id)!.on) } : {}),
   };
 }

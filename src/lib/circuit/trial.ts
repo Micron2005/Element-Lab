@@ -78,7 +78,7 @@ export const hasSenses = (circuit: Circuit) => circuit.parts.some((part) => part
 export interface Asked { ms: number; done: (parts: Map<string, Seen>) => boolean }
 /** What is known of what the programs will do: `reads` that they looked at something outside, and `sure` that every line was seen to run and none of it hangs on chance or on that. */
 export function knownOf(circuit: Circuit, brains: Map<string, Coded>): () => { reads: boolean; sure: boolean } {
-  const boards = circuit.parts.flatMap((part) => { const [program, brain] = [programOf(part), brains.get(part.id)]; return program && brain ? [{ code: part.code ?? "", program, use: brain.use, chance: /\b(?:random|rand\w+|choice|uniform|input|stdin|irq|attachInterrupt)\b/.test(part.code ?? "") }] : []; });
+  const boards = circuit.parts.flatMap((part) => { const [program, brain] = [programOf(part), brains.get(part.id)]; return program && brain ? [{ code: part.code ?? "", program, use: brain.use, chance: /\b(?:random|rand\w+|choices?|shuffle|sample|gauss|triangular|normalvariate|uniform|input|stdin|irq|attachInterrupt)\b/.test(part.code ?? "") }] : []; });
   return () => {
     const reads = boards.some(({ code, use }) => readsOutside(code, use));
     return { reads, sure: !reads && boards.every(({ program, use, chance }) => !chance && (isPython(program) ? everyLine(program.code, use.ran) : ranAll(program, use.ran))) };
@@ -190,6 +190,10 @@ export function runTrial(circuit: Circuit, set: [Input, boolean][], seconds = 1.
       // Some programs only do something once the button is let go.
       if (brains.size) look(true);
       keep(sim, parts, false);
+    } else if (finished && !round && brains.size && set.some(([input]) => input.person)) {
+      // One with which nobody did anything is followed for as long, or the two cannot be laid side by side.
+      finished = sim.run(sim.t + seconds * 0.2, budget, look, end);
+      look(true);
     }
   } catch (error) {
     if (!(error instanceof Unsettled)) throw error;

@@ -909,3 +909,19 @@ Found by trying blank and half-made robots after that:
 - [x] **R15-2 MED** Four roller wheels without their battery: "the code never turns a motor on". A board without power is no longer judged by its code.
 - [x] **R15-3 LOW** One motor on two wheels: the same warning and the same idea twice.
 - [x] **R15-4 MED** Servo legs were told to be "joined the other way round" too: now they are to be mounted turned over.
+
+## Round 16: independent review of the round 15 fixes (circuits, robots, projects)
+
+- [x] **Z16-1 HIGH** Battery life of a millis() program that rests first: the rest is dropped (1.1 h for 18.8 h), circuits and projects.
+- [x] **Z16-2 HIGH** Project: a millis() program that waits over 6 s is failed with "never sets its pin high".
+- [x] **Z16-3 HIGH** A servo with too few volts, or none, is blamed on the code ("too fast").
+- [x] **Z16-4 HIGH** A short through a switch or relay contact behind a fuse, another switch or a regulator is not recognised, and a stronger battery is offered.
+- [x] **Z16-5 HIGH** 28BYJ-48 under load passes at 15 rpm where the Motors page says it cannot.
+- [x] **Z16-6 HIGH** A button that changes nothing passes without a word when an output is on for a while.
+- [x] **Z16-7 MED** Robot: a fan beside an undriven wheel takes the blame for the program.
+- [x] **Z16-8 MED** random.choice, shuffle and the like are not counted as chance. (Such a program now says that it cannot tell, as one with random() does.)
+- [x] **Z16-9 MED** On and off without any delay: "could not follow to the end", without the plain reason.
+- [x] **Z16-10 LOW** A GPS that moves stays where it is.
+- [x] **Z16-11 LOW** A relay coil with too little current: no fix, and the 3.3 V or the resistor is not named.
+- [x] **Z16-12 LOW** Pico servo without freq(): a wrong reason stands first.
+- [x] **Z16-13 LOW** Servo on the wrong pin: a separate supply is added to a fix that needs none (kept: held still, the servo asks more than the USB of the board gives, and the second step says so). Project warmth names 0.3 mW as "most of the heat".
