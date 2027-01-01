@@ -43,11 +43,13 @@ export const DAILY_POOL: QuestTemplate[] = [
   },
   {
     type: "mix",
-    targets: { minStrengthMPa: 1, mustInclude: ["sulfur"] },
+    // C12-7: the title says latex, so latex has to be in it.
+    targets: { minStrengthMPa: 1, mustInclude: ["latex", "sulfur"] },
   },
   {
     type: "mix",
-    targets: { product: ["fiber"], minStrengthMPa: 5 },
+    // C12-7: a protein fibre, and not one that is toxic or corrosive to make.
+    targets: { product: ["fiber"], minStrengthMPa: 5, maxHazard: 2, needsProtein: true },
   },
   {
     type: "mix",

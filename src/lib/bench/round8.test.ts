@@ -248,7 +248,9 @@ describe("C6: the hazard of lye and of acids follows the pH the model computes",
     expect(texts(glue).join(" ")).not.toMatch(/\{|undefined|NaN/);
   });
   it("still counts lye and acid in full where nothing has used them up", () => {
-    expect(at({ water: 99, "sodium-hydroxide": 1 })).toMatchObject({ skin: 3, wetToxicity: 3, edible: false });
+    expect(at({ water: 97.9, "sodium-hydroxide": 2.1 })).toMatchObject({ skin: 3, wetToxicity: 3, edible: false });
+    // C12-3: below 2 % the label rules call lye irritating. The pH, 13.4, still burns skin.
+    expect(at({ water: 99, "sodium-hydroxide": 1 })).toMatchObject({ skin: 3, wetToxicity: 2, edible: false });
     expect(at({ water: 99.75, "sodium-hydroxide": 0.25 })).toMatchObject({ skin: 3 });
     expect(at({ water: 90, "formic-acid": 10 })).toMatchObject({ skin: 3, wetToxicity: 3 });
     // Without water there is no pH: the whole amount counts.

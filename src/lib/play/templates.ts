@@ -17,6 +17,8 @@ export interface MixTargets {
   maxHazard?: Hazard;
   mustHappen?: string[];
   mustInclude?: string[];
+  /** At least a part in a hundred of some protein, whichever it is. */
+  needsProtein?: boolean;
 }
 
 export interface NucleusTargets {
@@ -85,6 +87,10 @@ function ingredientLabel(id: string, fallback: string, locale: Locale): string {
  * smallest dose the app's own recipes use of an enzyme. Before, 0.01 part of chitosan made a "chitosan film".
  */
 export const mustIncludeLeast = (id: string): number => (isNetworkFormer(id) ? 1 : 0.1);
+/** The share of its work an enzyme must have done in the time given to count: a tenth, where the Bench takes a reaction as going. C12-7: in the daily mixes as in the enzyme quest. */
+export const ENZYME_COUNTS_FROM = 0.1;
+const ENZYME_EVENTS: readonly string[] = ["transglutaminase", "phenol-oxidase", "hrp-crosslinking", "protease-digestion"];
+const PROTEIN_FROM_PCT = 1;
 const fixedShare = (value: number, locale: Locale): string => value.toLocaleString(locale === "es" ? "es" : "en", { maximumFractionDigits: 1 });
 
 export function isNotSolid(product: Product): boolean {
@@ -127,6 +133,7 @@ function targetLines(t: QuestTemplate, locale: Locale = DEFAULT_LOCALE): string[
       ingredient: ingredientLabel(id, ingredientName(id, locale), locale),
       percent: fixedShare(mustIncludeLeast(id), locale),
     })),
+    ...(targets.needsProtein ? [tr(locale, "play.template.needsProtein", { percent: fixedShare(PROTEIN_FROM_PCT, locale) })] : []),
   ];
 }
 
@@ -193,6 +200,8 @@ function mixChecks(targets: MixTargets, experiment: Experiment, result: RunResul
   }
   for (const id of targets.mustHappen ?? []) {
     const event = result.events.find((item) => item.id === id);
+    const tooLittle = ENZYME_EVENTS.includes(id) && event !== undefined && event.activity > 0 && event.activity < ENZYME_COUNTS_FROM;
+    if (tooLittle) { add(false, tr(locale, "play.grade.enzymeTooLittle")); continue; }
     const happened = event?.status === "happened" || event?.status === "partial";
     const status = event?.status === "happened"
       ? tr(locale, "play.ui.status.happened")
@@ -214,6 +223,11 @@ function mixChecks(targets: MixTargets, experiment: Experiment, result: RunResul
       ingredient: ingredientLabel(id, ingredientName(id, locale), locale),
       status: included ? tr(locale, "play.ui.status.included") : share > 0 ? tr(locale, "play.ui.status.traceOnly", { percent: fixedShare(mustIncludeLeast(id), locale) }) : tr(locale, "play.ui.status.notIncluded"),
     }));
+  }
+  if (targets.needsProtein) {
+    const total = experiment.parts.reduce((sum, part) => sum + Math.max(0, part.pct), 0);
+    const protein = experiment.parts.reduce((sum, part) => sum + (benchById[part.id]?.category === "protein" ? Math.max(0, part.pct) : 0), 0);
+    add(total > 0 && (100 * protein) / total >= PROTEIN_FROM_PCT, tr(locale, "play.template.needsProtein", { percent: fixedShare(PROTEIN_FROM_PCT, locale) }));
   }
   return checks;
 }

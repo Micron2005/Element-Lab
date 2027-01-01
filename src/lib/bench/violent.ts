@@ -69,7 +69,7 @@ export function clashes(experiment: Experiment): Clash[] {
   // air, and the vapour pressure about doubles with every 10 °C (CRC Handbook figures, from memory).
   if (warm && present.includes("element-hg")) found.push({ why: "mercuryVapour", a: "element-hg", b: "element-hg" });
   if (peroxide >= 20) {
-    const fuels = present.filter((id) => ["protein", "polymer"].includes(benchById[id].category) || ["ethanol", "methanol", "glycerol", "sorbitol", "acetic-acid", "formic-acid", "citric-acid", "graphene", "cnt", "cnf", "sulfur"].includes(id));
+    const fuels = present.filter((id) => ["protein", "polymer"].includes(benchById[id].category) || ["ethanol", "methanol", "glycerol", "sorbitol", "formic-acid", "citric-acid", "graphene", "cnt", "cnf", "sulfur"].includes(id));
     if (fuels.reduce((sum, id) => sum + pct(id), 0) >= 2) pairs("peroxideFuel", ["hydrogen-peroxide"], fuels);
   }
   if (peroxide >= 8) pairs("peroxideSplits", ["hydrogen-peroxide"], SPLITS_PEROXIDE);

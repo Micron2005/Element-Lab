@@ -60,7 +60,7 @@ import {
   gasFreed,
 } from "./reactions";
 import { clashes } from "./violent";
-import { fireRisks, mixingHeat, SCALDS_FROM_C } from "./heat";
+import { fireRisks, mixingHeat, OVEN_FILLS_FROM_G, OVEN_FILLS_G, SCALDS_FROM_C, swappingMetals } from "./heat";
 import { eventParticipantIds } from "./participants";
 import type {
   Experiment,
@@ -267,6 +267,7 @@ function reactionName(
 ): string {
   if (id === "bicarbonate-bubbles" && !context.present.has("sodium-bicarbonate")) return tr(locale, "bench.reaction.name.chalkAcid");
   const metals = gassingMetals(context);
+  if (id === "filler-reinforcement" && !metals.length && swappingMetals(context.experiment).metals.length) return tr(locale, "bench.reaction.name.metalSwap");
   const metalMix = !["graphene", "cnt", "silica", "cnf", "graphene-oxide", "gold-np", "silver-np"].some((filler) => context.present.has(filler));
   if (id === "filler-reinforcement" && (metals.length ? !metals.includes("iron-powder") : metalMix)) return tr(locale, "bench.reaction.name.metalGas");
   if (id === "filler-reinforcement" && metals.length) {
@@ -300,6 +301,7 @@ function reactionMechanism(id: string, context: ReactionContext, locale: Locale)
   if (id === "filler-reinforcement" && metals.length) {
     return tr(locale, metals.includes("iron-powder") ? "bench.reaction.mechanism.ironAcid" : "bench.reaction.mechanism.metalGas");
   }
+  if (id === "filler-reinforcement" && swappingMetals(context.experiment).metals.length) return tr(locale, "bench.reaction.mechanism.metalSwap");
   if (id === "latex-cure" && !vulcanizes(context) && context.effectivePH >= 5 && (LATEX_ALCOHOLS.includes(context.experiment.conditions.bathId ?? "") || latexAlcohol(context) > 0)) return tr(locale, "bench.reaction.mechanism.latexAlcohol");
   const reaction = REACTIONS.find((candidate) => candidate.id === id);
   return reaction ? localizeReaction(reaction, locale).mechanism : id;
@@ -652,7 +654,7 @@ export const isRadioactive = (id: string): boolean => {
 export function hazardOf(id: string, pct: number, level: number, field: "toxicity" | "skin"): 0 | 1 | 2 | 3 {
   if (!(pct > 0)) return 0;
   if (isRadioactive(id)) return level as 0 | 1 | 2 | 3;
-  const byStrength = field === "toxicity" ? TOXIC_BY_STRENGTH[id] : undefined;
+  const byStrength = field === "toxicity" ? TOXIC_BY_STRENGTH[id] : SKIN_BY_STRENGTH[id];
   if (byStrength) return Math.min(level, byStrength.find(([from]) => pct >= from)?.[1] ?? 0) as 0 | 1 | 2 | 3;
   if (level >= 3) return pct >= 0.1 ? 3 : pct >= 0.01 ? 2 : pct >= 0.001 ? 1 : 0;
   return (pct >= 0.5 ? level : 0) as 0 | 1 | 2;
@@ -678,7 +680,29 @@ export const TOXIC_BY_STRENGTH: Record<string, readonly (readonly [fromPct: numb
   zncl2: [[25, 2], [0.5, 1]],
   "hydrogen-peroxide": [[8, 2], [0.5, 1]],
   methanol: [[10, 3], [3, 2], [0.5, 1]],
+  // C12-3: what swallowing these two does is the burn, so it follows the same limits as skin (see SKIN_BY_STRENGTH).
+  "formic-acid": [[10, 3], [2, 2], [0.5, 1]],
+  "sodium-hydroxide": [[2, 3], [0.5, 2], [0.05, 1]],
 };
+/**
+ * C12-3: acid and lye on skin by their strength, in parts of 100. Their entries in CLP Annex VI have limits of their own: formic
+ * acid burns from 10 % and irritates from 2 %; sodium hydroxide burns from 2 % and irritates from 0.5 % (from memory). Below that they are
+ * only sour or slippery. The rule for the pH (2 or below, 12.5 or above) still counts on top. Before, a tenth of a percent read like the neat liquid.
+ */
+export const SKIN_BY_STRENGTH: Record<string, readonly (readonly [fromPct: number, level: 1 | 2 | 3])[]> = {
+  "formic-acid": [[10, 3], [2, 2], [0.1, 1]],
+  "sodium-hydroxide": [[2, 3], [0.5, 2], [0.05, 1]],
+};
+/** What makes a mix as sour as pH 2 and burns skin there. Citric acid is not among them. */
+const BURNING_ACIDS = ["formic-acid", "fecl3"];
+/**
+ * C12-2: as sour as lemon juice (5 to 6 % citric acid, pH 2 to 2.5) from citric acid alone. The rule that pH 2 burns is only a guess for
+ * mixes nobody tested: citric acid was, and it is classed as irritating the eyes (H319), not as burning skin, even neat (from memory).
+ */
+function onlyCitric(parts: Experiment["parts"]): boolean {
+  const here = parts.filter(({ pct }) => pct > 0);
+  return here.some(({ id }) => id === "citric-acid") && !here.some(({ id }) => BURNING_ACIDS.includes(id) || id.startsWith(CUSTOM_PREFIX));
+}
 /** Acids whose danger is the acid itself: what the mix has neutralised is a harmless salt. Where half of each is still acid (its pK). */
 const ACID_PK: Record<string, number> = { "formic-acid": 3.75, "acetic-acid": 4.76, "citric-acid": 3.13 };
 /** Iron(III) chloride burns skin as the acid its iron makes in water (pK 2.2); in a mix less sour the iron is held as hydroxide. Swallowed it is harmful all the same. */
@@ -701,6 +725,8 @@ function stillActivePct(id: string, pct: number, field: "toxicity" | "skin", ph:
  * CLP (C&L inventory, notifications 53297/683465 and 53297/1720069). Below 5 it is the peroxide of the chemist's shop.
  */
 export const PEROXIDE_SKIN: readonly (readonly [number, 1 | 2 | 3])[] = [[50, 3], [8, 2], [5, 1]];
+/** C12-13: from this much gas per 100 g, in litres, a closed bottle is said to be able to burst: about three times the room that is left in a bottle mostly full of liquid. */
+const GAS_BURSTS_FROM_L = 0.3;
 /** From this strength hydrogen peroxide is classed as an oxidising liquid that may cause fire or explosion (Ox. Liq. 1 from 70, 2 from 50: the second from memory). */
 export const PEROXIDE_OXIDISER_FROM_PCT = 50;
 /** What stays in a dry piece between its chains and softens it: more stretch, less strength. */
@@ -734,18 +760,19 @@ function highestHazard(experiment: Experiment, field: "toxicity" | "skin", ph?: 
  * pot. Making a thread means handling the bath, so the result's "while mixing" and skin figures are never below these.
  * `corrosive`: the pH rule (2 or below, 12.5 or above) says it burns.
  */
-export function bathHazard(bathId: string): { toxicity: Hazard; skin: Hazard; ph: number | undefined; corrosive: boolean } {
+export function bathHazard(bathId: string): { toxicity: Hazard; skin: Hazard; ph: number | undefined; corrosive: boolean; sour: boolean } {
   const ph = bathKind(bathId) === "watery" ? bathPH(bathId) : undefined;
   const mix: Experiment = { parts: bathParts(bathId), conditions: DEFAULT_CONDITIONS };
   let toxicity = highestHazard(mix, "toxicity", ph);
   let skin = highestHazard(mix, "skin", ph);
-  const corrosive = ph !== undefined && (ph <= 2 || ph >= 12.5);
+  const sour = ph !== undefined && ph <= 2.5 && onlyCitric(mix.parts);
+  const corrosive = ph !== undefined && !sour && (ph <= 2 || ph >= 12.5);
   if (corrosive) {
     toxicity = Math.max(toxicity, 2) as Hazard;
     skin = 3;
   } else if (ph !== undefined && ph >= 11) skin = Math.max(skin, 2) as Hazard;
   else if (ph !== undefined && ph <= 3) skin = Math.max(skin, 1) as Hazard;
-  return { toxicity, skin, ph, corrosive };
+  return { toxicity, skin, ph, corrosive, sour };
 }
 /**
  * C11-1: what the bath leaves in a thread that is not rinsed, as a hazard of the finished piece. A bath liquid that
@@ -1386,8 +1413,11 @@ function simulateAt(experiment: Experiment, locale: Locale, forcedCure?: number)
   if (conditions.mixMinutes < 1 && inputParts.length > 3) {
     warnings.push({ level: "warn", text: tr(locale, "bench.model.warning.incompleteMix") });
   }
-  if (conditions.tempC > 80 && inputParts.some((part) => benchById[part.id].category === "protein" && !HEAT_SETS.includes(part.id))) {
-    warnings.push({ level: "bad", text: tr(locale, "bench.model.warning.highHeat") });
+  const hotProteins = conditions.tempC > 80 ? inputParts.filter((part) => benchById[part.id].category === "protein" && !HEAT_SETS.includes(part.id)) : [];
+  if (hotProteins.length) {
+    // C12-11: gelatin in hot water is how gelatin is made and cooked: it gets weaker, it does not char.
+    const onlyCooked = conditions.tempC <= 100 && waterPct >= 1 && hotProteins.every(({ id }) => id === "gelatin" || id === "collagen");
+    warnings.push(onlyCooked ? { level: "warn", text: tr(locale, "bench.model.warning.hotGelatin") } : { level: "bad", text: tr(locale, "bench.model.warning.highHeat") });
   } else if (inputParts.some((part) => benchById[part.id].category === "polymer" && conditions.tempC > (part.id === "nylon66" ? 300 : 200))) {
     warnings.push({ level: "bad", text: tr(locale, "bench.model.warning.polymerHeat") });
   }
@@ -1441,6 +1471,12 @@ function simulateAt(experiment: Experiment, locale: Locale, forcedCure?: number)
   if (metals.length) {
     warnings.push({ level: "bad", text: metals.includes("iron-powder") ? tr(locale, "bench.model.warning.ironAcid") : tr(locale, "bench.model.warning.metalGas", { ingredient: metals.map((id) => localizeBenchIngredient(benchById[id], locale).name).join(", ") }) });
   }
+  // C12-1: a metal powder and a salt of copper or iron trade places. The heat of it is said with the heat of mixing.
+  const swap = swappingMetals(experiment);
+  if (swap.metals.length) {
+    const names = (ids: readonly string[]) => ids.map((id) => localizeBenchIngredient(benchById[id], locale).name).join(", ");
+    warnings.push({ level: "warn", text: tr(locale, "bench.model.warning.metalSwap", { metal: names(swap.metals), salt: names(swap.salts) }) });
+  }
   const sulfurPhr = vulcanizes(context) ? sulfurPerRubber(context) : 0;
   if (sulfurPhr > SULFUR_RUBBER_HOLDS) warnings.push({ level: "warn", text: tr(locale, "bench.model.warning.looseSulfur", { limit: SULFUR_RUBBER_HOLDS }) });
   else if (sulfurPhr > 10) warnings.push({ level: "warn", text: tr(locale, "bench.model.warning.tooMuchSulfur") });
@@ -1451,6 +1487,9 @@ function simulateAt(experiment: Experiment, locale: Locale, forcedCure?: number)
   if (present.has("latex") && shortOfSulfur(context)) warnings.push({ level: "warn", text: tr(locale, sulfurShare(context) > 0 ? "bench.model.warning.partSulfur" : "bench.model.warning.tooLittleSulfur") });
   if (evaluated.some((event) => event.reaction.id === "bicarbonate-bubbles" && event.activity > 0) && !degassed) {
     warnings.push({ level: "warn", text: tr(locale, present.has("sodium-bicarbonate") ? "bench.model.warning.bubbles" : "bench.model.warning.chalkBubbles") });
+    // C12-13: 44 g of carbon dioxide is 24.5 L at room temperature, and a closed bottle has no room for it.
+    const litres = (gasFreed({ amount: (part) => partAmount(experiment, part) }).gas / 44.01) * 24.5;
+    if (litres >= GAS_BURSTS_FROM_L) warnings.push({ level: "warn", text: tr(locale, "bench.model.warning.gasBottle", { litres: fixed(Number(litres.toPrecision(litres < 1 ? 1 : 2)), litres < 10 ? 1 : 0, locale) }) });
   }
   // Whether water dissolves it is known further down: where other links hold the silk, the line is put right there.
   const silkUnfolded = evaluated.some((event) => event.reaction.id === "silk-beta-sheet" && event.activity === 0);
@@ -2061,6 +2100,7 @@ function simulateAt(experiment: Experiment, locale: Locale, forcedCure?: number)
     const worst = Math.max(bathRisk.toxicity, bathRisk.skin);
     if (bathId === "methanol") warnings.push({ level: "bad", text: tr(locale, "bench.model.warning.bath.methanol") });
     else if (bathRisk.corrosive) warnings.push({ level: "bad", text: tr(locale, "bench.model.warning.bath.corrosive", { bath: bathName, ph: fixed(bathRisk.ph as number, 1, locale), strength: BATH_SOLID_PCT }) });
+    else if (bathRisk.sour) warnings.push({ level: "warn", text: tr(locale, "bench.model.warning.sourEyes", { ph: fixed(bathRisk.ph as number, 1, locale) }) });
     else if (worst >= 3 && bathKind(bathId) === "solvent") warnings.push({ level: "bad", text: tr(locale, "bench.model.warning.bath.neatSolvent", { bath: bathName }) });
     else if (worst >= 3) warnings.push({ level: "bad", text: tr(locale, "bench.model.warning.bath.burns", { bath: bathName }) });
     else if (worst >= 2) warnings.push({ level: "warn", text: tr(locale, "bench.model.warning.bath.harmful", { bath: bathName }) });
@@ -2074,14 +2114,21 @@ function simulateAt(experiment: Experiment, locale: Locale, forcedCure?: number)
     const vars = { names: heat.sources.map((id) => localizeBenchIngredient(benchById[id], locale).name).join(", "), kj: fixed(Number(heat.kJ.toPrecision(2)), 0, locale), rise: fixed(Math.round(heat.riseK / 5) * 5, 0, locale), final: fixed(Math.round(heat.finalC / 5) * 5, 0, locale), scalds: SCALDS_FROM_C };
     const level = heat.level === "warm" ? "warn" : "bad";
     warnings.push({ level, text: tr(locale, `bench.model.warning.heat.${heat.level}`, vars) });
-    warnings.push({ level, text: tr(locale, heat.caustic ? "bench.model.warning.heat.howLye" : "bench.model.warning.heat.howSalt") });
+    if (heat.caustic || !heat.metal) warnings.push({ level, text: tr(locale, heat.caustic ? "bench.model.warning.heat.howLye" : "bench.model.warning.heat.howSalt") });
+    if (heat.metal) warnings.push({ level, text: tr(locale, "bench.model.warning.heat.howMetal") });
     const least = heat.level === "boils" ? 3 : heat.level === "scalds" ? 2 : 1;
     wetToxicity = Math.max(wetToxicity, least) as RunResult["wetToxicity"];
     skin = Math.max(skin, heat.level !== "warm" && heat.caustic ? 3 : least) as RunResult["skin"];
   }
   // C11-4: a liquid that burns, at or above its flash point. Heated, its vapour gathers and the heater lights it.
   for (const risk of fireRisks(partsExperiment)) {
-    const vars = { name: localizeBenchIngredient(benchById[risk.id], locale).name, flash: fixed(Math.round(risk.flashC), 0, locale), temp: fixed(conditions.tempC, 0, locale) };
+    if (risk.id === "cyanoacrylate") {
+      // C12-4: superglue sets by itself, so the oven is not needed.
+      warnings.push({ level: "bad", text: tr(locale, "bench.model.warning.fire.glue", { name: localizeBenchIngredient(benchById[risk.id], locale).name, flash: fixed(Math.round(risk.flashC), 0, locale) }) });
+      wetToxicity = 3;
+      continue;
+    }
+    const vars = { grams: fixed(OVEN_FILLS_G[risk.id] ?? OVEN_FILLS_FROM_G, 0, locale), name: localizeBenchIngredient(benchById[risk.id], locale).name, flash: fixed(Math.round(risk.flashC), 0, locale), temp: fixed(conditions.tempC, 0, locale) };
     warnings.push({ level: "bad", text: tr(locale, risk.heated ? "bench.model.warning.fire.heated" : "bench.model.warning.fire.open", vars), ...(risk.heated ? {} : { caution: true as const }) });
     wetToxicity = Math.max(wetToxicity, risk.heated ? 3 : 2) as RunResult["wetToxicity"];
   }
@@ -2153,7 +2200,11 @@ function simulateAt(experiment: Experiment, locale: Locale, forcedCure?: number)
     edible = false;
     edibleUnknown = true;
   }
-  if (ph <= 2 || ph >= 12.5) {
+  const sour = ph <= 2.5 && onlyCitric(inputParts);
+  if (sour) {
+    skin = Math.max(skin, 1) as RunResult["skin"];
+    if (hasWater(partsExperiment)) warnings.push({ level: "warn", text: tr(locale, "bench.model.warning.sourEyes", { ph: fixed(ph, 1, locale) }) });
+  } else if (ph <= 2 || ph >= 12.5) {
     wetToxicity = Math.max(wetToxicity, 2) as RunResult["wetToxicity"];
     skin = 3;
     edible = false;

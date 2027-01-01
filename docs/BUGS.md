@@ -824,3 +824,19 @@ M11-6 [ ] LOW motion/turner.ts:132, mover.ts:77: a 1-turn motor or solenoid: "mo
 M11-7 [ ] LOW motion/mover.ts: headline leads with "slips back without power" instead of "not strong enough"
 M11-8 [ ] LOW motion not said: microstepping and the mid-speed band where steppers shake; pull-in against hold current; servo pulse range; four-bar linkages, ratchets, springs as parts
 R9-6 [ ] LOW robot leftovers after round 9: "all wheels driven" and "stronger motors" are named but cannot be tried; balancing robots have no hand sum (a heavy one that falls is still blamed on the code); arms, legs and fingers are judged on the measured peak, so a jerky program can get the body blamed; the simulated servo is stronger than its sheet (the report judges by the sheet); a drone between about 76 and 90 g is blamed on hot motors rather than push
+
+## Round 12: chemistry review
+
+C12-1 [x] HIGH bench/reactions.ts:698,255,1450, heat.ts: a reactive metal powder in copper sulfate or iron chloride in the pot has no heat or hydrogen line (Mg 10 + CuSO4 20 + water 70: 1/1/2, by hand about 66 kJ per 100 g, it boils)
+C12-2 [x] MED bench/simulate.ts:742,2162: lemon-juice-strength citric acid is called corrosive ("burns skin and eyes") beside "edible"
+C12-3 [x] MED bench/simulate.ts:652: very dilute formic acid and lye read like the neat substance (0.1 %: 2-3/3), with no line to say why
+C12-4 [x] MED bench/heat.ts FLASH_POINTS: superglue in a hot oven has no fire or fume line
+C12-5 [x] MED play/quests.ts:393,430: the film and glue quests give 3 stars for dangerous ways (lye, formic acid, lead)
+C12-6 [x] LOW inside/index.ts:86: "See inside" contradicts the run for a metal pushed into a sour or lye bath
+C12-7 [x] LOW play/templates.ts: daily goals won by a trace of enzyme, latex goal without latex, protein fibre goal with alginate or through a lye bath
+C12-8 [x] LOW bench messages: the heat line says "acid meeting lye" for calcium chloride and water alone
+C12-9 [x] LOW bench messages: "about 4 g fills a closed 60 L oven" printed for formic acid too (about 20 g)
+C12-10 [x] LOW bench/heat.ts:107: lye in neat formic acid does not count the solid lye dissolving
+C12-11 [x] LOW bench/simulate.ts:1389: gelatin in water at 90 °C gets a red "chars proteins"
+C12-12 [x] LOW bench/violent.ts:96: strong peroxide "can set dilute acetic acid (2%) on fire"
+C12-13 [x] LOW bench: a strong soda and citric acid mix frees 8 L of gas per 100 g with no word about closed bottles

@@ -339,7 +339,20 @@ export const LESSONS_ES: Record<LessonId, LessonText> = {
       standard: "El polvo fino tiene una superficie enorme, así que va rápido. Calor e hidrógeno juntos son peligrosos en una botella cerrada, que puede reventar.",
       deeper: "La facilidad con que un metal suelta electrones marca la rapidez: primero el magnesio, luego el aluminio, el zinc y el hierro. El cobre, la plata y el oro no los sueltan, y los ácidos débiles no los atacan.",
     },
-    change: "Quita el ácido o la base fuerte.",
+    change: "Quita el ácido, la base fuerte o la sal ácida.",
+  },
+  "metal-swap": {
+    what: {
+      simple: "El polvo de metal y el metal de la sal se cambian el sitio. El polvo se disuelve y el otro metal sale como una capa oscura.",
+      standard: "El polvo sujeta sus electrones con menos fuerza que el cobre. Se los da a los iones de cobre del líquido: el polvo se disuelve como iones y el cobre sale como metal.",
+      deeper: "Zinc en sulfato de cobre: Zn + Cu²⁺ → Zn²⁺ + Cu. Libera unos 219 kJ por mol. Con cloruro de hierro(III) el hierro solo baja un paso: Zn + 2 Fe³⁺ → Zn²⁺ + 2 Fe²⁺.",
+    },
+    why: {
+      simple: "El polvo se gasta y la mezcla se calienta.",
+      standard: "El polvo fino tiene una superficie enorme, así que todo el calor sale de golpe. Una mezcla fuerte puede hervir y salpicar. En una pila, el mismo cambio da electricidad en vez de calor.",
+      deeper: "La distancia entre los dos metales en la serie electroquímica marca la energía: magnesio con cobre da unos 532 kJ por mol, hierro con cobre unos 154.",
+    },
+    change: "Quita la sal de cobre o de hierro.",
   },
   "chalk-acid": {
     what: {

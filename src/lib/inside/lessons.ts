@@ -21,7 +21,7 @@ export type LessonId =
   | "chitosan-solubility" | "gelatin-thermogel" | "silk-beta-sheet" | "cyanoacrylate" | "pu-moisture-cure"
   | "latex-cure" | "latex-vulcanized" | "protease-digestion" | "sodium-water" | "violent-mix" | "bicarbonate-bubbles"
   | "acid-curd" | "heat-gel" | "bath-coagulation"
-  | "filler-reinforcement" | "iron-acid" | "metal-gas" | "chalk-acid";
+  | "filler-reinforcement" | "iron-acid" | "metal-gas" | "metal-swap" | "chalk-acid";
 
 export interface Change {
   /** Ingredients to take out. */
@@ -59,7 +59,8 @@ export const LESSON_CHANGES: Record<LessonId, Change> = {
   "bicarbonate-bubbles": { remove: ["acetic-acid", "formic-acid", "citric-acid"] },
   "filler-reinforcement": { remove: ["graphene", "cnt", "silica", "cnf", "graphene-oxide", "gold-np", "silver-np"] },
   "iron-acid": { remove: ["acetic-acid", "formic-acid", "citric-acid"] },
-  "metal-gas": { remove: ["acetic-acid", "formic-acid", "citric-acid", "sodium-hydroxide"] },
+  "metal-gas": { remove: ["acetic-acid", "formic-acid", "citric-acid", "sodium-hydroxide", "fecl3", "cuso4"] },
+  "metal-swap": { remove: ["cuso4", "fecl3"] },
   "chalk-acid": { remove: ["acetic-acid", "formic-acid", "citric-acid"] },
 };
 
@@ -400,7 +401,20 @@ export const LESSONS_EN: Record<LessonId, LessonText> = {
       standard: "Fine powder has a huge surface, so it goes fast. Heat and hydrogen together are dangerous in a closed bottle, which can burst.",
       deeper: "How eager a metal is to give electrons away sets how fast it goes: magnesium first, then aluminium, zinc and iron. Copper, silver and gold hold on to theirs, so weak acids leave them alone.",
     },
-    change: "Take out the acid or the strong base.",
+    change: "Take out the acid, the strong base or the sour salt.",
+  },
+  "metal-swap": {
+    what: {
+      simple: "The metal powder and the metal in the salt swap places. The powder dissolves, and the other metal comes out as a dark coat.",
+      standard: "The powder holds its electrons more loosely than copper does. It hands them to the copper ions in the liquid: the powder dissolves as ions, and the copper comes out as metal.",
+      deeper: "Zinc in copper sulfate: Zn + Cu²⁺ → Zn²⁺ + Cu. It sets free about 219 kJ per mole. With iron(III) chloride the iron only goes one step down: Zn + 2 Fe³⁺ → Zn²⁺ + 2 Fe²⁺.",
+    },
+    why: {
+      simple: "The powder is being used up, and the mix gets hot.",
+      standard: "Fine powder has a huge surface, so all the heat comes at once. A strong mix can boil and spit. In a battery the same swap gives electricity instead of heat.",
+      deeper: "How far apart the two metals stand in the electrochemical series sets the energy: magnesium with copper gives about 532 kJ per mole, iron with copper about 154.",
+    },
+    change: "Take out the copper or iron salt.",
   },
   "chalk-acid": {
     what: {

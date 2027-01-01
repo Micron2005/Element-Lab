@@ -2,7 +2,7 @@ import { linkerShare, SALT_PER_ALGINATE, SETS_FROM } from "./amounts";
 import { bathKind, bathOfRun, bathPH, bathVerdict, bathVerdicts, bathWaterPct, type BathVerdict } from "./bath";
 import { benchById, localizeBenchIngredient } from "./library";
 import { chalkDissolved, oxygenShare } from "./conditions";
-import { ACID_MOL_PER_GRAM } from "./heat";
+import { ACID_MOL_PER_GRAM, swappingMetals } from "./heat";
 import { CUSTOM_PREFIX } from "./custom";
 import { WATER_REACTIVE_METAL_IDS } from "./elementIngredients";
 import { clashes } from "./violent";
@@ -255,11 +255,13 @@ export const ACID_METALS: readonly string[] = ["iron-powder", "element-zn", "ele
 export function gassingMetals(ctx: Pick<ReactionContext, "present" | "effectivePH" | "waterPct"> & Partial<Pick<ReactionContext, "experiment">>): string[] {
   // C11-2: a jet pushed into a sour bath, or into lye, meets that liquid: the pH of the bath counts as that of a pot does.
   const bath = ctx.experiment ? bathOfRun(ctx.experiment) : undefined;
-  const sourBath = Boolean(bath) && (bath === "formic-acid" || (bathKind(bath as string) === "watery" && bathPH(bath as string) < 6.5));
+  const sourBath = Boolean(bath) && bath !== "cuso4" && (bath === "formic-acid" || (bathKind(bath as string) === "watery" && bathPH(bath as string) < 6.5));
   const lyeBath = Boolean(bath) && bathKind(bath as string) === "watery" && bathPH(bath as string) > 12;
   const wetAcid = sourBath || (hasAny(ctx.present, acidIds) && ctx.effectivePH < 6.5 && (ctx.waterPct >= 1 || ctx.present.has("formic-acid")));
   const strongBase = lyeBath || (ctx.effectivePH > 12 && ctx.waterPct >= 1);
-  return [...(wetAcid ? ACID_METALS.filter((id) => ctx.present.has(id)) : []), ...(strongBase && ctx.present.has("element-al") ? ["element-al"] : [])];
+  const found = [...(wetAcid ? ACID_METALS.filter((id) => ctx.present.has(id)) : []), ...(strongBase && ctx.present.has("element-al") ? ["element-al"] : [])];
+  // C12-1: iron(III) chloride is as sour as an acid, and magnesium gives off hydrogen in copper sulfate too, in the pot as in the bath.
+  return [...new Set([...found, ...(ctx.experiment ? swappingMetals(ctx.experiment).gas : [])])];
 }
 
 /** Ions and swollen chains only meet in a liquid. Two dry powders side by side do nothing. */
@@ -1447,10 +1449,12 @@ export const REACTIONS: Reaction[] = [
         [...present].some((id) =>
           ["protein", "polymer"].includes(benchById[id]?.category ?? ""),
         )) ||
-      (hasAny(present, ACID_METALS) && (hasAny(present, acidIds) || present.has("fecl3"))) ||
+      (hasAny(present, ACID_METALS) && (hasAny(present, acidIds) || present.has("fecl3") || present.has("cuso4"))) ||
+      (present.has("element-al") && present.has("fecl3")) ||
       (present.has("element-al") && present.has("sodium-hydroxide")),
     fit: (ctx) => {
       if (gassingMetals(ctx).length) return { activity: 1, reasons: [tr("en", "bench.reaction.reason.metalHydrogen")] };
+      if (swappingMetals(ctx.experiment).metals.length) return { activity: 1, reasons: [tr("en", "bench.reaction.reason.metalSwap")] };
       const filled = hasAny(ctx.present, fillerIds) && [...ctx.present].some((id) => ["protein", "polymer"].includes(benchById[id]?.category ?? ""));
       if (filled) {
         // C10-6: the line says what the filler adds at this amount, and "blocked" where it adds nothing.

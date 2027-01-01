@@ -15,7 +15,7 @@ import type { Experiment, RunResult } from "../bench/types";
 import type { QuestTemplate } from "./templates";
 import { dailyFor } from "./daily";
 import { loadPacks } from "./packs";
-import { compileTemplate } from "./templates";
+import { compileTemplate, ENZYME_COUNTS_FROM } from "./templates";
 import { DEFAULT_LOCALE, fixed, tr, type Locale } from "../i18n";
 import { CHAPTER_TEXT_ES, QUEST_TEXT_ES, type BuiltinQuestId } from "../i18n/data/es/quests";
 
@@ -264,7 +264,11 @@ export const MIX_THRESHOLDS = {
   // C11-1: the most hazard a fibre may have while it is made (mixing, bath and skin) to earn its last star: harmful
   // at most. A thread set in methanol or lye is toxic or corrosive to make, whatever its strength.
   fiberMakingHazard: 2,
+  // C12-5: the film and the glue have no need of anything harmful: a mild one at most.
+  makingHazard: 1,
 };
+/** The hazard of making and keeping something: while it is mixed, on skin, and of the finished piece. */
+const hazardOfMaking = (result: RunResult): number => Math.max(result.wetToxicity, result.skin, result.curedToxicity);
 
 function presetExperiment(id: string): Experiment {
   const preset = benchPresets.find((item) => item.id === id);
@@ -291,8 +295,7 @@ const enzymeEventIds: Record<string, string[]> = {
   "protease-digestion": ["trypsin", "papain", "proteinase-k"],
 };
 
-/** The share of its work an enzyme must have done in the time given to count in the enzyme quest: a tenth, where the Bench takes a reaction as going. */
-export const ENZYME_COUNTS_FROM = 0.1;
+export { ENZYME_COUNTS_FROM };
 function activeEnzymeIds(experiment: Experiment, result: RunResult): string[] {
   const activeEvents = new Set(
     result.events
@@ -387,7 +390,7 @@ const mixQuests: MixQuest[] = [
     starGoals: [
       "The product is a film and dissolves in water.",
       "Every ingredient is biodegradable.",
-      `Modeled cost is at most $${MIX_THRESHOLDS.filmCostPerKg.toFixed(2)} per kg of dry film.`,
+      `Modeled cost is at most $${MIX_THRESHOLDS.filmCostPerKg.toFixed(2)} per kg of dry film, made with nothing harmful (every hazard ${MIX_THRESHOLDS.makingHazard} or lower).`,
     ],
     reference: experiment(
       [{ id: "pva", pct: 12 }, { id: "water", pct: 88 }],
@@ -406,6 +409,9 @@ const mixQuests: MixQuest[] = [
           feedback: [tr(locale, "play.grade.formedBioFilm"), tr(locale, "play.grade.lowerCost", { value: fixed(MIX_THRESHOLDS.filmCostPerKg, 2, locale) })],
         };
       }
+      if (hazardOfMaking(result) > MIX_THRESHOLDS.makingHazard) {
+        return { stars: 2, feedback: [tr(locale, "play.grade.formedBioFilm"), tr(locale, "play.grade.costWithinBudget"), tr(locale, "play.grade.dangerousWay", { value: hazardOfMaking(result), limit: MIX_THRESHOLDS.makingHazard })] };
+      }
       return { stars: 3, feedback: [tr(locale, "play.grade.filmDissolves"), tr(locale, "play.grade.everythingBiodegradable"), tr(locale, "play.grade.costWithinBudget")] };
     },
   },
@@ -420,7 +426,7 @@ const mixQuests: MixQuest[] = [
     starGoals: [
       "The product is an adhesive.",
       `Tack is at least ${MIX_THRESHOLDS.adhesiveTack}/10.`,
-      `Skin hazard is level ${MIX_THRESHOLDS.skinSafeHazard} or lower.`,
+      `Skin hazard is level ${MIX_THRESHOLDS.skinSafeHazard} or lower, and so is every other hazard.`,
     ],
     reference: experiment([
       { id: "mfp5", pct: 20 },
@@ -442,6 +448,9 @@ const mixQuests: MixQuest[] = [
       }
       if (result.skin > MIX_THRESHOLDS.skinSafeHazard) {
         return { stars: 2, feedback: [tr(locale, "play.grade.usefulTack"), tr(locale, "play.grade.lowerSkinHazard")] };
+      }
+      if (hazardOfMaking(result) > MIX_THRESHOLDS.makingHazard) {
+        return { stars: 2, feedback: [tr(locale, "play.grade.usefulTack"), tr(locale, "play.grade.dangerousWay", { value: hazardOfMaking(result), limit: MIX_THRESHOLDS.makingHazard })] };
       }
       return { stars: 3, feedback: [tr(locale, "play.grade.formedAdhesive"), tr(locale, "play.grade.tackTarget"), tr(locale, "play.grade.safeSkin")] };
     },
