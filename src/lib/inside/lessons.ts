@@ -21,7 +21,7 @@ export type LessonId =
   | "chitosan-solubility" | "gelatin-thermogel" | "silk-beta-sheet" | "cyanoacrylate" | "pu-moisture-cure"
   | "latex-cure" | "latex-vulcanized" | "protease-digestion" | "sodium-water" | "violent-mix" | "bicarbonate-bubbles"
   | "acid-curd" | "heat-gel" | "bath-coagulation"
-  | "filler-reinforcement" | "iron-acid" | "metal-gas" | "metal-swap" | "chalk-acid" | "salt-fizz";
+  | "filler-reinforcement" | "iron-acid" | "metal-gas" | "metal-swap" | "chalk-acid" | "salt-fizz" | "hydride-gas";
 
 export interface Change {
   /** Ingredients to take out. */
@@ -63,6 +63,7 @@ export const LESSON_CHANGES: Record<LessonId, Change> = {
   "metal-swap": { remove: ["cuso4", "fecl3"] },
   "chalk-acid": { remove: ["acetic-acid", "formic-acid", "citric-acid"] },
   "salt-fizz": { remove: ["cacl2", "zncl2", "cuso4", "fecl3"] },
+  "hydride-gas": { remove: ["element-as", "element-sb", "element-se", "element-te", "element-p", "sulfur"] },
 };
 
 export const LESSONS_EN: Record<LessonId, LessonText> = {
@@ -325,6 +326,19 @@ export const LESSONS_EN: Record<LessonId, LessonText> = {
       deeper: "Fume hoods, blast shields, cooling and tiny amounts are what professionals use, and accidents still happen. This app does not work out how strong the blast would be.",
     },
     change: "Take out the substance that sets it off.",
+  },
+  "hydride-gas": {
+    what: {
+      simple: "The metal and the acid make hydrogen. Next to arsenic, antimony, selenium, tellurium, phosphorus or sulfur, that hydrogen sticks to those instead, and what comes off is a deadly gas. Never try this for real.",
+      standard: "As the metal dissolves, each hydrogen leaves as a single atom before it finds a partner. A single atom is far more willing to react, so it joins the arsenic or sulfur nearby: arsine (AsH₃), stibine (SbH₃), hydrogen selenide, hydrogen telluride, phosphine or hydrogen sulfide.",
+      deeper: "This is how arsenic used to be tested for (the Marsh test, 1836): zinc and acid over a sample, the arsine burnt, and the mirror of arsenic it leaves on cold glass weighed. The same reaction has killed workers who put scrap metal into acid without knowing what was in it.",
+    },
+    why: {
+      simple: "A few breaths of it can kill, and you would not smell enough of it in time.",
+      standard: "Arsine destroys red blood cells, and the harm shows hours later, when treatment is already hard. Hydrogen sulfide deadens the nose at the strengths that matter, so it seems to go away while it is getting worse.",
+      deeper: "Workplace limits are about 0.005 ppm for arsine over a working day and 10 ppm for hydrogen sulfide; a mix like this can pass both in a room. The app does not work out how much gas comes off or how fast the room fills.",
+    },
+    change: "Take the arsenic, antimony, selenium, tellurium, phosphorus or sulfur out.",
   },
   "acid-curd": {
     what: {

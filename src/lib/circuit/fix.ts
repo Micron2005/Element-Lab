@@ -964,7 +964,7 @@ export function findFixes(circuit: Circuit, test: TestId, before: TestReport, mi
   noted = tally ?? outer;
   try { return search(circuit, test, before, milliseconds, tell); } finally { noted = outer; }
 }
-function search(circuit: Circuit, test: TestId, before: TestReport, milliseconds = circuit.parts.some(runsCode) ? 25000 : 12000, tell?: (fixes: Fix[]) => void): { fixes: Fix[]; /** Time was up before everything was tried. */ ranOut: boolean } {
+function search(circuit: Circuit, test: TestId, before: TestReport, milliseconds = circuit.parts.some(runsCode) ? 25000 : 12000, tell?: (fixes: Fix[]) => void, /** This is the look for what is left after a first change. */ second = false): { fixes: Fix[]; /** Time was up before everything was tried. */ ranOut: boolean } {
   // A battery test that failed did so because the circuit does not work.
   if (test === "battery" && before.verdict === "fail") return findFixes(circuit, "work", runTest(circuit, "work"), milliseconds, tell);
   // Building it over and over for each idea would take too long. What the parts must be is told in words. One that does not work as drawn is another matter.
@@ -1306,6 +1306,20 @@ function search(circuit: Circuit, test: TestId, before: TestReport, milliseconds
       fixes.unshift(pair ? { ...found, id: `${found.id}+${pair.key}`, text: pair.steps[0], steps: pair.steps, why: pair.why, circuit: pair.circuit, ...(pair.left.length ? { leaves: pair.left.map((item) => item.text) } : {}) } : { ...found, ...(more.length ? { leaves: more.map((item) => item.text) } : {}) });
     }
   }
+  // Two mistakes at once: a light the wrong way round that also hangs on another pin than the code uses. Putting one right alone makes nothing
+  // go, so neither was kept above. Where the first change takes its own finding away and another mistake then shows, that one is looked for as well,
+  // and the two are offered as one fix, in the order to do them.
+  if (test === "work" && !second && first && !fixes.length) for (const [key, vars, next] of drafts(circuit, first, before.findings).filter(([key]) => TURNS.has(key)).slice(0, 2)) {
+    const after = clock.now() < end ? again(next, Math.min(end, clock.now() + room)) : null;
+    if (!after || !fails(after).length || fails(after).some((item) => item.id === first.id)) continue;
+    const [then] = search(next, "work", after, end - clock.now(), undefined, true).fixes;
+    if (!then || then.leaves?.length) continue;
+    const steps = [...lines(key, vars), ...(then.steps ?? [then.text])];
+    fixes.push({ id: `${first.id}/${key}+${then.id.split("/")[1]}`, finding: first.id, text: steps[0], steps, why: text("twoWrong"), circuit: then.circuit });
+    break;
+  }
   return { fixes: best(), ranOut: clock.now() > end };
 }
+/** Changes that turn something round. */
+const TURNS = new Set(["swap", "inOut", "ends", "drainSource"]);
 export const fixesFor = (...from: Parameters<typeof findFixes>): Fix[] => findFixes(...from).fixes;

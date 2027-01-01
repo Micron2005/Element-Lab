@@ -298,6 +298,19 @@ export function gassingMetals(ctx: Pick<ReactionContext, "present" | "effectiveP
   return [...new Set([...found, ...(ctx.experiment ? swappingMetals(ctx.experiment).gas : [])])];
 }
 
+/**
+ * Z17-10: what the hydrogen of a metal in acid or lye turns into a gas far worse than hydrogen, and the gas it makes.
+ * The freshly made hydrogen reaches these elements before it can pair up: arsenic gives arsine (AsH₃), antimony stibine (SbH₃),
+ * selenium and tellurium their hydrides, phosphorus phosphine, sulfur hydrogen sulfide. All are poisonous at a few parts
+ * in a million, and arsine is the worst of them: it also breaks red blood cells.
+ */
+export const HYDRIDE_GASES = { "element-as": "arsine", "element-sb": "stibine", "element-se": "selenide", "element-te": "telluride", "element-p": "phosphine", sulfur: "sulfide" } as const;
+/** Those of them in this mix, where a metal is giving off hydrogen. Each as [ingredient, gas]. */
+export function hydrideGases(ctx: Parameters<typeof gassingMetals>[0]): [string, (typeof HYDRIDE_GASES)[keyof typeof HYDRIDE_GASES]][] {
+  if (!gassingMetals(ctx).length) return [];
+  return Object.entries(HYDRIDE_GASES).filter(([id]) => ctx.present.has(id));
+}
+
 /** Ions and swollen chains only meet in a liquid. Two dry powders side by side do nothing. */
 const IN_WATER = new Set(["alginate-calcium", "alginate-fe-zn", "borax-pva", "transglutaminase", "phenol-oxidase", "hrp-crosslinking", "catechol-oxidation", "catechol-iron", "chitosan-solubility", "gelatin-thermogel", "protease-digestion", "acid-curd", "heat-gel"]);
 // Silk chains can only fold where they can move: a dry powder stays as it is.
@@ -1400,6 +1413,20 @@ export const REACTIONS: Reaction[] = [
     setSeconds: 0,
     effects: { wetToxicity: 3, skin: 3, product: "dangerous" },
     mechanism: "One substance takes electrons very easily and another gives them away, so much heat comes free at once.",
+  }),
+  rule({
+    id: "hydride-gas",
+    name: "Deadly gas from the metal's hydrogen",
+    needs: (_exp, present) => Object.keys(HYDRIDE_GASES).some((id) => present.has(id)),
+    fit: (ctx) => {
+      const found = hydrideGases(ctx);
+      if (!found.length) return { activity: 0, reasons: [tr("en", "bench.reaction.reason.noHydrogenHere")] };
+      return { activity: 1, reasons: [tr("en", "bench.reaction.reason.hydrideGas")] };
+    },
+    network: 0,
+    setSeconds: 0,
+    effects: { wetToxicity: 3, product: "dangerous" },
+    mechanism: "Hydrogen fresh from the metal is single atoms for a moment, and those attach to arsenic, antimony, selenium, tellurium, phosphorus or sulfur instead of pairing up, which makes a gas that is deadly at a few parts in a million.",
   }),
   rule({
     id: "acid-curd",

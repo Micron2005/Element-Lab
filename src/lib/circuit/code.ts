@@ -34,7 +34,7 @@ export interface Board {
   settled: boolean;
 }
 const LEAST: (keyof PinUse)[] = ["pwmLeast", "hzLeast", "pulseLeast"];
-const FIRST: (keyof PinUse)[] = ["outputLine", "wroteHigh", "wroteLow", "pwmLine", "readLine", "analogLine", "servo", "tone"];
+const FIRST: (keyof PinUse)[] = ["outputLine", "wroteHigh", "wroteLow", "pwmLine", "readLine", "analogLine", "servo", "noAngleLine", "tone"];
 export function boards(circuit: Circuit, runs: Trial[]): Board[] {
   return circuit.parts.filter(runsCode).flatMap((part) => {
     const all = runs.flatMap((run) => run.boards.get(part.id) ?? []);
@@ -157,6 +157,7 @@ export function codeTrouble(graph: Graph, all: Board[], idle: boolean): Finding[
       if (pin.pwmLine && (n === 3 || n === 11) && pins.some((item) => item.tone)) add("toneTakes", "warn", { ...at, line: line(pin.pwmLine) }, more);
       const servo = around(n).find((node) => node.def.kind === "servo" && node.pin.id === "signal");
       const fast = python(part) ? pin.hzMost > 100 : true;
+      if (servo && pin.noAngleLine) add("servoAngle", hard, { ...at, part: { part: servo.part.id }, line: line(pin.noAngleLine), now: pin.noAngle }, more);
       if (pin.pwmLine && servo && fast) add("servoFast", "warn", { ...at, part: { part: servo.part.id }, line: line(pin.pwmLine), now: amount(pin.hzMost, "Hz") }, more);
       // A pulse the servo cannot make sense of, by a mistake in the sum for it.
       const odd = oddPulse(pin);

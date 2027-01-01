@@ -263,6 +263,19 @@ export const LESSONS_ES: Record<LessonId, LessonText> = {
     },
     change: "Quita la sustancia que lo provoca.",
   },
+  "hydride-gas": {
+    what: {
+      simple: "El metal y el ácido forman hidrógeno. Junto a arsénico, antimonio, selenio, telurio, fósforo o azufre, ese hidrógeno se pega a ellos y lo que sale es un gas mortal. Nunca lo hagas de verdad.",
+      standard: "Al disolverse el metal, cada hidrógeno sale como átomo suelto antes de encontrar pareja. Un átomo suelto reacciona mucho más, así que se une al arsénico o al azufre que tiene al lado: arsina (AsH₃), estibina (SbH₃), seleniuro o telururo de hidrógeno, fosfina o sulfuro de hidrógeno.",
+      deeper: "Así se buscaba el arsénico antes (ensayo de Marsh, 1836): cinc y ácido sobre la muestra, la arsina quemada y el espejo de arsénico que deja en vidrio frío, pesado. La misma reacción ha matado a gente que echó chatarra en ácido sin saber qué llevaba.",
+    },
+    why: {
+      simple: "Unas pocas bocanadas pueden matar, y no lo olerías a tiempo.",
+      standard: "La arsina destruye los glóbulos rojos y el daño se ve horas después, cuando ya cuesta tratarlo. El sulfuro de hidrógeno anula el olfato justo a las concentraciones que importan, así que parece irse mientras empeora.",
+      deeper: "Los límites laborales son de unos 0,005 ppm de arsina en una jornada y 10 ppm de sulfuro de hidrógeno; una mezcla así puede superar ambos en una habitación. La app no calcula cuánto gas sale ni en cuánto se llena el cuarto.",
+    },
+    change: "Quita el arsénico, el antimonio, el selenio, el telurio, el fósforo o el azufre.",
+  },
   "acid-curd": {
     what: {
       simple: "El ácido hace que la proteína de la leche o la soja se junte en grumos blancos y blandos. Así empieza el queso fresco.",

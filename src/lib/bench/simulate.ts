@@ -26,6 +26,7 @@ import {
   RUBBER_BREAKS_DOWN_C,
   ACID_METALS,
   gassingMetals,
+  hydrideGases,
   sulfurPerRubber,
   curdsInBath,
   evaporates,
@@ -1102,7 +1103,7 @@ function productWhileWet(
   digested: boolean,
 ): Product {
   const active = new Set(evaluated.filter((event) => event.activity >= SETS_FROM).map((event) => event.reaction.id));
-  if (active.has("sodium-water") || active.has("violent-mix")) return "dangerous";
+  if (active.has("sodium-water") || active.has("violent-mix") || active.has("hydride-gas")) return "dangerous";
   if (active.has("cyanoacrylate") && context.waterPct >= 1) {
     return "clumps";
   }
@@ -1478,6 +1479,10 @@ function simulateAt(experiment: Experiment, locale: Locale, forcedCure?: number)
     present.has("fecl3")
   ) {
     warnings.push({ level: "warn", text: tr(locale, "bench.model.warning.ironColor") });
+  }
+  const hydrides = hydrideGases(context);
+  for (const [id, gas] of hydrides) {
+    warnings.push({ level: "bad", text: tr(locale, "bench.model.warning.hydrideGas", { name: localizeBenchIngredient(benchById[id], locale).name, gas: tr(locale, `bench.gas.${gas}`) }) });
   }
   const metals = gassingMetals(context);
   if (metals.length) {
@@ -2187,7 +2192,9 @@ function simulateAt(experiment: Experiment, locale: Locale, forcedCure?: number)
       skin = Math.max(skin, event.reaction.effects.skin) as RunResult["skin"];
     }
   }
-  if (activeEventIds.has("sodium-water") || activeEventIds.has("violent-mix")) {
+  // Z17-10: a gas that is deadly at a few parts in a million is as bad as this scale goes.
+  if (hydrides.length) wetToxicity = 3;
+  if (activeEventIds.has("sodium-water") || activeEventIds.has("violent-mix") || activeEventIds.has("hydride-gas")) {
     wetToxicity = 3;
     curedToxicity = 3;
     skin = 3;

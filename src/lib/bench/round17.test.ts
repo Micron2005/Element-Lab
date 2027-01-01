@@ -81,3 +81,34 @@ describe("a skin-safe glue is found whatever way the draws fall", { timeout: 120
     expect(best.result.skin).toBeLessThanOrEqual(1);
   });
 });
+
+describe("Z17-10: a metal's hydrogen next to arsenic and its like makes a deadly gas", () => {
+  const acid = (metal: string, other: string) => mix({ [metal]: 10, [other]: 5, "citric-acid": 30, water: 55 });
+  it.each([
+    ["element-as", "arsine (AsH₃)", /arsina \(AsH₃\)/],
+    ["element-sb", "stibine (SbH₃)", /estibina/],
+    ["element-se", "hydrogen selenide (H₂Se)", /seleniuro de hidrógeno/],
+    ["element-te", "hydrogen telluride (H₂Te)", /telururo de hidrógeno/],
+    ["element-p", "phosphine (PH₃)", /fosfina/],
+    ["sulfur", "hydrogen sulfide (H₂S)", /sulfuro de hidrógeno/],
+  ])("zinc in acid with %s", (other, english, spanish) => {
+    const experiment = acid("element-zn", other);
+    const run = simulate(experiment, "en");
+    expect(run.warnings.some((item) => item.text.includes(english) && item.text.includes("can kill at a few parts in a million"))).toBe(true);
+    expect(run.wetToxicity).toBe(3);
+    expect(run.product).toBe("dangerous");
+    const event = run.events.find((item) => item.id === "hydride-gas")!;
+    expect(event.status).toBe("happened");
+    expect(JSON.stringify(insideFor(experiment, run, "en"))).toContain("Marsh test");
+    const es = simulate(experiment, "es");
+    expect(es.warnings.some((item) => spanish.test(item.text))).toBe(true);
+    expect(JSON.stringify(insideFor(experiment, es, "es"))).toMatch(/ensayo de Marsh/);
+  });
+  it("aluminium in lye does it too, and arsenic in water alone does not", () => {
+    expect(simulate(mix({ "element-al": 10, "element-as": 5, "sodium-hydroxide": 10, water: 75 }), "en").product).toBe("dangerous");
+    const alone = simulate(mix({ "element-as": 5, water: 95 }), "en");
+    expect(alone.product).not.toBe("dangerous");
+    expect(alone.warnings.some((item) => item.text.includes("parts in a million"))).toBe(false);
+    expect(simulate(mix({ "element-zn": 10, "citric-acid": 30, water: 60 }), "en").product).not.toBe("dangerous");
+  });
+});

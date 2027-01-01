@@ -129,7 +129,8 @@ describe("Z10-8: a 28BYJ-48 starts at the speeds a real one starts at", { timeou
     const made = fromMotion(easyJob({ ...emptyDesign("x", "bought"), bought: fromItem(ELECTRIC_ITEMS.find((item) => item.id === "28byj-48-5v")!) }));
     if ("why" in made) throw new Error(made.why);
     const plan = wireUp(made, "x")!.circuit;
-    const circuit = { ...plan, own: plan.own.map((own) => ({ ...own, numbers: { ...own.numbers, load } })), parts: plan.parts.map((part) => (part.kind === "uno" ? { ...part, code: `#include <Stepper.h>\nStepper s(2048, 4, 5, 6, 7);\nvoid setup() {\n  s.setSpeed(${rpm});\n}\nvoid loop() {\n  s.step(2048);\n}\n` } : part)) };
+    const circuit = { ...plan, own: plan.own.map((own) => ({ ...own, numbers: { ...own.numbers, load } })), parts: plan.parts.map((part) => (part.kind === "uno" ? { ...part, code: `#include <Stepper.h>\nStepper s(2048, 4, 5, 6, 7);\nvoid setup() {\n  s.setSpeed(${rpm});\n}\nvoid loop() {\n  s.step(2048);\n}\n` } : part.values.against !== undefined ? { ...part, values: { ...part.values, against: load } } : part)) };
+    expect(circuit.parts.filter((part) => part.values.against === load)).toHaveLength(1);
     await build(circuit.parts.find((part) => part.kind === "uno")!.code!);
     return told(circuit, "work");
   };

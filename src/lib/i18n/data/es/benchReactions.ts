@@ -26,6 +26,7 @@ export const REACTION_TEXT_ES: Record<Reaction["id"], ReactionText> = {
   "protease-digestion": { name: "Digestión por proteasa", mechanism: "Las proteasas cortan cadenas de proteína y también pueden digerir otras enzimas." },
   "sodium-water": { name: "Metal reactivo y agua", mechanism: "El metal reacciona con el agua, libera hidrógeno y calor y deja una base fuerte." },
   "violent-mix": { name: "Reacción violenta", mechanism: "Una sustancia toma electrones con mucha facilidad y otra los cede, así que se libera mucho calor de golpe." },
+  "hydride-gas": { name: "Gas mortal del hidrógeno del metal", mechanism: "El hidrógeno recién salido del metal son átomos sueltos un instante, y esos se pegan al arsénico, antimonio, selenio, telurio, fósforo o azufre en vez de emparejarse, y forman un gas mortal a unas pocas partes por millón." },
   "acid-curd": { name: "La proteína se corta con ácido", mechanism: "Cerca de pH 4,6 estas cadenas de proteína pierden su carga, dejan de repelerse y se agrupan." },
   "heat-gel": { name: "La proteína cuaja con calor", mechanism: "El calor despliega las proteínas y las cadenas abiertas se unen entre sí. Al enfriarse no se deshace, como en un huevo cocido." },
   "bicarbonate-bubbles": { name: "Burbujas de ácido y bicarbonato", mechanism: "El ácido y el bicarbonato liberan burbujas de dióxido de carbono." },
