@@ -21,7 +21,7 @@ import { asLoaded, hasRoom, takeFix } from "@/lib/circuit/view";
 import { example } from "@/lib/code/examples";
 import { download, fileName } from "@/lib/download";
 import { decodeShare, encodeShare, MAX_ENCODED_LENGTH, readShareHash, type SharePayload } from "@/lib/share";
-import { change, deviceShelf, redo, startHistory, undo, type History, type SaveResult } from "@/lib/shelf";
+import { change, deviceShelf, printOf, redo, startHistory, undo, type History, type SaveResult } from "@/lib/shelf";
 import { insideOf, replaced } from "@/lib/replaced";
 import { Choice, Tick } from "../build/fields";
 import { useT } from "../LocaleProvider";
@@ -132,7 +132,8 @@ export default function CircuitDesk() {
     if (how === "saved") show(next);
     else setWaiting({ circuit: next, why: how });
   }, [circuit, saved, show]);
-  const openDemo = (kind: string, board: DemoBoard) => { const made = demo(kind, board, t(`circuit.part.${kind}`), locale); if (made) openCircuit(made); };
+  const openReady = (made: Circuit) => { if (printOf(circuit) !== printOf(made)) openCircuit(circuits.twin(deviceShelf(), made, circuit.id) ?? made); };
+  const openDemo = (kind: string, board: DemoBoard) => { const made = demo(kind, board, t(`circuit.part.${kind}`), locale); if (made) openReady(made); };
 
   const latest = useRef({ circuit, saved: saved.circuit, openCircuit });
   useEffect(() => { latest.current = { circuit, saved: saved.circuit, openCircuit }; }, [circuit, saved, openCircuit]);
@@ -234,8 +235,8 @@ export default function CircuitDesk() {
     const [plain, wireless] = [STARTERS.find((item) => item === start), AIR_DEMOS.find((item) => item === start)];
     const kept = id ? circuits.load(deviceShelf(), id) : null;
     if (start === "new") openCircuit(emptyCircuit(t("circuit.untitled")));
-    else if (plain) openCircuit(starter(plain, t(`circuit.starter.${plain}`), locale));
-    else if (wireless) openCircuit(airDemo(wireless, t(`circuit.starter.${wireless}`), locale));
+    else if (plain) openReady(starter(plain, t(`circuit.starter.${plain}`), locale));
+    else if (wireless) openReady(airDemo(wireless, t(`circuit.starter.${wireless}`), locale));
     else if (start.startsWith("demo:")) openDemo(start.slice(5), "uno");
     else if (kept && kept.id !== circuit.id) openCircuit(kept);
     else if (id && !kept) setNotice({ key: "mine.gone", bad: true });
@@ -323,7 +324,7 @@ export default function CircuitDesk() {
           </ul>
           <h3>{t("circuit.start.examples")}</h3>
           <ul className="build-picker">
-            {STARTERS.map((id) => <li key={id}><button type="button" onClick={() => openCircuit(starter(id, t(`circuit.starter.${id}`), locale))}><strong>{t(`circuit.starter.${id}`)}</strong><span>{t(`circuit.starter.${id}.copy`)}</span></button></li>)}
+            {STARTERS.map((id) => <li key={id}><button type="button" onClick={() => openReady(starter(id, t(`circuit.starter.${id}`), locale))}><strong>{t(`circuit.starter.${id}`)}</strong><span>{t(`circuit.starter.${id}.copy`)}</span></button></li>)}
           </ul>
         </section>
           ) },

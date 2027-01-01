@@ -13,7 +13,7 @@ import { makeSay } from "@/lib/motion/format";
 import { startTester, type Tester } from "@/lib/motion/live";
 import type { Design } from "@/lib/motion/types";
 import { decodeShare, readShareHash, type SharePayload } from "@/lib/share";
-import { change, deviceShelf, redo, startHistory, undo, type History, type SaveResult } from "@/lib/shelf";
+import { change, deviceShelf, printOf, redo, startHistory, undo, type History, type SaveResult } from "@/lib/shelf";
 import { insideOf, replaced } from "@/lib/replaced";
 import { useT } from "../LocaleProvider";
 import { useArrival } from "../useArrival";
@@ -195,11 +195,12 @@ export default function MachineDesk() {
     }
   }, [settled, test]);
 
+  const openReady = (made: Machine) => { if (!machine || printOf(machine) !== printOf(made)) openMachine(machines.twin(deviceShelf(), made, machine?.id) ?? made); };
   useArrival(({ start, open: id }) => {
     const example = EXAMPLES.find((item) => item.id === start);
     const kept = id ? machines.load(deviceShelf(), id) : null;
     if (start === "new") { if (machine) openMachine(null); }
-    else if (example) openMachine(exampleOf(example, t(`machine.example.${example.id}`)));
+    else if (example) openReady(exampleOf(example, t(`machine.example.${example.id}`)));
     else if (kept && kept.id !== machine?.id) openMachine(kept);
     else if (id && !kept) setNotice({ key: "mine.gone", bad: true });
   });
@@ -239,7 +240,7 @@ export default function MachineDesk() {
   return (
     <div className="build motion machine">
       {!machine && notes}
-      {!machine ? <StartForm onNew={(kind) => openMachine(emptyMachine(t("machine.untitled"), kind))} onExample={(item) => openMachine(exampleOf(item, t(`machine.example.${item.id}`)))} /> : (
+      {!machine ? <StartForm onNew={(kind) => openMachine(emptyMachine(t("machine.untitled"), kind))} onExample={(item) => openReady(exampleOf(item, t(`machine.example.${item.id}`)))} /> : (
         <Workspace stageLabel={t("machine.title")} notes={notes}
           bar={
             <WorkBar id="machine-name" label={t("machine.name")} name={machine.name} max={80} onName={(name) => edit((now) => ({ ...now, name }), "name")} back={Boolean(history?.past.length)} forth={Boolean(history?.future.length)} onBack={() => setHistory((now) => now && undo(now))} onForth={() => setHistory((now) => now && redo(now))}

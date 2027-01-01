@@ -181,12 +181,12 @@ const curve = (name: string) => { const [, n, supply, points] = CURVES.find((one
 const outside = (name: string) => { const { turner, points } = curve(name); return points.filter(([rpm, maker]) => { const [low, high] = turner.spread!(rpm * TURN); return maker < low * 0.999 || maker > high * 1.001; }).map(([rpm]) => rpm); };
 
 describe("M10-2: a stepper's force at speed against thirteen more of its makers' curves", () => {
-  it("the maker's own figure lies inside the range shown at 132 of 138 speeds, where 51 lay outside (129 before round 11)", () => {
+  it("the maker's own figure lies inside the range shown at 137 of 138 speeds, where 51 lay outside (132 before round 13)", () => {
     const missed = CURVES.map(([name]) => [name, outside(name)] as const).filter(([, list]) => list.length > 0);
-    // What is left: the end of one curve whose maker has force at twice the speed the sums give (17HS13-0404S, 30 Ω and 37 mH on 24 V),
-    // and the bend of one at half its supply, where this reads 1.4 times its maker's (14HS13-0804S at 12 V). Since round 11 the range
+    // What is left: the bend of a curve at half its supply, where this reads 1.4 times its maker's (14HS13-0804S at 12 V: 0.078 N·m where
+    // the range begins at 0.079, closer than a curve printed in steps of 50 g·cm can be read). Since round 11 the range
     // takes in coils a fifth slower or quicker than their sheet, as sheets allow: three speeds that lay outside are inside now.
-    expect(Object.fromEntries(missed)).toEqual({ "14HS13-0804S 12V": [270], "17HS13-0404S 24V": [660, 780, 900, 1110, 1320] });
+    expect(Object.fromEntries(missed)).toEqual({ "14HS13-0804S 12V": [270] });
   });
   it("23HS30-2804S at 48 V turns to 1,500 rpm as its maker's does (it stopped at 1,310), and 34HS31-6004S at 60 V to 1,200 (it stopped at 1,117)", () => {
     expect(curve("23HS30-2804S 48V").turner.top).toBeGreaterThan(1500);

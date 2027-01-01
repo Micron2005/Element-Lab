@@ -35,6 +35,19 @@ export function putAside(shelf: Pick<Shelf, "getItem" | "setItem">, key: string)
   }
 }
 
+/** What a design holds, whatever the random names of its pieces are: two fresh copies of one example read the same. */
+export function printOf(design: unknown): string {
+  const ids: string[] = [];
+  const look = (value: unknown) => {
+    if (Array.isArray(value)) value.forEach(look);
+    else if (value && typeof value === "object") for (const [key, inner] of Object.entries(value)) { if (key === "id" && typeof inner === "string" && inner.length > 11 && !ids.includes(inner)) ids.push(inner); else look(inner); }
+  };
+  look(design);
+  return ids.reduce((text, id, n) => text.split(id).join(`#${n}#`), JSON.stringify(design));
+}
+/** Where whole projects are kept: they name designs of other tools by their id. */
+const PROJECTS = "elementlab.project.designs";
+
 export interface Listed {
   id: string;
   name: string;
@@ -74,6 +87,19 @@ export function makeStore<T extends Named>(key: string, openKey: string, clean: 
         return read(shelf).map(({ at, design }) => ({ id: String(design.id), name: String(design.name), at: Number(at) || 0, parts: Array.isArray(design.parts) ? design.parts.length : 0 })).sort((a, b) => b.at - a.at);
       } catch {
         return [];
+      }
+    },
+    /**
+     * The same thing, already saved and never changed: an example opened twice is one card in "My things", not two (U14). One that a project
+     * is made of is left alone, as a change to it would change the project.
+     */
+    twin(shelf: Shelf, design: T, open?: string): T | null {
+      try {
+        const [print, used] = [printOf(clean(design)), shelf.getItem(PROJECTS) ?? ""];
+        const found = read(shelf).find((item) => item.design.id !== open && !used.includes(item.design.id) && printOf(clean(item.design)) === print);
+        return found ? clean(found.design) : null;
+      } catch {
+        return null;
       }
     },
     /** One design out of the text another tab just wrote. */

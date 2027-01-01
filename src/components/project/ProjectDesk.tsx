@@ -2,27 +2,30 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { cleanDesign } from "@/lib/build/clean";
 import { resolveDesign } from "@/lib/build/resolve";
 import { BUILD_KEY, BUILD_OPEN_KEY, deleteDesign, listDesigns, loadDesign, saveDesign } from "@/lib/build/store";
 import type { Design } from "@/lib/build/types";
+import { cleanCircuit } from "@/lib/circuit/clean";
 import { partNames } from "@/lib/circuit/format";
 import { CIRCUIT_KEY, CIRCUIT_OPEN_KEY, circuits } from "@/lib/circuit/store";
 import type { Circuit } from "@/lib/circuit/types";
 import { handOver } from "@/lib/handover";
-import { cleanProject, newProject } from "@/lib/project/clean";
+import { cleanProject, LIMITS, newProject } from "@/lib/project/clean";
 import { dropReport, loadReport, saveReport, stampOf, written, type KeptReport } from "@/lib/project/kept";
 import { didNotArrive } from "@/lib/project/live";
-import { EXAMPLE_IDS, type ExampleId } from "@/lib/project/keys";
+import { EXAMPLE_IDS, VERDICT_KEYS, type ExampleId } from "@/lib/project/keys";
 import { hollowsOf } from "@/lib/project/hollows";
 import { moversOf } from "@/lib/project/movers";
 import { PROJECT_KEY, PROJECT_OPEN_KEY, projects } from "@/lib/project/store";
 import type { Opens, Project } from "@/lib/project/types";
-import { deviceShelf, type Listed, type SaveResult } from "@/lib/shelf";
+import { deviceShelf, printOf, type Listed, type SaveResult } from "@/lib/shelf";
 import { useArrival } from "../useArrival";
-import { PageTabs, uncover } from "../Workspace";
+import Workspace, { uncover } from "../Workspace";
 import { useT } from "../LocaleProvider";
 import Files, { Start } from "./Files";
 import Joins from "./Joins";
+import Pictures from "./Pictures";
 import Pieces from "./Pieces";
 import TestPanel from "./TestPanel";
 import { useProjectTest, type Tested } from "./useProjectTest";
@@ -79,7 +82,8 @@ function noteOpen(id: string | null): void {
 const peek = (key: string): string | null => { try { return deviceShelf().getItem(key); } catch { return null; } };
 const put = (key: string, value: string | null): void => { try { if (value === null) deviceShelf().removeItem(key); else deviceShelf().setItem(key, value); } catch { /* Blocked: nothing was changed either. */ } };
 
-type Spot = "made" | "join" | "start" | "notice" | "undo";
+/** `seen`: the picture of the body. `made`: where the two pieces are chosen. */
+type Spot = "seen" | "made" | "join" | "start" | "notice" | "undo";
 
 export default function ProjectDesk() {
   const { t } = useT();
@@ -200,7 +204,7 @@ export default function ProjectDesk() {
     setLost(false);
     noteOpen(next?.id ?? null);
     setKept(look(next));
-    go(to);
+    go(to === "made" && next?.body ? "seen" : to);
   }, [restore, setOther, setLost, go]);
   /** "Keep it here": the project that another tab deleted is saved again as it is shown, with the report that is shown. */
   const keepLost = useCallback(() => {
@@ -249,6 +253,11 @@ export default function ProjectDesk() {
       const { examples } = await import("@/lib/project/examples");
       const made = examples[id]((key) => t(key));
       const shelf = deviceShelf();
+      // Opened before and never changed: that one is opened again, and not three more things kept beside it.
+      const print = (project: Project | null, body: Design | null, circuit: Circuit | null) => printOf([cleanDesign(body), cleanCircuit(circuit), project]);
+      const fresh = print(made.project, made.design, made.circuit);
+      const before = projects.list(shelf).map((item) => projects.load(shelf, item.id)).find((item) => item?.body && item.circuit && print(item, loadDesign(shelf, item.body), circuits.load(shelf, item.circuit)) === fresh);
+      if (before) { if (before.id !== latest.current?.id) show(before, "made"); return; }
       // Build and Circuits keep the design they had open: an example must not take its place there.
       const [build, circuit] = [peek(BUILD_OPEN_KEY), peek(CIRCUIT_OPEN_KEY)];
       const now = Date.now();
@@ -333,6 +342,10 @@ export default function ProjectDesk() {
     router.push(what === "build" ? "/build" : "/circuits");
   }, [go, router]);
 
+  // Said over the pictures while it is being tested, and then only as long as it is the answer for what is there now.
+  const fresh = test.tested && test.tested.stamp === stamp && !test.busy ? test.tested.report.verdict : null;
+  const about = test.busy || fresh ? t("project.run.title") : undefined;
+  const mark = fresh ? { tone: fresh === "pass" ? "good" as const : fresh === "fail" ? "bad" as const : "warn" as const, words: t(VERDICT_KEYS[fresh]) } : undefined;
   const files = <Files list={kept.list} openId={project?.id ?? null} busy={making} examples={Boolean(project)} onOpen={open} onNew={start} onDelete={remove} onExample={(id) => void example(id)} />;
   return (
     <div className="build project">
@@ -357,12 +370,20 @@ export default function ProjectDesk() {
         </div>
       )}
       {!project ? <Start busy={making} onNew={start} onExample={(id) => void example(id)} headingRef={spot("start")} /> : (
-        <PageTabs tabs={[
+        <Workspace stageLabel={t("project.title")}
+          bar={
+            <>
+              <label className="sr-only" htmlFor="project-name">{t("project.name")}</label>
+              <input id="project-name" className="input workspace-name" type="text" autoComplete="off" maxLength={LIMITS.name} value={project.name} onChange={(event) => change({ ...project, name: event.target.value })} />
+            </>
+          }
+          stage={<Pictures body={body} circuit={circuit} names={names} onOpen={toTool} headingRef={spot("seen")} />}
+          tabs={[
           { id: "pieces", label: t("work.tab.pieces"), body: <Pieces project={project} designs={kept.designs} circuits={kept.circuits} body={body} circuit={circuit} onChange={change} onOpen={toTool} headingRef={spot("made")} /> },
           { id: "joins", label: t("work.tab.joins"), body: <Joins project={project} body={body} resolved={resolved} circuit={circuit} movers={movers} names={names} hollows={hollows} onChange={change} headingRef={spot("join")} /> },
-          { id: "test", label: t("build.test.title"), body: <TestPanel key={project.id} project={project} body={body} circuit={circuit} stamp={stamp} test={test} onOpen={toTool} /> },
+          { id: "test", label: t("build.test.title"), about, mark, body: <TestPanel key={project.id} project={project} body={body} circuit={circuit} stamp={stamp} test={test} onOpen={toTool} /> },
           { id: "file", label: t("work.tab.file"), body: files },
-        ]} />
+          ]} />
       )}
       {!project && files}
     </div>

@@ -8,6 +8,7 @@ import { FINE_KINDS, kindDef, STARTER_KINDS } from "@/lib/build/parts";
 import { MM_PER, uses, type Resolved } from "@/lib/build/resolve";
 import type { Design, Msg, StepKind } from "@/lib/build/types";
 import { useT } from "../LocaleProvider";
+import { reveal } from "../Workspace";
 import { Choice, SizeField } from "./fields";
 
 export type Edit = (change: (design: Design) => Design, tag?: string) => void;
@@ -36,11 +37,13 @@ export default function StepsPanel({ design, resolved, errors, chosen, onChoose,
   const cutOnly = !shape.startsWith("part:") && kindDef(shape as StepKind).cutOnly;
   const full = (part?.steps.length ?? 0) >= LIMITS.steps;
 
+  // The sizes of what was picked or added stand above this list (U10).
+  const show = (what: Chosen) => { onChoose(what); reveal("build-sizes-title"); };
   const add = (kind: StepKind, how: "add" | "cut", other = "") => {
     if (!part) return;
     const made = addStep(design, part.id, kind, how, other);
     edit(() => made.design);
-    onChoose({ part: part.id, step: made.step });
+    show({ part: part.id, step: made.step });
     setAdding(false);
   };
 
@@ -50,7 +53,7 @@ export default function StepsPanel({ design, resolved, errors, chosen, onChoose,
       <ul className="build-parts">
         {design.parts.map((item) => (
           <li key={item.id} className={item.id === chosen.part ? "is-chosen" : undefined}>
-            <button type="button" className="build-part" aria-pressed={item.id === chosen.part} onClick={() => onChoose({ part: item.id, step: item.steps[0]?.id ?? "" })}>
+            <button type="button" className="build-part" aria-pressed={item.id === chosen.part} onClick={() => show({ part: item.id, step: item.steps[0]?.id ?? "" })}>
               <span>{item.name}</span>
               {item.hidden && <em>{t("build.steps.hidden")}</em>}
               {(resolved.byId.get(item.id)?.placeError || item.steps.some((step) => errors[step.id])) && <em className="is-bad">{t("build.steps.problem")}</em>}
@@ -59,7 +62,7 @@ export default function StepsPanel({ design, resolved, errors, chosen, onChoose,
               <ol>
                 {item.steps.map((step, index) => (
                   <li key={step.id}>
-                    <button type="button" className="build-step" aria-pressed={step.id === chosen.step} onClick={() => onChoose({ part: item.id, step: step.id })}>
+                    <button type="button" className="build-step" aria-pressed={step.id === chosen.step} onClick={() => show({ part: item.id, step: step.id })}>
                       <span>{index + 1}. {step.kind === "part" ? byId.get(step.options.part)?.name ?? t("build.kind.part") : t(`build.kind.${step.kind}`)}</span>
                       <em className={errors[step.id] ? "is-bad" : undefined}>{errors[step.id] ? t("build.steps.problem") : step.hidden ? t("build.steps.hidden") : index === 0 ? t("build.steps.base") : t(step.op === "cut" ? "build.steps.cuts" : "build.steps.adds")}</em>
                     </button>

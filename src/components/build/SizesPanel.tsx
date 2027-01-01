@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { JOIN_KINDS, LIMITS, removePart, seatsFor } from "@/lib/build/clean";
+import { tidy } from "@/lib/build/doc";
 import { copyPart, joinBetween, madeAs, patchPart, seatOn, setJoin, sizeToFit, firstCopies } from "@/lib/build/edits";
 import { evaluate } from "@/lib/build/expr";
 import { nice } from "@/lib/build/format";
@@ -75,9 +76,14 @@ export default function SizesPanel(props: Props) {
             {def.sizes.filter((size) => asked(size, step.options)).map((size) => {
               const text = step.sizes[size.key] ?? unwritten(size);
               const found = evaluate(text, resolved.names);
+              // A size that is one of the named ones shows its number, and a new number goes to the name: the box and its lid grow together (U2).
+              const named = design.names.find((item) => item.name === text.trim());
+              const own = (value: string) => edit((now) => patchStep(now, step.id, (old) => ({ ...old, sizes: { ...old.sizes, [size.key]: value } })), `${step.id}:${size.key}`);
               return (
-                <SizeField key={size.key} label={t(sizeName(step.kind, size.key))} value={text} unit={design.unit} suffix={size.type === "angle" ? "°" : size.type === "count" ? "" : undefined} mm={found.value === undefined ? undefined : size.type ? found.value : found.value * MM_PER[design.unit]} problem={found.error && say(found.error)}
-                  step={size.type === "count" ? 1 : size.type === "angle" ? 5 : nudgeFor(text)} least={size.type ? size.min : Number((size.min / MM_PER[design.unit]).toFixed(4))} onChange={(value) => edit((now) => patchStep(now, step.id, (old) => ({ ...old, sizes: { ...old.sizes, [size.key]: value } })), `${step.id}:${size.key}`)} />
+                <SizeField key={`${size.key}:${named?.name ?? ""}`} label={t(sizeName(step.kind, size.key))} value={named?.value ?? text} unit={design.unit} suffix={size.type === "angle" ? "°" : size.type === "count" ? "" : undefined} mm={found.value === undefined ? undefined : size.type ? found.value : found.value * MM_PER[design.unit]} problem={found.error && say(found.error)}
+                  step={size.type === "count" ? 1 : size.type === "angle" ? 5 : nudgeFor(named?.value ?? text)} least={size.type ? size.min : Number((size.min / MM_PER[design.unit]).toFixed(4))}
+                  shared={named && { name: named.name, alone: () => own(found.value === undefined ? named.value : tidy(found.value)) }}
+                  onChange={named ? (value) => edit((now) => ({ ...now, names: now.names.map((item) => (item.name === named.name ? { ...item, value } : item)) }), `name:${named.name}`) : own} />
               );
             })}
             {def.options.map((option) => (

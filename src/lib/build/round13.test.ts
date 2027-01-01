@@ -7,6 +7,7 @@ import { makeSay } from "./format";
 import type { Contact } from "./protocol";
 import { isSound, resolveDesign } from "./resolve";
 import { buildDesign, placed, trackShapes, type Kernel } from "./shape";
+import { starter } from "./starters";
 import { runTest } from "./tests";
 import type { Design, Part, Step, TestReport } from "./types";
 
@@ -69,5 +70,24 @@ describe("something too tight in the bore of a tube, or in a box, gets a button 
     const box = resolveDesign(fix.design).parts[0].steps[0].v;
     expect([box.length, box.width, box.wall]).toEqual([60.2, 40.2, 2]);
     expect(ids(fit(fix.design))).toEqual(["ok:gap"]);
+  });
+});
+
+describe("a lid has to fit both ways (U1)", () => {
+  const longer = (length: string, width: string) => {
+    const design = starter("box", (key) => tr("en", key as Parameters<typeof tr>[1]));
+    const sizes = { ...design.parts[0].steps[0].sizes, length, width };
+    return { ...design, parts: [{ ...design.parts[0], steps: [{ ...design.parts[0].steps[0], sizes }] }, design.parts[1]] };
+  };
+  it.each([["longer", "123", "50", "fail:uncovered"], ["a little longer", "83", "50", "warn:wobbly"], ["shorter", "70", "50", "fail:tooWide"], ["longer and narrower", "123", "40", "fail:uncovered"]])("a box %s than its lid is told, and the button makes the lid fit", (_, length, width, told) => {
+    const design = longer(length, width);
+    const report = fit(design);
+    expect(ids(report)).toContain(told);
+    const fixes = suggestFixes(design, "fit", report);
+    expect(fixes.length).toBeGreaterThan(0);
+    const after = fixes[0].design;
+    expect(fit(after).verdict).toBe("pass");
+    // The box stays as it was typed.
+    expect(resolveDesign(after).parts[0].steps[0].v.length).toBe(Number(length));
   });
 });

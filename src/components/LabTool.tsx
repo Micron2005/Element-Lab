@@ -18,13 +18,15 @@ import { PageTabs } from "./Workspace";
 import { useT } from "./LocaleProvider";
 import { keep, readKept, type Kept } from "@/lib/keep";
 import { undoTo } from "@/lib/undo";
+import { FORMULAS_KEY } from "@/lib/mine";
+import { useArrival } from "./useArrival";
 import { dropSaved, saveAs, stillFits, type SavedFormula, type SavedUndo } from "@/lib/bench/labSaved";
 import { fixed, plain, tr, type MessageKey, type MessageVars } from "@/lib/i18n";
 import { benchConfidenceLine } from "@/lib/bench/displayLabels";
 
 type LabMessage = { key: MessageKey; vars?: MessageVars };
 const STORAGE_CURRENT = "elementlab.current";
-const STORAGE_SAVED = "elementlab.saved";
+const STORAGE_SAVED = FORMULAS_KEY;
 const roles: Role[] = ["polymer", "crosslinker", "adhesive", "plasticizer", "solvent", "filler"];
 const ROLE_KEYS: Record<Role, MessageKey> = {
   polymer: "lab.role.polymer",
@@ -271,6 +273,17 @@ export default function LabTool() {
       setMessage({ key: "lab.ui.message.loaded", vars: { name: formula.name } });
     }
   };
+  useArrival(({ open }) => {
+    if (!open) return;
+    const formula = safeSaved(readKept(STORAGE_SAVED).value).find((item) => item.name === open);
+    if (!formula) return setMessage({ key: "mine.gone" });
+    // After the page put back the formula that was on it.
+    window.setTimeout(() => {
+      swapMix(formula.parts, "", labMinutes(formula.minutes));
+      setSelectedSave(formula.name);
+      setMessage({ key: "lab.ui.message.loaded", vars: { name: formula.name } });
+    }, 0);
+  });
   const deleteFormula = () => {
     const { next, undo } = dropSaved(saved, selectedSave);
     changeSaved(() => next);

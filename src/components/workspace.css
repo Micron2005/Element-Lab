@@ -119,7 +119,7 @@ html[data-work] .site-footer { display: none; }
 .page-tabs > .workspace-tabs button { flex: 0 0 auto; padding-inline: 16px; }
 .page-tabs > .workspace-panel { padding: 0; }
 .build .page-tabs > .workspace-panel > .panel { padding: 21px; border: 1px solid var(--line); background: linear-gradient(145deg, rgb(18 27 29 / 96%), rgb(13 19 21 / 96%)); }
-.workspace-panel .inside-viewer { grid-template-columns: minmax(0, 1fr); }
+.workspace-side .inside-viewer { grid-template-columns: minmax(0, 1fr); }
 
 /* The bench: what goes in, in order, and what came out of it under that. */
 html[data-work] .bench-page { width: 100%; padding: 0; }

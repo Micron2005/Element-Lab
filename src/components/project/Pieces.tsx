@@ -3,7 +3,6 @@
 import { useId } from "react";
 import type { Design } from "@/lib/build/types";
 import type { Circuit } from "@/lib/circuit/types";
-import { LIMITS } from "@/lib/project/clean";
 import type { Project } from "@/lib/project/types";
 import type { Listed } from "@/lib/shelf";
 import { Choice } from "../build/fields";
@@ -41,7 +40,7 @@ function Piece({ what, chosen, found, list, onPick, onOpen }: {
   );
 }
 
-/** "What is your project made of?": its name, its body and its circuit. */
+/** "What is your project made of?": its body and its circuit. */
 export default function Pieces({ project, designs, circuits, body, circuit, onChange, onOpen, headingRef }: {
   project: Project;
   designs: Listed[];
@@ -58,10 +57,6 @@ export default function Pieces({ project, designs, circuits, body, circuit, onCh
     <section className="panel" aria-labelledby={`${id}-title`}>
       <h2 id={`${id}-title`} tabIndex={-1} ref={headingRef}>{t("project.made.title")}</h2>
       <p className="project-copy">{t("project.made.copy")}</p>
-      <div className="build-field project-name">
-        <label htmlFor={`${id}-name`}>{t("project.name")}</label>
-        <input id={`${id}-name`} className="input" type="text" autoComplete="off" maxLength={LIMITS.name} value={project.name} onChange={(event) => onChange({ ...project, name: event.target.value })} />
-      </div>
       <div className="project-pieces">
         {/* Another body has other parts: what was joined to the old one is kept, and the report says what no longer fits. */}
         <Piece what="body" chosen={project.body} found={Boolean(body)} list={designs} onPick={(next) => onChange({ ...project, body: next })} onOpen={() => onOpen("build")} />

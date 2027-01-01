@@ -1,4 +1,6 @@
 import Module from "manifold-3d";
+import { addStep } from "../build/edits";
+import { starter } from "../build/starters";
 import { beforeAll, describe, expect, it } from "vitest";
 import type { Kernel } from "../build/shape";
 import type { Design, Part, Step } from "../build/types";
@@ -54,4 +56,22 @@ describe("bricks taken apart", () => {
       expect([...one].filter((p) => two.has(p)).length).toBeLessThan(27);
     }
   }, 30_000);
+});
+
+describe("every spot of the picture moves with the part (U6)", () => {
+  it("a long bracket with a hole in its arm: no corner stays where it was, and nothing is drawn stretched", () => {
+    let design = starter("bracket", (key) => key);
+    Object.assign(design.parts[0].steps[0].sizes, { arm: "160", thick: "7" });
+    design = addStep(design, design.parts[0].id, "hole", "cut").design;
+    const asked = ask(k, design);
+    const strong = judge(asked);
+    const { at, triangles, loadMoves } = strong.field;
+    // 228 of its 12,436 corners lay on the line between two bricks and were not moved at all: the arm was drawn as a wedge.
+    const still = Array.from({ length: at.length / 3 }, (_, i) => i).filter((i) => at[i * 3] > 20 && Math.hypot(loadMoves[i * 3], loadMoves[i * 3 + 1], loadMoves[i * 3 + 2]) === 0);
+    expect(still).toEqual([]);
+    const drawn = (i: number) => [0, 1, 2].map((a) => at[i * 3 + a] + loadMoves[i * 3 + a] * asked.force);
+    let longest = 0;
+    for (let t = 0; t < triangles.length; t += 3) for (let n = 0; n < 3; n += 1) { const [p, q] = [drawn(triangles[t + n]), drawn(triangles[t + ((n + 1) % 3)])]; longest = Math.max(longest, Math.hypot(...p.map((v, a) => v - q[a]))); }
+    expect(longest).toBeLessThan(10);
+  }, 90_000);
 });

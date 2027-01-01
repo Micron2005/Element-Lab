@@ -76,7 +76,6 @@ export default function TestsPanel({ design, resolved, test, onTest, report, onF
         ))}
       </div>
       <div className="build-test" id="build-test" role="tabpanel" aria-labelledby={`build-tab-${test}`}>
-        <Settings design={design} resolved={resolved} test={test} edit={edit} choosing={choosing} onChoose={onChoose} />
         <div className={`build-result is-${report.verdict}`}>
           <div aria-live="polite" aria-atomic="true">
             {!waiting && <span className={`badge ${report.verdict === "pass" ? "badge-good" : failed ? "badge-bad" : "badge-warn"}`}>{t(`build.test.verdict.${report.verdict}`)}</span>}
@@ -128,6 +127,7 @@ export default function TestsPanel({ design, resolved, test, onTest, report, onF
           {pressurised && report.numbers.length > 0 && <p className="build-safety">{t("build.test.safety")}</p>}
           {test === "load" && report.numbers.length > 0 && <p className="build-hint">{t("build.test.loadSafety")}</p>}
         </div>
+        <Settings design={design} resolved={resolved} test={test} edit={edit} choosing={choosing} onChoose={onChoose} />
       </div>
     </section>
   );
@@ -138,6 +138,7 @@ type Load = TestSettings["load"];
 function Settings({ design, resolved, test, edit, choosing, onChoose }: { design: Design; resolved: Resolved; test: TestId; edit: Edit; choosing: Choosing; onChoose: (what: Choosing) => void }) {
   const { locale, t } = useT();
   const { pressure, spray, load } = design.tests;
+  const setup = <h3>{t("build.test.setup")}</h3>;
   const set = <K extends keyof TestSettings>(id: K, change: Partial<TestSettings[K]>) =>
     edit((now) => ({ ...now, tests: { ...now.tests, [id]: { ...now.tests[id], ...change } } }), `test:${id}:${Object.keys(change)[0]}`);
   const parts = (list: Resolved["parts"], value: string, change: (part: string) => void) => (list.length > 1
@@ -186,6 +187,7 @@ function Settings({ design, resolved, test, edit, choosing, onChoose }: { design
     };
     return (
       <div className="build-settings">
+        {setup}
         {parts(targets, load.part, (part) => set("load", { part }))}
         {way === "twist" ? <NumberField label={t("build.test.turn")} value={load.turn ?? 1} min={0} max={1e6} onChange={(turn) => set("load", { turn })} hint={t("build.test.turn.hint")} />
           : <NumberField label={t(way === "bottom" ? "build.test.kg" : "build.test.push")} value={load.kg} min={0} max={1e6} onChange={(kg) => set("load", { kg })} />}
@@ -200,10 +202,11 @@ function Settings({ design, resolved, test, edit, choosing, onChoose }: { design
       </div>
     );
   }
-  if (test === "pressure") return <div className="build-settings">{vessel}{bar}{fluid}{stays}{margin(pressure.margin, (value) => set("pressure", { margin: value }))}</div>;
+  if (test === "pressure") return <div className="build-settings">{setup}{vessel}{bar}{fluid}{stays}{margin(pressure.margin, (value) => set("pressure", { margin: value }))}</div>;
   if (test === "spray") {
     return (
       <div className="build-settings">
+        {setup}
         {vessel}
         {fluid}
         <Choice label={t("build.test.mode")} value={spray.mode} options={(["now", "best", "wanted"] as const).map((value) => ({ value, label: t(`build.test.mode.${value}`) }))} onChange={(mode) => set("spray", { mode })} />

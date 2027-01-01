@@ -790,7 +790,7 @@ C11-12 [x] LOW bench: heat test calls a PVA film "stable up to 150 °C" (softeni
 C11-13 [x] LOW bench: new hazards with no line of their own (formic acid + 10 % peroxide; white phosphorus in hot lye; chlorine in ethanol; mercury in a 200 °C oven; magnesium in boiling water)
 C11-14 [x] LOW bench: sulfate baths and the viscose route are not offered; lye taking up CO2 from the air is not modelled (the rest of this item is fixed: as-spun strength, bath price, yield and shrinkage are said, Spanish wording) — not a fault: two processes the app does not offer
 C11-15 [x] LOW bench: a thread spun from a dope far below the spinning range keeps full strength (silk 2.2 + PVA 1.7 in water: 201 MPa, with a note that such a jet breaks into drops) and the search does not rank it lower — fixed: strength and stretch fall in step with how far the dope lies below its range, said as the model's own estimate, so the search ranks it lower
-M10-14 [ ] LOW motors leftovers after round 10: 9 of 138 makers' stepper points still outside the range (17HS13 reads 0 from 742 rpm where its maker runs to 1,320; 14HS13 at 12 V about 1.4 times high at 270-360 rpm); the 8HS11's middle figure still 2-5 times its maker at 120-210 rpm (range and note are honest); when the pull exceeds both bearings and hands only the bearing caution shows; Kv too high is only a caution; unit choice only for torque fields; eddy drag in board motors has nothing measured to set it against; HTD 8M's 22 teeth, the axial-load rule and several bounds are from memory
+M10-14 [x] LOW motors leftovers after round 10: 9 of 138 makers' stepper points still outside the range (17HS13 reads 0 from 742 rpm where its maker runs to 1,320; 14HS13 at 12 V about 1.4 times high at 270-360 rpm); the 8HS11's middle figure still 2-5 times its maker at 120-210 rpm (range and note are honest); when the pull exceeds both bearings and hands only the bearing caution shows; Kv too high is only a caution; unit choice only for torque fields; eddy drag in board motors has nothing measured to set it against; HTD 8M's 22 teeth, the axial-load rule and several bounds are from memory — mostly fixed: 137 of 138 points of the makers lie inside the range; the last is 1 % outside, closer than its curve can be read. The rest is said on the page
 E9-13 [ ] LOW project leftovers after round 9: the Circuits section still says "never sets them together" for a mover that was only on too briefly (needs a change in circuit); the burn test does not say when a burning part is the program's doing; a servo's goal angle is not readable so "how far it got" is a swing figure only
 B10-11 [x] LOW build leftovers after round 10: a tight pin in a tube bore or a tray in a box gets the warning but no fix button; an odd-shaped insert that does not touch gets no note; a pocket's walls are read only from box-shaped pieces; a squeeze under 3 % counts as none; thin-wall sideways sums stop at about 700 bricks; the unit change tries at most 8 names and 4 numbers a sum — partly fixed: a pin in a tube and a tray in a box get a button that makes room; the rest are limits of the quick check, which says what it did not read
 
@@ -829,7 +829,7 @@ M11-5 [x] LOW motionParts.ts:391,840: hobby brushless "max amps" are battery amp
 M11-6 [x] LOW motion/turner.ts:132, mover.ts:77: a 1-turn motor or solenoid: "most" passes beside "may be on 0 % of the time"
 M11-7 [x] LOW motion/mover.ts: headline leads with "slips back without power" instead of "not strong enough"
 M11-8 [x] LOW motion not said: microstepping and the mid-speed band where steppers shake; pull-in against hold current; servo pulse range; four-bar linkages, ratchets, springs as parts — the app now says all of these plainly; they are still not part of the sums — not a fault: said plainly on the page; not part of the sums
-M11-9 [ ] LOW motion: one stepper (17HS13-0404S) on 24 V reads too weak from about 660 rpm
+M11-9 [x] LOW motion: one stepper (17HS13-0404S) on 24 V reads too weak from about 660 rpm — fixed: the range takes in what the coils allow by volts, ohms and henry alone where a motor's own volts take nearly half the supply; all 12 points of its maker lie inside, and a job inside the shown range is no longer a plain no
 M11-10 [x] LOW motion: a typed sheet with lbf read as newtons, a Kv ten times too high, or a modest servo in kg·cm is still accepted — fixed: pounds, ounces, grams and kilograms can be chosen for plain forces as well; a wrong number that is still possible for such a motor cannot be told from a right one
 R9-6 [ ] LOW robot leftovers after round 9: "all wheels driven" and "stronger motors" are named but cannot be tried; balancing robots have no hand sum (a heavy one that falls is still blamed on the code); arms, legs and fingers are judged on the measured peak, so a jerky program can get the body blamed; the simulated servo is stronger than its sheet (the report judges by the sheet); a drone between about 76 and 90 g is blamed on hot motors rather than push
 
@@ -867,3 +867,23 @@ C12-13 [x] LOW bench: a strong soda and citric acid mix frees 8 L of gas per 100
 - [ ] **E10-2 MED** A weak push caused by the program (level 60 of 255; steps of 1 ms instead of 16) is blamed on the circuit (`project/run.ts` 671, 703, 823).
 - [ ] **E10-3 MED** A bolt moved for 100 ms goes about 1.5 mm of 20 mm and passes without a word; at 20 ms the distance is told (`project/run.ts` 673-686).
 - [ ] **E10-4 LOW** An endless empty loop is blamed rightly by Circuits, but the project only says that what comes later is not known.
+
+# ROUND 13 — U (first visit to the new layout, by somebody who does not know it)
+U1 [x] HIGH build: a lid of 80 mm on a box of 123 mm passes Fit ("the parts go together"): only the smaller of the two gaps is judged (build/fit.ts closureGap)
+U2 [x] MED build: in the starters with names for sizes the boxes read "long", "wide", "wall" with no - / +; typing a number there breaks the link to the lid
+U3 [ ] MED all tools: pressing Test it on a phone shows nothing new (the answer is some 1,660 px down); on a desktop the reason and the fixes lie below the form, and nothing says that it is working
+U4 [ ] MED circuits: pressing the push button of an Arduino example does nothing until Upload and run is pressed in Code, which no screen says; again after each reload; "Show it" opens This part, not Code
+U5 [ ] MED circuits: a light whose minus is joined to nothing is told as "can't tell" or blamed on the code, with no fix (circuit/code.ts)
+U6 [x] MED build: the bent bracket with a hole is drawn as a solid wedge (long triangles are not cut up)
+U7 [x] MED bench: vinegar, baking soda, salt, sugar, oil, bleach, soap and starch find nothing
+U8 [x] MED my things: mixes and saved formulas are not there
+U9 [x] MED elements: picking an element changes nothing that can be seen
+U10 [x] MED build: the sizes of a hole just added are 1,400 px above
+U11 [x] MED whole project: an example shows two lists and no picture; three things of one name land in My things
+U12 [x] MED front page search: no help with spelling; concrete, chair, thermometer, lava, toy find nothing; bridge, phone stand, table leg, help, soap, spring land wrong
+U13 [ ] LOW circuits: the key hint is cut off on a phone
+U14 [x] LOW my things: opening an example twice saves two copies; no delete or rename; a cleared name leaves a card with no name
+U15 [x] LOW build: 1e9 in a weight box becomes 1
+U16 [ ] LOW circuits: Delete does not take away a picked wire
+U17 [ ] LOW bench: Run experiment with nothing added shows a second Add ingredients box
+U18 [ ] LOW words: "0 is no wish.", "0 is no valve."; Formula lab text touches its boxes; "slide the table sideways" shows on a desktop

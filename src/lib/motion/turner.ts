@@ -183,14 +183,16 @@ function turnerReport(turner: Turner, { job }: Pick<Design, "job">, test: Test):
   const [asks, has] = [volts * turner.volts, turner.volts];
   // A point that its maker's own sheet gives is not in doubt: the sheet is where the doubt comes from. Sheets are measured with cold coils.
   const [rated, ratedLong] = [turner.rated?.(need.torque, omega), turner.rated?.(need.long.torque, need.long.rpm * TURN)];
-  const sure = (used: number, rule: Finding["level"]): Finding["level"] => (rated?.point && used <= 1.0005 ? "ok" : rule);
+  // And a job that lies inside the range shown for this speed is no plain no: a real one may well do it.
+  const might = need.torque > 0 && !!turner.spread && need.torque <= turner.spread(omega)[1];
+  const sure = (used: number, rule: Finding["level"]): Finding["level"] => (rated?.point && used <= 1.0005 ? "ok" : rule === "fail" && might ? "warn" : rule);
   if (turner.limit > 0) { const used = now.amps / turner.limit; findings.push({ id: "limit", used, level: sure(used, level(used, off)), text: m("find.limit", { n: a(now.amps, "A"), most: a(turner.limit, "A") }) }); }
   // A sheet gives the ohms at 20 °C.
   const cold = turner.run(need.torque, omega, 20);
   const onSheet = !!rated?.point && cold.volts / cold.has <= 1.0005;
   // How much slower than its sheet says it turns once the coils are warm.
   const slower = onSheet && volts > 1 ? (now.volts - now.has) / Math.max(1e-9, now.volts - now.copper / Math.max(1e-12, now.amps)) : 0;
-  findings.push({ id: "volts", used: onSheet ? Math.min(volts, 1) : volts, level: onSheet ? "ok" : level(volts, off), text: onSheet && volts * (1 + off) > 1 ? m(volts > 1 ? "find.voltsSheetWarm" : "find.voltsSheet", { has: a(has, "V"), at: a(coil, "°C"), slow: a(Math.max(0.1, Number((100 * slower).toPrecision(2))), "%") }) : m(volts > 1 ? "find.voltsLow" : "find.volts", { n: a(asks, "V"), has: a(has, "V") }) });
+  findings.push({ id: "volts", used: onSheet ? Math.min(volts, 1) : volts, level: onSheet ? "ok" : sure(volts, level(volts, off)), text: onSheet && volts * (1 + off) > 1 ? m(volts > 1 ? "find.voltsSheetWarm" : "find.voltsSheet", { has: a(has, "V"), at: a(coil, "°C"), slow: a(Math.max(0.1, Number((100 * slower).toPrecision(2))), "%") }) : m(volts > 1 ? "find.voltsLow" : "find.volts", { n: a(asks, "V"), has: a(has, "V") }) });
   if (need.torque > 0) { const used = need.torque / Math.max(1e-12, curve[0].torque); if (used > 0.5) findings.push({ id: "start", used, level: sure(used, level(used, off)), text: m(used > 1 ? "find.startNo" : "find.start") }); }
   if (knows) {
     const hot = heatUsed(heat.at, stands, long.copper, room);

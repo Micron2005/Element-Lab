@@ -4,7 +4,7 @@ import { evaluate, readNumber, resolveNames } from "./expr";
 import { boundsOf, boxSeenFrom, followsCut, sideOf, spotsIn, unsureCuts } from "./making";
 import { MATERIALS, type MaterialId } from "./materials";
 import { makingsOf } from "./mixes";
-import { kindDef, sizeName } from "./parts";
+import { kindDef, sizeName, SITS_ON } from "./parts";
 import { applyPose, compose, invert, isSound, MM_PER, resolveDesign, SAME_MM, type Resolved, type ResolvedPart, type ResolvedStep } from "./resolve";
 import type { SprayReport } from "./spray";
 import { axisOf, dot } from "./strength";
@@ -36,6 +36,32 @@ export function setSize(design: Design, stepId: string, key: string, mm: number)
     parts: design.parts.map((part) => (part.steps.some((step) => step.id === stepId)
       ? { ...part, steps: part.steps.map((step) => (step.id === stepId ? { ...step, sizes: { ...step.sizes, [key]: text } } : step)) } : part)),
   };
+}
+
+/** Sizes a cap, nozzle or lid from what it sits on, leaving room to go in. */
+export function sizeToFit(design: Design, id: string): Design {
+  const resolved = resolveDesign(design);
+  const closure = resolved.byId.get(id);
+  const on = closure?.part.seat ? resolved.byId.get(closure.part.seat.on) : undefined;
+  const step = closure?.part.steps.find((item) => !item.hidden);
+  const base = on?.steps[0];
+  if (!step || !base || SITS_ON[step.kind] !== base.kind) return design;
+  let next = design;
+  const set = (key: string, mm: number) => { next = setSize(next, step.id, key, mm); };
+  if (base.kind === "tube") {
+    const bore = base.v.outside - 2 * base.v.wall;
+    set("fits", Math.max(0.5, bore - 0.2));
+    set("flange", base.v.outside);
+    const now = resolveDesign(next).byId.get(id)!;
+    const deep = base.v.length - base.v.floor;
+    if (now.steps[0]?.v.plug > deep) set("plug", deep / 2);
+  } else {
+    set("length", base.v.length);
+    set("width", base.v.width);
+    const gap = closureGap(resolveDesign(next).byId.get(on!.id)!, resolveDesign(next).byId.get(id)!);
+    set("inset", gap ? gap.best : base.v.wall + 0.2);
+  }
+  return next;
 }
 
 const sizeOf = (design: Design, stepId: string, key: string): number => {
@@ -675,6 +701,12 @@ export function suggestFixes(design: Design, test: TestId, report: TestReport): 
         : fitSettled(next, finding.part, finding.id, step);
       if (done) offer(`${finding.id}:${step}`, msg("build.fix.label.size"), next);
     }
+    // A lid that is right one way and wrong the other needs more than one size: all of them from what it sits on.
+    if (test === "fit") for (const { id, part } of report.findings) {
+      if (!part || !["uncovered", "tooWide", "wobbly"].includes(id) || out.some((fix) => fix.id.startsWith(`${id}:`))) continue;
+      const next = sizeToFit(design, part);
+      if (resolveDesign(next).parts.every((item) => item.part.hidden || isSound(item)) && fitSettled(next, part, id)) offer(`${id}:${part}`, msg("build.fix.label.size"), next);
+    }
     return out;
   }
 
@@ -805,6 +837,7 @@ function fitSettled(design: Design, partId: string | undefined, id: string, step
     const pins = pinFits(resolved).filter((pin) => pin.step === step);
     return pins.length > 0 && pins.every((pin) => pin.side >= -SAME_MM && pin.room >= pin.least - SAME_MM && pin.room <= 0.5);
   }
+  if (found && (found.open > SAME_MM || (id !== "tooLong" && found.widest > 0.5))) return false;
   if (found && id === "tight") return found.gap >= found.least - SAME_MM && found.gap <= 0.5;
   return Boolean(found && (id === "tooLong" ? !found.tooLong : found.gap >= 0 && found.gap <= 0.5));
 }

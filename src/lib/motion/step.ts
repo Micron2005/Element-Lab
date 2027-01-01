@@ -171,6 +171,13 @@ export function stepTurner(sheet: StepSheet, notes: Turner["notes"], size: Turne
    * middle stays what a good driver gets, and a job that asks for more than the lower end is told what decides (`unsure`): no pass.
    * A rule of thumb from two motors: the page says that such motors are less sure.
    */
+  /**
+   * Round 13: a 17HS13-0404S (0.4 A, 30 Ω, 37 mH) on 24 V needs half of its supply for its own ohms, and its maker shows 0.058, 0.040 and
+   * 0.026 N·m at 660, 900 and 1,320 rpm, where the range ended at 0.057, 0.030 and 0.006. What its coils can take in by their volts, ohms and
+   * henry alone is 0.082, 0.064 and 0.041. So where a motor's own volts are from four to five tenths of the supply the upper end goes up to
+   * that, with nothing lost on the way: such a driver has hardly any volts to switch off, and the second loss was fitted to motors with many.
+   */
+  const bare = Math.max(0, Math.min(1, ((amps * ohms) / volts - 0.4) / 0.1));
   const hot = Math.SQRT2 * amps;
   const small = Math.max(0, Math.min(1, (0.06 - sheet.holdNm / gear) / 0.03));
   const slow = Math.max(0, Math.min(1, (sheet.henry * 1000 - SLOW.from) / (SLOW.full - SLOW.from)));
@@ -186,7 +193,7 @@ export function stepTurner(sheet: StepSheet, notes: Turner["notes"], size: Turne
     const [pull, lost, share] = [each * gets(inner), drag(inner), 1 - Math.min(0.9, sheet.off)];
     const driven = (each * gets(inner, hot) - drag(inner, hot, 0)) * 1.25;
     const doubt = 1 / (1 + small * ((inner * 200) / sheet.steps / TURN / 100) ** 2);
-    return [Math.min(Math.max(0, pull / (1 + sheet.off) - lost), least(lazy, inner), plain ? least(plain, inner) : Infinity) * out * doubt, Math.max(0, pull / share - lost, driven, (each * quick.gets(inner)) / share - quick.drag(inner)) * out];
+    return [Math.min(Math.max(0, pull / (1 + sheet.off) - lost), least(lazy, inner), plain ? least(plain, inner) : Infinity) * out * doubt, Math.max(0, pull / share - lost, driven, bare * pull, (each * quick.gets(inner)) / share - quick.drag(inner)) * out];
   };
   /**
    * A job between the lower end of that range and the figure: no pass, and what decides. The findings on amps and volts already say so

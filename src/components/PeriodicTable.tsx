@@ -1,11 +1,12 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { benchIdForElement } from "@/lib/bench/elementIngredients";
 import { benchById, localizeBenchIngredient } from "@/lib/bench/library";
 import { ELEMENT_COUNT, elementColor, elementFacts, elementLook, elementStructure } from "@/lib/inside/elements";
 import ElementCard from "./ElementCard";
 import { useT } from "./LocaleProvider";
+import { isCalm } from "./useReducedMotion";
 import { Panel } from "./shared";
 import Structure3D from "./Structure3D";
 import "./inside.css";
@@ -26,6 +27,22 @@ export default function PeriodicTable({ onOpenNucleus }: { onOpenNucleus: (z: nu
     !wanted || item.name.toLowerCase().includes(wanted) || item.symbol.toLowerCase() === wanted || String(item.z) === wanted;
   const found = all.filter(matches);
   const chosen = all[z - 1];
+  const details = useRef<HTMLDivElement>(null);
+  // What was picked is said where it was picked: its picture and its facts are further down (U9).
+  const number = (value: number) => value.toLocaleString(locale === "es" ? "es" : "en-US", { maximumSignificantDigits: 5 });
+  const short = [
+    chosen.state && t(`inside.state.${chosen.state}`),
+    chosen.meltC !== undefined && `${t("inside.fact.melts")} ${number(chosen.meltC)} °C`,
+    chosen.meltC === undefined && chosen.sublimesC !== undefined && `${t("inside.fact.sublimes")} ${number(chosen.sublimesC)} °C`,
+    `${t("inside.fact.weight")} ${number(chosen.weight)}`,
+  ].filter(Boolean).join(" · ");
+  const picked = (
+    <>
+      <b style={{ borderColor: elementColor(chosen.symbol) }} aria-hidden="true">{chosen.symbol}</b>
+      <p><strong>{chosen.name}</strong> <span>{chosen.familyLabel}</span><small>{short}</small></p>
+      <button type="button" className="button button-secondary" onClick={() => details.current?.scrollIntoView({ block: "start", behavior: isCalm() ? "auto" : "smooth" })}>{t("inside.table.more")}</button>
+    </>
+  );
   const benchId = benchIdForElement(chosen.symbol);
 
   function search(value: string) {
@@ -44,7 +61,7 @@ export default function PeriodicTable({ onOpenNucleus }: { onOpenNucleus: (z: nu
           <input className="input" type="search" value={query} onChange={(event) => search(event.target.value)} />
         </label>
       </div>
-      <p className="inside-note" role="status">{wanted ? t("inside.table.found", { count: found.length }) : t("inside.table.scroll")}</p>
+      <p className={`inside-note${wanted ? "" : " periodic-slide"}`} role="status">{wanted ? t("inside.table.found", { count: found.length }) : t("inside.table.scroll")}</p>
       <div className="periodic-scroll" role="group" aria-label={t("inside.table.title")}>
         <div className="periodic-grid">
           {all.map((item) => (
@@ -61,9 +78,11 @@ export default function PeriodicTable({ onOpenNucleus }: { onOpenNucleus: (z: nu
               <small>{item.z}</small> {item.symbol}
             </button>
           ))}
+          <div className="periodic-picked is-inside">{picked}</div>
         </div>
       </div>
-      <div className="inside-viewer periodic-detail" style={{ borderColor: elementColor(chosen.symbol) }}>
+      <div className="periodic-picked is-under">{picked}</div>
+      <div ref={details} className="inside-viewer periodic-detail" style={{ borderColor: elementColor(chosen.symbol) }}>
         <div>
           <Structure3D key={chosen.symbol} structure={elementStructure(chosen.symbol)} label={chosen.name} />
           <p className="inside-note">{elementLook(chosen.symbol, locale)}</p>

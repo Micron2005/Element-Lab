@@ -282,7 +282,18 @@ export function findBrick({ grid }: Solid, at: Vec, out: Vec = [0, 0, 0]): { b: 
     const u: Vec = [(at[0] - X[i]) / (X[i + 1] - X[i]), (at[1] - Y[j]) / (Y[j + 1] - Y[j]), (at[2] - Z[k]) / (Z[k + 1] - Z[k])];
     return { b: nearestCopy(grid, b, u), u };
   }
-  return null;
+  // A spot on the very line between two bricks, at an edge of the part: it was looked for on the empty side alone. Such a corner stayed where
+  // it was while all around it moved, so a bent arm was drawn as a wedge (U6). It belongs to whichever brick touches it.
+  let best: { b: number; u: Vec } | null = null;
+  let least = 0.02;
+  for (let k = Math.max(0, kz - 1); k <= Math.min(Z.length - 2, kz + 1); k += 1) for (let j = Math.max(0, ky - 1); j <= Math.min(ny - 1, ky + 1); j += 1) for (let i = Math.max(0, kx - 1); i <= Math.min(nx - 1, kx + 1); i += 1) {
+    const b = grid.at[(k * ny + j) * nx + i];
+    if (b < 0) continue;
+    const u: Vec = [(at[0] - X[i]) / (X[i + 1] - X[i]), (at[1] - Y[j]) / (Y[j + 1] - Y[j]), (at[2] - Z[k]) / (Z[k + 1] - Z[k])];
+    const away = Math.max(...u.map((v) => Math.max(-v, v - 1, 0)));
+    if (away < least) { least = away; best = { b: nearestCopy(grid, b, u), u }; }
+  }
+  return best;
 }
 
 /** Forces on the points from a push on the skin. `push` gives N per mm² at a spot. */

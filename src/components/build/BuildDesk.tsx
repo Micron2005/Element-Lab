@@ -7,14 +7,13 @@ import { addPart, patchPart } from "@/lib/build/edits";
 import { keepLastGood, startEngine, type Engine, type Shapes } from "@/lib/build/engine";
 import type { Fix } from "@/lib/build/fix";
 import { makeSay } from "@/lib/build/format";
-import { MATERIALS, isMaterial } from "@/lib/build/materials";
 import { MIX, stockOf } from "@/lib/build/mixes";
 import { FINE_KINDS, STARTER_KINDS } from "@/lib/build/parts";
 import { HOME, resolveDesign, withFaults } from "@/lib/build/resolve";
 import { STARTERS, starter } from "@/lib/build/starters";
 import { makeStl, printPose } from "@/lib/build/stl";
 import {
-  BUILD_KEY, BUILD_OPEN_KEY, change, clearMix, deleteDesign, designIn, deviceShelf, listDesigns, loadDesign, peekMix, redo, saveDesign, startHistory, undo,
+  BUILD_KEY, BUILD_OPEN_KEY, change, clearMix, deleteDesign, designIn, designTwin, deviceShelf, listDesigns, loadDesign, peekMix, redo, saveDesign, startHistory, undo,
   type History, type SaveResult,
 } from "@/lib/build/store";
 import { loadTarget } from "@/lib/build/load";
@@ -27,6 +26,7 @@ import { takeOver } from "@/lib/handover";
 import { insideOf, replaced } from "@/lib/replaced";
 import { useT } from "../LocaleProvider";
 import { useArrival } from "../useArrival";
+import { printOf } from "@/lib/shelf";
 import Workspace, { reveal, WorkBar } from "../Workspace";
 import { useMeanwhile } from "../useMeanwhile";
 import { useReducedMotion } from "../useReducedMotion";
@@ -34,6 +34,7 @@ import ShareButton from "../ShareButton";
 import BuildView from "./BuildView";
 import { PAINTS } from "./paint";
 import type { ScenePart } from "./scene";
+import { scenePartsOf } from "./sceneParts";
 import SizesPanel from "./SizesPanel";
 import StepsPanel, { type Chosen, type Edit } from "./StepsPanel";
 import TestsPanel, { isWaiting } from "./TestsPanel";
@@ -314,12 +315,7 @@ export default function BuildDesk() {
   }, [shapes, design, resolved]);
   const volumes = useMemo(() => new Map((shapes?.parts ?? []).flatMap((part) => (part.volume === undefined ? [] : [[part.id, part.volume] as const]))), [shapes]);
   const areas = useMemo(() => new Map((shapes?.parts ?? []).flatMap((part) => (part.volume === undefined || !part.facts ? [] : [[part.id, part.facts.area] as const]))), [shapes]);
-  const sceneParts = useMemo<ScenePart[]>(() => (shapes?.parts ?? []).flatMap((shape) => {
-    const part = resolved.byId.get(shape.id);
-    if (!part || !shape.mesh.triangles.length) return [];
-    const material = part.part.material;
-    return [{ id: shape.id, key: shape.key, mesh: shape.mesh, pose: part.pose, see: !part.part.hidden, colour: part.part.colour ?? (isMaterial(material) ? MATERIALS[material].colour : stockOf(design, part.part)?.colour ?? "#c79be0"), finish: { of: isMaterial(material) ? material : "plastic", making: part.part.making, up: part.part.up, grain: part.part.grain, dyed: Boolean(part.part.colour) } }];
-  }), [shapes, resolved, design]);
+  const sceneParts = useMemo<ScenePart[]>(() => scenePartsOf(design, resolved, shapes), [shapes, resolved, design]);
   const marked = report.verdict === "fail" ? report.findings.filter((item) => item.level === "fail" && item.place).sort((a, b) => Number(a.id === "droop") - Number(b.id === "droop") || (b.used ?? 0) - (a.used ?? 0))[0] : undefined;
   const loaded = test === "load" && report.headline.key !== "build.load.none" ? loadTarget(design, resolved)?.id : undefined;
   const painted = useMemo(() => {
@@ -400,11 +396,15 @@ export default function BuildDesk() {
     </>
   );
 
+  const openReady = (id: (typeof STARTERS)[number]) => {
+    const made = { ...starter(id, t), mixes: design.mixes };
+    if (printOf(design) !== printOf(made)) openDesign(designTwin(deviceShelf(), made, design.id) ?? made);
+  };
   useArrival(({ start, open: id }) => {
     const example = STARTERS.find((item) => item === start);
     const kept = id ? loadDesign(deviceShelf(), id) : null;
     if (start === "new") openDesign(newDesign(t("build.untitled")));
-    else if (example) openDesign({ ...starter(example, t), mixes: design.mixes });
+    else if (example) openReady(example);
     else if (kept && kept.id !== design.id) openDesign(kept);
     else if (id && !kept) setNotice({ key: "mine.gone", bad: true });
   });
@@ -450,7 +450,7 @@ export default function BuildDesk() {
           {picker}
           <h3>{t("build.start.examples")}</h3>
           <ul className="build-picker">
-            {STARTERS.map((id) => <li key={id}><button type="button" onClick={() => openDesign({ ...starter(id, t), mixes: design.mixes })}><strong>{t(`build.starter.${id}`)}</strong><span>{t(`build.starter.${id}.copy`)}</span></button></li>)}
+            {STARTERS.map((id) => <li key={id}><button type="button" onClick={() => openReady(id)}><strong>{t(`build.starter.${id}`)}</strong><span>{t(`build.starter.${id}.copy`)}</span></button></li>)}
           </ul>
         </section>
       ) : (

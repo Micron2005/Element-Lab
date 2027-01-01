@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 import { useT } from "../LocaleProvider";
 import { PageIntro } from "../shared";
 import "../build/build.css";
+import "../circuit/circuit.css";
 import "./project.css";
 
 /** The desk reads what is saved in this browser, so it only runs there. */

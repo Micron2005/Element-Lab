@@ -232,6 +232,10 @@ export function closureGap(on: ResolvedPart, closure: ResolvedPart): {
   least: number; making: Part["making"]; snug: number;
   /** Whether the closure goes inside its body at all: a lid with no lip only lies on it. */
   inside: boolean;
+  /** The gap on the sides where it is widest: the lid of a shorter box fits across and not along (U1). */
+  widest: number;
+  /** How much of the opening stays open on a side, in mm. Zero or less when the lid covers it. */
+  open: number;
 } | null {
   const base = on.steps[0];
   const step = closure.steps[0];
@@ -243,7 +247,7 @@ export function closureGap(on: ResolvedPart, closure: ResolvedPart): {
   if (base.kind === "tube") {
     const bore = base.v.outside - 2 * base.v.wall;
     const depth = base.v.length - base.v.floor;
-    return { gap: (bore - step.v.fits) / 2, key: "fits", best: bore - 2 * slack, tooLong: step.v.plug > depth + SAME_MM, depth, least, making, snug: bore - 2 * least, inside: true };
+    return { gap: (bore - step.v.fits) / 2, key: "fits", best: bore - 2 * slack, tooLong: step.v.plug > depth + SAME_MM, depth, least, making, snug: bore - 2 * least, inside: true, widest: (bore - step.v.fits) / 2, open: 0 };
   }
   // A lid drops inside the walls: the lip is set in from the lid's own edge.
   const gaps = (["length", "width"] as const).map((side) => (base.v[side] - 2 * base.v.wall - (step.v[side] - 2 * step.v.inset)) / 2);
@@ -252,6 +256,7 @@ export function closureGap(on: ResolvedPart, closure: ResolvedPart): {
   return {
     gap: step.v.lip > 0 ? gap : 0, key: "inset", best: step.v.inset + (2 * slack - gap), tooLong: step.v.lip > depth + SAME_MM, depth,
     least, making, snug: Math.ceil((step.v.inset + (least - gap) - 1e-9) * 100) / 100, inside: step.v.lip > 0,
+    widest: step.v.lip > 0 ? Math.max(...gaps) : 0, open: Math.max(...(["length", "width"] as const).map((side) => (base.v[side] - 2 * base.v.wall - step.v[side]) / 2)),
   };
 }
 
@@ -280,14 +285,16 @@ export function testFit(design: Design, resolved: Resolved, contacts: Contact[] 
     const step = closure.steps[0].id;
     const lever = { step, key: found.key, mm: Math.round(found.best * 100) / 100 };
     const joined = design.joins.find((join) => (join.a === on.id && join.b === closure.id) || (join.b === on.id && join.a === closure.id))?.kind;
-    if (found.gap < -0.005) findings.push({ id: "tooWide", level: "fail", text: msg("build.fit.tooWide", vars), part: closure.id, lever });
+    // A lid smaller than the opening one way is no lid, however well it fits the other way.
+    if (found.open > SAME_MM) findings.push({ id: "uncovered", level: "fail", text: msg("build.fit.uncovered", { ...vars, gap: { mm: found.open } }), part: closure.id });
+    else if (found.gap < -0.005) findings.push({ id: "tooWide", level: "fail", text: msg("build.fit.tooWide", vars), part: closure.id, lever });
     // The same size as the room it goes into, or nearly: parts do not come out exact, so it may not go in (B10-4).
     else if (found.inside && found.gap < found.least - SAME_MM) {
       findings.push({ id: "tight", level: "warn", text: msg(`build.fit.tight.${found.making}`, { ...vars, least: { mm: found.least } }), part: closure.id, lever: { step, key: found.key, mm: found.snug } });
       judged.add(found.making);
     }
-    else if (found.gap > LOOSE_MM) findings.push({ id: "wobbly", level: "warn", text: msg("build.fit.wobbly", vars), part: closure.id, lever });
-    else if (joined === "push-fit" && found.gap > 0.15) findings.push({ id: "slack", level: "warn", text: msg("build.fit.slack", vars), part: closure.id });
+    else if (found.widest > LOOSE_MM) findings.push({ id: "wobbly", level: "warn", text: msg("build.fit.wobbly", { ...vars, gap: { mm: found.widest } }), part: closure.id, lever });
+    else if (joined === "push-fit" && found.widest > 0.15) findings.push({ id: "slack", level: "warn", text: msg("build.fit.slack", { ...vars, gap: { mm: found.widest } }), part: closure.id });
     else findings.push({ id: "good", level: "ok", text: msg("build.fit.good", vars), part: closure.id });
     if (found.tooLong) {
       const key = closure.steps[0].kind === "lid" ? "lip" : "plug";
