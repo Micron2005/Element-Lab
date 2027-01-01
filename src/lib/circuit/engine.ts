@@ -88,6 +88,11 @@ export interface Limit {
    * which is what warms it; this is judged on what it carries at each instant, since no pulse may go past it however short the on-time is.
    */
   peak?: number;
+  /**
+   * For what is only too much once it has warmed something up, as the heat in a board's own regulator. Each pair is a share of the warming and the
+   * seconds it takes. What is judged is then what it carries on average, and of every shorter burst only the share that is there by then.
+   */
+  warms?: readonly (readonly [share: number, seconds: number])[];
 }
 
 /** A motor with three wires, for a driver that is joined to it and to nothing else. Its pairs of wires then need not be followed one by one. */
@@ -205,7 +210,23 @@ export interface Peak extends Limit {
   top?: number;
   /** The most it was for longer than a spike of a few millionths of a second: what is held against `peak`. */
   sharp?: number;
+  /** One with `warms`: the most its quick share came to, as a share of `max`. */
+  burst?: number;
 }
+/** What a limit with `warms` has come to since the last `measure`. */
+interface Warming {
+  limit: Limit;
+  /** The share of `max` it carried, times seconds; and what `max` was, times the seconds it was asked. */
+  used: number;
+  most: number;
+  asked: number;
+  /** Its quick share now, and the most that was. */
+  quick: number;
+  burst: number;
+}
+/** Shares that are there within this many seconds are followed burst by burst. The rest goes by the average. */
+const QUICK = 1;
+const keyOf = (limit: Limit) => (limit.pin === undefined ? limit.id : `${limit.id}:${limit.pin}`);
 export interface Break {
   part: string;
   limit: string;
@@ -231,6 +252,7 @@ interface Held {
   slow: Map<string, number>;
   /** The same over a few hundred thousandths of a second, for what has a rating for a moment. */
   quick: Map<string, number>;
+  warming: Map<string, Warming>;
   /** Most amps in any pin, over about a tenth of a second, and the most that ever was. */
   felt: number;
   feltMost: number;
@@ -372,7 +394,7 @@ export class Sim {
       const base = names.findIndex((pin) => pin.id === def.minus);
       this.held.push({
         part, run, felt: 0, feltMost: 0, nodes, pins: names.length, stamps: new Stamps(), amps: new Float64Array(nodes.length), temp: ROOM_C, thermal: def.thermal?.(part), broken: false, watts: 0,
-        peaks: new Map(), slow: new Map(), quick: new Map(), joules: 0, charge: 0, seconds: 0, seen: new Float64Array(names.length * 2 + 1), seenFor: 0, unjudged: 0,
+        peaks: new Map(), slow: new Map(), quick: new Map(), warming: new Map(), joules: 0, charge: 0, seconds: 0, seen: new Float64Array(names.length * 2 + 1), seenFor: 0, unjudged: 0,
         view: { t: 0, dt: this.dt, before: 0, v: (k) => {
           const node = nodes[k];
           if (node >= 0) return this.volts[node];
@@ -674,10 +696,25 @@ export class Sim {
     // Every pulse of too many volts does its harm, so what was seen on a pin hardly fades while the pin is low again.
     const lasts = 1 - Math.exp(-item.unjudged / 1);
     const onPin = (id: string) => /^pin(Volts|Below)/.test(id);
+    const passed = item.unjudged;
     item.unjudged = 0;
+    for (const warm of item.warming.values()) warm.quick *= Math.exp(-passed / quickly(warm.limit)[1]);
     const judged = new Set<string>();
     for (const limit of run.limits?.(view, amps) ?? []) {
-      const id = limit.pin === undefined ? limit.id : `${limit.id}:${limit.pin}`;
+      const id = keyOf(limit);
+      if (limit.warms) {
+        const used = limit.now / limit.max;
+        const warm = item.warming.get(id) ?? { limit, used: 0, most: 0, asked: 0, quick: 0, burst: 0 };
+        warm.limit = limit;
+        warm.used += used * passed;
+        warm.most += limit.max * passed;
+        warm.asked += passed;
+        const [share, lasts] = quickly(limit);
+        warm.quick += used * share * (1 - Math.exp(-passed / lasts));
+        warm.burst = Math.max(warm.burst, warm.quick);
+        item.warming.set(id, warm);
+        continue;
+      }
       // Current is judged over a tenth of a second: a pulse is not a load. Volts count at once, and on a chip's pin after a hundredth.
       let now = limit.now;
       if (!limit.breaks && onPin(limit.id)) {
@@ -767,6 +804,7 @@ export class Sim {
   measure() {
     for (const item of this.held) {
       for (const id of item.peaks.keys()) if (!/^pin(Volts|Below)/.test(id)) item.peaks.delete(id);
+      item.warming.clear();
       item.joules = 0;
       item.charge = 0;
       item.seconds = 0;
@@ -797,7 +835,16 @@ export class Sim {
   }
 
   peaks(id: string): Peak[] {
-    return [...(this.held.find((item) => item.part.id === id)?.peaks.values() ?? [])];
+    const item = this.held.find((entry) => entry.part.id === id);
+    if (!item) return [];
+    // What only counts once it has warmed something: the average since `measure`, and the worst burst on top of it as far as that is there by then.
+    const warm = [...item.warming.values()].map(({ limit, used, most, asked, burst }): Peak => {
+      const mean = item.seconds > 0 ? used / item.seconds : 0;
+      const all = Math.max(mean, (1 - quickly(limit)[0]) * mean + burst);
+      const max = most / asked;
+      return { ...limit, max, now: all * max, used: all, burst };
+    });
+    return [...item.peaks.values(), ...warm];
   }
 
   /** Where the temperature is heading if things go on as they were since `measure`. */
@@ -820,6 +867,9 @@ export class Sim {
     return this.held.map((item) => item.part.id);
   }
 }
+
+/** The quick share of a limit that warms something, and the seconds it takes. */
+const quickly = (limit: Limit) => limit.warms!.find(([, seconds]) => seconds <= QUICK) ?? [0, 1];
 
 const power = (item: Held): number => {
   let watts = 0;

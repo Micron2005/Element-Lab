@@ -11,6 +11,7 @@ import { type Store, warmBoth } from "../motion/heat";
 import type { Design } from "../motion/types";
 import { arrange } from "./layout";
 import { newId, wire } from "./doc";
+import { countsWires } from "../motion/agrees";
 import { isMove, PER_WIRE, type Moves } from "./moves";
 import { MOVE_MARKS, OWN, OWN_SHAPE } from "./own";
 import type { Circuit, OwnPart } from "./types";
@@ -134,12 +135,15 @@ function bought(design: Design): ReturnType<typeof convert> {
     }
     case "brushless": {
       const e = 30 / Math.PI / n.kv;
+      // M11-5: hobby makers print what the controller takes from the battery instead. Here both are turned into the peak in a wire.
+      const perWire = countsWires(n) ? 1 : 1 / PER_WIRE;
+      const [most, lasting] = [n.maxAmps * perWire, n.contAmps * perWire];
       // Makers and drivers count the peak of the current in one wire, and so do the numbers of this part. What a controller takes from
       // its supply for it is √3/2 of that peak (PER_WIRE), so one amp as the maker counts gives 9.549 × √3/2 = 8.27/Kv N·m, as on the
       // Motors page (ODrive's own sheet for the D6374 at 150 Kv: 0.055 N·m/A). Its coils warm by what the controller takes.
-      const sheet = { ...spinSheet({ volts: n.volts, idleRpm: n.kv * n.volts, idleAmps: n.idleAmps, stallAmps: n.volts / n.ohms, stallNm: e * (n.volts / n.ohms), grams: n.grams, contAmps: n.contAmps ? n.contAmps * PER_WIRE : n.contAmps }), rub: e * n.idleAmps };
+      const sheet = { ...spinSheet({ volts: n.volts, idleRpm: n.kv * n.volts, idleAmps: n.idleAmps, stallAmps: n.volts / n.ohms, stallNm: e * (n.volts / n.ohms), grams: n.grams, contAmps: lasting ? lasting * PER_WIRE : n.contAmps }), rub: e * n.idleAmps };
       // Sheets give what two wires in line measure. In a star each phase has half the resistance and 1/1.65 of the voltage.
-      return { behaviour: "three", n: { ...spun(sheet, inner(n.grams)), maxVolts: supply, ohms: n.ohms / 2, henry: (n.ohms / 2) * 3e-4, each: e / 1.654, poles: 14, amps: n.maxAmps, maxAmps: n.maxAmps } };
+      return { behaviour: "three", n: { ...spun(sheet, inner(n.grams)), maxVolts: supply, ohms: n.ohms / 2, henry: (n.ohms / 2) * 3e-4, each: e / 1.654, poles: 14, amps: most, maxAmps: most } };
     }
     case "step": {
       const watts = 2 * n.amps ** 2 * n.ohms;

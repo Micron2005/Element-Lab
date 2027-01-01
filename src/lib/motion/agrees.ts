@@ -82,6 +82,14 @@ export const isRated = (n: Record<string, number>) => n.ratedNm > 0 && n.stallNm
  * BotWheel exactly 1). And by weight: at their most amps they turn with 2.1 to 6.5 N·m for each kg (the same ten), the strongest
  * direct-drive ones some 10 to 20 (from memory), so 40 is no motor.
  */
+/**
+ * Which amps the sheet of a brushless motor counts. Hobby motors (drones, boats, skateboards) are sold by the amps of a test at full
+ * throttle, read at the battery: Hobbywater's 6374 is sold as 3600 W with 75 A on 48 V, which is volts times those amps. Motors sold to be steered (ODrive, gimbal motors) give the peak in each of the three wires, and nearly always a current they
+ * take all day. The form asks (`wireAmps`); a sheet that was saved before it asked is told by that lasting current.
+ */
+export const countsWires = (n: Record<string, number>): boolean => (n.wireAmps === undefined ? n.contAmps > 0 : n.wireAmps > 0);
+/** Newton metres times Kv for one such amp: 30/π for an amp from the battery at full throttle, and √3/2 of that for the peak in a wire. */
+export const perAmp = (n: Record<string, number>): number => (30 / Math.PI) * (countsWires(n) ? Math.sqrt(3) / 2 : 1);
 function brushless(n: Record<string, number>): Disagree | null {
   if (n.idleAmps > 0 && n.idleAmps >= n.maxAmps) return swapped("idleAmps", "maxAmps");
   if (n.contAmps > n.maxAmps) return swapped("maxAmps", "contAmps");
@@ -91,7 +99,7 @@ function brushless(n: Record<string, number>): Disagree | null {
     const slips = each(fits(n, ["ohms"], share, [["mΩ", 0.001]], "Ω", [0.02, 0.13]), fits(n, ["maxAmps"], share, [["W", 1 / n.volts], ["mA", 0.001]], "A", [0.02, 0.13]));
     return { text: m("sheet.blPush", { amps: a(n.maxAmps, "A"), ohms: a(n.ohms, "Ω"), needs: a(needs, "V"), volts: a(n.volts, "V") }), slips };
   }
-  const turns = (8.27 / n.kv) * n.maxAmps;
+  const turns = (perAmp(n) / n.kv) * n.maxAmps;
   if (n.grams > 0 && turns / (n.grams / 1000) > 40) {
     const share = turns / (n.grams / 1000) / 40;
     const slips = each(fits(n, ["kv"], share, [["rad/s/V", 30 / Math.PI], ["rpm/mV", 1000]], "rpm/V", [0.02, 0.25], -1), fits(n, ["grams"], share, [["kg", 1000], ["oz", 28.35]], "g", [0.02, 0.25], -1));
@@ -106,24 +114,35 @@ function brushless(n: Record<string, number>): Disagree | null {
  * weakest, the result says that its Kv or its ohms look wrong. Kv ten times too large gives 0.04, milliohms typed as ohms 0.013.
  */
 export function weakFor(n: Record<string, number>): number {
-  if (!(n.grams > 0 && n.kv > 0 && n.ohms > 0)) return 0;
-  const strength = 8.27 / n.kv / Math.sqrt(0.75 * n.ohms) / (n.grams / 1000) ** 0.83;
-  return strength < 0.1 ? 0.29 / strength : 0;
+  const strength = strengthOf(n);
+  return strength > 0 && strength < 0.1 ? 0.29 / strength : 0;
 }
+const strengthOf = (n: Record<string, number>): number => (n.grams > 0 && n.kv > 0 && n.ohms > 0 ? 8.27 / n.kv / Math.sqrt(0.75 * n.ohms) / (n.grams / 1000) ** 0.83 : 0);
+/** The same the other way: the ten have 0.60 at most and flat motors for large propellers some 0.9 (from memory). Kv typed in radians a second reads 9.55 times too strong: 2.5 to 5.7. */
+const STRONGEST = 1.6;
 
+/** How far over what its motor can give the sheet of a servo may be before it is refused. */
+export const SERVO_SLACK = 3;
+/** Newton metres for each kg of a servo from which on it would be among the strongest made. */
+const SERVO_STRONG = 50;
+/** Ounces-inches typed while the form stood on kilograms-centimetres are kept as 13.9 times too much: 0.00706155 / 0.0980665. */
+const SERVO_UNITS: [string, number][] = [...TORQUE, ...Object.entries({ "oz·in": 0.0720078 })];
 function servo(n: Record<string, number>): Disagree | null {
   if (n.stallAmps > 0 && n.idleAmps >= n.stallAmps) return swapped("idleAmps", "stallAmps");
-  // A servo gives its most work at half its force and half its speed. Its stall current is the most it ever takes, so that work cannot be
-  // more than its volts times that. (Half of it would be the fair line, but hobby sheets do not keep to that: a DS3235 has 6.9 W out of 6.3.)
+  // A servo gives its most work at half its force and half its speed: force x speed / 4. Its motor, however good, gives at most a quarter
+  // of its volts times the current it takes when held still (half the volts are lost in its wire there, at half the current).
+  // Real sheets come to 0.3 to 0.7 of that (FS90 0.32, S3003 0.37, HS-645MG 0.41, MG90S 0.55, HS-422 0.56, SC-1256TG 0.71), but hobby
+  // sheets do not all keep to it: a DS3235 has 2.2 times as much. So three times is the line (SERVO_SLACK). Kilograms-centimetres typed
+  // as newton metres are 10.2 times too much, so 3.3 and more: an S3003 with its 0.8 A comes to 3.8.
   const out = (n.stallNm * (Math.PI / 3 / n.sec60)) / 4;
   if (n.stallAmps > 0) {
-    const takes = n.volts * n.stallAmps;
-    if (out > takes) return { text: m("sheet.servo", { out: a(out, "W"), takes: a(takes, "W") }), slips: fits(n, ["stallNm"], out / takes, TORQUE, "N·m", [0.05, 0.6]) };
+    const can = (n.volts * n.stallAmps) / 4;
+    if (out > can * SERVO_SLACK) return { text: m("sheet.servo", { out: a(out, "W"), can: a(can, "W"), n: three(out / can) }), slips: fits(n, ["stallNm"], out / can / SERVO_SLACK, SERVO_UNITS, "N·m", [0.08, 0.17]) };
   }
   // Without its current, its weight: the best brushless servos give some 300 to 400 W for each kg (from memory), so 1000 is none.
   // Its force for its weight: the library's three hold 8, 16 and 52 N·m for each kg (Hitec HS-422, FEETECH FS90, DSServo DS3235), the
   // strongest hobby servos about 100 (150 kg·cm from 162 g, 80 kg·cm from 80 g: from memory). Typed in kg·cm, a small servo reads 160 and more.
-  if (n.grams > 0 && n.stallNm / (n.grams / 1000) > 150) return { text: m("sheet.servoForce", { says: a(n.stallNm, "N·m"), grams: a(n.grams, "g"), each: a(n.stallNm / (n.grams / 1000), "N·m") }), slips: fits(n, ["stallNm"], n.stallNm / (n.grams / 1000) / 150, TORQUE, "N·m", [0.03, 0.35]) };
+  if (n.grams > 0 && n.stallNm / (n.grams / 1000) > 150) return { text: m("sheet.servoForce", { says: a(n.stallNm, "N·m"), grams: a(n.grams, "g"), each: a(n.stallNm / (n.grams / 1000), "N·m") }), slips: fits(n, ["stallNm"], n.stallNm / (n.grams / 1000) / 150, SERVO_UNITS, "N·m", [0.03, 0.12]) };
   if (n.grams > 0 && out / (n.grams / 1000) > 1000) return { text: m("sheet.servoWeight", { out: a(out, "W"), grams: a(n.grams, "g") }), slips: fits(n, ["stallNm"], out / (n.grams / 1000) / 1000, TORQUE, "N·m", [0.01, 0.1]) };
   return null;
 }
@@ -249,6 +268,48 @@ function car(n: Record<string, number>): Disagree | null {
   return { text: m("sheet.car", { says: a(n.kw, "kW"), most: a(most, "kW") }), slips: each(fits(n, ["kw", "contKw"], n.kw / most, [...POWER, ["W", 0.001]], "kW", [0.05, 0.9]), fits(n, ["peakNm"], n.kw / most, [["lb·ft", 1.355818], ["kgf·m", 9.80665]], "N·m", [0.05, 0.9], -1)) };
 }
 
+/**
+ * What in this sheet could be, but looks like a figure in another unit: nothing is refused, the result says so and names the unit.
+ * Every line is one that the parts of the library and the real sheets of round 11 keep.
+ */
+export function sheetDoubt({ family, n }: Pick<BoughtDesign, "family" | "n">): Disagree | null {
+  if (family === "brushless") {
+    const share = strengthOf(n) / STRONGEST;
+    return share > 1 ? { text: m("doubt.kv", { kv: a(n.kv, "rpm/V"), n: three((share * STRONGEST) / 0.6), grams: a(n.grams, "g") }), slips: fits(n, ["kv"], share, [["rad/s/V", 30 / Math.PI]], "rpm/V", [0.1, 0.3], -1) } : null;
+  }
+  if (family === "servo") {
+    // The slowest servos sold take about a second for 60 degrees. A speed in degrees a second, or turns a minute, reads as tens of seconds.
+    if (n.sec60 > 2) {
+      const slips = [{ unit: "°/s", now: 60 / n.sec60 }, { unit: "rpm", now: 10 / n.sec60 }].filter(({ now }) => now >= 0.05 && now <= 1.5).sort((x, y) => Math.abs(Math.log(x.now / 0.17)) - Math.abs(Math.log(y.now / 0.17)))
+        .map(({ unit, now }): Slip => ({ id: `slip-sec60-${unit}`, key: "sec60", unit, now: three(now), show: "s", patch: { sec60: three(now) } }));
+      return { text: m("doubt.sec60", { n: a(n.sec60, "s") }), slips };
+    }
+    // Force for its weight, where no current tells more: 8 to 52 N·m for each kg in the library and seven sheets of hobby servos.
+    const each = n.grams > 0 && !(n.stallAmps > 0) ? n.stallNm / (n.grams / 1000) : 0;
+    return each > SERVO_STRONG ? { text: m("doubt.servo", { says: a(n.stallNm, "N·m"), grams: a(n.grams, "g"), each: a(each, "N·m") }), slips: fits(n, ["stallNm"], each / SERVO_STRONG, SERVO_UNITS, "N·m", [0.1, 0.25]) } : null;
+  }
+  if (family === "screw" && n.speedLoad > 0 && n.ampsLoad > 0) {
+    // Of what they take, six real ones turn 8 to 25 % into push (PQ12 0.080, L12 0.092 and 0.115, PA-14 0.11, PA-01 0.18, L16 0.25).
+    const [out, takes] = [(n.pushN * n.speedLoad) / 1000, n.volts * n.ampsLoad];
+    const good = out / takes;
+    if (good >= 0.05) return null;
+    const usual = (slip: Slip & { at: number }) => Math.abs(Math.log(slip.at / 0.14));
+    const slips = ([["pushN", "kg", 9.80665, "N"], ["pushN", "lb", 4.448222, "N"], ["speedLoad", "in/s", 25.4, "mm/s"], ["ampsLoad", "mA", 0.001, "A"]] as const).map(([key, unit, by, show]) => {
+      const keys = { pushN: ["pushN", "locksN"], speedLoad: ["speedLoad", "speedIdle"], ampsLoad: ["ampsLoad", "ampsIdle"] }[key].filter((one) => n[one] > 0);
+      return { id: `slip-${key}-${unit}`, key, unit, now: three(n[key] * by), show, patch: Object.fromEntries(keys.map((one) => [one, three(n[one] * by)])), at: key === "ampsLoad" ? good / by : good * by };
+    }).filter(({ at }) => at >= 0.05 && at <= 0.4).sort((x, y) => usual(x) - usual(y)).slice(0, 2).map(({ at: _, ...slip }): Slip => { void _; return slip; });
+    return { text: m("doubt.screw", { takes: a(takes, "W"), out: a(out, "W"), n: three(1 / good) }), slips };
+  }
+  return null;
+}
+/** Each unit that would mend a sheet, as a line of its result. */
+const slipLines = (slips: Slip[]): Finding[] => slips.map((slip) => ({ id: slip.id, level: "warn", text: m("sheet.slip", { what: label(slip.key), unit: slip.unit, now: a(slip.now, slip.show) }) }));
+/** A result with the doubt about its sheet put first. No pass: the figures it rests on may be ten times off. */
+export function withDoubt(report: Report, found: Disagree | null): Report {
+  if (!found) return report;
+  return { ...report, findings: [{ id: "unit", level: "warn", text: found.text }, ...slipLines(found.slips), ...(found.slips.length ? [] : [{ id: "check", level: "warn", text: m("sheet.check") } satisfies Finding]), ...report.findings], ...(report.verdict === "pass" ? { verdict: "warn", headline: m("head.unit") } : {}) };
+}
+
 /** What in this sheet cannot be, or nothing. */
 export function sheetSlip({ family, n }: Pick<BoughtDesign, "family" | "n">): Disagree | null {
   switch (family) {
@@ -278,7 +339,7 @@ export function sheetReport(found: Disagree): Report {
   const findings: Finding[] = [
     { id: "sheet", level: "fail", used: 9, text: found.text },
     // Each has its own id: the page keys its list by them, and two alike would leave one behind when the sheet is mended.
-    ...found.slips.map((slip): Finding => ({ id: slip.id, level: "warn", text: m("sheet.slip", { what: label(slip.key), unit: slip.unit, now: a(slip.now, slip.show) }) })),
+    ...slipLines(found.slips),
     ...(found.also ? [{ id: "also", level: "warn", text: found.also } satisfies Finding] : []),
     ...(found.slips.length || found.also ? [] : [{ id: "check", level: "warn", text: m("sheet.check") } satisfies Finding]),
   ];

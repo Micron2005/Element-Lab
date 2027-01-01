@@ -46,7 +46,7 @@ export function pullFinding(motor: MotorDesign, facts: MotorFacts): Finding[] {
   const bent = level(bends, 0.5);
   if (bent !== "ok") return [{ id: "pull", level: bent, used: bends, text: m("find.pullBends", { n, sag: a(asks.sag, "mm"), gap: a(motor.gap, "mm"), plate: a(asks.plate, "mm") }) }];
   // A caution, as for tracks finer than the maker's: it is told, and does not decide whether the motor does its job.
-  if (facts.pull > asks.bearing) return [{ id: "pull", level: "warn", text: m("find.pullBearing", { n, shaft: a(asks.shaft, "mm"), safe: a(asks.bearing, "N") }) }];
+  if (facts.pull > asks.bearing) return [{ id: "pull", level: "warn", text: m("find.pullBearing", { n, shaft: a(asks.shaft, "mm"), safe: a(asks.bearing, "N") }) }, ...(facts.pull >= 100 ? [{ id: "hands", level: "ok", text: m("find.pullHands", { n }) } satisfies Finding] : [])];
   return [{ id: "pull", level: "ok", text: m(facts.pull >= 100 ? "find.pullHands" : "find.pull", { n }) }];
 }
 export function flatTurner(motor: MotorDesign): Turner {
@@ -67,7 +67,7 @@ export function flatTurner(motor: MotorDesign): Turner {
       const hot = facts.ohms * (1 + 0.00393 * (coilStands(motor) - 20));
       return { amps: first, torque: 1.5 * facts.ke * first, takes: 1.5 * first ** 2 * facts.ohms, hot: 1.5 * amps(hot) ** 2 * hot, warm: { ...heat, body: heat.at }, safe: safeAmps(motor) };
     },
-    flies: facts.flies, magnets: { hot: GRADES[motor.grade].hot, at: (warmth) => magnetAt(warmth.at) },
+    flies: facts.flies, magnets: { hot: GRADES[motor.grade].hot, br: GRADES[motor.grade].br, at: (warmth) => magnetAt(warmth.at) },
     inertia: facts.magnetKg * ((motor.magnetOut ** 2 + motor.magnetHole ** 2) / 8e6) + (facts.steelKg * (motor.magnetOut / 2000) ** 2) / 2,
     size: [row("tesla", facts.tesla, "T"), row("peak", facts.peak, "T"), { label: m("num.coil"), value: m("amount", { n: facts.turns }) }, row("ohms", facts.ohms, "Ω"), row("weight", (facts.copperKg + facts.magnetKg + facts.steelKg) * 1000, "g")],
     extra: [...madeOf(motor), ...pull],

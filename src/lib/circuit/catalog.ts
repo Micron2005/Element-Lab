@@ -846,6 +846,15 @@ const [DROP5, DROP33] = [1.1, 0.2];
  * - Pico: a switching converter (RT6150, by the Pico's data sheet) that loses about a tenth, whatever comes in. It has no such limit.
  */
 export const REGULATOR: Record<string, { watts: number; makes: number } | undefined> = { uno: { watts: 1, makes: 5 }, esp32: { watts: 1.1, makes: 3.3 } };
+/**
+ * How fast that heat comes. Of the 100 °C/W, 15 lie between the chip and its tab (NCP1117/D: junction to case 15 °C/W) and are there within half a
+ * second. The rest is a few square centimetres of board, which take the better part of a minute: about 0.5 J/K for the tab and the copper around it
+ * times 85 °C/W is some 40 s; 25 s is the careful end (estimate: the sheet gives no curve for pulses). So a servo that starts up for a third of a
+ * second is no load for it, and what it has to give all the time is.
+ */
+const REGULATOR_WARMS = [[0.15, 0.3], [0.85, 25]] as const;
+/** What the Uno's own regulator gives at most before it holds the current back (NCP1117/D: output current in excess of 1.0 A). */
+const FIVE_MOST = 1;
 /** An Uno takes its power from VIN and lets go of USB once VIN is above this: its comparator holds half of VIN against its 3.3 V (Uno R3 schematic; from memory). */
 const VIN_WINS = 6.6;
 export const PIN_MODES = ["read", "high", "low", "pwm", "servo"] as const;
@@ -981,9 +990,12 @@ function board(kind: string): PartDef {
         limits: (view, i) => [
           ...supply(view, feed, gnd, spec.feedMax),
           ...used(view, i),
-          amps(pins.reduce((sum, [, k]) => sum + Math.abs(i[k]), 0), spec.all, "pins"), ...(usb() || by !== "three" ? [amps(i[three], spec.out33, "three", three)] : []), // Through its own regulator the 5 V pin gives what that can turn into heat, which is less the more comes in on VIN.
-          ...(fiveOut() ? [lost(view) > 0 && regulator!.watts / lost(view) - spec.own < 0.5 ? { ...amps(i[five], Math.max(0.01, regulator!.watts / lost(view) - spec.own), "five", five), say: "fiveHot" } : amps(i[five], 0.5, "five", five)] : []), ...(usb() && kind === "esp32" ? [amps(i[feed], 0.5, "five", feed)] : []),
-          ...(lost(view) > 0 ? [{ id: "regulator", now: lost(view) * Math.abs(i[feed]), max: regulator!.watts }] : []),
+          amps(pins.reduce((sum, [, k]) => sum + Math.abs(i[k]), 0), spec.all, "pins"), ...(usb() || by !== "three" ? [amps(i[three], spec.out33, "three", three)] : []),
+          // Through its own regulator the 5 V pin gives what that can turn into heat, which is less the more comes in on VIN. That counts once it has warmed up.
+          ...(fiveOut() ? (lost(view) > 0 && regulator!.watts / lost(view) - spec.own < 0.5
+            ? [amps(i[five], FIVE_MOST, "five", five), { ...amps(i[five], Math.max(0.01, regulator!.watts / lost(view) - spec.own), "five", five), say: "fiveHot", warms: REGULATOR_WARMS }]
+            : [amps(i[five], 0.5, "five", five)]) : []), ...(usb() && kind === "esp32" ? [amps(i[feed], 0.5, "five", feed)] : []),
+          ...(lost(view) > 0 ? [{ id: "regulator", now: lost(view) * Math.abs(i[feed]), max: regulator!.watts, warms: REGULATOR_WARMS }] : []),
         ],
         read: (view) => ({ on: (coded ? view.v(rail) - view.v(gnd) > 2.6 : cable() || by) ? 1 : 0, ...(kind === "esp32" ? { vin: view.v(feed) - view.v(gnd) } : {}) }),
       };

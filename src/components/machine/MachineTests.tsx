@@ -13,7 +13,7 @@ const RANK = { fail: 0, warn: 1, ok: 2 };
 const [MOST, HOLD] = ["#3987e5", "#d95926"];
 
 /** What the page leaves out, said on the page: nobody should take silence for a pass. */
-const NOT_HERE = ["belt", "couplings", "flywheels", "cams", "suction", "gas"] as const;
+const NOT_HERE = ["belt", "couplings", "flywheels", "cams", "fourBar", "suction", "gas"] as const;
 
 export default function MachineTests({ machine, test, onTest, answer, changes, say, onChange }: {
   machine: Machine;

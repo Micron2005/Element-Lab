@@ -1,4 +1,4 @@
-import { isRated, sheetReport, sheetSlip, weakFor } from "./agrees";
+import { countsWires, isRated, perAmp, sheetDoubt, sheetReport, sheetSlip, weakFor, withDoubt } from "./agrees";
 import { FOR_GOOD, hotter, OUTSIDE, type Store, warmBoth } from "./heat";
 import { type Mover, tryMover } from "./mover";
 import { WARM, stepSheet, type StepSheet, stepTurner } from "./step";
@@ -18,11 +18,11 @@ export const FAMILIES = {
   brushed: { acts: "turn", needs: spinning },
   geared: { acts: "turn", needs: { ...spinning, maxNm: [1e-6, 50000, 0, 0], ratedNm: [1e-6, 50000, 0, 0] } },
   vibration: { acts: "shake", needs: { volts: [0.3, 60, 3], rpm: [100, 60000, 11000], amps: [0.001, 10, 0.08], shake: [0.01, 100, 1], startV: [0.1, 60, 0, 0], grams: [0.05, 5000, 1, 0] } },
-  brushless: { acts: "turn", needs: { kv: [1, 50000, 1000], ohms: [0.0005, 100, 0.1], idleAmps: [0.001, 100, 0, 0], volts: [0.5, 400, 12], maxAmps: [0.01, 2000, 20], contAmps: [0.01, 2000, 0, 0], grams: [0.5, 200000, 100, 0] } },
+  brushless: { acts: "turn", needs: { kv: [1, 50000, 1000], ohms: [0.0005, 100, 0.1], idleAmps: [0.001, 100, 0, 0], volts: [0.5, 400, 12], maxAmps: [0.01, 2000, 20], contAmps: [0.01, 2000, 0, 0], /** 1 when its amps are the peak in each wire, 0 when they come from the battery at full throttle. */ wireAmps: [1, 1, 0, 0], grams: [0.5, 200000, 100, 0] } },
   car: { acts: "turn", needs: { kw: [0.1, 2000, 100], peakNm: [0.5, 20000, 250], maxRpm: [500, 100000, 12000], contKw: [0.1, 2000, 0, 0], grams: [1000, 2e6, 60000, 0] } },
   step: { acts: "turn", needs: { stepDeg: [0.01, 30, 1.8], gear: [1, 1000, 1], amps: [0.01, 50, 1.5], ohms: [0.01, 1000, 2], mH: [0.01, 5000, 0, 0], idleRpm: [0.01, 100000, 0, 0], holdNm: [0.0001, 1000, 0.4], volts: [1, 400, 24], grams: [1, 200000, 300, 0] } },
-  servo: { acts: "swing", needs: { volts: [1, 60, 5], stallNm: [0.001, 2000, 0.2], sec60: [0.01, 10, 0.12], stallAmps: [0.02, 200, 0.8, 0], idleAmps: [0.001, 50, 0.1, 0], angle: [10, 3600, 180], grams: [0.5, 50000, 10, 0] } },
-  screw: { acts: "push", needs: { volts: [1, 400, 12], far: [0.5, 5000, 100], pushN: [0.1, 1e6, 100], locksN: [0.01, 1e6, 0, 0], speedIdle: [0.01, 2000, 20], speedLoad: [0.01, 2000, 10, 0], ampsLoad: [0.005, 200, 1, 0], ampsIdle: [0.001, 200, 0, 0], duty: [1, 100, 25, 0], grams: [1, 1e6, 100, 0] } },
+  servo: { acts: "swing", needs: { volts: [1, 60, 5], stallNm: [0.001, 2000, 0.2], sec60: [0.01, 2000, 0.12], stallAmps: [0.02, 200, 0.8, 0], idleAmps: [0.001, 50, 0.1, 0], angle: [10, 3600, 180], grams: [0.5, 50000, 10, 0] } },
+  screw: { acts: "push", needs: { volts: [1, 400, 12], far: [0.5, 5000, 100], pushN: [0.1, 1e6, 100], locksN: [0.01, 1e6, 0, 0], speedIdle: [0.01, 2000, 20], speedLoad: [0.01, 2000, 10, 0], ampsLoad: [0.005, 200000, 1, 0], ampsIdle: [0.001, 200000, 0, 0], duty: [1, 100, 25, 0], grams: [1, 1e6, 100, 0] } },
   solenoid: { acts: "push", needs: { volts: [0.5, 400, 12], ohms: [0.01, 20000, 12], far: [0.1, 200, 10], farN: [0.001, 50000, 2], midN: [0.001, 50000, 0, 0], nearN: [0.001, 100000, 0, 0], duty: [1, 100, 100], locksN: [0.01, 50000, 0, 0], grams: [0.5, 100000, 50, 0] } },
   rotary: { acts: "swing", needs: { volts: [0.5, 400, 24], ohms: [0.05, 20000, 20], angle: [1, 180, 45], startNm: [0.00001, 100, 0.02], endNm: [0.00001, 100, 0.03], duty: [1, 100, 100], grams: [1, 100000, 80, 0] } },
   voice: { acts: "push", needs: { each: [0.01, 5000, 5], ohms: [0.01, 5000, 4], far: [0.05, 1000, 10], alwaysN: [0.001, 50000, 5], mostN: [0.001, 100000, 20], movingG: [0.1, 100000, 30], volts: [0.5, 400, 12], grams: [1, 500000, 200, 0] } },
@@ -60,6 +60,8 @@ export function cleanBought(raw: unknown): BoughtDesign {
   const given = from.n && typeof from.n === "object" ? (from.n as Record<string, unknown>) : {};
   for (const [key, [least, most, , unknown]] of Object.entries(needsOf(family))) {
     const value = given[key];
+    // Saved before the form asked which amps these are: as the library has it, or else by whether the sheet has a lasting current.
+    if (key === "wireAmps" && value === undefined) base.n[key] = LIBRARY.find((one) => one.id === from.item && one.family === family)?.n.wireAmps ?? (!LIBRARY.some((one) => one.id === from.item) && countsWires(given as Record<string, number>) ? 1 : 0);
     if (typeof value === "number" && Number.isFinite(value)) base.n[key] = unknown === 0 && value <= 0 ? 0 : Math.min(most, Math.max(least, value));
   }
   const number = (value: unknown, least: number, most: number, other: number) => (typeof value === "number" && Number.isFinite(value) ? Math.min(most, Math.max(least, value)) : other);
@@ -192,14 +194,17 @@ export function boughtTurner({ item, family, n: given, supply, limit }: BoughtDe
   if (family === "brushless") {
     // Sold by turns a minute for each volt. Through a driver it acts like a brushed motor on the same supply, whose volts are those
     // between two of its three wires (so 30/π/Kv = 9.549/Kv volts for each radian a second, which is what Kv means) and whose amps
-    // are √3/2 of the peak in each wire. Makers and drivers count that peak, so one of their amps gives 9.549 × √3/2 = 8.27/Kv N·m:
-    // the constant ODrive's own guide uses, and its sheet for the D6374 150 KV has 0.055 N·m/A (8.27/150 = 0.0551), with 2.756 N·m at
+    // are those from the battery at full throttle, or √3/2 of the peak in each wire. Hobby makers print the first (see countsWires):
+    // a T-Motor F60 Pro IV at 1750 Kv gives 9.549/1750 x (39 - 1.2) = 206 mN·m with its 39 A, where counting them as wire amps made
+    // it 178. Makers of motors that are steered count the peak, so one of their amps gives 9.549 × √3/2 = 8.27/Kv N·m: the
+    // constant ODrive's own guide uses, and its sheet for the D6374 150 KV has 0.055 N·m/A (8.27/150 = 0.0551), with 2.756 N·m at
     // the 50 A it takes all day and 4.96 N·m at its 90 A peak (docs.odriverobotics.com, hardware/odrive-motors, read 2026-12-31:
     // "all current units are phase amplitude"). Ohms are between two wires, twice what such a sheet gives for one.
     const e = 30 / Math.PI / n.kv;
-    const per = Math.sqrt(3) / 2;
+    const wires = countsWires(n);
+    const per = wires ? Math.sqrt(3) / 2 : 1;
     const sheet: SpinSheet = { volts: n.volts, ohms: n.ohms, e, rub: e * n.idleAmps, keeps: 1, stands: 125, per, ...cools(n.grams, n.contAmps * per, n.ohms), ...(n.contAmps > 0 ? { always: n.contAmps } : {}) };
-    const turner = spinTurner(sheet, supply, limit > 0 ? limit : n.maxAmps, 0, [...notes, m("note.maxAmps", { n: a(n.maxAmps, "A") }), m("note.driver"), m("note.kv", { n: a(Number((8.27 / n.kv).toPrecision(3)), "N·m") })], [{ label: m("num.kv"), value: m("amount", { n: a(n.kv, "rpm/V") }) }, row("ohmsAll", n.ohms, "Ω"), ...weight], inner(n.grams));
+    const turner = spinTurner(sheet, supply, limit > 0 ? limit : n.maxAmps, 0, [...notes, m("note.maxAmps", { n: a(n.maxAmps, "A") }), m("note.driver"), m(wires ? "note.kv" : "note.kvBattery", { n: a(Number((perAmp(n) / n.kv).toPrecision(3)), "N·m") })], [{ label: m("num.kv"), value: m("amount", { n: a(n.kv, "rpm/V") }) }, row("ohmsAll", n.ohms, "Ω"), ...weight], inner(n.grams));
     // A driver that steers the current keeps some of the volts back: ODrive's own figure for this kind of motor on its S1 driver
     // is 5,616 rpm at 48 V and 150 rpm/V, 78 % of volts times Kv (same page). A plain controller at full throttle reaches all of it.
     turner.topSpread = [(turner.top * 0.78) / (1 + SHEET_OFF), turner.top / (1 - SHEET_OFF)];
@@ -455,6 +460,11 @@ export function tryBought(design: Design, test: Test): Report {
   // A sheet that gives out more than goes in is tested on nothing: it says which figure cannot be.
   const slip = sheetSlip(bought);
   if (slip) return sheetReport(slip);
+  // One that could be, but looks like a figure in another unit, is tested and told.
+  return withDoubt(trySheet(design, test), sheetDoubt(bought));
+}
+function trySheet(design: Design, test: Test): Report {
+  const { bought } = design;
   if (bought.family === "car" || bought.family === "engine") return tryOutput(bought, design, test);
   if (bought.family === "vibration") return tryShake(bought, test);
   const turner = boughtTurner(bought);

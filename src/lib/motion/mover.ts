@@ -2,7 +2,7 @@ import { FOR_GOOD, type Warmth } from "./heat";
 import { armOf } from "./job";
 import { ranged } from "./ranges";
 import { failHead } from "./guard";
-import { a, cannot, HEAT_OFF, heatUsed, level, m, meant, outside, row, sumUp, time } from "./turner";
+import { a, BRIEF, cannot, HEAT_OFF, heatUsed, level, m, meant, outside, row, sumUp, time } from "./turner";
 import type { Design, Finding, Msg, Report, Test } from "./types";
 
 /** What it moves: a steady force against it (newtons or newton metres), a weight to speed up (kg or kg m²) and how far (mm or degrees). */
@@ -33,6 +33,8 @@ export interface Mover {
   off: number;
   heatOff?: number;
   ohmsSure?: boolean;
+  /** Strength of its magnets, tesla. */
+  br?: number;
   size: Report["numbers"];
   extra: (stroke: Stroke, job: Design["job"], /** Seconds it takes to get there. */ spent: number) => Finding[];
   uses?: (stroke: Stroke, job: Design["job"]) => Report["numbers"];
@@ -48,7 +50,7 @@ export function strokeOf(job: Design["job"], unit: Mover["unit"]): Stroke {
 }
 export function tryMover(mover: Mover, design: Pick<Design, "job">, test: Test): Report {
   const report = moverReport(mover, design, test);
-  return { ...report, numbers: ranged(report.numbers, { off: mover.off, heat: mover.heatOff ?? HEAT_OFF, ohms: mover.ohmsSure }) };
+  return { ...report, numbers: ranged(report.numbers, { off: mover.off, heat: mover.heatOff ?? HEAT_OFF, ohms: mover.ohmsSure, magnet: mover.br }) };
 }
 function moverReport(mover: Mover, { job }: Pick<Design, "job">, test: Test): Report {
   const { off, unit, far } = mover;
@@ -78,6 +80,8 @@ function moverReport(mover: Mover, { job }: Pick<Design, "job">, test: Test): Re
     const free = mover.go({ load: 0, mass: 0, way: far }).there;
     // Only what holds whatever it is asked to do: too many volts, too much pressure, a rod its own push bends. How hard and how often the job works it belongs to the job.
     const findings = mover.extra({ load: Math.max(0, mover.force(0)), mass: 0, way: far }, job, free ?? job.within).filter((item) => !OF_JOB.has(item.id));
+    const until = heat?.run(1, 0, BRIEF).until ?? Infinity;
+    if (until < BRIEF) findings.push({ id: "brief", level: "warn", text: m("find.brief", { time: time(until), most: a(heat!.stands, "°C") }) });
     const failed = findings.filter((item) => item.level === "fail").sort((x, y) => (y.used ?? 0) - (x.used ?? 0))[0];
     return {
       ...base, need: null, findings, verdict: failed ? "fail" : findings.some((item) => item.level !== "ok") ? "warn" : "pass",
@@ -129,9 +133,13 @@ function moverReport(mover: Mover, { job }: Pick<Design, "job">, test: Test): Re
   }
   if (mover.locks !== undefined && job.keep > 0 && stroke.load > 0 && !holds) { const used = stroke.load / Math.max(1e-12, mover.locks); findings.push({ id: "locks", used, level: level(used, 0.1), text: m(used > 1 ? "find.locksNo" : "find.locks", { n: a(mover.locks, unit) }) }); }
   findings.push(...mover.extra(stroke, job, spent));
+  // Too weak to move the load comes first: that it would also slip back without power is the smaller trouble.
+  const weak = findings.find((item) => item.id === "force")?.level ?? "ok";
+  const slips = findings.find((item) => item.id === "locks")?.level;
+  const led = weak === "fail" || (weak === "warn" && slips !== "fail") ? findings.filter((item) => item.id !== "locks") : findings;
   const average = electric ? electric.takes * moving + electric.holds * kept : 0;
   return {
-    ...base, findings, need: { rpm: mover.fromStart ? last : Math.min(far, stroke.way), torque: stroke.load }, ...sumUp(findings),
+    ...base, findings, need: { rpm: mover.fromStart ? last : Math.min(far, stroke.way), torque: stroke.load }, ...sumUp(led),
     numbers: [
       row("needs", stroke.load, unit), row("weakest", Math.max(0, has), unit), ...(!holds && go.there !== null ? [row("there", go.there, "s")] : []),
       ...(electric ? [row("takesOn", holds ? electric.holds : electric.takes, "W"), row("average", average, "W"), row("supply", (holds ? electric.holds : electric.takes) / electric.volts, "A")] : []),

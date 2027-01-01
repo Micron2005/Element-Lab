@@ -96,8 +96,14 @@ describe("the sums for a twisted bar take less work, and say how far they are (W
     const report = strongReport(design, asked, strong);
     // As before the work was cut down: not one digit moved.
     expect(strong.points).toBe(3975);
-    expect(range(report)[0]).toBeCloseTo(298.3178222139036, 9);
-    expect(range(report)[1]).toBeCloseTo(439.62626431522636, 9);
+    // The range alone moved once since, by 0.17 %: metal is now read no deeper than the part is thick at that place (B11-1). By hand the bar,
+    // 20 x 20 of steel (250 MPa pulled, 250 / 1.732 = 144 MPa sheared), starts to give at 0.208 x 20^3 x 144 = 240 N·m and turns freely at
+    // 20^3 / 3 x 144 = 385 N·m: the low end lies between the two, and what is called safe is under half of the second.
+    expect(range(report)[0]).toBeCloseTo(297.80887594844825, 9);
+    expect(range(report)[1]).toBeCloseTo(438.87623823981846, 9);
+    expect(range(report)[0]).toBeGreaterThan(240);
+    expect(range(report)[0]).toBeLessThan(385);
+    expect(2 * report.safeKg!).toBeLessThan(385);
     expect(report.safeKg!).toBeCloseTo(156.60241422250448, 9);
     expect(strong.turns / 5.719421444968116e-7).toBeCloseTo(1, 11);
     // Finding the twist that breaks it went over all 52 896 places 22 times a round: four times more, again and again, from 1 N·mm up. Now 14 times.

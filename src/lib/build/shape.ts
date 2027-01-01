@@ -57,7 +57,7 @@ export function buildKind(k: Kernel, step: ResolvedStep): Manifold {
     }
     case "bar":
       return options.shape === "round"
-        ? k.Manifold.cylinder(v.length, 0.5, 0.5, ROUND).rotate([0, 90, 0]).scale([1, v.width, v.height]).translate([-v.length / 2, 0, v.height / 2])
+        ? k.Manifold.cylinder(v.length, 0.5, 0.5, flatsFor(Math.max(v.width, v.height))).rotate([0, 90, 0]).scale([1, v.width, v.height]).translate([-v.length / 2, 0, v.height / 2])
         : softBlock(k, v.length, v.width, 0, v.height, bevel ? 0 : v.edge, v.edge, bevel);
     case "plate": return softBlock(k, v.length, v.width, 0, v.thick, v.corners, v.edge, bevel);
     case "box": return softBlock(k, v.length, v.width, 0, v.height, v.corners, v.edge, bevel).subtract(softBlock(k, v.length - 2 * v.wall, v.width - 2 * v.wall, v.floor, v.height + PAST, Math.max(0, v.corners - v.wall)));

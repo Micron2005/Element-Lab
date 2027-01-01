@@ -1,4 +1,6 @@
 import type { Contact } from "./protocol";
+import { flatsFor } from "./detail";
+import { stockOf } from "./mixes";
 import { SITS_ON } from "./parts";
 import { applyPose, isSound, SAME_MM, type Resolved, type ResolvedPart } from "./resolve";
 import { msg, type Design, type Finding, type Part, type TestReport, type Vec } from "./types";
@@ -25,6 +27,13 @@ const roughest = (a: Part, b: Part): Part["making"] => (CLEARANCE[a.making] >= C
  */
 const PRESS_SHARE = 0.02;
 const PRESS_MM = 0.1;
+/**
+ * Metal in metal takes far less: past about 0.25 % of the width the wall of the hole stays bent (aluminium 6061 yields at 0.4 % stretch,
+ * mild steel at 0.13 %), and the tightest usual fits of ISO 286, H7/s6 and H7/u6, ask for 0.05 to 0.25 % from 20 mm up. Below 12 mm they
+ * ask for up to about 0.03 mm (B11-10).
+ */
+const METAL_PRESS_SHARE = 0.0025;
+const METAL_PRESS_MM = 0.03;
 
 /** A round shape standing out of a part, or a round hole in one, along its middle line, in the mm of the whole design. */
 interface Round { from: Vec; to: Vec; r: number; step: string; key?: string }
@@ -54,6 +63,16 @@ function roundsOf(part: ResolvedPart): { pegs: Round[]; bores: Round[] } {
   return { pegs, bores };
 }
 
+/**
+ * How much of a pin's cross-section can poke through the flats of its hole at most, in mm²: the area between a round and the shape with that
+ * many flats drawn in it. A pin that is narrower than the flats lie, or off the middle line, cannot do so, and has none.
+ */
+function flatsPoke(pin: number, bore: number, offset: number): number {
+  const flats = Math.min(flatsFor(2 * pin), flatsFor(2 * bore));
+  if (offset >= SAME_MM || pin <= bore * Math.cos(Math.PI / flats)) return 0;
+  return bore * bore * (Math.PI - (flats / 2) * Math.sin((2 * Math.PI) / flats));
+}
+
 /** A round pin of one part in a round hole of another, or a box-shaped peg in a box-shaped pocket. */
 export interface PinFit {
   /** The part with the pin, and the part with the hole. */
@@ -70,6 +89,11 @@ export interface PinFit {
   centred: boolean;
   /** How much of the two would take up the same space, in mm³, when the pin is wider. */
   shared: number;
+  /**
+   * Round shapes are drawn with flats. A pin as wide as its hole but turned a little in it, or drawn with other flats, pokes its corners
+   * through the flats of the hole: this much at most, in mm³ (the ring between the round and its flats). It is no shared space (B11-7).
+   */
+  flats: number;
   /** The least room on each side for the way these two are made. */
   least: number;
   making: Part["making"];
@@ -151,6 +175,7 @@ export function pinFits(resolved: Resolved): PinFit[] {
           out.push({
             pin: pinPart.id, hole: holePart.id, step: bore.step, side, room: bore.r - peg.r, wider: 2 * (peg.r - bore.r), across: 2 * bore.r, centred: offset < SAME_MM, least, making,
             shared: peg.r > bore.r ? Math.PI * (peg.r * peg.r - bore.r * bore.r) * inside : 0,
+            flats: flatsPoke(peg.r, bore.r, offset) * inside,
             ...(bore.key ? { lever: { step: bore.step, key: bore.key, mm } } : {}),
           });
         }
@@ -186,7 +211,7 @@ export function pinFits(resolved: Resolved): PinFit[] {
           const sizes = pocket.keys ? held.filter((i) => roomOf(i) < least - SAME_MM).map((i) => ({ key: pocket.keys![i], mm: Math.ceil((2 * (half[i] + least) - 1e-9) * 100) / 100 })) : [];
           out.push({
             pin: pegPart.id, hole: holePart.id, step: pocket.step, side: Math.min(...held.map((i) => Math.min(low[i], high[i]))), room: roomOf(worst), wider: -2 * roomOf(worst), across: 2 * pocket.half[worst],
-            centred: held.every((i) => Math.abs(middle[i]) < SAME_MM), least, making, shared: Math.max(0, shared),
+            centred: held.every((i) => Math.abs(middle[i]) < SAME_MM), least, making, shared: Math.max(0, shared), flats: 0,
             ...(sizes.length ? { lever: { step: pocket.step, ...sizes[0], ...(sizes.length > 1 ? { also: sizes.slice(1) } : {}) } } : {}),
           });
         }
@@ -284,6 +309,7 @@ export function testFit(design: Design, resolved: Resolved, contacts: Contact[] 
     const between = onePiece ? [] : pins.filter((pin) => (pin.pin === a && pin.hole === b) || (pin.pin === b && pin.hole === a));
     let told = false;
     let shared = 0;
+    const real = REAL_OVERLAP_MM3 + Math.max(0, ...between.map((pin) => pin.flats));
     for (const pin of between) {
       const said = { a: name(resolved.byId.get(pin.pin)!), b: name(resolved.byId.get(pin.hole)!) };
       const lever = pin.lever ? { lever: pin.lever } : {};
@@ -291,12 +317,15 @@ export function testFit(design: Design, resolved: Resolved, contacts: Contact[] 
       // (a pin up to half as wide again as its hole: a wide sleeve round a part with a small bore in it is no pin in that bore).
       if (pin.side < -SAME_MM && pin.centred && overlap > REAL_OVERLAP_MM3 && pin.wider <= 0.5 * pin.across) {
         // Wider than its hole. A little is a press fit, which the app does not test; more does not go in.
-        const press = pin.wider <= Math.max(PRESS_MM, PRESS_SHARE * pin.across) + SAME_MM;
+        const metal = [pin.pin, pin.hole].every((id) => stockOf(design, resolved.byId.get(id)!.part)?.family === "metal");
+        const press = pin.wider <= (metal ? Math.max(METAL_PRESS_MM, METAL_PRESS_SHARE * pin.across) : Math.max(PRESS_MM, PRESS_SHARE * pin.across)) + SAME_MM;
+        // Too wide for metal, though a pin of plastic this much wider would still be pressed in.
+        const hard = metal && pin.wider <= Math.max(PRESS_MM, PRESS_SHARE * pin.across) + SAME_MM;
         shared += pin.shared;
         if (press) findings.push({ id: "press", level: "unknown", text: msg("build.fit.press", { ...said, gap: { mm: pin.wider } }), part: pin.pin });
-        else findings.push({ id: "tooBig", level: "fail", text: msg("build.fit.tooBig", { ...said, gap: { mm: pin.wider } }), part: pin.pin, ...lever });
+        else findings.push({ id: "tooBig", level: "fail", text: msg(hard ? "build.fit.tooBigMetal" : "build.fit.tooBig", { ...said, gap: { mm: pin.wider } }), part: pin.pin, ...lever });
         told = true;
-      } else if (pin.side >= -SAME_MM && pin.room < pin.least - SAME_MM && overlap <= REAL_OVERLAP_MM3 && gap !== null && gap <= pin.side + 0.02) {
+      } else if (pin.side >= -SAME_MM && pin.room < pin.least - SAME_MM && overlap <= real && gap !== null && gap <= pin.side + 0.02) {
         // The room is what the hole is wider by, a half on each side: a pin drawn against one wall of a wide hole has room enough.
         findings.push({ id: "tight", level: "warn", text: msg(`build.fit.tight.${pin.making}`, { ...said, gap: { mm: Math.max(0, pin.room) }, least: { mm: pin.least } }), part: pin.pin, ...lever });
         judged.add(pin.making);
@@ -304,11 +333,11 @@ export function testFit(design: Design, resolved: Resolved, contacts: Contact[] 
       }
     }
     // What the two share is the pin in its hole and nothing else: that was said, in mm, and is no call to move or cut anything.
-    if (told && overlap <= 1.3 * shared + REAL_OVERLAP_MM3) continue;
-    if (overlap > REAL_OVERLAP_MM3 && !onePiece) findings.push({ id: "overlap", level: "fail", text: msg("build.fit.overlap", { ...vars, volume: overlap }), part: b });
-    else if (onePiece && overlap <= REAL_OVERLAP_MM3 && (gap === null || gap >= 0.005)) findings.push({ id: "notOne", level: "fail", text: msg("build.fit.notOne", vars), part: b });
-    else if (overlap <= REAL_OVERLAP_MM3 && gap === null) findings.push({ id: "apart", level: "ok", text: msg("build.fit.apart", vars), part: b });
-    else if (overlap <= REAL_OVERLAP_MM3) {
+    if (told && overlap <= 1.3 * shared + real) continue;
+    if (overlap > real && !onePiece) findings.push({ id: "overlap", level: "fail", text: msg("build.fit.overlap", { ...vars, volume: overlap }), part: b });
+    else if (onePiece && overlap <= real && (gap === null || gap >= 0.005)) findings.push({ id: "notOne", level: "fail", text: msg("build.fit.notOne", vars), part: b });
+    else if (overlap <= real && gap === null) findings.push({ id: "apart", level: "ok", text: msg("build.fit.apart", vars), part: b });
+    else if (overlap <= real) {
       findings.push({ id: "gap", level: "ok", text: msg(gap! < 0.005 ? "build.fit.touch" : "build.fit.gap", { ...vars, gap: { mm: gap! } }), part: b });
       // Two parts that touch, with no pin, peg or closure read between them: whether one goes into the other was not judged, and that is said.
       if (gap! < 0.005 && !between.length && !closure) unread = true;

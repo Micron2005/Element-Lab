@@ -705,7 +705,7 @@ function drafts(circuit: Circuit, finding: Finding, all: Finding[] = []): Draft[
     const most = (finding.text.vars?.max as { n: number } | undefined)?.n ?? 0;
     const place = most > 0 ? 10 ** (2 - Math.floor(Math.log10(most))) : 1;
     const allowed = what === "limit" && reason === "load" && most > 0 ? [Math.floor(most * (1 + 1e-6) * place) / place] : [];
-    if ((what === "tooHeavy" || what === "slips" || allowed.length) && against) for (const less of [...allowed, ...[0.3 * against.max, 0.5 * part.values.against, 0.1 * against.max].map((force) => Number(force.toPrecision(2)))]) {
+    if ((what === "tooHeavy" || what === "slips" || allowed.length) && against) for (const less of [...allowed, ...[0.3 * against.max, 0.5 * part.values.against, 0.1 * against.max, 0.05 * against.max].map((force) => Number(force.toPrecision(2)))]) {
       if (less > 0 && less < part.values.against) say("lighterTo", { ...me, now: amount(less, against.unit) }, setPart(circuit, part.id, { against: less }));
     }
     // Fed from a pin of a board that gives too little for it, as the 3.3 V does for a servo: its + goes to a pin that gives more.

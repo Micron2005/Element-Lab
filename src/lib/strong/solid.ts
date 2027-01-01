@@ -90,7 +90,7 @@ function stiffen(sums: Float64Array, { pull, side, slip }: Stuff, out: Float64Ar
 export interface Skin { at: Vec; out: Vec; area: number; t: number }
 
 /** Spots all over some of the triangles, none standing for a piece wider than `size`. */
-export function skinOf(tri: Triangles, size: number, wanted: (t: number, out: Vec) => boolean = () => true, most = 200_000): Skin[] {
+export function skinOf(tri: Triangles, size: number | ((at: Vec, out: Vec) => number), wanted: (t: number, out: Vec) => boolean = () => true, most = 200_000): Skin[] {
   const list: Skin[] = [];
   const c = tri.corners;
   for (let t = 0; t < tri.count; t += 1) {
@@ -102,7 +102,7 @@ export function skinOf(tri: Triangles, size: number, wanted: (t: number, out: Ve
     const p = [0, 1, 2].map((k) => [c[t * 9 + k * 3], c[t * 9 + k * 3 + 1], c[t * 9 + k * 3 + 2]] as Vec);
     const cut = (a: Vec, b: Vec, d: Vec, deep: number): void => {
       const sides = [[a, b, d], [b, d, a], [d, a, b]].map(([u, v, w]) => ({ u, v, w, l: Math.hypot(u[0] - v[0], u[1] - v[1], u[2] - v[2]) })).sort((x, y) => y.l - x.l)[0];
-      if (sides.l > size && deep < 40 && list.length < most) {
+      if (sides.l > (typeof size === "number" ? size : size(a.map((v, i) => (v + b[i] + d[i]) / 3) as Vec, out)) && deep < 40 && list.length < most) {
         const m = sides.u.map((v, i) => (v + sides.v[i]) / 2) as Vec;
         cut(sides.u, m, sides.w, deep + 1);
         cut(m, sides.v, sides.w, deep + 1);

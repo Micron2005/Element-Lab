@@ -66,7 +66,7 @@ export function roundTurner(d: RoundDesign): Turner {
         warm: warmBoth(coil, body, (now) => { const ohms = facts.r * hotter(now); return [phases * amps(ohms) ** 2 * ohms + brush * amps(ohms), 0]; }, FOR_GOOD, STANDS), safe: Number((Math.floor(safe / step) * step).toPrecision(2)),
       };
     },
-    flies: facts.flies, inertia: facts.inertia, magnets: { hot: grade.hot, at: (warmth) => (d.drive === "brushed" ? OUT + 0.4 * (warmth.body - OUT) : OUT + 0.7 * (warmth.body - OUT)) },
+    flies: facts.flies, inertia: facts.inertia, magnets: { hot: grade.hot, br: grade.br, at: (warmth) => (d.drive === "brushed" ? OUT + 0.4 * (warmth.body - OUT) : OUT + 0.7 * (warmth.body - OUT)) },
     size: [row(facts.m === 1 ? "ohmsAll" : "ohms", facts.r, "Ω"), { label: m("num.kv"), value: m("amount", { n: a(kvOf(facts), "rpm/V") }) }, row("gapTesla", facts.tesla, "T"), row("toothTesla", facts.toothTesla, "T"), { label: m("num.fill"), value: m("amount", { n: a(facts.fill * 100, "%") }) }, row("across", facts.across, "mm"), row("weight", (facts.copperKg + facts.magnetKg + facts.ironKg) * 1000, "g"), { label: m("num.turnsAll"), value: amount(d.turns * d.slots) }],
     // Wire wound by hand fills 0.6 to 0.7 of a slot, counted as here in squares of lacquered wire (0.45 to 0.5 of the slot as bare
     // copper: Hendershot and Miller, "Design of Brushless Permanent-Magnet Machines", slot fill; from memory). Up to 0.92 the sums

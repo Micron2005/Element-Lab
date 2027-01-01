@@ -271,9 +271,9 @@ describe("bought motors against their sheets", { timeout: 240_000 }, () => {
     const each = (torque + made.own.numbers.rub) / coil;
     expect(each / (8.27 / item.n.kv)).toBeCloseTo(1, 2);
     if (item.id === "odrive-d6374-150kv") expect(each).toBeCloseTo(0.055, 3);
-    // And it is the Motors page's own figure: there the most it gives is at the most its maker lets it take.
+    // And it is the Motors page's own figure: there the most it gives is at the most its maker lets it take, turned into the peak in a wire.
     const mover = boughtMover({ ...fromItem(item), supply: item.n.volts, limit: item.n.maxAmps }) as { most?: (omega: number) => number } | null;
-    if (mover?.most && item.n.volts / item.n.ohms > item.n.maxAmps / 0.866) expect((mover.most(0) + made.own.numbers.rub) / item.n.maxAmps / each).toBeCloseTo(1, 2);
+    if (mover?.most && item.n.volts / item.n.ohms > item.n.maxAmps / 0.866) expect((mover.most(0) + made.own.numbers.rub) / made.own.numbers.maxAmps / each).toBeCloseTo(1, 2);
   });
   it.each(of("screw"))("%s does what %s says", (_, __, item) => {
     const own = bought(item);

@@ -796,33 +796,41 @@ B10-11 [ ] LOW build leftovers after round 10: a tight pin in a tube bore or a t
 
 ## Round 11: Build and strength review
 
-B11-1 [ ] HIGH strong/field.ts:486-489,361-367, limits.ts:47: in metal the stress that counts is read up to 15 % of the part's whole length away, so a peak that falls off along the part is missed (aluminium bar 200x20x10 gripped at both ends: safe 1,086 kg, hand first yield 563 kg, collapse 1,126 kg; boss on a block; a pin sticking out of a block)
-B11-2 [ ] HIGH strong/field.ts:375,458: the face the load sits on is never judged, so a shelf loaded on top is judged on its squeezed underside only (acrylic shelf: safe 28.7 kg, hand 15.5 kg; PLA with layers across: safe 7.92 kg, breaks at 5.7 kg; the formula path gets both right)
-B11-3 [ ] HIGH strong/field.ts:375,458: load on a small low boss or pad of metal: its crushing is not judged at all (10 mm boss: safe 18,329 kg, hand 2,210 kg)
-B11-4 [ ] HIGH strong/judge.ts:284,315: the sideways sum on coarse bricks overstates a slender slanted strut (bracket: 777 kg, finer bricks 528 kg, hand 457-522 kg)
-B11-5 [ ] MED strong/places.ts:117: slanted legs are gripped 12 % of the way up (splayed stool 351 kg, held at the feet 270 kg, hand 282 kg)
-B11-6 [ ] MED strong/grid.ts:73: a flat wall no thicker than 2 % of the part's width becomes a sliver brick with almost no bending stiffness: false sideways failure and a jump (tube wall 1.0: 1,534 kg; wall 0.8: 147 kg, hand 1,327 kg)
-B11-7 [ ] MED build/shape.ts:60, detail.ts:14, fit.ts:7,299: a round-bar shaft in a bore of its own size is called an overlap instead of a tight fit (96 flats against 48: 0.75 mm3)
-B11-8 [ ] MED strong/field.ts:520-525: the sharp-corner factor is put on the pulled stress of the opposite face when the corner itself is squeezed (acrylic L pushed down reads the same as pushed up; about 3.6 times low)
-B11-9 [ ] LOW strong: a part held by its own thread takes 2 minutes and 2.3 GB (14,964 bricks)
-B11-10 [ ] LOW build/fit.ts:26: "press fit" is said for any pin up to 2 % wider, also in metal (steel 204 in 200)
-B11-11 [ ] LOW strong/fixes.ts:16,119: no fix is found for the plainest buckling parts (a column drawn as a bar; table legs)
-B11-12 [ ] LOW build: in an inch design a gap of 0.01 mm reads "0 in."
-B11-13 [ ] LOW strong/report.ts: a pulled strip's "gives by 1.2 mm" is its own-weight sag, not labelled
+B11-1 [x] HIGH strong/field.ts:486-489,361-367, limits.ts:47: in metal the stress that counts is read up to 15 % of the part's whole length away, so a peak that falls off along the part is missed (aluminium bar 200x20x10 gripped at both ends: safe 1,086 kg, hand first yield 563 kg, collapse 1,126 kg; boss on a block; a pin sticking out of a block)
+B11-2 [x] HIGH strong/field.ts:375,458: the face the load sits on is never judged, so a shelf loaded on top is judged on its squeezed underside only (acrylic shelf: safe 28.7 kg, hand 15.5 kg; PLA with layers across: safe 7.92 kg, breaks at 5.7 kg; the formula path gets both right)
+B11-3 [x] HIGH strong/field.ts:375,458: load on a small low boss or pad of metal: its crushing is not judged at all (10 mm boss: safe 18,329 kg, hand 2,210 kg)
+B11-4 [x] HIGH strong/judge.ts:284,315: the sideways sum on coarse bricks overstates a slender slanted strut (bracket: 777 kg, finer bricks 528 kg, hand 457-522 kg)
+B11-5 [x] MED strong/places.ts:117: slanted legs are gripped 12 % of the way up (splayed stool 351 kg, held at the feet 270 kg, hand 282 kg)
+B11-6 [x] MED strong/grid.ts:73: a flat wall no thicker than 2 % of the part's width becomes a sliver brick with almost no bending stiffness: false sideways failure and a jump (tube wall 1.0: 1,534 kg; wall 0.8: 147 kg, hand 1,327 kg)
+B11-7 [x] MED build/shape.ts:60, detail.ts:14, fit.ts:7,299: a round-bar shaft in a bore of its own size is called an overlap instead of a tight fit (96 flats against 48: 0.75 mm3)
+B11-8 [x] MED strong/field.ts:520-525: the sharp-corner factor is put on the pulled stress of the opposite face when the corner itself is squeezed (acrylic L pushed down reads the same as pushed up; about 3.6 times low)
+B11-9 [ ] LOW strong: a part held by its own thread takes 2 minutes and 2.3 GB (14,964 bricks) — partly: still slow for parts held by their own thread
+B11-10 [x] LOW build/fit.ts:26: "press fit" is said for any pin up to 2 % wider, also in metal (steel 204 in 200)
+B11-11 [x] LOW strong/fixes.ts:16,119: no fix is found for the plainest buckling parts (a column drawn as a bar; table legs)
+B11-12 [x] LOW build: in an inch design a gap of 0.01 mm reads "0 in."
+B11-13 [x] LOW strong/report.ts: a pulled strip's "gives by 1.2 mm" is its own-weight sag, not labelled
 B11-14 [ ] LOW strong: Johnson's rule takes the first-yield load of the worst spot anywhere as "crushing"
-B11-15 [ ] LOW strong: sparse infill jumps at 100 % (99 % fill reads 20 % weaker than solid)
-B11-16 [ ] LOW strong: a TPU column at 71 % of its Euler load passes with no margin on collapse (said)
+B11-15 [x] LOW strong: sparse infill jumps at 100 % (99 % fill reads 20 % weaker than solid)
+B11-16 [x] LOW strong: a TPU column at 71 % of its Euler load passes with no margin on collapse (said)
+
+Left after round 11 (LOW, known):
+B11-17 [ ] LOW strong: a very thin slanted strut can read high (1.5 mm thick at 20°: 60.9 kg against 47 by hand). The one known case on the unsafe side
+B11-18 [ ] LOW strong: where metal "gives way" can read up to about 30 % above the first yield for stubby pins and twisted bars; the safe load stays below half of collapse
+B11-19 [ ] LOW strong: thin tube walls read about 0.6 of the plate sum (safe side)
+B11-20 [ ] LOW strong: parts with slanted struts take 20 to 55 s to work out
 
 ## Round 11: Motors, Machines and element review (nothing HIGH)
 
-M11-1 [ ] MED motion/step.ts:144, bought.ts: a high-inductance stepper on a high supply reads too strong at speed and its maker's points fall below the shown range (23HS41-1804S at 48 V, 300 rpm: maker 0.44 N·m, app 1.35 [1.07..2.69]; 7 of 9 points below the range; 34HS46 at 36 V likewise)
-M11-2 [ ] MED motion/agrees.ts:114-128: a servo sheet with kg·cm left in N·m is accepted (Futaba S3003: "3.2 N·m", ten times the real one), also with a stall current typed
-M11-3 [ ] LOW motion/agrees.ts: other typed-sheet slips go through silently (brushless Kv in rad/s per volt; servo speed in degrees per second; lbf or kg as N; mA as A on a screw actuator)
-M11-4 [ ] LOW motion/ranges.ts:10: the range on a field goes above the magnet's own strength (1.09 T up to 1.36 T with N42)
-M11-5 [ ] LOW motionParts.ts:391,840: hobby brushless "max amps" are battery amps, taken as amps in each wire (12-16 % low, safe side); the note says otherwise
-M11-6 [ ] LOW motion/turner.ts:132, mover.ts:77: a 1-turn motor or solenoid: "most" passes beside "may be on 0 % of the time"
-M11-7 [ ] LOW motion/mover.ts: headline leads with "slips back without power" instead of "not strong enough"
-M11-8 [ ] LOW motion not said: microstepping and the mid-speed band where steppers shake; pull-in against hold current; servo pulse range; four-bar linkages, ratchets, springs as parts
+M11-1 [x] MED motion/step.ts:144, bought.ts: a high-inductance stepper on a high supply reads too strong at speed and its maker's points fall below the shown range (23HS41-1804S at 48 V, 300 rpm: maker 0.44 N·m, app 1.35 [1.07..2.69]; 7 of 9 points below the range; 34HS46 at 36 V likewise)
+M11-2 [x] MED motion/agrees.ts:114-128: a servo sheet with kg·cm left in N·m is accepted (Futaba S3003: "3.2 N·m", ten times the real one), also with a stall current typed
+M11-3 [x] LOW motion/agrees.ts: other typed-sheet slips go through silently (brushless Kv in rad/s per volt; servo speed in degrees per second; lbf or kg as N; mA as A on a screw actuator)
+M11-4 [x] LOW motion/ranges.ts:10: the range on a field goes above the magnet's own strength (1.09 T up to 1.36 T with N42)
+M11-5 [x] LOW motionParts.ts:391,840: hobby brushless "max amps" are battery amps, taken as amps in each wire (12-16 % low, safe side); the note says otherwise
+M11-6 [x] LOW motion/turner.ts:132, mover.ts:77: a 1-turn motor or solenoid: "most" passes beside "may be on 0 % of the time"
+M11-7 [x] LOW motion/mover.ts: headline leads with "slips back without power" instead of "not strong enough"
+M11-8 [ ] LOW motion not said: microstepping and the mid-speed band where steppers shake; pull-in against hold current; servo pulse range; four-bar linkages, ratchets, springs as parts — the app now says all of these plainly; they are still not part of the sums
+M11-9 [ ] LOW motion: one stepper (17HS13-0404S) on 24 V reads too weak from about 660 rpm
+M11-10 [ ] LOW motion: a typed sheet with lbf read as newtons, a Kv ten times too high, or a modest servo in kg·cm is still accepted
 R9-6 [ ] LOW robot leftovers after round 9: "all wheels driven" and "stronger motors" are named but cannot be tried; balancing robots have no hand sum (a heavy one that falls is still blamed on the code); arms, legs and fingers are judged on the measured peak, so a jerky program can get the body blamed; the simulated servo is stronger than its sheet (the report judges by the sheet); a drone between about 76 and 90 g is blamed on hot motors rather than push
 
 ## Round 12: chemistry review
@@ -844,7 +852,7 @@ C12-13 [x] LOW bench: a strong soda and citric acid mix frees 8 L of gas per 100
 ## Round 10: circuits, robots and whole projects
 
 - [ ] **Z10-1 HIGH** Battery life is up to 18 times off for what switches on now and then: the average is taken from 1.25 to 2.5 s of the program only (`circuit/tests.ts` 763-811, `circuit/trial.ts` ~93). Uno, motor 3 s on / 57 s off, 2S 2 Ah: 9.07 h (by hand 33 h); solenoid 5 s on / 595 s off: 1.95 h (35 h); solenoid 1 s / 9 s: 42.2 h with the solenoid left out (13 h); Pico pump 5 s each hour on 3xAA: 8.62 h (about 100 h). Average over a whole round of the loop, or say it cannot tell.
-- [ ] **Z10-2 HIGH** The heat limit of the Uno's regulator is judged over 0.1 s, with no warming time (`circuit/catalog.ts`, `REGULATOR`), and fails right circuits: Uno on 12 V with one SG90 moved every 2 s (0.71 W on average against 1 W); a 200 ms motor pulse every 3.2 s on 12 V; two servos every 2 s on 9 V. Steady loads are judged right.
+- [x] **Z10-2 HIGH** The heat limit of the Uno's regulator is judged over 0.1 s, with no warming time (`circuit/catalog.ts`, `REGULATOR`), and fails right circuits: Uno on 12 V with one SG90 moved every 2 s (0.71 W on average against 1 W); a 200 ms motor pulse every 3.2 s on 12 V; two servos every 2 s on 9 V. Steady loads are judged right. — fixed: the heat is now judged by what the regulator carries over time (15 % of the warming within half a second, the rest in about 25 s), short bursts only against the 1 A it gives at most; held still it is a warning when it is fine moving freely
 - [ ] **Z10-3 HIGH** Sonar with TRIG and ECHO swapped: on a Pico with the 1k/2k divider the offered "10 kΩ from TRIG to minus" gives PASS though the sensor still reads -0.0345. On an Uno the first fix still fails; with an LED added none is found.
 - [ ] **Z10-4 HIGH** Colour screen (ILI9341) with DC and CS swapped passes as "does its job" while nothing is lit (Uno and Pico).
 - [ ] **Z10-5 HIGH** Swapped bus wires are blamed on the code or get no fix: light matrix DIN/CLK and CS/CLK, colour screen MOSI/SCK, RFID SDA/SCK and MISO/MOSI, SD card CS/SCK, DS3231 SDA/SCL. The same swaps are named and fixed on OLED, LCD, BME280, MPU6050, BH1750, 16-servo board, SD MISO/MOSI.

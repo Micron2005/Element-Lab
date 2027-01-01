@@ -14,6 +14,9 @@ export function nice(value: number, locale: string): string {
 
 export const showLength = (mm: number, unit: Unit, locale: string): string => {
   const value = mm / MM_PER[unit];
+  // A hundredth of a millimetre is 0.0004 in. Three figures after the point would show such a gap as none at all (B11-12).
+  const fine = unit === "in" && Math.abs(value) >= 0.00005 && Math.abs(value) < 0.001;
+  if (fine) return `${value.toLocaleString(locale, { maximumFractionDigits: 4 })}\u00a0${unit}`;
   return `${value.toLocaleString(locale, { maximumFractionDigits: unit === "in" ? 3 : Math.abs(value) < 0.1 ? 3 : 2 })}\u00a0${unit}`;
 };
 

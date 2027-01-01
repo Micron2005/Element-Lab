@@ -112,7 +112,7 @@ const CODE_PATIENCE = 10;
 const isSlow = (circuit: Circuit) => !isFast(circuit) && !hasCode(circuit) && circuit.parts.some((part) => part.kind === "cap");
 
 /** Limits that were passed, worst first, one line for each part. */
-export function pastLimits(circuit: Circuit, runs: Trial[], near = 1, /** Asked by the test of whether it works: there a pulse that took a supply down under what it feeds counts as that supply's load. Nothing burns of it. */ works = false): Finding[] {
+export function pastLimits(circuit: Circuit, runs: Trial[], near = 1, /** Asked by the test of whether it works: there a pulse that took a supply down under what it feeds counts as that supply's load. Nothing burns of it. */ works = false, /** Without what only counts once it has warmed something up. */ warms = true): Finding[] {
   const found: Finding[] = [];
   const breaks = new Map<string, Finding>();
   for (const run of runs) for (const item of run.breaks) if (!breaks.has(item.part)) {
@@ -148,6 +148,9 @@ export function pastLimits(circuit: Circuit, runs: Trial[], near = 1, /** Asked 
       const seen = run.parts.get(part.id);
       if (!seen) continue;
       for (const item of seen.peaks) {
+        if (item.warms && !warms) continue;
+        // The same heat said as amps of the 5 V pin, which is easier to do something about. In a short burst the two differ, and the heat is what counts.
+        if (item.warms && item.id === "five" && !seen.peaks.some((other) => other.warms && other.id === "regulator" && other.used > 1.001)) continue;
         // A pin stands a little more than the supply of its part. Where that supply gave way for a moment, the pin got no more than it stands with the supply up.
         if (item.id === "pinVolts" && (seen.most.cuts ?? 0) >= 1 && item.now <= (seen.most.supply ?? 0) + 0.6) continue;
         // The same where its supply never gets up to what it needs: it is off, which is said as that, and its pins get no more than they stand once it is fed as it should be.
@@ -657,13 +660,19 @@ function testBurn(circuit: Circuit, end: number): TestReport {
   const worst = trials(worstCase(circuit), end, 12);
   if (once) followRest(worstCase(circuit), worst, Math.min(end, clock.now() + 7000));
   const runs = [...asBuilt, ...worst];
-  const all = pastLimits(circuit, runs, 0.5);
+  const jam = circuit.tests.burn.jam && circuit.parts.some((part) => part.options.jam !== undefined);
+  // The regulator of a board that gets too hot switches itself off until it has cooled: with a motor held still that is what should happen, as with a fuse.
+  // Only where it comes to that with everything moving freely is it a mistake.
+  const sure = jam && !circuit.parts.some((part) => part.options.jam === "yes") ? new Set(pastLimits(circuit, asBuilt).filter((item) => item.level === "fail").map((item) => item.part)) : null;
+  const spared = (item: Finding) => sure !== null && item.level === "fail" && /\.(fiveHot|regulator)$/.test(item.text.key) && !sure.has(item.part);
+  const limits = pastLimits(circuit, runs, 0.5);
+  const held = new Set(limits.filter(spared).map((item) => item.part));
+  const all = held.size ? [...limits.map((item): Finding => (spared(item) ? { ...item, level: "warn" } : item)), ...pastLimits(circuit, runs, 0.5, false, false).filter((item) => held.has(item.part) && !limits.some((other) => other.id === item.id))].sort((a, b) => (b.used ?? 0) - (a.used ?? 0)) : limits;
   const hot = circuit.parts.flatMap((part): Finding[] => {
     const temp = Math.max(...runs.map((run) => run.parts.get(part.id)?.hot ?? 0));
     return temp > HOT_TO_TOUCH && !all.some((item) => item.part === part.id && item.level === "fail") ? [{ id: `touch:${part.id}`, level: "warn", part: part.id, text: c("burn.touch", { part: { part: part.id }, now: amount(temp, "°C") }) }] : [];
   });
   const coils = checkWiring(circuit, graph).filter((item) => /^(short|outShort|fight|noFlyback|noGuard|noMinus|noGround|regTurned|fetTurned|endsTurned|diodeTurned)/.test(item.id) || looseMinus(graph, item));
-  const jam = circuit.tests.burn.jam && circuit.parts.some((part) => part.options.jam !== undefined);
   // With a motor held still, a fuse that goes is a fuse that did its job.
   const out = gaveOut(circuit, circuit.parts.some((part) => part.options.jam === "yes") ? [] : jam ? asBuilt : runs);
   const saved = gaveOut(circuit, runs).filter((item) => !out.some((other) => other.id === item.id)).map((item): Finding => ({ ...item, id: `saved:${item.part}`, level: "ok", text: c("burn.saved", { part: { part: item.part! } }) }));
@@ -678,7 +687,7 @@ function testBurn(circuit: Circuit, end: number): TestReport {
   if (findings.some((item) => item.level === "fail")) return report("fail", coils.some((item) => item.id.startsWith("outShort:")) ? c("work.mistake") : fails.length ? c("burn.fail", { part: { part: fails[0].part! } }) : out.length ? c("work.gaveOut", { part: { part: out[0].part! } }) : c("work.mistake"), findings, { notes });
   if (runs.some((run) => !run.finished)) return report("unknown", c(runs.some((run) => run.stuck) ? "run.stuck" : "note.unsettled"), findings, { notes });
   if (findings.some((item) => item.level === "unknown")) return report("unknown", c("burn.partly"), findings, { notes });
-  const top = pastLimits(circuit, runs, 0)[0];
+  const top = pastLimits(circuit, runs, 0).find((item) => !held.has(item.part) || !spared(item));
   if (cuts.length) return report("pass", c(/^(buck|boost)$/.test(circuit.parts.find((part) => part.id === cuts[0].part)?.kind ?? "") ? "burn.passCuts" : "burn.passCut", { part: { part: cuts[0].part! } }), findings, { notes });
   return report("pass", top ? c("burn.pass", { part: { part: top.part! }, used: amount(Math.round(top.used! * 100), "%") }) : c("burn.passEasy"), findings, { notes });
 }

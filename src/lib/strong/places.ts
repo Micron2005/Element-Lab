@@ -110,9 +110,17 @@ export function pickSkin(tri: Triangles, region: Region): (skin: readonly Skin[]
         const flatArea = flat.reduce((sum, q) => sum + q.area, 0);
         if (flatArea > 0.03 * seen) return flat;
         const facingIt = (list: Skin[]) => list.reduce((sum, q) => sum + q.area * Math.max(0, dot(q.out, d)), 0);
-        // Feet: small flat ends under straight sides, with nothing else near them that faces the same way. The part stands on those. Held
-        // by a band of its height instead, a thin leg would be gripped by its sides and come out shorter than it is.
-        if (flatArea > 0 && facingIt(take(0.08)) <= 1.02 * flatArea) return flat;
+        // Feet and bosses: small flat ends with nothing else near them that faces the same way. The part stands on those, or is pushed there,
+        // and on nothing else. Held by a band of its height instead, a thin leg is gripped by its sides and comes out shorter than it is; and a
+        // push on top of a small boss that stands a little proud was laid on the wide face below it as well. What tells a flat end from the crown
+        // of a rounding is that it stops: a hair further in, no more of the skin faces that way. The sides of a leg that leans face it a little.
+        if (flatArea > 0) {
+          if (facingIt(take(0.08)) <= 1.02 * flatArea) return flat;
+          const squarely = (band: number) => facingIt(take(band).filter((q) => dot(q.out, d) > 0.5));
+          if (squarely(0.002) <= 1.02 * flatArea || squarely(0.005) <= 1.25 * flatArea) return flat;
+          // Softened edges round a flat end: more of the skin faces that way for a little, and then no more.
+          for (const band of [0.01, 0.02, 0.04]) if (squarely(band) <= 5 * flatArea && squarely(band + 0.01) <= 1.02 * squarely(band)) return flat;
+        }
         for (const band of [0.0005, 0.01, 0.02, 0.04, 0.08]) { const found = take(band); if (facingIt(found) > 0.15 * seen) return band < 0.001 ? found.filter((q) => dot(q.out, d) > 0.5) : found; }
         return take(0.12);
       };

@@ -385,7 +385,9 @@ describe("Z18 to Z20: what was left of round 8", { timeout: 600_000 }, () => {
   };
   it("Z18: a brushless motor that turns slowly under its load and burns is told that the load is too heavy, with a lighter one that passes", async () => {
     const { mover, at } = await bought("tmotor-f60-pro-iv-1750");
-    for (const load of [0.2, 0.26]) {
+    // Its sheet gives what the controller takes from the battery: 15 % more flows in a wire, so 0.2 N·m is still within its limit (M11-5).
+    expect(told(at(0.2)).verdict).toBe("pass");
+    for (const load of [0.23, 0.26]) {
       const found = told(at(load));
       expect([load, found.verdict, found.fails[0]]).toEqual([load, "fail", `heavy:${mover}`]);
     }

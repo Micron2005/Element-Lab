@@ -90,10 +90,16 @@ function cuts(tri: Triangles, axis: number, most: (x: number) => number, least: 
   return Float64Array.from(out);
 }
 
-export interface Fine { size: number; /** Finer round some places, each direction with its own size. */ near?: { at: Vec; size: Vec }[]; hollow?: Hollow }
+export interface Fine { size: number; /** Each direction with its own largest size, where they differ. */ sides?: Vec; /** Finer round some places, each direction with its own size. */ near?: { at: Vec; size: Vec }[]; hollow?: Hollow }
 /** Printed with a full skin this thick, in mm, and a filling that carries this share of what solid material would, and weighs that share. */
 export interface Hollow { skin: number; stiff: number; heavy: number }
 const GROW = 0.45;
+/**
+ * Two flat faces closer together than this share of the part's width get one cut between them, not two. A thin wall must have its own two
+ * cuts: inside a brick many times as thick as itself it is measured at a handful of spots that lie all but in one plane, which leaves it no
+ * stiffness against bending, and a sound tube then "wrinkled" at a tenth of its load (B11-6: at 2 % of the width the cut was left out).
+ */
+const APART = 0.0005;
 const FINE = 6;
 const GAUSS = [0.5 - Math.sqrt(0.15), 0.5, 0.5 + Math.sqrt(0.15)];
 const SHARE = [5 / 18, 8 / 18, 5 / 18];
@@ -107,7 +113,7 @@ function even([a, b, c]: Vec): Float64Array {
 
 export function cutUp(tri: Triangles, fine: Fine): Grid {
   const span = tri.high.map((n, i) => n - tri.low[i]) as Vec;
-  const planes = [0, 1, 2].map((axis) => cuts(tri, axis, (x) => (fine.near ?? []).reduce((most, spot) => Math.min(most, spot.size[axis] + GROW * Math.abs(x - spot.at[axis])), fine.size), Math.min(fine.size * 0.12, span[axis] * 0.02))) as Grid["planes"];
+  const planes = [0, 1, 2].map((axis) => cuts(tri, axis, (x) => (fine.near ?? []).reduce((most, spot) => Math.min(most, spot.size[axis] + GROW * Math.abs(x - spot.at[axis])), fine.sides?.[axis] ?? fine.size), Math.min(fine.size * 0.12, span[axis] * APART))) as Grid["planes"];
   const n = planes.map((list) => list.length - 1);
   const total = n[0] * n[1] * n[2];
   const touched = new Uint8Array(total);

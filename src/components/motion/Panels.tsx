@@ -202,6 +202,8 @@ function Bought({ design, edit, group }: Part) {
           <div className="build-fields">
             {turns && !item && <Choice label={t("motion.bought.unit")} hint={t("motion.bought.unit.hint")} value={unit} options={Object.keys(TORQUE_UNITS).map((value) => ({ value, label: value }))} onChange={setUnit} />}
             {Object.entries(needsOf(bought.family)).map(([key, [least, most, , unknown]]) => {
+              // Not a figure of the sheet but what its amps count: the battery's, or the peak in each wire.
+              if (key === "wireAmps") return <Choice key={key} label={t("motion.bought.wireAmps")} hint={t("motion.bought.wireAmps.hint")} value={bought.n.wireAmps > 0 ? "1" : "0"} options={["0", "1"].map((value) => ({ value, label: t(`motion.bought.wireAmps.${value}`) }))} onChange={(value) => put({ ...bought, n: { ...bought.n, wireAmps: Number(value) } })} />;
               // A library part shows its sheet as it is kept, in newton metres.
               const k = key.endsWith("Nm") && !item ? by : 1;
               const shown = (value: number) => Number((value / k).toPrecision(6));

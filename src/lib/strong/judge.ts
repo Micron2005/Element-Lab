@@ -5,8 +5,8 @@ import { applyRotation, invert, type ResolvedPart } from "../build/resolve";
 import { screwHeights, type MeshData } from "../build/shape";
 import type { Design, Part, Side, Vec } from "../build/types";
 import { bendsEasyWay, bucklesAt, squeezeOf } from "./bend";
-import { CannotRun, fineSkin, run, setUp, sizeFor, type Answer, type Job, type Notch } from "./field";
-import { facing, trianglesOf, type Triangles } from "./grid";
+import { CannotRun, fineSkin, most, run, setUp, sizeFor, slantedGaps, usedAt, type Answer, type Job, type Notch } from "./field";
+import { cutUp, facing, trianglesOf, type Fine, type Triangles } from "./grid";
 import { LASTING_STIFFNESS, limitsOf, stuffOf, type Way } from "./limits";
 import { toTriangle, type Bore, type Region } from "./places";
 import { bendFar, pullAt, tpu, type Bent } from "./soft";
@@ -17,6 +17,8 @@ const AXES = { x: 0, y: 1, z: 2 } as const;
 export const TOWARD: Record<Side, Vec> = { bottom: [0, 0, -1], top: [0, 0, 1], left: [-1, 0, 0], right: [1, 0, 0], front: [0, -1, 0], back: [0, 1, 0] };
 /** What people print with when they do not say: a fifth filled, and two lines of wall. */
 export const INFILL = { pct: 20, walls: 0.9 };
+/** How stiff an infill is beside solid plastic, by how full it is. */
+export const infillStiffness = (filled: number): number => (filled <= 0.9 ? Math.max(0.002, filled ** 2 / 2) : 0.405 + (Math.min(1, filled) - 0.9) * 5.95);
 
 /**
  * How much material is in a part, mm³. A print with a hollow infill is its full skin plus the filled share of what lies inside, which is how
@@ -236,8 +238,9 @@ export function askFor(design: Design, target: ResolvedPart, mesh: MeshData): As
       way: pushed, pull: way === "out", twist: way === "twist",
       // A bracket's rounded inside corner is drawn with flats, which the skin alone does not show as a corner: the shape names it.
       ...(bracket && bracket.v.corner > 0 ? { notches: [bracketCorner(bracket)] } : {}),
-      // Half the square of how full it is: fits strips of PLA pulled at 10 to 90 % filled (Ahmed and Susmel, 2018).
-      ...(printedHollow && filled < 0.999 ? { hollow: { skin: target.part.walls ?? INFILL.walls, stiff: Math.max(0.002, filled ** 2 / 2), heavy: filled } } : {}),
+      // Half the square of how full it is: fits strips of PLA pulled at 10 to 90 % filled (Ahmed and Susmel, 2018). From the last one
+      // measured on, a straight line to a solid print: the rule by itself says half as stiff at 99 % and then jumps (B11-15).
+      ...(printedHollow && filled < 0.999 ? { hollow: { skin: target.part.walls ?? INFILL.walls, stiff: infillStiffness(filled), heavy: filled } } : {}),
     },
   };
 }
@@ -261,6 +264,8 @@ export interface Strong extends Answer {
    * may still be too high. Near the push asked for, the check counts as not made.
    */
   sidewaysUnsure?: boolean;
+  /** How far the sideways load still moved when the bricks were made finer for it, as a share. Left out where they were not. */
+  sidewaysChange?: number;
   ms: number;
 }
 
@@ -268,6 +273,17 @@ export interface Strong extends Answer {
 const WALL_BRICKS = 700;
 /** A part that fills this much of the box round it is one plain bar: a round one fills 0.785 of its box. */
 const PLAIN_BAR = 0.75;
+/** Above this many times the load that breaks the part, giving way sideways decides nothing, whatever finer bricks would take off it. */
+const SIDEWAYS_COUNTS = 8;
+/** The sideways load has settled when finer bricks move it by less than this, and is no answer when they still move it by more than that. */
+const SIDEWAYS_CALM = 0.06;
+const SIDEWAYS_LOST = 0.2;
+/** Finer looks at slanted struts: the bricks all along, and those right in the gap, in times the strut's thickness. */
+const GAP_LOOKS = [[3, 1], [2, 0.5], [1.4, 0.4]] as const;
+/** With more slanted corners than this (a thread has hundreds) they are not followed one by one. */
+const MOST_GAPS = 24;
+/** The most bricks a finer look may take. */
+const GAP_BRICKS = 1300;
 
 export function judge(asked: Asked, told: (share: number) => void = () => {}, quick = false): Strong {
   const start = performance.now();
@@ -286,9 +302,9 @@ export function judge(asked: Asked, told: (share: number) => void = () => {}, qu
   let solve = solver(setup.solid.stiff, setup.solid.ways);
   told(0.875);
   let first = solve.solve(setup.force);
-  const again = (finer: number): void => {
+  const again = (finer: number, more: Partial<Fine> = {}): void => {
     size = finer;
-    setup = setUp(job, tri, { size });
+    setup = setUp(job, tri, { size, ...more });
     solve = solver(setup.solid.stiff, setup.solid.ways);
     first = solve.solve(setup.force);
   };
@@ -313,12 +329,44 @@ export function judge(asked: Asked, told: (share: number) => void = () => {}, qu
   // A thin wall wrinkles in waves about as long as it is wide. Bricks longer than half its width cannot follow them and call the wall
   // stiffer than it is, so they are made that short, as far as the number of bricks allows.
   if (first.left < 0.03 && squeeze.width / 2 < size / 1.2) again(Math.max(squeeze.width / 2, sizeFor(tri, WALL_BRICKS)));
-  const { times: sideways, settled } = bucklesAt(setup.solid, first.x, solve, 9, (share) => told(0.9 + 0.1 * share));
+  const gaps = slantedGaps(tri);
+  // Finer looks may follow where there are such gaps: the bar on the page keeps room for them.
+  let { times: sideways, settled } = bucklesAt(setup.solid, first.x, solve, 9, (share) => told(0.9 + (gaps.length ? 0.04 : 0.1) * share));
+  // Where a slanted strut meets something, coarse bricks glue the narrow gap beside it and make the strut shorter than it is. So the bricks
+  // there are made finer until the load settles. Only where giving way sideways can matter beside what breaks the part anyway.
+  let change: number | undefined;
+  const breaks = most((f) => answer.spots.reduce((top, spot) => Math.max(top, usedAt(job.limits, spot, f).used), 0));
+  if (first.left < 0.03 && sideways > 0 && sideways < SIDEWAYS_COUNTS * breaks) {
+    // Where all the corners run the same way, along one of the bricks' own directions, nothing changes along them: the bricks stay long there.
+    const flat = [0, 1, 2].findIndex((i) => gaps.every(({ along }) => Math.abs(along[i]) > 0.999));
+    const thin = Math.min(...gaps.map((gap) => gap.thick));
+    let last = 0;
+    if (gaps.length) for (const [look, [whole, inGap]] of GAP_LOOKS.entries()) {
+      const fine = (by: number): Fine => {
+        const each = (mm: number) => [0, 1, 2].map((i) => (i === flat ? size : Math.min(size, mm * by))) as Vec;
+        return { size, sides: each(whole * thin), near: gaps.length > MOST_GAPS ? [] : gaps.map(({ at, thick }) => ({ at, size: each(inGap * thick) })) };
+      };
+      let by = 1;
+      let count = cutUp(tri, fine(by)).bricks.length;
+      while (count > GAP_BRICKS && by < 20) { by *= 1.15; count = cutUp(tri, fine(by)).bricks.length; }
+      // No finer than the look before: nothing more can be learnt.
+      if (count < 1.15 * last) break;
+      last = count;
+      again(size, fine(by));
+      if (!(first.left < 0.03)) break;
+      const now = bucklesAt(setup.solid, first.x, solve, 9, (part) => told(0.94 + 0.02 * (look + part)));
+      if (!(now.times > 0)) break;
+      change = Math.abs(now.times / sideways - 1);
+      [sideways, settled] = [now.times, now.settled];
+      if (change < SIDEWAYS_CALM) break;
+    }
+    if (gaps.length && (change === undefined || change > SIDEWAYS_LOST)) settled = false;
+  }
   told(1);
   // With coarse bricks a very long, very thin part may not come to rest at all: what follows from such a sum is no answer, and no number
   // is kept. Sums that came to rest but were still moving at the last round keep their number, marked: far above the push it does no harm.
   const wild = !(first.left < 0.03) || Number.isNaN(sideways) || !(sideways > 0);
-  return { ...answer, part: target.id, force: asked.force, sideways: wild ? Infinity : sideways, ...(wild || !settled ? { sidewaysUnsure: true } : {}), ms: performance.now() - start };
+  return { ...answer, part: target.id, force: asked.force, sideways: wild ? Infinity : sideways, ...(wild || !settled ? { sidewaysUnsure: true } : {}), ...(change === undefined ? {} : { sidewaysChange: change }), ms: performance.now() - start };
 }
 
 /** The longest a reader waits for what happens beyond the push asked about. */
@@ -327,6 +375,21 @@ const PATIENCE = 12_000;
 export const SOFT_WAIT = 30_000;
 /** Getting as far as the push asked about may take this much of it. The rest is for the picture and the report. */
 const SOFT_REACH = 24_000;
+/**
+ * The push at which a rubbery column bows out all at once, by its stiffness when it is only just squeezed. Followed step by step a straight
+ * column passes that push or folds there, and neither keeps any margin from it: so it is worked out by itself, like that of any other part,
+ * and counts with the margin (B11-16). Infinity where nothing in the part is squeezed.
+ */
+function rubberAside(job: Job, tri: Triangles): { times: number; settled: boolean } {
+  const none = { times: Infinity, settled: true };
+  if (job.twist) return none;
+  const setup = setUp(job, tri, { size: sizeFor(tri, 160) });
+  const solve = solver(setup.solid.stiff, setup.solid.ways);
+  const first = solve.solve(setup.force);
+  if (!(first.left < 0.03) || !squeezeOf(setup.solid, first.x)) return none;
+  const { times, settled } = bucklesAt(setup.solid, first.x, solve, 9, () => {});
+  return times > 0 ? { times, settled } : none;
+}
 function bendRubber(asked: Asked, told: (share: number) => void, start: number): Strong {
   const { job, force, stock, target } = asked;
   const tri = trianglesOf(job.mesh);
@@ -351,14 +414,18 @@ function bendRubber(asked: Asked, told: (share: number) => void, start: number):
     return { force: share * force, used: best.used, way: best.way, at: look[best.i].at, moves, stretch };
   };
   const steps: SoftStep[] = [];
+  let bar = 0;
   const answer = bendFar(solid, { ...solid.stiff, val: solid.stiff.val.slice() }, load.map((v) => v * force), own, rubber, [0.25, 0.5, 1, 1.6, 2.5, 4, 7], (step) => {
     steps.push(stepOf(step));
     // What has torn needs no more pushing, whether or not all of the push is on yet.
     return steps[steps.length - 1].used < 1;
   }, (done) => {
     const waited = performance.now() - start;
-    // The bar moves with the push that is on, and with the time: the wait has an end either way.
-    told(Math.min(0.9, Math.max(Math.min(1, done), waited / SOFT_REACH) * 0.9));
+    // The bar moves with the push that is on, and with the time: the wait has an end either way. While the sums for the next push are still
+    // coming to rest, it creeps towards that push.
+    const next = done < 0.25 ? 0.25 : done < 0.5 ? 0.5 : 1;
+    bar = Math.max(bar + 0.15 * Math.max(0, next * 0.9 - bar), Math.min(0.9, Math.max(Math.min(1, done), waited / SOFT_REACH) * 0.9));
+    told(bar);
     return done >= 1 ? waited > PATIENCE : waited > SOFT_REACH;
   });
   const now = answer.steps.find((step) => step.share === 1) ?? answer.steps[answer.steps.length - 1];
@@ -369,13 +436,15 @@ function bendRubber(asked: Asked, told: (share: number) => void, start: number):
   const field = fineSkin(tri, job.mesh, { skin, held, pushed }, wide / 24);
   const { at, out } = field;
   const all = pullAt(solid, now.moved, rubber, Array.from({ length: at.length / 3 }, (_, i) => ({ at: [at[i * 3], at[i * 3 + 1], at[i * 3 + 2]] as Vec, out: [out[i * 3], out[i * 3 + 1], out[i * 3 + 2]] as Vec })), up);
+  told(0.92);
+  const aside = rubberAside(job, tri);
   let reach = 0;
   for (const p of some(pushed, 200)) reach = Math.max(reach, Math.min(...some(held, 200).map((q) => Math.hypot(...p.at.map((v, i) => v - q.at[i])))));
   const area = (list: { area: number }[]) => list.reduce((sum, q) => sum + q.area, 0);
   told(1);
   return {
     part: target.id, force, field, spots: [], loadMove: [0, 0, 0], ownMove: [0, 0, 0], turns: 0, reach, bricks: grid.bricks.length, points: solid.count, change: 0, volume: tri.volume,
-    pushedArea: area(pushed), heldArea: area(held), sideways: Infinity, ms: performance.now() - start,
+    pushedArea: area(pushed), heldArea: area(held), sideways: aside.times, ...(aside.settled ? {} : { sidewaysUnsure: true }), ms: performance.now() - start,
     bent: { moves: Float32Array.from(all.flatMap((p) => p.moved)), used: Float32Array.from(all, (p) => useOf(p).used), steps, stopped },
   };
 }

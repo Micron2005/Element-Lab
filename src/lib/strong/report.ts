@@ -124,6 +124,14 @@ export function strongReport(design: Design, asked: Asked, strong: Strong): Stro
     sagOwn = moves(0);
     sagsAt = known && !twisted ? most((f) => moves(f) / allowed) : Infinity;
   }
+  // A flat face that is pressed, by the push or by what holds the part up against it: the push over the face (round 11). Right under a push
+  // or a grip the bricks are not read, so a small boss, pad or foot is judged by this plain sum, and it counts like any other limit.
+  const faces = strong.bent ? [] : strong.bearing ?? [];
+  const pressed = faces.reduce<(typeof faces)[number] | null>((worst, face) => (!worst || face.perN > worst.perN ? face : worst), null);
+  /** The push at which the stress alone is too much, before the pressed face is counted. */
+  const cracks = breaks;
+  if (pressed) { holds = Math.min(holds, 1 / (pressed.perN * margin)); breaks = Math.min(breaks, 1 / pressed.perN); }
+  const crushed = pressed !== null && 1 / pressed.perN <= cracks;
   // A sideways sum that did not settle is no answer: the check is said not to have been made, and is never counted as a load of nothing.
   // Far above anything asked of the part, an unsettled number does no harm: only near the push that is asked for or held is the check lost.
   // Sums that ran wild left no number at all.
@@ -138,13 +146,15 @@ export function strongReport(design: Design, asked: Asked, strong: Strong): Stro
   // at that load, not at the one typed, so the band stays where it is while the weight changes.
   const breaking = Math.min(breaks, sideways);
   const judgedAt = Number.isFinite(breaking) ? breaking : force;
-  const [low, high] = givesWay(stock, target.part, weakest !== null && bends(asked, weakest(judgedAt), judgedAt), staysOn);
-  const spread = Math.min(0.4, strong.change);
+  const [low, high] = givesWay(stock, target.part, weakest !== null && !(crushed && breaks <= sideways) && bends(asked, weakest(judgedAt), judgedAt), staysOn);
+  // Where giving way sideways decides, what its own sum still moved by counts too.
+  const spread = Math.min(0.4, Math.max(strong.change, sideways < breaks ? strong.sidewaysChange ?? 0 : 0));
   // Nothing is called safe that lies above the low end of the app's own band.
   const realAt = breaking * low * (1 - spread);
   const safe = Math.min(byMargin, realAt);
-  const fails = { strength: used > 1 + 1e-9, sideways: over > 1 + 1e-9, droop: known && !twisted && droop > allowed * (1 + 1e-9), away: findings.some((item) => item.id === "runs-away"), real: force > realAt * (1 + 1e-9) };
-  const broke = fails.strength || fails.sideways || fails.away;
+  const pressedUsed = pressed ? pressed.perN * force * margin : 0;
+  const fails = { strength: used > 1 + 1e-9, pressed: pressedUsed > 1 + 1e-9, sideways: over > 1 + 1e-9, droop: known && !twisted && droop > allowed * (1 + 1e-9), away: findings.some((item) => item.id === "runs-away"), real: force > realAt * (1 + 1e-9) };
+  const broke = fails.strength || fails.pressed || fails.sideways || fails.away;
   // The headline gives the load to count on, and says which limit sets it. What the other limit would allow goes in a note, to keep it short.
   const lowest = realAt < byMargin ? "real" : sagsAt < holdsAll * 0.995 ? "sag" : "margin";
   // What gives way under its own weight has no load to count on.
@@ -156,6 +166,12 @@ export function strongReport(design: Design, asked: Asked, strong: Strong): Stro
   // Only a weight that hangs on it makes it sag. Pulled, pushed in or pushed sideways it gives.
 
   findings.push({ id: "strength", level: fails.strength ? "fail" : "ok", used, part: target.id, place: inDesign(place), text: msg(`build.strong.check.${way}`, { percent: (used / margin) * 100 }) });
+  // Each pressed face has its own line once it comes within four times of what breaks the part, or fails.
+  for (const face of faces) {
+    const use = face.perN * force * margin;
+    if (use > 1 + 1e-9 || 1 / face.perN < 4 * cracks) findings.push({ id: `pressed-${face.where}`, level: use > 1 + 1e-9 ? "fail" : "ok", used: use, part: target.id, place: inDesign(face.at), text: msg(`build.strong.check.pressed.${face.where}`, { percent: (use / margin) * 100, load: amount(1 / face.perN) }) });
+  }
+  if (faces.some((face) => 1 / face.perN < 4 * cracks)) notes.push(msg("build.strong.note.pressed"));
   if (known && !twisted) findings.push({ id: "droop", level: fails.droop ? "fail" : "ok", used: droop / allowed, part: target.id, ...(fails.droop ? { place: inDesign(furthest(strong, force)) } : {}), text: msg(sags ? "build.load.check.droop" : "build.strong.check.gives", { droop: { mm: droop }, limit: { mm: allowed } }) });
   if (sideways < SIDEWAYS_SHOWN * Math.max(force, holds)) findings.push({ id: "sideways", level: fails.sideways ? "fail" : "ok", used: over, part: target.id, place: inDesign(furthest(strong, force)), text: msg("build.strong.check.sideways", { load: amount(sideways) }) });
   if (lost) findings.push({ id: "sideways-unknown", level: "unknown", part: target.id, text: msg("build.strong.check.sidewaysUnknown") });
@@ -176,6 +192,8 @@ export function strongReport(design: Design, asked: Asked, strong: Strong): Stro
   // One kind of load at a time: a wheel, drum or belt on a shaft also pulls it sideways.
   if (twisted) notes.push(msg("build.strong.note.twistOnly"));
   if (job.hollow) notes.push(msg("build.strong.note.hollow", { percent: target.part.infill ?? INFILL.pct, wall: { mm: job.hollow.skin } }));
+  // Pulled or pushed any other way than down, what it gives by may be mostly its own weight, which a reader would take for stretch (B11-13).
+  if (known && !twisted && !sags && sagOwn !== null && sagOwn > 0.3 * droop) notes.push(msg("build.strong.note.ownSag", { gives: { mm: droop }, own: { mm: sagOwn } }));
   if (!strong.bent && known && !twisted && droop > BIG_BEND * reach) notes.push(msg("build.strong.note.bigBend"));
   if (strong.change > UNSETTLED) notes.push(msg("build.strong.note.unsettled", { percent: strong.change * 100 }));
   if (staysOn && stock.longTermGuess) notes.push(msg("build.note.lastingGuess"));
@@ -191,9 +209,9 @@ export function strongReport(design: Design, asked: Asked, strong: Strong): Stro
   const short = reached !== null && strong.bent?.stopped === "slow";
   const verdict = broke || fails.real || fails.droop ? "fail" : short || lost ? "unknown" : known ? "pass" : "unknown";
   const seenAt = amount(reached ?? force);
-  const kind = fails.away ? "away" : fails.sideways && over > used ? "sideways" : way === "stuff" && stock.family === "metal" ? "bent" : way;
+  const kind = fails.away ? "away" : fails.sideways && over > Math.max(used, pressedUsed) ? "sideways" : fails.pressed && pressed && pressedUsed > used ? `pressed.${pressed.where}` : way === "stuff" && stock.family === "metal" ? "bent" : way;
   return {
-    verdict, target, worstUsed: Math.max(used, over),
+    verdict, target, worstUsed: Math.max(used, over, pressedUsed),
     ...(verdict === "pass" ? {} : { blame: verdict === "fail" ? "design" as const : "limit" as const }),
     headline: broke ? msg(`build.strong.fail.${kind}`, { part: named, load: amount(force), safe: amount(safe), limit: countOn("breaks") })
       : fails.real ? msg("build.strong.fail.real", { part: named, load: amount(force), real: amount(realAt), safe: amount(safe), limit: countOn("real") })

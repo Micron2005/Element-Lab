@@ -31,6 +31,8 @@ export interface Turner {
   rated?: (torque: number, omega: number) => { point: boolean; always: boolean };
   /** Between what the most force at a speed really is, where that is not simply so many per cent either way. */
   spread?: (omega: number) => [number, number];
+  /** A job that the figure passes and its range does not: the finding that says what decides, or nothing. */
+  unsure?: (torque: number, omega: number) => Finding | null;
   /** Between what its top speed really is, where the driver has a say in it. */
   topSpread?: [number, number];
   /** How it cools is guessed from its weight, with still air around it. */
@@ -49,7 +51,7 @@ export interface Turner {
   flies: number;
   /** What turns inside it, kg m². */
   inertia?: number;
-  magnets: { hot: number; at: (warmth: Warmth) => number } | null;
+  magnets: { hot: number; at: (warmth: Warmth) => number; /** Their own strength, tesla: no field here is above it. */ br?: number } | null;
   /** Most force its own gears stand. */
   teeth?: number;
   size: Report["numbers"];
@@ -66,6 +68,13 @@ export function curveOf(turner: Turner): CurvePoint[] {
     return { rpm, torque, watts: torque * rpm * TURN, ...(turner.knows?.heat === false ? {} : { hold: turner.lasting(rpm * TURN) }) };
   });
 }
+/** The same between its ends, a quarter past its top speed, for a turner that brings its own range. */
+export function rangeOf(turner: Turner): Report["band"] {
+  const { spread, top } = turner;
+  return spread && Array.from({ length: 41 }, (_, k) => { const rpm = (1.25 * top * k) / 40; const [low, high] = spread(rpm * TURN); return { rpm, low, high }; });
+}
+/** What burns in less than this many seconds is a peak that nobody can use for long: the page says so beside it. */
+export const BRIEF = 1;
 /** Share of the heat it stands. Past the point where the copper runs away, by how much more heat comes in than can leave. */
 export function heatUsed(at: number, stands: number, loss: number, room: number): number {
   const used = (at - outside) / (stands - outside);
@@ -92,7 +101,7 @@ export const cannot = (problem: string, off: number): Report => ({ verdict: "fai
 export const meant = ({ value }: Report["numbers"][number]) => { const { n, u } = value.vars!.n as { n: number; u: string }; return Number.isFinite(n) && !(u === "°C" && n > 400); };
 export function tryTurner(turner: Turner, design: Pick<Design, "job">, test: Test): Report {
   const report = turnerReport(turner, design, test);
-  return { ...report, numbers: ranged(report.numbers, { off: turner.off, heat: turner.heatOff ?? HEAT_OFF, ohms: turner.ohmsSure }) };
+  return { ...report, numbers: ranged(report.numbers, { off: turner.off, heat: turner.heatOff ?? HEAT_OFF, ohms: turner.ohmsSure, magnet: turner.magnets?.br }) };
 }
 function turnerReport(turner: Turner, { job }: Pick<Design, "job">, test: Test): Report {
   const { off, stands, room } = turner;
@@ -103,7 +112,8 @@ function turnerReport(turner: Turner, { job }: Pick<Design, "job">, test: Test):
   const need = needOf(job, turner.inertia);
   const omega = need.rpm * TURN;
   const notes = [...turner.notes, ...(knows && heatOff >= HEAT_OFF ? [m("note.heat", { n: Math.round(heatOff * 100) })] : []), ...(["lift", "drive"].includes(job.kind) && test === "job" ? [m("note.speeding")] : []), ...(job.kind === "push" && test === "job" ? [m("note.screw")] : [])];
-  const base = { curve, notes, off };
+  const band = test === "jam" ? undefined : rangeOf(turner);
+  const base = { curve, notes, off, ...(band ? { band } : {}) };
 
   if (test === "jam") {
     const jam = turner.jam();
@@ -140,6 +150,9 @@ function turnerReport(turner: Turner, { job }: Pick<Design, "job">, test: Test):
     if (Number.isFinite(flies)) findings.push({ id: "flies", level: flying > 1 ? "fail" : flying > 0.6 ? "warn" : "ok", used: flying, text: m("find.flies", { n: a(flies, "rpm") }) });
     const teeth = turner.teeth ? curve[0].torque / turner.teeth : 0;
     if (teeth > 0) findings.push({ id: "teeth", used: teeth, level: teeth > 1 ? "warn" : "ok", text: m(teeth > 1 ? "find.teethBreak" : "find.teeth", { most: a(turner.teeth!, "N·m") }) });
+    // A force it has for the blink of an eye is told as that. Held still it is hottest; at its best power it is what the headline names.
+    const until = Math.min(...(knows ? [turner.jam().warm.until, turner.warm(best.torque, best.rpm * TURN, BRIEF).until] : []).map((time) => time ?? Infinity));
+    if (until < BRIEF) findings.push({ id: "brief", level: "warn", text: m("find.brief", { time: time(until), most: a(stands, "°C") }) });
     // No power at any speed is no answer to how much it can give.
     if (!(best.watts > 0)) findings.push({ id: "start", used: 9, level: "fail", text: m("find.nothing") });
     // What cannot be run like this at all leads, never the power it would give if it could.
@@ -194,7 +207,12 @@ function turnerReport(turner: Turner, { job }: Pick<Design, "job">, test: Test):
   if (flying > 0.3) findings.push({ id: "flies", used: flying, level: flying > 1 ? "fail" : flying > 0.6 ? "warn" : "ok", text: m("find.flies", { n: a(turner.flies, "rpm") }) });
   if (turner.teeth && need.torque > 0) { const used = need.torque / turner.teeth; findings.push({ id: "teeth", used, level: used > 1.2 ? "fail" : used > 0.9 ? "warn" : "ok", text: m(used > 1 ? "find.teethBreak" : "find.teeth", { most: a(turner.teeth, "N·m") }) }); }
   findings.push(...turner.extra);
-  const summed = sumUp(findings);
+  const unsure = need.torque > 0 ? turner.unsure?.(need.torque, omega) : null;
+  if (unsure) findings.push(unsure);
+  const plainSum = sumUp(findings);
+  // Where that doubt is the only one, it is the one to name: the finding that uses most may be one that passes.
+  const alone = !!unsure && plainSum.verdict === "warn" && findings.every((item) => item === unsure || item.level !== "warn" || item.used === undefined);
+  const summed = alone ? { ...plainSum, headline: m("head.close", { why: m(`why.${unsure.id}`) }) } : plainSum;
   // A heat that is a guess from the weight says so where it decides, with what would change it.
   const guessDecides = turner.guessed && summed.verdict !== "pass" && (summed.headline.vars?.why as Msg | undefined)?.key === "motion.why.heat";
   return {

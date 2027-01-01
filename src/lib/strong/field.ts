@@ -65,7 +65,11 @@ export interface Answer {
   volume: number;
   pushedArea: number;
   heldArea: number;
+  /** Flat faces that the push presses on, or that hold it up: each with the plain sum for it, the push over the face. */
+  bearing?: Bearing[];
 }
+/** `perN`: how much of what the material takes squeezed is used there for every N of push. `at`: the middle of the face. */
+export interface Bearing { where: "pushed" | "held"; area: number; perN: number; way: Way; at: Vec }
 export type Trouble = "nothingHeld" | "nothingPushed" | "same" | "loose" | "thin" | "folds" | "slow" | "pieces";
 export class CannotRun extends Error { constructor(readonly why: Trouble) { super(why); } }
 
@@ -158,13 +162,33 @@ export function setUp(job: Job, tri: Triangles, fine: Fine, onlyHeld = false, ke
    * A small face held by a handful of spots is held like a hinge: two spots on the foot of a leg lie on one line. Where whole faces are
    * held by fewer than two dozen spots, the same faces are held by spots close enough to keep them flat, whatever the bricks are like.
    */
-  const flatly = (spots: Skin[]): Skin[] => {
-    if (!spots.length || spots.length >= 24) return spots;
+  const wholeOf = (spots: Skin[]): Set<number> | null => {
     const faces = new Set(spots.map((q) => q.t));
     const whole = [...faces].reduce((sum, t) => sum + Math.hypot(...facing(tri.corners, t)) / 2, 0);
     const area = spots.reduce((sum, q) => sum + q.area, 0);
-    if (Math.abs(area - whole) > 1e-6 * whole) return spots;
-    return skinOf(tri, Math.sqrt(area / 400), (t) => faces.has(t), 20_000);
+    return Math.abs(area - whole) > 1e-6 * whole ? null : faces;
+  };
+  const flatly = (spots: Skin[]): Skin[] => {
+    const faces = spots.length && spots.length < 24 ? wholeOf(spots) : null;
+    return faces ? skinOf(tri, Math.sqrt(spots.reduce((sum, q) => sum + q.area, 0) / 400), (t) => faces.has(t), 20_000) : spots;
+  };
+  /**
+   * A push put on at a few spots reads as that many needles once the bricks beside it are finer than the spots lie apart: the end of a
+   * strip 1 mm thick, pulled, was torn at an eighth of its strength. So a whole face is pushed at several spots in every brick it touches.
+   */
+  const evenly = (spots: Skin[]): Skin[] => {
+    const faces = spots.length ? wholeOf(spots) : null;
+    if (!faces) return spots;
+    const widthAt = (axis: number, v: number): number => {
+      const list = grid.planes[axis];
+      let [low, high] = [0, list.length - 1];
+      while (high - low > 1) { const mid = (low + high) >> 1; if (list[mid] <= v) low = mid; else high = mid; }
+      return list[high] - list[low];
+    };
+    // Only how wide the bricks are along the face counts.
+    const close = (at: Vec, out: Vec) => Math.min(side, ...[0, 1, 2].filter((i) => Math.abs(out[i]) < 0.9).map((i) => 0.45 * widthAt(i, at[i])));
+    const fine = skinOf(tri, close, (t) => faces.has(t), 60_000);
+    return fine.length < 60_000 ? fine : spots;
   };
   // What holds it on its own, for whoever adds the rest.
   if (onlyHeld) solid.stiff.val.fill(0);
@@ -204,7 +228,7 @@ export function setUp(job: Job, tri: Triangles, fine: Fine, onlyHeld = false, ke
     // Pushing along a slope needs only the part of the face that looks that way when it is laid on from above.
     push = job.way ? () => job.way!.map((v) => v / area) as Vec : (q) => q.out.map((v) => ((job.pull ? v : -v) / area)) as Vec;
   }
-  const force = pushOn(solid, pushed, push);
+  const force = pushOn(solid, job.twist ? pushed : evenly(pushed), push);
   const real = grid.filled.reduce((sum, share, b) => { const s = solid.size(b); return sum + share * s[0] * s[1] * s[2]; }, 0);
   const own = weigh(solid, job.down.map((v) => (((v * job.density * GRAVITY) / 1e6) * grid.heavy * tri.volume) / real) as Vec);
   return { solid, skin, held, pushed, force, own, grid };
@@ -285,7 +309,8 @@ export function run(job: Job, told: (share: number) => void = () => {}, quick = 
   const skins: KeptSkin = {};
   for (let go = 0; go < (quick ? 2 : 4); go += 1) {
     // Finer bricks run right through the part, so when there would be too many, all of them are made a little larger.
-    for (let tries = 0; go > 0 && tries < 8 && 9 * cutUp(tri, { size, near }).bricks.length > allowed; tries += 1) near = near.map((spot) => ({ at: spot.at, size: spot.size.map((v) => v * 1.25) as Vec }));
+    // Seven of them were not enough beside a thread, whose turns are the thinnest thing there is: 14,964 bricks and two minutes (B11-9).
+    for (let tries = 0; go > 0 && tries < 24 && 9 * cutUp(tri, { size, near }).bricks.length > allowed; tries += 1) near = near.map((spot) => ({ at: spot.at, size: spot.size.map((v) => v * 1.25) as Vec }));
     // A finer look takes seconds: whoever waits hears how far it is at every stage of it, not only at its end.
     const done = (share: number) => told((go + share) / 4);
     const setup = setUp(job, tri, { size, near }, false, skins);
@@ -354,7 +379,45 @@ export function run(job: Job, told: (share: number) => void = () => {}, quick = 
     // What the twist does is its turning times the force, so this is how far it turns.
     turns: job.twist ? setup.force.reduce((sum, f, i) => sum + f * load[i], 0) : 0,
     pushedArea: pushed.reduce((sum, q) => sum + q.area, 0), heldArea: held.reduce((sum, q) => sum + q.area, 0),
+    bearing: bearingOf(job, setup),
   };
+}
+
+/**
+ * The plain check for a face that is pressed flat: the push over the face, against what the material takes when it is squeezed. A small
+ * boss or pad under a push is crushed at that, and so is a small foot that the push stands on, whatever the bricks read beside it (right
+ * under a push or a clamp they are not read). No more is counted for a pad that is let into a wide face, although the material around it
+ * props it: under an even press on a round patch a wide block first gives beneath the patch at about 1.5 times its yield stress (the
+ * shear is greatest about 0.64 radii down; Timoshenko and Goodier, Theory of Elasticity, art. 124), so the plain sum is on the safe side
+ * there. Only whole flat faces are checked, pushed squarely: the wall of a hole, a rounding, a strip that stands for a support, a face
+ * that leans on a wall and a face pushed along itself have no such sum here. A pull presses nothing.
+ */
+function bearingOf(job: Job, { held, pushed }: Setup): Bearing[] {
+  if (job.twist) return [];
+  const area = (list: readonly Skin[]) => list.reduce((sum, q) => sum + q.area, 0);
+  const mean = (list: readonly Skin[], of: (q: Skin) => Vec): Vec => { const a = area(list) || 1; return [0, 1, 2].map((i) => list.reduce((sum, q) => sum + of(q)[i] * q.area, 0) / a) as Vec; };
+  const flat = (regions: readonly Region[]) => regions.length > 0 && regions.every((region) => region.kind === "end" || region.kind === "faces" || region.kind === "open");
+  // Which way the whole push goes, for one N of it.
+  const push = job.way ?? mean(pushed, (q) => q.out.map((v) => (job.pull ? v : -v)) as Vec);
+  const out: Bearing[] = [];
+  const check = (where: Bearing["where"], list: readonly Skin[], sign: number) => {
+    const a = area(list);
+    const n = mean(list, (q) => q.out);
+    const l = Math.hypot(...n);
+    // Faces that look different ways, or a rounding: no one flat face.
+    if (!(a > 0) || l < 0.97) return;
+    const unit = n.map((v) => v / l) as Vec;
+    // How squarely the push goes into the face. A pull, or a push along it, presses nothing.
+    const into = sign * dot(push, unit);
+    if (!(into > 0.7)) return;
+    const p = into / a;
+    const s = [-p * unit[0] * unit[0], -p * unit[1] * unit[1], -p * unit[2] * unit[2], -p * unit[1] * unit[2], -p * unit[0] * unit[2], -p * unit[0] * unit[1]];
+    const u = job.limits.used(s, 0, s);
+    if (u.used > 0) out.push({ where, area: a, perN: u.used, way: u.way, at: mean(list, (q) => q.at) });
+  };
+  if (flat(job.push)) check("pushed", pushed, -1);
+  if (flat(job.hold) && !job.rests) check("held", held, 1);
+  return out;
 }
 
 /** What counts at a spot: just under the skin, unless the skin itself is milder. A bend that fades evenly to the middle still counts in full. */
@@ -366,21 +429,42 @@ export function usedAt(limits: Limits, spot: Omit<Spot, "at" | "out" | "thick">,
   return count < skin.used ? { used: count, way: inside.way } : skin;
 }
 
-interface Place { q: Skin; found: NonNullable<ReturnType<typeof findBrick>>; load: number[] }
+interface Place { q: Skin; found: NonNullable<ReturnType<typeof findBrick>>; load: number[]; /** On a face that is pushed on: judged by what runs along the face. */ pressed?: true }
+
+/** Of six stresses, only what runs along a face that looks this way: what presses or shears straight through the face is taken out. */
+export function alongFace(s: ArrayLike<number>, out: Vec): number[] {
+  const m = [[s[0], s[5], s[4]], [s[5], s[1], s[3]], [s[4], s[3], s[2]]];
+  const l = Math.hypot(...out) || 1;
+  const n = out.map((v) => v / l);
+  // P s P, with P = 1 - n n: the part of the stress that lies in the face.
+  const sn = m.map((row) => row[0] * n[0] + row[1] * n[1] + row[2] * n[2]);
+  const nsn = sn[0] * n[0] + sn[1] * n[1] + sn[2] * n[2];
+  const flat = (i: number, j: number) => m[i][j] - sn[i] * n[j] - n[i] * sn[j] + nsn * n[i] * n[j];
+  return [flat(0, 0), flat(1, 1), flat(2, 2), flat(1, 2), flat(0, 2), flat(0, 1)];
+}
+
+/** A push on round holes is a pin or a screw in them: those are left as they were, with nothing judged on the hole's own wall. */
+const pressedFlat = (job: Job): boolean => !job.twist && !job.push.some((region) => region.kind === "bores");
 
 /** What one N (or N·mm) does at each place on the skin that is free to be judged. */
 function skinStress(job: Job, { solid, skin, held, pushed }: Setup, a: Stretch): Place[] {
-  // Right under a clamp or a push the sums say little: what counts is beside it.
-  const touched = new Set([...held, ...pushed]);
-  const free = skin.filter((q) => !touched.has(q));
-  return (free.length ? free : skin).flatMap((q) => {
+  // Right under a clamp the sums say little: what counts is beside it. A face that is pushed on is judged like any other by what runs along
+  // it, the pull or the squeeze of a bend: a shelf with a load on top is pulled along its top at the wall, and that is where acrylic or the
+  // layers of a print give way. Only the press of the push itself, straight into the face, is left out there: it has its own check.
+  const fixed = new Set(held);
+  const pressed = new Set(pushed);
+  const judged = pressedFlat(job);
+  const free = skin.filter((q) => !fixed.has(q) && (judged || !pressed.has(q)));
+  return (free.length ? free : skin).flatMap((q): Place[] => {
     const found = findBrick(solid, q.at, q.out);
-    return found ? [{ q, found, load: stressOf(solid.stuff, stretchAt(a, found)) }] : [];
+    if (!found) return [];
+    const load = stressOf(solid.stuff, stretchAt(a, found));
+    return [pressed.has(q) && judged ? { q, found, load: alongFace(load, q.out), pressed: true } : { q, found, load }];
   });
 }
 
 /** The root of an inside corner: a line, and how far it is rounded. */
-export interface Notch { from: Vec; to: Vec; radius: number }
+export interface Notch { from: Vec; to: Vec; radius: number; /** Straight out of the two faces that meet there. */ faces?: [Vec, Vec]; /** How far the shallower of the two reaches from the corner. */ deep?: number }
 
 const SHARP = new WeakMap<Triangles, Notch[]>();
 /**
@@ -416,9 +500,45 @@ export function sharpInside(tri: Triangles): Notch[] {
     if (dot(n1, n2) > 0.766) continue;
     // The far corner of the second face lies on the outer side of the first: the two fold towards each other.
     const rise = (c[two.other] - c[one.a]) * n1[0] + (c[two.other + 1] - c[one.a + 1]) * n1[1] + (c[two.other + 2] - c[one.a + 2]) * n1[2];
-    if (rise > 1e-7 * size) out.push({ from: [c[one.a], c[one.a + 1], c[one.a + 2]], to: [c[one.b], c[one.b + 1], c[one.b + 2]], radius: 0 });
+    if (rise > 1e-7 * size) out.push({ from: [c[one.a], c[one.a + 1], c[one.a + 2]], to: [c[one.b], c[one.b + 1], c[one.b + 2]], radius: 0, faces: [n1, n2], deep: Math.min(...[one, two].map(({ t, a, b }) => { const n = facing(c, t); return Math.hypot(...n) / (Math.hypot(c[a] - c[b], c[a + 1] - c[b + 1], c[a + 2] - c[b + 2]) || 1); })) });
   }
   SHARP.set(tri, out);
+  return out;
+}
+/**
+ * Where two members meet at a slant with a gap between them that closes to nothing: a strut under an arm. A brick that lies across such a gap
+ * is one piece, so it glues the two together until the gap is as wide as the brick. With coarse bricks that shortens the strut, and it seemed
+ * to take half as much again before it bowed out (B11-4). Returns a spot at each such corner, with the way its line runs and how thick the
+ * thinner of the two members is there. Square corners are left out: the bricks are cut along their faces, and glue nothing. So are
+ * shallow ones, like the grooves of a thread: no member stands free beside them.
+ */
+export function slantedGaps(tri: Triangles): { at: Vec; along: Vec; thick: number }[] {
+  const wide = Math.max(...tri.high.map((v, i) => v - tri.low[i]));
+  const out: { at: Vec; along: Vec; thick: number }[] = [];
+  const square = (n: Vec) => Math.max(...n.map(Math.abs)) > 0.9999;
+  for (const { from, to, faces, deep = 0 } of sharpInside(tri)) {
+    if (!faces || !(dot(faces[0], faces[1]) < -0.05) || (square(faces[0]) && square(faces[1]))) continue;
+    const line = to.map((v, i) => v - from[i]) as Vec;
+    const l = Math.hypot(...line);
+    if (!(l > 0)) continue;
+    const along = line.map((v) => v / l) as Vec;
+    const mid = from.map((v, i) => (v + to[i]) / 2) as Vec;
+    // From the corner a little way out along each face, then straight through what lies behind it.
+    const thick = Math.min(...([[0, 1], [1, 0]] as const).map(([a, b]) => {
+      const off = faces[b].map((v, i) => v - dot(faces[a], faces[b]) * faces[a][i]) as Vec;
+      const ol = Math.hypot(...off) || 1;
+      return reach(tri, mid.map((v, i) => v + (0.02 * wide * off[i]) / ol - 1e-5 * wide * faces[a][i]) as Vec, faces[a].map((v) => -v) as Vec);
+    }));
+    if (!Number.isFinite(thick) || deep < thick) continue;
+    // The bricks' cuts run right through the part, so a line along one of their directions needs one spot, and any other a few.
+    const n = Math.max(...along.map(Math.abs)) > 0.999 ? 1 : Math.min(6, Math.ceil(l / (3 * thick)));
+    for (let k = 0; k < n; k += 1) {
+      const at = from.map((v, i) => v + ((k + 0.5) / n) * line[i]) as Vec;
+      // The same corner drawn in several pieces is one corner.
+      const same = out.find((other) => { const gap = at.map((v, i) => v - other.at[i]) as Vec; const run = n === 1 && Math.abs(dot(other.along, along)) > 0.999 ? dot(gap, along) : 0; return Math.sqrt(Math.max(0, dot(gap, gap) - run * run)) < 0.5 * thick; });
+      if (same) same.thick = Math.min(same.thick, thick); else out.push({ at, along, thick });
+    }
+  }
   return out;
 }
 /** From a spot to the nearest point of a line between two ends. */
@@ -435,7 +555,7 @@ const NOTCHES = { tried: 600, sums: 3e6, measured: 1500, kept: 3 };
 const LOOKED = { breaking: 24, own: 6 };
 
 function worstSpots(job: Job, tri: Triangles, { solid, held, pushed }: Setup, a: Stretch, b: Stretch, places: Place[], alone: number): Spot[] {
-  const all = places.map(({ q, found, load }) => ({ q, load, own: stressOf(solid.stuff, stretchAt(b, found)) }));
+  const all = places.map(({ q, found, load, pressed }) => { const own = stressOf(solid.stuff, stretchAt(b, found)); return { q, load, own: pressed ? alongFace(own, q.out) : own, pressed }; });
   const usedBy = (place: (typeof all)[number], f: number) => job.limits.used(add(place.load, place.own, f)).used;
   // The weakest places are picked at the push that breaks the part, whatever push is asked about later.
   const at = judgedAt(mostOf(all, usedBy, alone));
@@ -455,15 +575,18 @@ function worstSpots(job: Job, tri: Triangles, { solid, held, pushed }: Setup, a:
   };
   const wide = Math.max(...tri.high.map((v, i) => v - tri.low[i]));
   // How a clamp or a push really bites is not known, so the sums start a little way beside it. A screw in its hole is known.
-  const beside = [...(job.hold.some((region) => region.kind === "bores") ? [] : held), ...(job.push.some((region) => region.kind === "bores") ? [] : pushed)];
+  const besideHeld = job.hold.some((region) => region.kind === "bores") ? [] : held;
+  const besidePush = job.push.some((region) => region.kind === "bores") ? [] : pushed;
   const clear = 0.3 * Math.min((2 * tri.volume) / tri.area, wide / 10);
+  // A place on the pushed face itself is not "beside" the push: it is judged by what runs along the face.
+  const tooNear = (place: (typeof all)[number]): boolean => besideHeld.some((other) => far(other.at, place.q.at) < clear) || (!place.pressed && besidePush.some((other) => far(other.at, place.q.at) < clear));
   const kept: { place: (typeof all)[number]; at: number }[] = [];
   let top: (typeof all)[number] | undefined;
   const keep = (list: Iterable<(typeof all)[number]>, f: number, room: number) => {
     for (const place of list) {
       top ??= place;
       if (kept.length >= room) break;
-      if (kept.some((other) => far(other.place.q.at, place.q.at) <= wide * 0.02) || beside.some((other) => far(other.at, place.q.at) < clear)) continue;
+      if (kept.some((other) => far(other.place.q.at, place.q.at) <= wide * 0.02) || tooNear(place)) continue;
       kept.push({ place, at: f });
     }
   };
@@ -484,8 +607,13 @@ function worstSpots(job: Job, tri: Triangles, { solid, held, pushed }: Setup, a:
     // Next to an edge the way in is not straight down: it is whichever way the stress fades soonest.
     const ways: Vec[] = [inwards];
     for (let k = 0; k < 8; k += 1) for (const lean of [0.25, 1]) { const w = (k * Math.PI) / 4; const v = [0, 1, 2].map((i) => lean * (Math.cos(w) * s1[i] + Math.sin(w) * s2[i]) + inwards[i] * (lean === 1 ? 0.02 : 0.25)) as Vec; const n = Math.hypot(...v); ways.push(v.map((x) => x / n) as Vec); }
+    // A slanted way never counts further off than the part is thick right here. Without that, a way that runs along a bar read the stress
+    // 15 % of the bar's whole length away, where a bend has long faded, and a bar gripped at both ends was called safe at its collapse load.
+    let local = wide;
     const looked = ways.flatMap((way, k): Spot[] => {
-      const thick = Math.min(wide, reach(tri, from, way) + step);
+      const through = Math.min(wide, reach(tri, from, way) + step);
+      if (k === 0) local = through;
+      const thick = Math.min(through, local);
       const deep = Math.min(job.limits.deep, 0.15 * thick);
       if (k > 0 && deep < 20 * step) return [];
       const [loadIn, ownIn] = stressAt(q.at.map((v, i) => v + way[i] * deep) as Vec, load, own);
@@ -509,11 +637,28 @@ function worstSpots(job: Job, tri: Triangles, { solid, held, pushed }: Setup, a:
     let [tried, measured, added] = [0, 0, 0];
     for (const place of ranked(at)) {
       if ((tried += 1) > most || measured >= NOTCHES.measured || added >= NOTCHES.kept || !(usedBy(place, at) > least)) break;
-      let near: { gap: number; at: Vec; radius: number } | null = null;
-      for (const corner of corners) { const found = toLine(place.q.at, corner); if (!near || found.gap - corner.radius < near.gap - near.radius) near = { ...found, radius: corner.radius }; }
+      let near: { gap: number; at: Vec; radius: number; corner: Notch } | null = null;
+      for (const corner of corners) { const found = toLine(place.q.at, corner); if (!near || found.gap - corner.radius < near.gap - near.radius) near = { ...found, radius: corner.radius, corner }; }
       if (!near || near.gap - near.radius > 1.5 * wide || near.gap - near.radius < 0.75 * thin) continue;
-      if (beside.some((other) => far(other.at, place.q.at) < clear)) continue;
+      if (tooNear(place)) continue;
       const inwards = place.q.out.map((v) => -v) as Vec;
+      // The corner's own side: the root lies in the face the place is on, or just off it where the corner is rounded. A place on the far
+      // face of the same wall is as near to the root, straight through the wall, and is bent the other way: it says nothing about the corner.
+      const toRoot = near.at.map((v, i) => v - place.q.at[i]) as Vec;
+      if (dot(toRoot, place.q.out) < -0.25 * near.gap) continue;
+      // Nor does the end of the wall, the face the corner's line runs out of: its "thickness" is the wall's whole width.
+      const line = near.corner.to.map((v, i) => v - near!.corner.from[i]) as Vec;
+      if (Math.abs(dot(line, place.q.out)) > 0.5 * Math.hypot(...line)) continue;
+      // A corner that is squeezed shut opens no crack: the factor is for a corner that is pulled open. Which it is shows in the stress
+      // across the corner's line, along the face, at the push that breaks the part.
+      const flat = toRoot.map((v, i) => v - dot(toRoot, place.q.out) * place.q.out[i]) as Vec;
+      const fl = Math.hypot(...flat);
+      if (fl > 0) {
+        const d = flat.map((v) => v / fl);
+        const st = add(place.load, place.own, at);
+        const across = st[0] * d[0] * d[0] + st[1] * d[1] * d[1] + st[2] * d[2] * d[2] + 2 * (st[3] * d[1] * d[2] + st[4] * d[0] * d[2] + st[5] * d[0] * d[1]);
+        if (!(across > 0)) continue;
+      }
       measured += 1;
       const thick = Math.min(wide, reach(tri, place.q.at.map((v, i) => v + inwards[i] * 1e-4 * wide) as Vec, inwards) + 1e-4 * wide);
       const gap = near.gap - near.radius;
@@ -527,6 +672,54 @@ function worstSpots(job: Job, tri: Triangles, { solid, held, pushed }: Setup, a:
       spots.push({ at: root, out: place.q.out, thick, load, own, deep: 0, loadIn: load, ownIn: own, loadMid, ownMid, notch: raise });
       added += 1;
     }
+  }
+  // Metal has no factor for an inside corner, but the bricks read too little right beside one: where a pin leaves a block, the pin's
+  // bricks share their corners with the stiff block and smooth the bend away over the last thickness or so, and the pin came out a third
+  // stronger than the same pin gripped at its root. So the root is judged by rule here too: the stress on the member's own face, read one
+  // and two thicknesses away from the corner, where the bricks can be trusted, and carried on in a straight line to the root. That is how
+  // the stress at a welded joint is found from sums like these (Hobbacher, Recommendations for Fatigue Design of Welded Joints and
+  // Components, IIW, 2016, section 2.2.3: there from 0.5 and 1.5 thicknesses; the bricks here are coarser, so further out). A bend that
+  // grows evenly towards the root comes out exactly; a plain squeeze or pull, the same all along, is left as it is.
+  if (!Number.isFinite(job.limits.deep) && !job.twist) {
+    const roots = sharpInside(tri);
+    const added: Spot[] = [];
+    for (const spot of roots.length ? spots.slice(0, 12) : []) {
+      let near: { gap: number; at: Vec; corner: Notch } | null = null;
+      for (const corner of roots) { const found = toLine(spot.at, corner); if (!near || found.gap < near.gap) near = { ...found, corner }; }
+      if (!near || near.gap > 1.5 * spot.thick) continue;
+      const toRoot = near.at.map((v, i) => v - spot.at[i]) as Vec;
+      const off = dot(toRoot, spot.out);
+      const line = near.corner.to.map((v, i) => v - near!.corner.from[i]) as Vec;
+      // Only on the corner's own side, and not on the end face its line runs out of (as for the corners of other materials, above).
+      if (off < -0.25 * near.gap || Math.abs(dot(line, spot.out)) > 0.5 * Math.hypot(...line)) continue;
+      const flat = toRoot.map((v, i) => v - off * spot.out[i]) as Vec;
+      const fl = Math.hypot(...flat);
+      // Away from the root, along the face. A spot at the very root has no such way of its own: straight off the corner's line.
+      const away = fl > 1e-6 * wide ? (flat.map((v) => -v / fl) as Vec) : null;
+      if (!away) continue;
+      const from = spot.at.map((v, i) => v + flat[i]) as Vec;
+      if (added.some((other) => far(other.at, from) <= wide * 0.02)) continue;
+      const read = (times: number): [number[], number[]] | null => {
+        const p = from.map((v, i) => v + away[i] * times * spot.thick - spot.out[i] * 1e-4 * wide) as Vec;
+        // Still on the same member: its skin is right there, looking the same way.
+        if (!(reach(tri, p, spot.out) < 1e-3 * wide)) return null;
+        // And on a plain stretch of it: a thickness clear of any other corner, and of whatever holds or pushes the part. A short neck
+        // between two shoulders has no such stretch, and is left to the bricks.
+        const room = Math.min(times, 1) * 0.9 * spot.thick;
+        if (roots.some((corner) => toLine(p, corner).gap < room) || held.some((q) => far(q.at, p) < room) || pushed.some((q) => far(q.at, p) < room)) return null;
+        const found = findBrick(solid, p, spot.out);
+        return found ? [stressOf(solid.stuff, stretchAt(a, found)), stressOf(solid.stuff, stretchAt(b, found))] : null;
+      };
+      const [one, two] = [read(1), read(2)];
+      if (!one || !two) continue;
+      const on = (k: 0 | 1) => one[k].map((v, i) => 2 * v - two[k][i]);
+      const [load, own] = [on(0), on(1)];
+      const [plain, raised] = [job.limits.used(add(one[0], one[1], at)).used, job.limits.used(add(load, own, at)).used];
+      // Nothing is made of a straight line that points down towards the root, and none is trusted beyond twice what was read.
+      if (!(raised > usedAt(job.limits, spot, at).used) || raised > 2 * plain) continue;
+      added.push({ at: from, out: spot.out, thick: spot.thick, load, own, deep: 0, loadIn: load, ownIn: own, loadMid: spot.loadMid, ownMid: spot.ownMid, notch: 1 });
+    }
+    spots.push(...added);
   }
   return spots.sort((p, q) => usedAt(job.limits, q, at).used - usedAt(job.limits, p, at).used);
 }

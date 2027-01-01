@@ -271,7 +271,14 @@ describe("a hole with a thread cut in it is a hole to hold the part by (B10-7)",
     expect(threaded.report.verdict).toBe("pass");
     expect(drilledOnes.report.verdict).toBe("pass");
     expect(threaded.report.safeKg! / drilledOnes.report.safeKg!).toBeGreaterThan(0.85);
-    expect(threaded.report.safeKg! / drilledOnes.report.safeKg!).toBeLessThan(1.15);
+    // By hand, at the middle of the nearer hole, 75 mm from the load: what is left of the width is 14 mm beside a hole of 6, and up to 15.2 mm
+    // beside a thread, whose core is 4.77 mm. So the strip starts to give at 276 x 14 x 25 / 6 / 75 N = 21.9 kg and at 23.8 kg, and folds at
+    // 1.5 times that. A thread may hold up to 1.09 times as much, and the two answers may each be a little off (it was: at most 1.15 in all).
+    expect(threaded.report.safeKg! / drilledOnes.report.safeKg!).toBeLessThan(1.15 * 1.09);
+    for (const [{ report }, gives] of [[drilledOnes, 21.9], [threaded, 23.8]] as const) {
+      expect(2 * report.safeKg!).toBeGreaterThan(0.9 * gives);
+      expect(2 * report.safeKg!).toBeLessThan(1.5 * gives);
+    }
     expect(threaded.report.notes.map((note) => note.key)).toContain("build.strong.note.bare");
     say(threaded.report);
   }, 120_000);

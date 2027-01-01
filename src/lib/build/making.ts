@@ -1,5 +1,5 @@
 import { makingsOf, stockOf } from "./mixes";
-import { flatsFor, ROUND, STROKE, threadDepth, threadSag, wide } from "./detail";
+import { flatsFor, STROKE, threadDepth, threadSag, wide } from "./detail";
 import { boxOfLoop, loopOf } from "./outline";
 import type { Lump, Rough, ShapeFacts } from "./real";
 import { applyPose, applyRotation, compose, invert, nozzleEntry, SAME_MM, type Pose, type Resolved, type ResolvedPart, type ResolvedStep } from "./resolve";
@@ -205,7 +205,7 @@ export function spotsIn(cut: ResolvedStep): Vec[][] {
       return [skin];
     }
     case "bar": case "plate": case "box": {
-      if (cut.kind === "bar" && options.shape === "round") return [round(0, whole(0), [v.width / 2, v.height / 2], [v.width / 2, v.height / 2], ROUND, true)];
+      if (cut.kind === "bar" && options.shape === "round") return [round(0, whole(0), [v.width / 2, v.height / 2], [v.width / 2, v.height / 2], flatsFor(Math.max(v.width, v.height)), true)];
       // Built as a block is: upright corners rounded, the other edges rounded or cut slanted. What that takes away from the plain block is left out.
       const [bevel, half] = [options.edges === "bevel", [(high[0] - low[0]) / 2, (high[1] - low[1]) / 2]];
       const corner = cut.kind === "bar" ? (bevel ? 0 : v.edge) : v.corners;
