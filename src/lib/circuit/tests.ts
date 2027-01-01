@@ -1,3 +1,4 @@
+import { through } from "./round";
 import { BOARDS, partDef, FETS, SERVO_FREE, SERVO_TIME } from "./catalog";
 import { BREAKS_PAST } from "./engine";
 import { checkWiring, polesOf } from "./check";
@@ -881,6 +882,10 @@ function testBattery(asked: Circuit, end: number): TestReport {
     const drawn = Math.max(1e-7, now ? now.drawn.get(main.id) ?? 0 : before === after ? amps(before!) : amps(before!) + ((amps(after!) - amps(before!)) * (levels[before!] - from)) / (levels[before!] - levels[after!]));
     hours += ((from - to) / 100) * (capacity(main, drawn) / drawn);
   }
+  const drawn = busy.drawn.get(main.id) ?? 0;
+  // A round that takes as long as a good part of that is not a matter of averages: with the work first, it may be flat before the rest begins.
+  const turns = (busy.round?.seconds ?? 0) / 3600 > hours / 4 && hours > 0 ? busy.round!.steps(main.id) : [];
+  if (turns.length) hours = through(turns, (amps) => (amps > 1e-9 ? amps / capacity(main, amps) : 0), (hours * drawn) / capacity(main, drawn));
   const idle = Math.max(0, rest.drawn.get(main.id) ?? 0);
   const always = rest === busy || idle > 0.9 * (busy.drawn.get(main.id) ?? 0);
   const perDay = Math.max(0.01, Math.min(24, circuit.tests.battery.hoursPerDay));
@@ -888,7 +893,6 @@ function testBattery(asked: Circuit, end: number): TestReport {
   // Each day uses part of it at work and part of it at rest.
   const share = perDay / hours + (idle > 1e-6 ? ((24 - perDay) * idle) / full : 0);
   const days = always ? hours / 24 : 1 / share;
-  const drawn = busy.drawn.get(main.id) ?? 0;
   const numbers = [
     { label: c("battery.on"), value: c("amount", { n: amount(drawn, "A") }) },
     { label: c("battery.off"), value: c("amount", { n: amount(idle, "A") }) },
@@ -908,7 +912,7 @@ function testBattery(asked: Circuit, end: number): TestReport {
     findings.push({ id: `sleepNot:${part.id}`, level: "warn", part: part.id, where: "code", text: c(part.kind === "pico" ? "battery.sleepNotPico" : "battery.sleepNot", { part: { part: part.id }, now: amount(own, "A") }) });
   }
   const unseen = busy.round !== undefined && !busy.air ? list.filter(({ part }) => !first.some((run) => acts(part, run.parts.get(part.id)!))) : [];
-  const notes = [c("battery.note"), ...(busy.round && busy.round.seconds > 1 ? [c("battery.round", { time: amount(busy.round.seconds, "s") })] : []), ...unseen.slice(0, 3).map(({ part }) => c("battery.unseen", { part: { part: part.id } })), ...plug, ...byHand(graph, boards(circuit, first))];
+  const notes = [c("battery.note"), ...(busy.round && busy.round.seconds > 1 ? [c(turns.length ? "battery.roundLong" : "battery.round", { time: amount(busy.round.seconds, "s") })] : []), ...unseen.slice(0, 3).map(({ part }) => c("battery.unseen", { part: { part: part.id } })), ...plug, ...byHand(graph, boards(circuit, first))];
   if (hours <= 0) return report("fail", c("battery.never"), findings, { notes });
   // Nothing worth the name is drawn: what ends such a battery is its own age.
   if (hours > SHELF_HOURS) return report("pass", c("battery.shelf", { now: amount(drawn, "A") }), findings, { notes, numbers: numbers.slice(0, 2) });

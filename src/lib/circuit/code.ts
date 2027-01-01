@@ -198,7 +198,7 @@ export function whyCode(graph: Graph, part: CircuitPart, all: Board[], attempt: 
   const way = attempt(spots, (k, level) => !did(spots[k], level));
   if (way === "none" || (way === null && spots.some((spot) => did(spot, "high")))) return null;
   const goal: Setting = way ?? spots.map(() => "high");
-  const lacking = spots.flatMap((spot, k) => (did(spot, goal[k]) ? [] : [{ spot, level: goal[k] as Level }]));
+  let lacking = spots.flatMap((spot, k) => (did(spot, goal[k]) ? [] : [{ spot, level: goal[k] as Level }]));
   const why = (id: string, level: Finding["level"], spot: Spot, vars: Msg["vars"] = {}, more: Partial<Finding> = {}): Finding => ({ id: `code.${id}:${part.id}`, level, part: part.id, where: "code", text: say(boardOf(spot).part, id, { part: { part: part.id }, board: { part: spot.board }, pin: spotRef(spot), ...vars }), ...more });
 
   const flat = spots.find((spot) => { const use = deeds(spot); return use.pwmLine && !chipOf(boardOf(spot).part.kind).dims.has(spot.n) && use.pwmMost < 128; });
@@ -219,7 +219,12 @@ export function whyCode(graph: Graph, part: CircuitPart, all: Board[], attempt: 
     const board = boardOf(spot).part;
     const to = graph.netOf(board.id, spot.pin);
     const side = graph.parts.find((item) => item.part.id === part.id)!.pins.find((pin) => to !== undefined && reach(graph, [graph.netOf(part.id, pin.id)], { nets: rails(graph), parts: (item, def) => item.id === part.id || def.group === "board" }).has(to));
-    if (side) return why("noWayBack", "fail", spot, { leg: { part: part.id, pin: side.id }, line: line(deeds(spot).readLine || deeds(spot).analogLine), pole: msg(level === "low" ? "circuit.code.pole.minus" : "circuit.code.pole.plus") }, { id: `${level === "low" ? "noMinus" : "noPlus"}:${part.id}.${side.id}`, pin: side.id, where: "wiring" });
+    // By way of a resistor or another part it may reach that pole all the same. Then the wiring is right, and it is the code that has to do its part.
+    const poles = new Set(graph.parts.flatMap(({ part: item, pins }) => pins.filter((pin) => pin.role === (level === "low" ? "minus" : "give")).map((pin) => graph.netOf(item.id, pin.id))));
+    const leads = side && [...reach(graph, [graph.netOf(part.id, side.id)], { nets: [], parts: (item, def) => item.id === part.id || def.group === "board" || def.group === "power" })].some((net) => poles.has(net));
+    if (side && !leads) return why("noWayBack", "fail", spot, { leg: { part: part.id, pin: side.id }, line: line(deeds(spot).readLine || deeds(spot).analogLine), pole: msg(level === "low" ? "circuit.code.pole.minus" : "circuit.code.pole.plus") }, { id: `${level === "low" ? "noMinus" : "noPlus"}:${part.id}.${side.id}`, pin: side.id, where: "wiring" });
+    // Then it is not that pin that is waited for either, but the one that the code drives.
+    if (leads && lacking.some((item) => deeds(item.spot).output)) lacking = lacking.filter((item) => item !== heard);
   }
   // noTone() writes LOW to a pin as well, without making it an output.
   const forgot = lacking.find(({ spot, level }) => !deeds(spot).output && (deeds(spot).wroteHigh || deeds(spot).pwmLine || (level === "low" && deeds(spot).wroteLow && !/\bnoTone\b/.test(boardOf(spot).part.code ?? ""))));

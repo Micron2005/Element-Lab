@@ -1,3 +1,4 @@
+import { through } from "../circuit/round";
 import { fluidById, stockOf } from "../build/mixes";
 import { resolveDesign, type Resolved } from "../build/resolve";
 import { runTest as runBody } from "../build/tests";
@@ -683,9 +684,12 @@ export async function testProject(project: Project, body: Design | null, circuit
       if (!did && !off && !idle && follow.dims && needs <= mover.most && gives < needs) {
         try {
           const atFull = await tools.follow(loaded(circuit, new Map(), new Set([mover.id]), most), seconds, { full: true });
-          const got = atFull.broke.length ? 0 : atFull.movers[mover.id]?.most[key] ?? 0;
+          // Not with more on a part than it stands: then the level is low for a good reason.
+          const got = atFull.broke.length || atFull.over?.length ? 0 : atFull.movers[mover.id]?.most[key] ?? 0;
           const could = mover.rated !== null ? Math.min(got, mover.rated) : got;
-          if (could >= needs) whole = could;
+          // Held still it pulls the volts of a supply down. So it is looked at running free as well.
+          const free = could >= needs ? await tools.follow(circuit!, seconds, { full: true }) : null;
+          if (free && !free.broke.length && !free.over?.length) whole = could;
         } catch { /* It stays with what is known: it is too weak. */ }
       }
       const dimmed = whole !== null ? msg("project.link.dimmed", { mover: who, needs: { n: needs, u: unit }, gives: { n: gives, u: unit }, whole: { n: whole, u: unit } }) : null;
@@ -984,14 +988,23 @@ export async function testProject(project: Project, body: Design | null, circuit
   const watts = use ? Math.max(use.watts, heat) : 0;
   if (circuit && follow && use) {
     try {
-      const notes = [followNote(), ...(follow.whole && follow.whole.seconds > follow.seconds ? [msg("project.power.note.round", { time: time(follow.whole.seconds) })] : []), ...(use.watts > 0 ? [] : [msg("project.power.note.board")])];
       const battery = circuitSaid.battery;
       const cells = circuit.parts.filter(isBattery);
       // The hours are those of the current its batteries really gave here, with the loads of this project. The one that runs out first sets them.
       const giving = cells.filter((cell) => (use.drawn[cell.id] ?? 0) > 1e-6);
-      const first = giving.length ? giving.reduce((a, b) => (lasts(b, use.drawn[b.id]) < lasts(a, use.drawn[a.id]) ? b : a)) : null;
+      // A round that takes as long as a good part of that is gone through piece by piece: with the work first, a battery may be flat before the rest begins.
+      let early = false;
+      const hoursOf = (cell: CircuitPart): number => {
+        const even = lasts(cell, use.drawn[cell.id]);
+        const steps = follow.whole?.steps[cell.id] ?? [];
+        if (!steps.length || follow.whole!.seconds / 3600 <= even / 4) return even;
+        early = true;
+        return through(steps, (amps) => (amps > 1e-9 ? 1 / lasts(cell, amps) : 0), 1);
+      };
+      const first = giving.length ? giving.reduce((a, b) => (hoursOf(b) < hoursOf(a) ? b : a)) : null;
       const amps = first ? use.drawn[first.id] : null;
-      const hours = first ? lasts(first, amps!) : null;
+      const hours = first ? hoursOf(first) : null;
+      const notes = [followNote(), ...(follow.whole && follow.whole.seconds > follow.seconds ? [msg(early ? "project.power.note.roundLong" : "project.power.note.round", { time: time(follow.whole.seconds) })] : []), ...(use.watts > 0 ? [] : [msg("project.power.note.board")])];
       const numbers = [figure("watts", amount(watts, "W")), ...(first ? [figure("amps", amount(amps!, "A")), figure("store", amount((capacity(first, amps!) * first.values.charge) / 100, "Ah")), figure("hours", amount(hours!, "h"))] : [])];
       if (!cells.length) together.push(found("power", "ok", msg("project.power.plug", { watts: { n: watts, u: "W" } }), undefined, { numbers, notes }));
       else if (battery?.verdict === "fail") together.push(found("power", "fail", msg("project.power.says", { says: battery.headline }), "circuit", { numbers, notes, open: "circuits" }));
@@ -1012,17 +1025,19 @@ export async function testProject(project: Project, body: Design | null, circuit
       const stock = stockOf(body, body.parts.find((part) => part.id === hollow.id)!);
       const part = hollow.name;
       const skin = hollow.skin / 1e6;
-      const [high, low] = SKIN_W.map((each) => ROOM_C + watts / (each * skin));
+      // A small box is as hot as it gets long before a battery is flat: what counts is the warmest stretch of a round, not the average over all of it.
+      const [warmth, warms] = follow.whole ? [follow.whole.busiest.watts, follow.whole.busiest.heat] : [watts, use!.heat];
+      const [high, low] = SKIN_W.map((each) => ROOM_C + warmth / (each * skin));
       // Which part makes most of it. Air holes help a box whose parts are within their own limits: a part that is itself too hot has to be mended in the circuit.
-      const [hottest, most] = Object.entries(use!.heat).reduce((top, one) => (one[1] > top[1] ? one : top), ["", 0] as [string, number]);
+      const [hottest, most] = Object.entries(warms).reduce((top, one) => (one[1] > top[1] ? one : top), ["", 0] as [string, number]);
       const burns = circuitSaid.burn?.verdict === "fail";
       // The circuit, unless the burn test itself says that it is the program that drives the part too hard.
       const where: Blame = burns ? blameOf(circuitSaid.burn?.findings.find((item) => item.level === "fail" && item.where), "circuit") : "body";
       const notes = [msg("project.warm.note"), ...(most > 0 ? [msg(burns ? "project.warm.note.burns" : "project.warm.note.hottest", { part: { part: hottest }, watts: { n: most, u: "W" } })] : []), followNote()];
-      const numbers = [figure("inside", amount(watts, "W")), ...(most > 0 ? [figure("hottest", msg("project.warm.from", { part: { part: hottest }, watts: { n: most, u: "W" } }))] : []), figure("temp", msg("project.range", { low: amount(low, "°C"), high: amount(high, "°C") })), ...(stock?.softC ? [figure("soft", amount(stock.softC, "°C"))] : [])];
+      const numbers = [figure("inside", amount(warmth, "W")), ...(most > 0 ? [figure("hottest", msg("project.warm.from", { part: { part: hottest }, watts: { n: most, u: "W" } }))] : []), figure("temp", msg("project.range", { low: amount(low, "°C"), high: amount(high, "°C") })), ...(stock?.softC ? [figure("soft", amount(stock.softC, "°C"))] : [])];
       if (!stock?.softC) together.push(found("warmth", "unknown", msg("project.warm.noMaterial", { part, low, high }), "limit", { numbers, notes, open: "build" }));
       else {
-        const vars = { part, watts: { n: watts, u: "W" as const }, low, high, material: stock.name, soft: stock.softC };
+        const vars = { part, watts: { n: warmth, u: "W" as const }, low, high, material: stock.name, soft: stock.softC };
         // A part that burns by itself is not cooled by air holes: then the sentence names it, and it is the circuit that has to change.
         const hot = (key: "fail" | "near") => (burns && most > 0 ? msg("project.warm.part", { ...vars, from: { part: hottest } }) : msg(key === "fail" ? "project.warm.fail" : "project.warm.near", vars));
         together.push(high > stock.softC ? found("warmth", "fail", hot("fail"), where, { numbers, notes }) : high > stock.softC - SOFT_NEAR ? found("warmth", "warn", hot("near"), where, { numbers, notes }) : found("warmth", "ok", msg("project.warm.ok", vars), undefined, { numbers, notes }));

@@ -26,6 +26,8 @@ const LOOK_S = 0.05;
 export const LEAK_A = 0.001;
 /** How long a whole round of the program is looked for after that, in milliseconds of our own time. */
 const ROUND_MS = 3000;
+/** About how long a small closed plastic box takes to warm up, in seconds: 2 mm of wall and what is in it hold some 5 kJ for each degree and square metre, and 8 W for each leave it (an estimate). */
+const BOX_S = 600;
 
 export interface FollowOptions {
   /** Steps of the sums it may take, and the moment of the clock by which it has to stop. */
@@ -176,6 +178,7 @@ export function followCircuit(circuit: Circuit, seconds: number = FOLLOW_S, { bu
   for (const [id, state] of Object.entries(sim.glance())) heat[id] = Math.max(0, state.watts);
   const got = brains.size ? Math.max(0, round() - 1) : null;
   const broke = sim.breaks.map((item) => item.part);
+  const over = sim.ids.filter((id) => sim.peaks(id).some((peak) => !peak.warms && peak.used > 1.001));
   const [drawn, watts] = [Object.fromEntries(supplies.map((id) => [id, sim.average(id)])), joules / lasted];
   const uses = [...brains.values()].map((brain) => brain.finish());
   const drove = uses.some((use) => use.pins.some((pin) => pin.output && (pin.highFor > 0 || pin.pwmMost > 0)));
@@ -199,14 +202,17 @@ export function followCircuit(circuit: Circuit, seconds: number = FOLLOW_S, { bu
         more -= sim.steps - was;
         return ran;
       }, () => clock.now() > until, acted, knownOf(circuit, brains));
-      if (round) whole = {
+      const each = new Map(supplies.map((id) => [id, (volts.get(id) ?? 0) / lasted]));
+      const busy = round?.busiest(BOX_S, each);
+      if (round && busy) whole = {
         seconds: round.seconds, drawn: Object.fromEntries(supplies.map((id) => [id, round.amps(id)])),
-        watts: supplies.reduce((sum, id) => sum + Math.max(0, round.amps(id) * ((volts.get(id) ?? 0) / lasted)), 0), heat: Object.fromEntries(sim.ids.map((id) => [id, Math.max(0, round.watts(id))])),
+        watts: supplies.reduce((sum, id) => sum + Math.max(0, round.amps(id) * each.get(id)!), 0), heat: Object.fromEntries(sim.ids.map((id) => [id, Math.max(0, round.watts(id))])),
+        steps: Object.fromEntries(supplies.map((id) => [id, round.steps(id)])), busiest: { watts: busy.watts, heat: Object.fromEntries(busy.parts) },
       };
     } catch (error) { if (!(error instanceof Unsettled)) throw error; }
   }
   return {
     seconds: lasted, finished, movers: Object.fromEntries(tracks), drawn, watts, heat, ...(rounds ? { whole } : {}),
-    pressed: done > 0 ? [PRESS[0], Math.min(PRESS[1], lasted)] : null, inTurn, inputs: comes.length, rounds: got, round: roundS, coded: circuit.parts.some((part) => runsCode(part) && brains.has(part.id)), drove, broke, ...(dims ? { dims } : {}),
+    pressed: done > 0 ? [PRESS[0], Math.min(PRESS[1], lasted)] : null, inTurn, inputs: comes.length, rounds: got, round: roundS, coded: circuit.parts.some((part) => runsCode(part) && brains.has(part.id)), drove, broke, ...(full ? { over } : {}), ...(dims ? { dims } : {}),
   };
 }

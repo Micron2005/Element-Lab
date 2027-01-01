@@ -65,3 +65,24 @@ it("a balancing robot that is too heavy for its motors is not blamed on its code
   const { report } = await tried({ ...from, body: { ...from.body, grams: 7000 } });
   expect([report.verdict, report.where]).toEqual(["fail", "body"]);
 });
+
+describe("Z15-9: a servo is not turned round by its wires", { timeout: 170_000 }, () => {
+  it("one joint of the arm that turns the wrong way is mounted turned over, which is no matter of wires", async () => {
+    const from = exampleOf("arm", "x");
+    const { motor } = from.joints[0];
+    const { report, works } = await tried({ ...from, joints: from.joints.map((item, k) => (k ? item : { ...item, flip: !item.flip })) });
+    expect(report.verdict).toBe("fail");
+    const [idea] = works(/^turnOver:/);
+    expect(idea.text).toMatchObject({ key: "robot.idea.turnOver", vars: { part: { part: motor } } });
+    expect(rewires(idea)).toBe(false);
+  });
+  it.each(["legs", "grip"] as const)("no idea for the %s says to join a servo the other way round", async (id) => {
+    const from = exampleOf(id, "x");
+    const robot: Robot = { ...from, legs: from.legs.map((leg) => ({ ...leg, joints: leg.joints.map((item) => ({ ...item, flip: !item.flip })) })), joints: from.joints.map((item) => ({ ...item, flip: !item.flip })), hand: from.hand && { ...from.hand, flip: !from.hand.flip } };
+    const { report } = await tried(robot);
+    expect(report.verdict).toBe("fail");
+    const all = ideas(robot, report).map((idea) => idea.id);
+    expect(all.filter((name) => /^flip/.test(name))).toEqual([]);
+    expect(all.some((name) => /^(turnOver:|over)/.test(name)), all.join()).toBe(true);
+  });
+});

@@ -154,8 +154,10 @@ export function moduleTrouble(graph: Graph, boards: { part: CircuitPart; uses: U
   for (const { part } of modules) if (part.kind === "wire1" && !dark.has(part.id)) {
     const [net, plus] = ["dq", "vcc"].map((pin) => graph.netOf(part.id, pin));
     if (net === undefined || plus === undefined) continue;
-    const pulls = graph.nets[net].filter((node) => node.def.kind === "resistor" && graph.netOf(node.part.id, node.pin.id === "1" ? "2" : "1") === plus);
-    const amps = pulls.reduce((sum, node) => sum + (seen(part.id).volts - 0.4) / node.part.values.ohms, 0);
+    // Any plus pulls, not only the one the probe itself is fed from: what that one gives is its own figure.
+    const own = (at: number): number => (at === plus ? seen(part.id).volts : Math.max(0, ...graph.nets[at].map((node) => (node.pin.role !== "give" ? 0 : node.def.group !== "board" ? (node.part.values.volts ?? seen(part.id).volts) : node.pin.id.startsWith("3") ? 3.3 : 5))));
+    const pulls = graph.nets[net].filter((node) => node.def.kind === "resistor").flatMap((node) => { const at = graph.netOf(node.part.id, node.pin.id === "1" ? "2" : "1"); const volts = at === undefined || at === net ? 0 : own(at); return volts > 0.4 ? [{ part: node.part, volts }] : []; });
+    const amps = pulls.reduce((sum, pull) => sum + (pull.volts - 0.4) / pull.part.values.ohms, 0);
     if (!pulls.length || amps <= PROBE_SINKS * 1.25) continue;
     const least = pulls.reduce((a, b) => (b.part.values.ohms < a.part.values.ohms ? b : a)).part;
     add("pullStrong", least.id, amps > PROBE_SINKS * 3 ? "fail" : "warn", { part: { part: least.id }, probe: { part: part.id }, now: amount(amps, "A"), most: amount(PROBE_SINKS, "A") }, "wiring");

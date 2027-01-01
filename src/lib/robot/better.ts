@@ -25,6 +25,8 @@ export function ideas(robot: Robot, report: Report): Idea[] {
   const out: (Idea & { rank: number })[] = [];
   const add = (rank: number, id: string, text: Msg, next: Robot) => out.push({ rank, id, text, robot: next });
   const part = (id: string) => ({ part: id });
+  // A servo does not turn the other way for other wires: it is taken off and put on turned over.
+  const turnsOver = (id: string) => { const motor = circuit.parts.find((item) => item.id === id); return !!motor && isServo(motor, circuit); };
   const more = Math.min(60, Math.ceil(job.seconds * 2));
   if (more > job.seconds && ["near", "some", "slow"].some((end) => key.endsWith(end))) add(has("stuck") ? 3 : 1, "time", msg("robot.idea.time", { t: amount(more, "s") }), { ...robot, job: { ...job, seconds: more } });
 
@@ -45,7 +47,7 @@ export function ideas(robot: Robot, report: Report): Idea[] {
       if (item.grams > 1) add(slips ? 1 : 3, "item", msg("robot.idea.item", { g: amount(tidy(item.grams / 2), "g") }), { ...robot, item: { ...item, grams: tidy(item.grams / 2) } });
       if (item.wide >= hand.open) add(0, "open", msg("robot.idea.open", { mm: amount(tidy(item.wide * 1.5), "mm") }), { ...robot, hand: { ...hand, open: tidy(item.wide * 1.5) } });
       if (job.near < 30) add(key.endsWith("missed") ? 0.5 : 4, "near", msg("robot.idea.near", { mm: amount(tidy(job.near * 2), "mm") }), { ...robot, job: { ...job, near: tidy(job.near * 2) } });
-      add(key.endsWith("notTaken") || key.endsWith("notPut") ? 0 : 3, "flip:hand", msg("robot.idea.flipJoint", { part: part(hand.motor) }), { ...robot, hand: { ...hand, flip: !hand.flip } });
+      add(key.endsWith("notTaken") || key.endsWith("notPut") ? 0 : 3, turnsOver(hand.motor) ? "turnOver:hand" : "flip:hand", msg(turnsOver(hand.motor) ? "robot.idea.turnOver" : "robot.idea.flipJoint", { part: part(hand.motor) }), { ...robot, hand: { ...hand, flip: !hand.flip } });
     }
     // Servos that hang on each other's pins each do what the other was told.
     const servos = [...new Set([...joints.map((item) => item.motor), robot.hand?.motor])].filter((id) => circuit.parts.some((item) => item.id === id && item.kind === "servo")) as string[];
@@ -57,7 +59,7 @@ export function ideas(robot: Robot, report: Report): Idea[] {
       // The same way round from another middle, for places its ends keep it from.
       const turned = out.some(({ why }) => why === "reachTurn") ? [45, -45, 90, -90].map((by) => ({ low: item.low + by, high: item.high + by, rest: item.rest + by })).find(({ low, high, rest }) => low >= -180 && high <= 180 && !outOfReach(joint(k, { low, high, rest })).length) : undefined;
       if (turned) add(-1, `mount:${item.id}`, msg("robot.idea.mount", { part: part(motor.id), from: amount(item.rest, "°"), to: amount(turned.rest, "°") }), joint(k, turned));
-      add(2, `flip:${item.id}`, msg("robot.idea.flipJoint", { part: part(motor.id) }), joint(k, { flip: !item.flip }));
+      add(2, `${turnsOver(motor.id) ? "turnOver" : "flip"}:${item.id}`, msg(turnsOver(motor.id) ? "robot.idea.turnOver" : "robot.idea.flipJoint", { part: part(motor.id) }), joint(k, { flip: !item.flip }));
       if (!isServo(motor, circuit)) add(weak ? 0 : 3, `gear:${item.id}`, msg("robot.idea.gearJoint", { part: part(motor.id), n: tidy(item.gear * 3) }), joint(k, { gear: tidy(item.gear * 3) }));
       // A little more than the way there, so that it does not have to stand quite straight. A joint that never gets straight needs more still.
       const sized = (long: number) => joint(k, { long, grams: tidy((item.grams * long) / Math.max(1, item.long)) });
@@ -105,8 +107,9 @@ export function ideas(robot: Robot, report: Report): Idea[] {
     add(2, "grip", msg("robot.idea.feet"), leg((item) => ({ grip: Math.min(1.2, tidy(item.grip * 1.4)) })));
     const middle = Math.round(legs.reduce((sum, item) => sum + item.x, 0) / Math.max(1, legs.length));
     if (Math.abs(middle - body.ahead) > 2) add(tips ? 0 : 3, "ahead", msg("robot.idea.ahead", { mm: amount(middle, "mm") }), { ...robot, body: { ...body, ahead: middle } });
-    if (legs.some((item) => item.joints.some((one) => one.way === "turn" && one.motor))) add(key.endsWith("near") ? 1.5 : 3.5, "flipTurns", msg("robot.idea.flipTurns"), joint((item) => (item.way === "turn" ? { flip: !item.flip } : {})));
-    if (legs.some((item) => item.joints.some((one) => one.way === "lift" && one.motor))) add(tips || key.endsWith("near") ? 1.6 : 3.5, "flipLifts", msg("robot.idea.flipLifts"), joint((item) => (item.way === "lift" ? { flip: !item.flip } : {})));
+    const overs = (way: string) => legs.some((item) => item.joints.some((one) => one.way === way && one.motor && turnsOver(one.motor)));
+    if (legs.some((item) => item.joints.some((one) => one.way === "turn" && one.motor))) add(key.endsWith("near") ? 1.5 : 3.5, overs("turn") ? "overTurns" : "flipTurns", msg(overs("turn") ? "robot.idea.overTurns" : "robot.idea.flipTurns"), joint((item) => (item.way === "turn" ? { flip: !item.flip } : {})));
+    if (legs.some((item) => item.joints.some((one) => one.way === "lift" && one.motor))) add(tips || key.endsWith("near") ? 1.6 : 3.5, overs("lift") ? "overLifts" : "flipLifts", msg(overs("lift") ? "robot.idea.overLifts" : "robot.idea.flipLifts"), joint((item) => (item.way === "lift" ? { flip: !item.flip } : {})));
   } else {
     const wheel = (change: (item: Wheel) => Partial<Wheel>) => ({ ...robot, wheels: wheels.map((item) => (item.motor ? { ...item, ...change(item) } : item)) });
     const driven = wheels.filter((item) => item.motor);

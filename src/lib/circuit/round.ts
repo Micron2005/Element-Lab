@@ -119,11 +119,31 @@ export interface Round {
   seconds: number;
   /** Average amps out of the first pin of each part. */
   amps: (id: string) => number;
+  /** The same piece by piece, from where the round begins: seconds, and amps in them. Empty for a round that is over in no time. */
+  steps: (id: string) => [number, number][];
+  /** What all supplies with these volts give, and what each part gives off, when it is at its hottest in something that takes so many seconds to warm up. */
+  busiest: (lasts: number, volts: Map<string, number>) => { watts: number; parts: Map<string, number> };
   watts: (id: string) => number;
   /** The hottest a part gets when this goes on and on. */
   temp: (id: string) => number | null;
   /** The most that a limit which warms something comes to then, as a share of what it stands. */
   warm: (id: string, peak: Peak) => number;
+}
+
+/** Hours until a battery is flat that goes through such rounds from the start. `share` is the part of it that an hour at so many amps takes, and `has` what there is. */
+export function through(steps: readonly [number, number][], share: (amps: number) => number, has: number): number {
+  const each = steps.map(([seconds, amps]) => (seconds / 3600) * share(amps));
+  const round = each.reduce((sum, item) => sum + item, 0);
+  if (!(round > 0)) return Infinity;
+  const whole = Math.floor(has / round);
+  let hours = whole * steps.reduce((sum, [seconds]) => sum + seconds / 3600, 0);
+  let left = has - whole * round;
+  for (const [k, [seconds, amps]] of steps.entries()) {
+    if (each[k] >= left) return hours + (each[k] > 0 ? left / share(amps) : 0);
+    left -= each[k];
+    hours += seconds / 3600;
+  }
+  return hours;
 }
 
 /** A stretch in which everything flowed as it did, on average. */
@@ -143,6 +163,8 @@ const ALIKE = 0.05;
 /** Rounds this short say nothing about what the program does in the end: it only looks at the clock or at its pins. */
 const SHORT = 0.25;
 const MOST_ROUNDS = 12;
+/** With chance in a program, so many looks at it have to say the same to within this, as the spread of their average. */
+const [LOOKS, SPREAD] = [8, 0.05];
 /** So many seconds are really followed for it at most, the ones that went by at once not counted. For an Uno that is some three seconds of work, and Python takes far less. */
 const [MOST_S, MOST_S_UNO] = [60, 15];
 
@@ -169,12 +191,15 @@ export class Rounds {
   /** It goes round many times in a moment, so its rounds say nothing. */
   private fast = false;
   private readonly clocked: boolean;
+  /** Chance has a say in how long things take or how strong they are. */
+  private readonly chance: boolean;
 
   /** `codes` are the programs, and `slow` says that there are modules which need a moment to answer. */
   constructor(private readonly sim: Sim, private readonly brains: Map<string, Coded>, codes: string[], private readonly slow: boolean) {
     this.skips = [...brains.values()].map(skipOf);
     this.at = sim.t;
     this.sums = sim.sums();
+    this.chance = codes.some((code) => /\b(?:random|randint|randrange|uniform|urandom|getrandbits|rand)\s*\(/.test(code));
     this.clocked = codes.some((code) => /\b(?:millis|micros|ticks_\w+|time|time_ns|RTC|datetime|localtime|now)\s*\(/.test(code));
   }
 
@@ -243,6 +268,7 @@ export class Rounds {
       this.note();
     }
     // No two rounds were alike, as where chance or a sensor has a say. When the first half of them took as much as the second, the average still holds.
+    if (this.chance && !this.clocked && this.loops >= 7) { const { sure, reads } = known(); if ((sure || reads || done()) && this.even()) return this.round(0, this.pieces.length); }
     const marks = this.fast ? this.onsets() : this.starts;
     if (marks.length < 7) return null;
     const [first, half, last] = [marks[0], marks[marks.length >> 1], marks[marks.length - 1]];
@@ -251,6 +277,15 @@ export class Rounds {
     return (sure || reads || done()) && Math.abs(a.power - b.power) <= ALIKE * Math.max(a.power, b.power) ? this.round(first, last) : null;
   }
 
+  /** Does it draw as much from one look to the next, for all the chance in it? Told by the amps, since those of the board itself count too. */
+  private even(): boolean {
+    const [sums, each] = [new Array<number>(LOOKS).fill(0), this.total / LOOKS];
+    let t = 0;
+    for (const piece of this.pieces) { let amps = 0; for (const [key, rate] of piece.rates) if (key.endsWith("|q")) amps += Math.abs(rate); sums[Math.min(LOOKS - 1, Math.floor((t + piece.dt / 2) / each))] += piece.dt * amps; t += piece.dt; }
+    const mean = sums.reduce((sum, item) => sum + item, 0) / LOOKS;
+    const off = Math.sqrt(sums.reduce((sum, item) => sum + (item - mean) ** 2, 0) / (LOOKS - 1) / LOOKS);
+    return mean > 0 && off <= SPREAD * mean;
+  }
   private power(piece: Piece) { let sum = 0; for (const [key, rate] of piece.rates) if (key.endsWith("|j")) sum += Math.max(0, rate); return sum; }
   private mean(from: number, to: number) {
     let [dt, joules] = [0, 0];
@@ -285,10 +320,13 @@ export class Rounds {
   private alike(starts: number[], once: boolean): [number, number] | null {
     const parts = starts.slice(1).map((to, k) => this.mean(starts[k], to));
     const last = starts.length - 1;
+    const near = (a: { dt: number; power: number }, b: { dt: number; power: number }) => Math.abs(a.dt - b.dt) <= ALIKE * Math.max(a.dt, b.dt) + 0.02 && Math.abs(a.power * a.dt - b.power * b.dt) <= ALIKE * Math.max(a.power * a.dt, b.power * b.dt) + 1e-3 * a.dt;
+    // With chance in it, two rounds can be alike by luck. Only when every one so far was the same does chance have no say in this.
+    if (this.chance) return parts.length >= 4 && parts.every((part) => near(part, parts[0])) && this.mean(starts[0], starts[last]).dt >= 1.5 ? [starts[0], starts[last]] : null;
     // A program that looks at nothing and has run to its last line does the same the next time.
     if (once && parts.length === 1 && parts[0].dt > 2) return [starts[0], starts[1]];
     for (let k = 1; 2 * k <= parts.length && k <= MOST_ROUNDS; k += 1) {
-      const same = (n: number) => { const [a, b] = [parts[n], parts[n - k]]; return Math.abs(a.dt - b.dt) <= ALIKE * Math.max(a.dt, b.dt) + 0.02 && Math.abs(a.power * a.dt - b.power * b.dt) <= ALIKE * Math.max(a.power * a.dt, b.power * b.dt) + 1e-3 * a.dt; };
+      const same = (n: number) => near(parts[n], parts[n - k]);
       let n = parts.length - 1;
       while (n >= k && same(n)) n -= 1;
       const seen = parts.length - 1 - n;
@@ -339,6 +377,30 @@ export class Rounds {
     return {
       seconds: seconds ?? dt,
       amps: (id) => mean(`${id}|q`),
+      steps: (id) => {
+        const out: [number, number][] = [];
+        if (dt > 60 && seconds !== 0) for (const piece of span) {
+          const [amps, last] = [Math.max(0, piece.rates.get(`${id}|q`) ?? 0), out[out.length - 1]];
+          if (last && Math.abs(last[1] - amps) <= 0.01 * Math.max(amps, last[1]) + 1e-6) { last[1] = (last[0] * last[1] + piece.dt * amps) / (last[0] + piece.dt); last[0] += piece.dt; } else out.push([piece.dt, amps]);
+        }
+        return out;
+      },
+      busiest: (lasts, volts) => {
+        const now = new Map<string, number>();
+        let [best, most, all] = [new Map<string, number>(), -1, 0];
+        const given = (piece: Piece) => [...volts].reduce((sum, [id, each]) => sum + Math.max(0, (piece.rates.get(`${id}|q`) ?? 0) * each), 0);
+        const keys = [...new Set(span.flatMap((piece) => [...piece.rates.keys()]))].filter((key) => key.endsWith("|j"));
+        // Twice through: the second time it starts as warm as the round before left it, and longer rounds than that are at rest at their end anyway.
+        for (let turn = 0; turn < Math.min(50, 2 + Math.ceil((3 * lasts) / dt)); turn += 1) for (const piece of span) {
+          const gain = 1 - Math.exp(-piece.dt / lasts);
+          for (const key of keys) { const was = now.get(key) ?? 0; now.set(key, was + (Math.max(0, piece.rates.get(key) ?? 0) - was) * gain); }
+          all += (given(piece) - all) * gain;
+          if (all > most) { most = all; best = new Map(now); }
+        }
+        // Rounds far shorter than that are all average.
+        if (dt < lasts / 15) [best, most] = [new Map(keys.map((key) => [key, Math.max(0, mean(key))])), span.reduce((sum, piece) => sum + piece.dt * given(piece), 0) / dt];
+        return { watts: Math.max(0, most), parts: new Map([...best].map(([key, watts]) => [key.slice(0, -2), watts])) };
+      },
       watts: (id) => mean(`${id}|j`),
       temp: (id) => { const thermal = sim.thermal(id); return thermal && ROOM_C + Math.max(0, peak(`${id}|j`, thermal.perWatt, thermal.seconds)); },
       warm: (id, item) => (item.warms ?? []).reduce((sum, [share, lasts]) => sum + share * peak(`${id}|${item.id}${item.pin === undefined ? "" : `:${item.pin}`}`, 1, lasts), 0),

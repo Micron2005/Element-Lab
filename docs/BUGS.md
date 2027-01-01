@@ -890,3 +890,15 @@ U18 [x] LOW words: "0 is no wish.", "0 is no valve."; Formula lab text touches i
 
 - [x] **R11-1 MED** Found by the full run: with the gear motor at its measured 250 rpm the roller wheel example drove past its places (its moves are timed). Its times are set for 250 rpm now.
 - [x] **R11-2 MED** A robot that pushed at a 50° ramp for 8 s, slid aside and then met a wall had its code blamed. What held it up before the wall leads now.
+
+## Round 15: independent review of round 10 to 14 (circuits, robots, projects)
+- [x] **Z15-1 HIGH** LCD contrast fix says "Join V0 to minus" while V0 is on 5 V: followed as written it shorts the supply. In the middle of a chain no fix.
+- [x] **Z15-2 HIGH** A button meant to be read, across the supply, is "put in line" with a sensor.
+- [x] **Z15-3 HIGH** That fix names one part (the flyback diode) and moves several.
+- [x] **Z15-4 HIGH** Battery life averaged over a round longer than the battery lasts (6 h on, 18 h off: 7.5 h, really 2.2 h). Circuits and projects.
+- [x] **Z15-5 HIGH** Heat in a closed box averaged over the whole round: a box that softens passes.
+- [x] **Z15-6 MED** "Raise the level in the code" where full level is too many volts for the motor.
+- [x] **Z15-7 MED** "leads to nothing but the listening pin" where the leg does reach minus through a resistor.
+- [x] **Z15-8 LOW** Too strong one-wire pull-up to another rail than the probe's own passes.
+- [x] **Z15-9 MED** "Look at the wiring first, joined the other way round" said for a servo.
+- [x] **Z15-10 MED** Programs with chance in them lose their battery answer on an Uno.

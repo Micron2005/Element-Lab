@@ -406,14 +406,16 @@ function drafts(circuit: Circuit, finding: Finding, all: Finding[] = []): Draft[
       say("biggerResistor", { part: { part: near.id }, ohms: amount(ohms, "Ω") }, setPart(circuit, near.id, { ohms }));
     }
     // A switch put across the supply was meant to switch what is beside it: then it goes in line with that, between plus and all that takes its power there.
-    if (what === "shortBy") {
+    // With a board that runs code it is a button to be read, and a sensor or module is not to lose its power with it: this is for plain lights, motors and the like.
+    if (what === "shortBy" && !circuit.parts.some(runsCode)) {
       const poles = [finding.text.vars?.plus, finding.text.vars?.minus] as Ref[];
       const [up, down] = poles.map((pole) => (pole?.pin ? graph.netOf(pole.part, pole.pin) : undefined));
       const low = def.pins(part).find((pin) => down !== undefined && graph.netOf(part.id, pin.id) === down);
       const fed = up === undefined ? [] : graph.nets[up].filter((node) => node.part.id !== part.id && !["power", "board"].includes(node.def.group));
-      if (low && fed.length) {
+      if (low && fed.length && fed.every((node) => node.def.group !== "module" && node.def.group !== "sense")) {
+        const loads = [...new Set(fed.map((node) => node.part.id))].map((id): Ref | Msg => ({ part: id })).reduceRight((rest, item) => text("two", { a: item, b: rest }));
         const refs = fed.map((node) => node.ref);
-        say("inLine", { ...me, load: { part: fed[0].part.id }, plus: poles[0], minus: poles[1] }, refs.reduce((all, ref) => join(all, `${part.id}.${low.id}`, ref), detach(circuit, graph, [`${part.id}.${low.id}`, ...refs])));
+        say("inLine", { ...me, loads, plus: poles[0], minus: poles[1] }, refs.reduce((all, ref) => join(all, `${part.id}.${low.id}`, ref), detach(circuit, graph, [`${part.id}.${low.id}`, ...refs])));
       }
     }
     // Contacts made for more, and a resistor before a base that has none.
@@ -751,7 +753,8 @@ function drafts(circuit: Circuit, finding: Finding, all: Finding[] = []): Draft[
     if (what === "contrast") {
       const knobs = graph.nets[graph.netOf(part.id, "v0") ?? -1]?.filter((node) => node.def.kind === "knob").map((node) => node.part) ?? [];
       for (const knob of knobs) for (const turn of [10, 90, 0, 100]) say("turnTo", { part: { part: knob.id }, now: amount(turn, "%") }, setPart(circuit, knob.id, { turn }), [knob.id, part.id]);
-      if (!knobs.length) say("joinPin", { pin: { part: part.id, pin: "v0" }, to: { part: part.id, pin: "vss" } }, join({ ...circuit, wires: circuit.wires.filter((one) => one.a !== `${part.id}.v0` && one.b !== `${part.id}.v0`) }, `${part.id}.v0`, `${part.id}.vss`));
+      // Where it hangs on plus now, joining it to minus as well would be a short: it comes off first, and what was wired on by way of it stays joined.
+      if (!knobs.length) say(graph.netOf(part.id, "v0") === undefined ? "joinPin" : "offThenJoin", { pin: { part: part.id, pin: "v0" }, to: { part: part.id, pin: "vss" } }, join(detach(circuit, graph, [`${part.id}.v0`]), `${part.id}.v0`, `${part.id}.vss`));
     }
     if (what === "module.shiftBus") say("shiftKind", { part: called(circuit, part.id), kind: msg("circuit.part.levels") }, setPart(circuit, part.id, {}, {}, "levels"));
     if (what === "module.shiftFast") say("shiftKind", { part: called(circuit, part.id), kind: msg("circuit.part.levelsFast") }, setPart(circuit, part.id, {}, {}, "levelsFast"));
