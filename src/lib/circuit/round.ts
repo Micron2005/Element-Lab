@@ -210,6 +210,8 @@ export class Rounds {
   /** Where a round of a program began: after how many pieces. */
   private readonly starts: number[] = [];
   private readonly skips: Skip[];
+  /** Z17-30: beside each piece, what every output pin had done up to it. See `highs`. */
+  private readonly drives: number[][] = [];
   private sums = new Map<string, number>();
   private at: number;
   private loops = 0;
@@ -271,7 +273,20 @@ export class Rounds {
     if (this.skips.some((skip) => { const left = skip.left(); return left > 2 * LEAVES && left < Infinity; })) this.waited = this.still;
     else this.waited = Math.min(this.waited, this.still);
   }
-  private add(dt: number, rates: Map<string, number>) { this.pieces.push({ dt, rates }); this.total += dt; }
+  private add(dt: number, rates: Map<string, number>) { this.pieces.push({ dt, rates }); this.drives.push(this.highs()); this.total += dt; }
+  /** For every output pin of every board, the seconds it has been high and the times it has changed, up to now. */
+  private highs(): number[] { return [...this.brains.values()].flatMap(({ use }) => use.pins.map((pin) => pin.highFor + pin.changes)); }
+  /**
+   * Z17-30: is everything the program did in the loops before this piece done again within the window that follows it? Only
+   * then may that start be left out of the round. A valve opened once an hour is high in those first loops and in none of the
+   * later ones, and leaving them out would give the hours of a circuit that never opens it, so it is asked pin by pin.
+   * What happened before the first loop began is `setup()`, which runs once whatever the hours are, and is not counted here.
+   */
+  private covered(at: number, since: number): boolean {
+    const [base, start, end] = [this.drives[since], this.drives[at], this.drives[this.drives.length - 1]];
+    if (base === undefined || start === undefined || end === undefined) return false;
+    return start.every((was, k) => was - base[k] <= 1e-9 || end[k] - was > 1e-9);
+  }
 
   /** Goes on until a whole round has been seen, for no longer than until `end`. `run` lets the circuit run on for a moment; `done` says that every output has worked. */
   follow(run: (seconds: number) => boolean, end: () => boolean, done: () => boolean, known: () => { reads: boolean; sure: boolean }): Round | null {
@@ -328,7 +343,7 @@ export class Rounds {
      * halves 15 % apart and left the battery with "no way to tell". So the start is left out and the later loops are asked again:
      * where those take the same from one half to the other, that is what this circuit draws round after round.
      */
-    for (const from of [over >> 2, over >> 1]) if (over - from >= 6 && settled(from, over)) return this.round(marks[from], marks[over], undefined, over - from);
+    for (const from of [over >> 2, over >> 1]) if (over - from >= 6 && settled(from, over) && this.covered(marks[from], marks[0])) return this.round(marks[from], marks[over], undefined, over - from);
     return null;
   }
 
