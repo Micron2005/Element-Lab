@@ -8,6 +8,7 @@ import { LIBRARY } from "@/lib/motion/library";
 import { easyJob, WITH } from "@/lib/motion/size";
 import type { Design, Job, JobKind, With } from "@/lib/motion/types";
 import { Choice, NumberField } from "../build/fields";
+import { PageTabs } from "../Workspace";
 import { useT } from "../LocaleProvider";
 import JobFields from "./JobFields";
 
@@ -23,7 +24,8 @@ export default function StartForm({ making, onMake, onOwn, onOpen }: { making: b
   const ways = WITH[job.kind];
   const now = ways.includes(how) ? how : ways[0];
   return (
-    <>
+    <PageTabs tabs={[
+      { id: "job", label: t("motion.tab.job"), body: (
       <section className="panel build-start motion-start" aria-labelledby="motion-start-title">
         <h2 id="motion-start-title">{t("motion.start.title")}</h2>
         <ul className="build-picker">
@@ -39,8 +41,9 @@ export default function StartForm({ making, onMake, onOwn, onOpen }: { making: b
           <button type="button" className="button button-primary" disabled={making} onClick={() => onMake(job, now, volts, t(`motion.start.job.${job.kind}`))}>{t(now === "bought" ? "motion.start.find" : "motion.start.make")}</button>
           <button type="button" className="button button-secondary" disabled={making} onClick={() => onOwn(now, job)}>{t(now === "bought" ? "motion.start.sheet" : "motion.start.own")}</button>
         </div>
-        <p className="build-hint" role="status">{making ? t("motion.start.making") : ""}</p>
       </section>
+      ) },
+      { id: "examples", label: t("motion.tab.examples"), body: (
       <section className="panel build-start" aria-labelledby="motion-examples-title">
         <h2 id="motion-examples-title">{t("motion.start.examples")}</h2>
         <p>{t("motion.start.examples.copy")}</p>
@@ -48,6 +51,8 @@ export default function StartForm({ making, onMake, onOwn, onOpen }: { making: b
           {EXAMPLES.map((item) => <li key={item.id}><button type="button" disabled={making} onClick={() => onMake(item.job, item.how, item.volts, t(`motion.example.${item.id}`))}><strong>{t(`motion.example.${item.id}`)}</strong><span>{t(`motion.example.${item.id}.copy`)}</span></button></li>)}
         </ul>
       </section>
+      ) },
+      { id: "real", label: t("motion.tab.real"), body: (
       <section className="panel build-start" aria-labelledby="motion-library-title">
         <h2 id="motion-library-title">{t("motion.library.title")}</h2>
         <p>{t("motion.library.copy", { n: LIBRARY.length })}</p>
@@ -57,6 +62,7 @@ export default function StartForm({ making, onMake, onOwn, onOpen }: { making: b
           <li><button type="button" disabled={making} onClick={() => onOpen(fitJob({ ...startOf(t("motion.untitled"), "bought", job), bought: blank(family) }))}><strong>{t("motion.library.own")}</strong><span>{t("motion.library.own.copy")}</span></button></li>
         </ul>
       </section>
-    </>
+      ) },
+    ]} />
   );
 }

@@ -218,7 +218,7 @@ export default function MotionDesk() {
   return (
     <div className="build motion">
       {!design && notes}
-      {!design && making && <div className="share-banner" role="status"><div className="share-banner-copy"><p>{t("motion.working")}</p></div></div>}
+      {!design && making && <div className="share-banner" role="status"><div className="share-banner-copy"><p>{t("motion.start.making")}</p></div></div>}
       {!design ? <StartForm making={making !== null} onMake={make} onOwn={(how, job) => openDesign(startOf(t("motion.untitled"), how, job))} onOpen={openDesign} /> : (
         <Workspace stageLabel={t("motion.title")} notes={notes}
           bar={

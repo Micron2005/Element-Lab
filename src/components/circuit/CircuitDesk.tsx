@@ -26,7 +26,7 @@ import { insideOf, replaced } from "@/lib/replaced";
 import { Choice, Tick } from "../build/fields";
 import { useT } from "../LocaleProvider";
 import { useArrival } from "../useArrival";
-import Workspace, { reveal, WorkBar } from "../Workspace";
+import Workspace, { PageTabs, reveal, WorkBar } from "../Workspace";
 import { useMeanwhile } from "../useMeanwhile";
 import ShareButton from "../ShareButton";
 import ToRobot from "./ToRobot";
@@ -313,6 +313,8 @@ export default function CircuitDesk() {
       {page !== "desk" && notes}
       {page === "make" && <MakeForm onMake={make} onBack={() => setPage(circuit.parts.length ? "desk" : "start")} />}
       {page === "start" && (
+        <PageTabs tabs={[
+          { id: "start", label: t("circuit.tab.start"), body: (
         <section className="panel build-start" aria-labelledby="circuit-start-title">
           <h2 id="circuit-start-title">{t("circuit.start.title")}</h2>
           <ul className="build-picker">
@@ -323,15 +325,25 @@ export default function CircuitDesk() {
           <ul className="build-picker">
             {STARTERS.map((id) => <li key={id}><button type="button" onClick={() => openCircuit(starter(id, t(`circuit.starter.${id}`), locale))}><strong>{t(`circuit.starter.${id}`)}</strong><span>{t(`circuit.starter.${id}.copy`)}</span></button></li>)}
           </ul>
-          <h3>{t("circuit.start.air")}</h3>
+        </section>
+          ) },
+          { id: "air", label: t("circuit.tab.air"), body: (
+        <section className="panel build-start">
+          <h2>{t("circuit.start.air")}</h2>
           <p className="build-hint">{t("circuit.start.air.copy")}</p>
           <ul className="build-picker">
             {AIR_DEMOS.map((id) => <li key={id}><button type="button" onClick={() => openCircuit(airDemo(id, t(`circuit.starter.${id}`), locale))}><strong>{t(`circuit.starter.${id}`)}</strong><span>{t(`circuit.starter.${id}.copy`)}</span></button></li>)}
           </ul>
-          <h3>{t("circuit.start.modules")}</h3>
+        </section>
+          ) },
+          { id: "modules", label: t("circuit.tab.modules"), body: (
+        <section className="panel build-start">
+          <h2>{t("circuit.start.modules")}</h2>
           <p className="build-hint">{t("circuit.start.modules.copy")}</p>
           <DemoPick onOpen={openDemo} />
         </section>
+          ) },
+        ]} />
       )}
 
       {page === "desk" && look === "board" && <BoardDesk key={circuit.id} circuit={circuit} names={names} programs={code.programs} code={code} edit={edit} bar={bar} notes={<>{notes}{above}</>} />}
