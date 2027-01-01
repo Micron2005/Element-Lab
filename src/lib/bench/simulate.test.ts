@@ -19,7 +19,8 @@ function experiment(
 describe("bench simulation", () => {
   it("keeps the reaction table to the specified rules", () => {
     // C10-2: 24 with the rule for a jet that sets in a bath its polymer does not dissolve in (23 before).
-    expect(REACTIONS).toHaveLength(24);
+    // Z17-12: 25 with the rule for the deadly gas a metal's hydrogen makes with arsenic, antimony, selenium, tellurium, phosphorus or sulfur.
+    expect(REACTIONS).toHaveLength(25);
   });
 
   it("forms alginate fiber in a calcium bath and warns about calcium-first beaker mixing", () => {
