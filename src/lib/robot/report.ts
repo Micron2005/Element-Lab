@@ -202,14 +202,6 @@ export function reportOf(robot: Robot, trip: Trip): Report {
     else if (use.crashes) { findings.push(need("fail", `crash:${id}`, msg("robot.find.crash", { part: part(id) }), { about: id })); blame("code", "crash", { part: part(id) }, true); }
   }
   if (circuit) for (const board of circuit.parts) if (runsCode(board) && !programOf(board)) { findings.push(need("fail", `bad:${board.id}`, msg("robot.find.bad", { part: part(board.id) }), { about: board.id })); blame("code", "bad", { part: part(board.id) }, true); }
-  /**
-   * Z17-15: mistakes in the wiring that the trip itself cannot show. Two boards that share no minus pass signals here,
-   * where a real pair would read nothing at all, so the same check the Circuits tab makes is asked of the robot too.
-   */
-  if (circuit) for (const item of checkWiring(circuit, graphOf(circuit, usesOf(codeOf(circuit, trip))))) if (item.level === "fail") {
-    findings.push(need("fail", item.id, item.text, item.part ? { about: item.part } : {}));
-    blame("circuit", "wiring", undefined, true, true);
-  }
   const driven = trip.t > 0.3 ? did : [];
   /**
    * Z17-18: a motor that gets almost no power did nothing at all, and that is why the rest could not do the work.
@@ -222,6 +214,15 @@ export function reportOf(robot: Robot, trip: Trip): Report {
   for (const item of idle) { const why = kept.get(item.part); findings.push(need("fail", `idle:${item.part}`, why ? why.text : msg("robot.find.idle", { part: part(item.part) }), { about: item.part })); }
   if (driven.length && idle.length === driven.length) { if (idle.every(inCode)) blame("code", "idleCode", undefined, true); else blame("circuit", trip.boards.size ? "idle" : "idleNoCode", undefined, true); }
   if (idle.length) { if (inCode(idle[0])) blame("code", "oneCode", { part: part(idle[0].part) }, true); else blame("circuit", "one", { part: part(idle[0].part) }, true); }
+  /**
+   * Z17-15: mistakes in the wiring that the trip itself cannot show. Two boards that share no minus pass signals here,
+   * where a real pair would read nothing at all, so the same check the Circuits tab makes is asked of the robot too.
+   * It is asked after the motors have been looked at, so that "no motor gets power" still leads where that is what happened.
+   */
+  if (circuit) for (const item of checkWiring(circuit, graphOf(circuit, usesOf(codeOf(circuit, trip))))) if (item.level === "fail") {
+    findings.push(need("fail", item.id, item.text, item.part ? { about: item.part } : {}));
+    blame("circuit", "wiring", undefined, true, true);
+  }
   // A motor of a propeller that turns against its blades pushes down.
   const backwards = drone ? driven.filter((item) => item.back > 10 * (item.ahead + 1)) : [];
   for (const item of backwards) { findings.push(need("fail", `propBack:${item.part}`, msg("robot.find.propBack", { part: part(item.part) }), { about: item.part })); blame("body", "propBack", { part: part(item.part) }, true, true); }
