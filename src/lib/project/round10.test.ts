@@ -70,11 +70,13 @@ describe("E10-2: a push that is weak because of the program is the program's doi
   it("a load that is too much even at full power stays the motor's, dimmed or not", async () => {
     for (const change of [dim, (code: string) => code]) expect(find(await run(wheel(5, change)), "link.m")).toMatchObject({ level: "fail", blame: "circuit", text: { key: "project.twist.weak" } });
   }, SLOW);
-  it("a stepper stepped every 1 ms is too fast, which is the program; every 3 ms is right", async () => {
+  // A 28BYJ-48 gives less and less the faster it is stepped: its sheet starts it at 550 steps a second with nothing on it.
+  // At 333 a second (3 ms) it loses steps against this syringe; at 125 (8 ms) it keeps up. Both are the rate, which is the program's.
+  it("a stepper stepped every 1 ms or 3 ms is too fast, which is the program; every 8 ms is right", async () => {
     const pump = examples.pump(say);
     const at = (ms: number) => ({ ...pump, circuit: setCode(pump.circuit, codeOf(pump.circuit).replace("float wait = 16;", `float wait = ${ms};`)) });
-    expect(find(await run(at(1)), "link.m")).toMatchObject({ level: "fail", blame: "code" });
-    expect(find(await run(at(3)), "link.m")).toMatchObject({ level: "ok" });
+    for (const ms of [1, 3]) expect(find(await run(at(ms)), "link.m")).toMatchObject({ level: "fail", blame: "code" });
+    expect(find(await run(at(8)), "link.m")).toMatchObject({ level: "ok" });
   }, SLOW);
 });
 

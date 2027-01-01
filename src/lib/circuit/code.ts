@@ -226,7 +226,11 @@ export function whyCode(graph: Graph, part: CircuitPart, all: Board[], attempt: 
     // Each pin has been where it should be, only not for long enough, or not at the same time.
     const quick = spots.findIndex((spot, k) => { if (goal[k] === "any") return false; const use = deeds(spot); const time = goal[k] === "low" ? use.lowFor : use.highFor; return time / (use.changes / 2 + 1) < BRIEF && time < 0.01 * boardOf(spot).seconds; });
     if (quick >= 0) return why("brief", boardOf(spots[quick]).settled ? "fail" : "unknown", spots[quick], { level: levelName(boardOf(spots[quick]).part, goal[quick] as Level), now: amount((goal[quick] === "low" ? deeds(spots[quick]).lowFor : deeds(spots[quick]).highFor) / (deeds(spots[quick]).changes / 2 + 1), "s") });
-    return why("together", spots.every((spot) => boardOf(spot).settled) ? "fail" : "unknown", spots[0]);
+    // Z17-29: not every line of the program has run, so the board does not count as settled, but its loop has been round three
+    // times or more. What it does with these pins has been seen that often, whatever other lines it keeps for later, so it is said
+    // as a fault and not as "the app cannot tell yet". Below three rounds the wording above this one holds: not seen is not done.
+    const round = spots.every((spot) => boardOf(spot).loops >= 3);
+    return why("together", round || spots.every((spot) => boardOf(spot).settled) ? "fail" : "unknown", spots[0]);
   }
   // One side of it hangs on a pin that the code drives, and the other leads to nothing but a pin that the code listens to, as by way of a button: that side was to go to the supply.
   const heard = lacking.find(({ spot }) => { const use = deeds(spot); return !use.output && (use.readLine || use.analogLine); });

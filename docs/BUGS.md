@@ -954,4 +954,6 @@ Found by trying blank and half-made robots after that:
 - [x] **Z17-24 LOW** NE555 on 2xAA (below its 4.5 V) passes with no warning.
 - [x] **Z17-25 LOW** 555 astable with DIS unconnected: the light comes on once and the app says it does its job.
 - [x] **Z17-27 HIGH** Battery life: a try that ran out of time was read as drawing nothing, so a solenoid switched on now and then came out as "lasts as long as on a shelf" (ten years) instead of about a day. Fixed: only a try that finished counts, and where none above a level did, the nearest one below it stands in.
+- [x] **Z17-28 MED** A stepper whose steps come too fast was blamed on the wiring in a whole project: Circuits now says that is the code's, since the rate is in the program. (E10-2's test also moved from 3 ms to 8 ms: a 28BYJ-48 really does lose steps at 333 a second against that syringe.)
+- [x] **Z17-29 MED** Both direction pins high: "the app cannot tell yet" where the loop had been round three times or more. What the program does with those pins has been seen by then, so it is said as a fault (E9-1).
 - [ ] **Z17-26 LOW** Right cause but no fix offered: comparator light over its current, two boards TX to TX, a switch across one of two packs.

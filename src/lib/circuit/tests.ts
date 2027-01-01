@@ -307,7 +307,9 @@ function whyNot(circuit: Circuit, graph: Graph, part: CircuitPart, runs: Trial[]
   const fed = coil > 1e-3;
   if (part.options.jam === "yes" && (fed || best.most.jammed)) return why("jammed");
   // A stepper whose current would do for what it has to move, but that was left behind by its steps, is not too weak: they come too fast for it.
-  if (fed && outrun(circuit, part, runs)) return why("slips");
+  // Z17-28: the steps come faster than the motor can follow, while its torque at that rate would do for the load. What has to
+  // change is the rate, which is in the program, so whole projects pass that on to the code and not to the wiring.
+  if (fed && outrun(circuit, part, runs)) return why("slips", {}, { where: "code" });
   if (fed) return why("tooHeavy", { now: amount(coil, "A") });
 
   for (const { part: chip, def: other } of graph.parts) {
