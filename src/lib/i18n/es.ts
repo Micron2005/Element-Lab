@@ -487,6 +487,7 @@ export const es: Record<MessageKey, string> = {
   "chem.structureAlt": "Estructura química 2D de {name}",
   "chem.structure": "Estructura 2D de PubChem",
   "chem.lookupFailed": "No se pudo buscar la sustancia. Inténtalo de nuevo.",
+  "chem.lookupBusy": "La biblioteca de sustancias está ocupada ahora mismo. Inténtalo de nuevo en un momento.",
   "chem.notFound": "PubChem no conoce ninguna sustancia llamada «{name}». Revisa la escritura o prueba con otro nombre. Las mezclas, como la leche, no están.",
   "chem.hazardsUnknown": "PubChem no envió la información de seguridad esta vez. Eso no significa que la sustancia sea segura. Busca de nuevo en un momento.",
   "chem.compoundRecord": "Registro del compuesto",

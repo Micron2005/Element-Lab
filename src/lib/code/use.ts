@@ -40,9 +40,12 @@ export interface PinUse {
   /** Looks at a voltage that is neither high nor low for sure. */
   unsure: number;
   servo: number;
+  /** The angle a servo on it was told that is none, and where: more than 180, and too little for a pulse in microseconds. */
+  noAngle: number;
+  noAngleLine: number;
   tone: number;
 }
-export const pinUse = (): PinUse => ({ output: false, outputLine: 0, highFor: 0, lowFor: 0, high: false, low: false, changes: 0, wroteHigh: 0, wroteLow: 0, pwmLine: 0, pwmMost: 0, pwmLeast: 0, hzMost: 0, hzLeast: 0, pulseMost: 0, pulseLeast: 0, readLine: 0, analogLine: 0, pullup: false, pulldown: false, gap: 0, lastRead: -1, reads: 0, loopReads: 0, state: 0, unsure: 0, servo: 0, tone: 0 });
+export const pinUse = (): PinUse => ({ output: false, outputLine: 0, highFor: 0, lowFor: 0, high: false, low: false, changes: 0, wroteHigh: 0, wroteLow: 0, pwmLine: 0, pwmMost: 0, pwmLeast: 0, hzMost: 0, hzLeast: 0, pulseMost: 0, pulseLeast: 0, readLine: 0, analogLine: 0, pullup: false, pulldown: false, gap: 0, lastRead: -1, reads: 0, loopReads: 0, state: 0, unsure: 0, servo: 0, noAngle: 0, noAngleLine: 0, tone: 0 });
 
 /** What a program did as a whole. */
 export interface Use {

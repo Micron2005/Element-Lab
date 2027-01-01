@@ -49,6 +49,9 @@ export class Body {
 type Numbers = (key: string) => number;
 const now = (part: CircuitPart) => ({ load: () => part.values.against ?? 0, jam: () => part.options.jam === "yes", weighs: () => part.options.pull === "weighs" });
 
+/** The most of it, as a share of what one coil gives at its usual current. Together with what turns inside it was set by the Motors page: see round16.test.ts. */
+const LOSES = 0.94;
+
 /** One or more coils that turn a shaft. `each` says how strongly each coil turns it at an angle, in newton metres for an amp. */
 function turner(part: CircuitPart, num: Numbers, coils: { ends: [number, number]; each: (at: number) => number }[], kind: "turns" | "three" | "steps"): Running {
   const { load, jam, weighs } = now(part);
@@ -58,7 +61,15 @@ function turner(part: CircuitPart, num: Numbers, coils: { ends: [number, number]
   const wires = coils.map(() => new Coil(() => num("ohms"), () => num("henry")));
   const most = kind === "steps" ? Math.max(1, num("steps") / 4) : kind === "three" ? num("poles") / 2 : 0;
   /** Friction at the motor's own shaft, and a weight that always pulls the same way. */
-  const grip = () => num("rub") + (load() / gear) * (weighs() ? Math.max(0, 1 / keeps - 1) : 1 / keeps);
+  /**
+   * What its iron and its gears take the more of the faster it goes, for a stepper whose maker says how fast it turns with nothing on it: by then they take
+   * all it has. How they get there is the force at speed that the Motors page reckons for such a motor (a 28BYJ-48: 94 % of it left at a fifth of
+   * that speed, 64 % at a third, 16 % at two thirds). It goes by how fast it turns over some steps, and not by each little jump.
+   */
+  let pace = 0;
+  const top = kind === "steps" ? num("top") * (Math.PI / 30) * gear : 0;
+  const lags = () => { if (!(top > 0) || pace <= 0) return 0; const x = pace / top; return LOSES * num("each") * num("amps") * ((1 - 0.07 * Math.min(1.2, x) ** 4) / (1 + (0.305 / x) ** 4) + 5 * Math.max(0, x - 1.15)); };
+  const grip = () => num("rub") + lags() + (load() / gear) * (weighs() ? Math.max(0, 1 / keeps - 1) : 1 / keeps);
   const weight = () => (weighs() ? load() / gear : 0);
   const drop = num("drop");
   const small = Math.max(1e-6, (0.03 * num("maxVolts")) / num("ohms"));
@@ -102,6 +113,7 @@ function turner(part: CircuitPart, num: Numbers, coils: { ends: [number, number]
   const move = (view: View) => {
     const { dt } = view;
     const was = body.at;
+    if (top > 0) pace += (Math.abs(body.speed) - pace) * (1 - Math.exp(-dt / 0.01));
     // Which way its coils push it now. Coils that take turns pull it towards where they point: ahead of the magnets or behind them.
     // Coils that take turns drive it the way their field goes round. Where they point against where the magnets stand says nothing of that:
     // the two are counted from where they were when the current came on, and a field that stands still holds it and takes it nowhere.
@@ -123,6 +135,9 @@ function turner(part: CircuitPart, num: Numbers, coils: { ends: [number, number]
     if (Math.abs(target - body.at * most) > 2.2 * Math.PI) { slips += 1; target = body.at * most; }
   };
   let stepped = false;
+  /** While the current in a coil of a stepper that is held still is changing over: a step longer than the coil takes for that makes it shoot past what the volts can drive through it. */
+  let [swings, held] = [false, [0, 0]];
+  const coilTime = () => (swings && jam() ? (0.5 * num("henry")) / num("ohms") : Infinity);
   const stepMate: StepMate = {
     against: (k, dt) => { const [push, ohms] = terms(dt, k); return [push, num("ohms") + ohms, num("henry"), wires[k].amps]; },
     turn: (amps, view) => { stepped = true; amps.forEach((now, k) => { wires[k].hold(now); }); move(view); },
@@ -153,11 +168,12 @@ function turner(part: CircuitPart, num: Numbers, coils: { ends: [number, number]
       keeps,
     }),
     // Coils that take turns have to be followed around: a fifteenth of one round of the magnets at a time.
-    stride: () => (led ? Infinity : most && !body.still ? Math.max(2e-6, 0.42 / most / Math.max(1, Math.abs(body.speed))) : Infinity),
+    stride: () => (led ? Infinity : most && !body.still ? Math.max(2e-6, 0.42 / most / Math.max(1, Math.abs(body.speed))) : coilTime()),
     settle: (view) => {
       if (led || stepped) return;
       const all = coils.map((_, k) => terms(view.dt, k));
       coils.forEach(({ ends }, k) => wires[k].settle(view, ends[0], ends[1], ...all[k]));
+      if (kind === "steps") { const now = wires.map((wire) => wire.amps); swings = now.some((amps, k) => Math.abs(amps - held[k]) > 0.02 * num("amps")); held = now; }
       move(view);
     },
     heat: () => (led ? led.amps ** 2 * 2 * num("ohms") : wires.reduce((sum, wire) => sum + wire.amps ** 2 * num("ohms") + Math.abs(wire.amps) * drop, 0)),

@@ -99,10 +99,10 @@ function convert(design: Design): Given | Extract<Joined, { why: string }> {
     case "bought": return bought(design);
   }
 }
-function steps(sheet: StepSheet, design: Design): Given {
+function steps(sheet: StepSheet & { /** Rounds a minute with nothing on it, where its maker says so. */ top?: number }, design: Design): Given {
   const { load, loadInertia, goal } = against(design, sheet.inertia, false);
   const inside = sheet.holdNm / sheet.gear;
-  return { behaviour: "steps", n: { maxVolts: sheet.volts, ohms: sheet.ohms, henry: sheet.henry, each: inside / Math.SQRT2 / sheet.amps, steps: sheet.steps, gear: sheet.gear, keeps: 100, amps: sheet.amps, maxAmps: sheet.amps * 1.5, rub: 0.04 * inside, inertia: (sheet.inertia / sheet.gear ** 2) * KG, load, loadInertia, goal, ...warmth(sheet.coil, sheet.body, sheet.stands, design.job.minutes) } };
+  return { behaviour: "steps", n: { maxVolts: sheet.volts, ohms: sheet.ohms, henry: sheet.henry, each: inside / Math.SQRT2 / sheet.amps, steps: sheet.steps, gear: sheet.gear, keeps: 100, amps: sheet.amps, maxAmps: sheet.amps * 1.5, ...(sheet.top ? { top: sheet.top } : {}), rub: 0.04 * inside, inertia: (sheet.inertia / sheet.gear ** 2) * KG, load, loadInertia, goal, ...warmth(sheet.coil, sheet.body, sheet.stands, design.job.minutes) } };
 }
 
 /** What a coil may take for ever, for parts whose sheet only gives how much of the time they may be on. */
@@ -148,7 +148,14 @@ function bought(design: Design): ReturnType<typeof convert> {
     case "step": {
       const watts = 2 * n.amps ** 2 * n.ohms;
       const kg = (n.grams || 200) / 1000;
-      return steps({ holdNm: n.holdNm, ohms: n.ohms, henry: stepHenry(n), amps: n.amps, volts: supply, steps: 360 / n.stepDeg / n.gear, gear: n.gear, stands: 130, off: 0.1, coil: { heat: kg * 0.12 * 385, loses: (WARM * watts) / 15 }, body: { heat: kg * 0.8 * 460, loses: (WARM * watts) / 65 }, inertia: stepInner(n) * n.gear ** 2 }, design);
+      // The little tin motor behind gears, as in the 28BYJ-48. Its sheet (Kiatronics) gives no inductance and nothing of what turns inside, only that with
+      // nothing on it it starts from rest at more than 600 half steps a second (8.8 rpm) and keeps up with more than 1,000 (14.6 rpm). Sellers and people who
+      // measured it give some 30 mH for each coil of 50 Ω, and say that Arduino's own library, which starts at full speed, turns it up to 15 or 16 rpm.
+      // What turns inside is taken so that it does just that here: 15 rpm from rest goes, 20 does not.
+      const small = n.gear > 1 && !(n.mH > 0);
+      // The same sheet: it gets less than 40 degrees warmer while it runs. By size alone it would be 56.
+      const cools = small ? 2 / WARM : 1;
+      return steps({ holdNm: n.holdNm, ohms: n.ohms, henry: small ? n.ohms * 0.0006 : stepHenry(n), amps: n.amps, volts: supply, steps: 360 / n.stepDeg / n.gear, gear: n.gear, stands: 130, off: 0.1, coil: { heat: kg * 0.12 * 385, loses: (cools * WARM * watts) / 15 }, body: { heat: kg * 0.8 * 460, loses: (cools * WARM * watts) / 65 }, top: small ? n.idleRpm || 0 : 0, inertia: stepInner(n) * (small ? 0.16 : 1) * n.gear ** 2 }, design);
     }
     case "servo": return { behaviour: "servo", n: { maxVolts: n.volts, stallNm: n.stallNm, sec60: n.sec60, stallAmps: n.stallAmps || 0.8, idleAmps: n.idleAmps || 0.1, far: n.angle, load: armOf(job).weight + armOf(job).rub, perWatt: 85 / ((n.stallAmps || 0.8) * n.volts * 0.3), seconds: 60, hot: 110 } };
     case "screw": {

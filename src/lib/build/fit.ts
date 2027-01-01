@@ -36,7 +36,7 @@ const METAL_PRESS_SHARE = 0.0025;
 const METAL_PRESS_MM = 0.03;
 
 /** A round shape standing out of a part, or a round hole in one, along its middle line, in the mm of the whole design. */
-interface Round { from: Vec; to: Vec; r: number; step: string; key?: string }
+interface Round { from: Vec; to: Vec; r: number; step: string; /** The size that makes it, and what that is larger by than the hole: the wall of a tube on both sides. */ key?: string; more?: number }
 const AXIS = { x: 0, y: 1, z: 2 } as const;
 
 /** The round pins and round holes of a part, read from its steps. */
@@ -44,7 +44,7 @@ function roundsOf(part: ResolvedPart): { pegs: Round[]; bores: Round[] } {
   const [pegs, bores]: [Round[], Round[]] = [[], []];
   for (const step of part.steps) {
     const at = (p: Vec): Vec => applyPose(part.pose, applyPose(step.pose, p));
-    const put = (list: Round[], from: Vec, to: Vec, across: number, key?: string) => { if (across > 0) list.push({ from: at(from), to: at(to), r: across / 2, step: step.id, ...(key ? { key } : {}) }); };
+    const put = (list: Round[], from: Vec, to: Vec, across: number, key?: string, more = 0) => { if (across > 0) list.push({ from: at(from), to: at(to), r: across / 2, step: step.id, ...(key ? { key, more } : {}) }); };
     const v = step.v;
     if (step.op === "cut") {
       if (step.kind === "hole") {
@@ -56,7 +56,7 @@ function roundsOf(part: ResolvedPart): { pegs: Round[]; bores: Round[] } {
     }
     if (step.kind === "cone" && Math.abs(v.across - v.top) < SAME_MM) put(pegs, [0, 0, 0], [0, 0, v.height], v.across);
     else if (step.kind === "bar" && step.options.shape === "round" && Math.abs(v.width - v.height) < SAME_MM) put(pegs, [-v.length / 2, 0, v.height / 2], [v.length / 2, 0, v.height / 2], v.width);
-    else if (step.kind === "tube") { put(pegs, [0, 0, 0], [0, 0, v.length], v.outside); put(bores, [0, 0, v.floor], [0, 0, v.length], v.outside - 2 * v.wall); }
+    else if (step.kind === "tube") { put(pegs, [0, 0, 0], [0, 0, v.length], v.outside); put(bores, [0, 0, v.floor], [0, 0, v.length], v.outside - 2 * v.wall, "outside", 2 * v.wall); }
     else if (step.kind === "ring") { put(pegs, [0, 0, 0], [0, 0, v.height], v.outside); put(bores, [0, 0, 0], [0, 0, v.height], v.inside, "inside"); }
     else if (step.kind === "gear" && v.bore > 0) put(bores, [0, 0, 0], [0, 0, v.thick], v.bore, "bore");
   }
@@ -104,7 +104,7 @@ export interface PinFit {
 }
 
 /** A box-shaped piece of a part, or a box-shaped pocket in one: its middle, its half sizes and the ways its sides lie, in the mm of the whole design. */
-interface Block { at: Vec; half: Vec; ways: [Vec, Vec, Vec]; step: string; keys?: [string, string, string]; walls: [boolean, boolean, boolean] }
+interface Block { at: Vec; half: Vec; ways: [Vec, Vec, Vec]; step: string; keys?: [string, string, string]; /** What that size is larger by than the pocket: the walls of a box. */ more?: number; walls: [boolean, boolean, boolean] }
 const minus = (a: Vec, b: Vec): Vec => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const inner = (a: Vec, b: Vec) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 
@@ -126,7 +126,7 @@ function blocksOf(part: ResolvedPart): { pegs: Block[]; pockets: Block[] } {
     else if (step.kind === "box" && step.op !== "cut") {
       pegs.push(block([0, 0, v.height / 2], [v.length / 2, v.width / 2, v.height / 2]));
       // The inside of a box is a pocket with a wall on all four sides, open at the top.
-      if (v.length > 2 * v.wall && v.width > 2 * v.wall && v.height > v.floor) pockets.push({ ...block([0, 0, (v.height + v.floor) / 2], [v.length / 2 - v.wall, v.width / 2 - v.wall, (v.height - v.floor) / 2]), walls: [true, true, false] });
+      if (v.length > 2 * v.wall && v.width > 2 * v.wall && v.height > v.floor) pockets.push({ ...block([0, 0, (v.height + v.floor) / 2], [v.length / 2 - v.wall, v.width / 2 - v.wall, (v.height - v.floor) / 2], ["length", "width", "height"]), more: 2 * v.wall, walls: [true, true, false] });
     }
   }
   const within = (q: Vec, solid: Block) => solid.ways.every((way, i) => Math.abs(inner(minus(q, solid.at), way)) <= solid.half[i] + 1e-6);
@@ -171,7 +171,7 @@ export function pinFits(resolved: Resolved): PinFit[] {
           const side = bore.r - peg.r - offset;
           // Further than this from the wall of the hole, the pin is simply loose in it or stands in another place.
           if (side > 1) continue;
-          const mm = Math.ceil((2 * (peg.r + least) - 1e-9) * 100) / 100;
+          const mm = Math.ceil((2 * (peg.r + least) + (bore.more ?? 0) - 1e-9) * 100) / 100;
           out.push({
             pin: pinPart.id, hole: holePart.id, step: bore.step, side, room: bore.r - peg.r, wider: 2 * (peg.r - bore.r), across: 2 * bore.r, centred: offset < SAME_MM, least, making,
             shared: peg.r > bore.r ? Math.PI * (peg.r * peg.r - bore.r * bore.r) * inside : 0,
@@ -208,7 +208,7 @@ export function pinFits(resolved: Resolved): PinFit[] {
           const least = CLEARANCE[making];
           // What the two would share: the peg as wide as it is between the walls, less the part of it that is in the pocket.
           const shared = [0, 1, 2].reduce((volume, i) => volume * (held.includes(i) ? 2 * half[i] : inside[i]), 1) - inside.reduce((volume, n) => volume * n, 1);
-          const sizes = pocket.keys ? held.filter((i) => roomOf(i) < least - SAME_MM).map((i) => ({ key: pocket.keys![i], mm: Math.ceil((2 * (half[i] + least) - 1e-9) * 100) / 100 })) : [];
+          const sizes = pocket.keys ? held.filter((i) => roomOf(i) < least - SAME_MM).map((i) => ({ key: pocket.keys![i], mm: Math.ceil((2 * (half[i] + least) + (pocket.more ?? 0) - 1e-9) * 100) / 100 })) : [];
           out.push({
             pin: pegPart.id, hole: holePart.id, step: pocket.step, side: Math.min(...held.map((i) => Math.min(low[i], high[i]))), room: roomOf(worst), wider: -2 * roomOf(worst), across: 2 * pocket.half[worst],
             centred: held.every((i) => Math.abs(middle[i]) < SAME_MM), least, making, shared: Math.max(0, shared), flats: 0,
@@ -232,6 +232,10 @@ export function closureGap(on: ResolvedPart, closure: ResolvedPart): {
   least: number; making: Part["making"]; snug: number;
   /** Whether the closure goes inside its body at all: a lid with no lip only lies on it. */
   inside: boolean;
+  /** The gap on the sides where it is widest: the lid of a shorter box fits across and not along (U1). */
+  widest: number;
+  /** How much of the opening stays open on a side, in mm. Zero or less when the lid covers it. */
+  open: number;
 } | null {
   const base = on.steps[0];
   const step = closure.steps[0];
@@ -243,7 +247,7 @@ export function closureGap(on: ResolvedPart, closure: ResolvedPart): {
   if (base.kind === "tube") {
     const bore = base.v.outside - 2 * base.v.wall;
     const depth = base.v.length - base.v.floor;
-    return { gap: (bore - step.v.fits) / 2, key: "fits", best: bore - 2 * slack, tooLong: step.v.plug > depth + SAME_MM, depth, least, making, snug: bore - 2 * least, inside: true };
+    return { gap: (bore - step.v.fits) / 2, key: "fits", best: bore - 2 * slack, tooLong: step.v.plug > depth + SAME_MM, depth, least, making, snug: bore - 2 * least, inside: true, widest: (bore - step.v.fits) / 2, open: 0 };
   }
   // A lid drops inside the walls: the lip is set in from the lid's own edge.
   const gaps = (["length", "width"] as const).map((side) => (base.v[side] - 2 * base.v.wall - (step.v[side] - 2 * step.v.inset)) / 2);
@@ -252,6 +256,7 @@ export function closureGap(on: ResolvedPart, closure: ResolvedPart): {
   return {
     gap: step.v.lip > 0 ? gap : 0, key: "inset", best: step.v.inset + (2 * slack - gap), tooLong: step.v.lip > depth + SAME_MM, depth,
     least, making, snug: Math.ceil((step.v.inset + (least - gap) - 1e-9) * 100) / 100, inside: step.v.lip > 0,
+    widest: step.v.lip > 0 ? Math.max(...gaps) : 0, open: Math.max(...(["length", "width"] as const).map((side) => (base.v[side] - 2 * base.v.wall - step.v[side]) / 2)),
   };
 }
 
@@ -280,14 +285,16 @@ export function testFit(design: Design, resolved: Resolved, contacts: Contact[] 
     const step = closure.steps[0].id;
     const lever = { step, key: found.key, mm: Math.round(found.best * 100) / 100 };
     const joined = design.joins.find((join) => (join.a === on.id && join.b === closure.id) || (join.b === on.id && join.a === closure.id))?.kind;
-    if (found.gap < -0.005) findings.push({ id: "tooWide", level: "fail", text: msg("build.fit.tooWide", vars), part: closure.id, lever });
+    // A lid smaller than the opening one way is no lid, however well it fits the other way.
+    if (found.open > SAME_MM) findings.push({ id: "uncovered", level: "fail", text: msg("build.fit.uncovered", { ...vars, gap: { mm: found.open } }), part: closure.id });
+    else if (found.gap < -0.005) findings.push({ id: "tooWide", level: "fail", text: msg("build.fit.tooWide", vars), part: closure.id, lever });
     // The same size as the room it goes into, or nearly: parts do not come out exact, so it may not go in (B10-4).
     else if (found.inside && found.gap < found.least - SAME_MM) {
       findings.push({ id: "tight", level: "warn", text: msg(`build.fit.tight.${found.making}`, { ...vars, least: { mm: found.least } }), part: closure.id, lever: { step, key: found.key, mm: found.snug } });
       judged.add(found.making);
     }
-    else if (found.gap > LOOSE_MM) findings.push({ id: "wobbly", level: "warn", text: msg("build.fit.wobbly", vars), part: closure.id, lever });
-    else if (joined === "push-fit" && found.gap > 0.15) findings.push({ id: "slack", level: "warn", text: msg("build.fit.slack", vars), part: closure.id });
+    else if (found.widest > LOOSE_MM) findings.push({ id: "wobbly", level: "warn", text: msg("build.fit.wobbly", { ...vars, gap: { mm: found.widest } }), part: closure.id, lever });
+    else if (joined === "push-fit" && found.widest > 0.15) findings.push({ id: "slack", level: "warn", text: msg("build.fit.slack", { ...vars, gap: { mm: found.widest } }), part: closure.id });
     else findings.push({ id: "good", level: "ok", text: msg("build.fit.good", vars), part: closure.id });
     if (found.tooLong) {
       const key = closure.steps[0].kind === "lid" ? "lip" : "plug";

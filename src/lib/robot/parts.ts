@@ -48,6 +48,21 @@ export function moversOf(robot: Robot): { id: string; motor: string; flip: boole
   if (kind === "drone") return props.map((prop) => ({ ...prop, gear: 1 }));
   return [...joints, ...(hand ? [{ ...hand, id: "hand" }] : [])];
 }
+/** Motors of its circuit that turn nothing on it, while it has wheels, joints or propellers that no motor turns. */
+export function unjoined(robot: Robot): { motors: string[]; places: string[] } {
+  const movers = moversOf(robot);
+  const used = new Set([...movers.map((item) => item.motor), ...(robot.kind === "wheels" ? robot.wheels.map((wheel) => wheel.steer) : [])]);
+  const places = movers.filter((item) => !item.motor).map((item) => item.id);
+  const motors = robot.circuit ? motorsOf(robot.circuit).filter((part) => !used.has(part.id) && robot.circuit!.wires.some((wire) => [wire.a, wire.b].some((end) => end.split(".")[0] === part.id))).map((part) => part.id) : [];
+  return places.length ? { motors, places } : { motors: [], places: [] };
+}
+/** The same robot with those motors on those places, one each, in the order they come. */
+export function joinUp(robot: Robot): Robot {
+  const { motors, places } = unjoined(robot);
+  const on = new Map(places.slice(0, motors.length).map((id, k) => [id, motors[k]]));
+  const put = <T extends { id: string; motor: string }>(item: T): T => (on.has(item.id) ? { ...item, motor: on.get(item.id)! } : item);
+  return { ...robot, wheels: robot.wheels.map(put), joints: robot.joints.map(put), props: robot.props.map(put), legs: robot.legs.map((leg) => ({ ...leg, joints: leg.joints.map(put) })), hand: robot.hand && on.has("hand") ? { ...robot.hand, motor: on.get("hand")! } : robot.hand };
+}
 export const sensorsOf = (circuit: Circuit | null) => circuit?.parts.filter((part) => watches(part, circuit).length) ?? [];
 
 /** Sets a sensor to what it sees: cm ahead, the light off the floor as a share, lux, or yes and no. */

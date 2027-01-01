@@ -13,7 +13,7 @@ import { amount, msg, type Circuit, type CircuitPart, type Finding, type Msg } f
 /** Is it the code or the wiring? Compares what the program was seen to do with what is joined to each pin. */
 
 /** What reads differently for a board that runs Python. */
-const PYTHON = new Set(["noPinMode", "watchdog", "pullupPlus", "pulldownMinus", "slowLook", "brief", "servoFast"]);
+const PYTHON = new Set(["noPinMode", "watchdog", "pullupPlus", "pulldownMinus", "slowLook", "brief", "servoFast", "noWait"]);
 const python = (part: CircuitPart) => langOf(part.kind) === "python";
 const say = (board: CircuitPart, key: string, vars: Msg["vars"]) => msg(`circuit.code.${python(board) && PYTHON.has(key) ? "py." : ""}${key}`, vars);
 const levelName = (board: CircuitPart, level: Level) => (python(board) ? (level === "low" ? "0" : "1") : level === "low" ? "LOW" : "HIGH");
@@ -34,7 +34,7 @@ export interface Board {
   settled: boolean;
 }
 const LEAST: (keyof PinUse)[] = ["pwmLeast", "hzLeast", "pulseLeast"];
-const FIRST: (keyof PinUse)[] = ["outputLine", "wroteHigh", "wroteLow", "pwmLine", "readLine", "analogLine", "servo", "tone"];
+const FIRST: (keyof PinUse)[] = ["outputLine", "wroteHigh", "wroteLow", "pwmLine", "readLine", "analogLine", "servo", "noAngleLine", "tone"];
 export function boards(circuit: Circuit, runs: Trial[]): Board[] {
   return circuit.parts.filter(runsCode).flatMap((part) => {
     const all = runs.flatMap((run) => run.boards.get(part.id) ?? []);
@@ -64,11 +64,12 @@ export function boards(circuit: Circuit, runs: Trial[]): Board[] {
 const modeOf = (pin: PinUse): PinMode => (pin.output ? "drive" : pin.pullup || pin.pulldown ? "pull" : pin.readLine || pin.analogLine ? "read" : "idle");
 export const usesOf = (all: Board[]): Map<string, PinMode> => new Map(all.flatMap(({ part, pins }) => pins.map((pin, n) => [`${part.id}.${pinId(part.kind, n)}`, modeOf(pin)] as const)));
 
+/** Everything that stands at plus or minus by itself. */
+const rails = (graph: Graph): number[] => [...supplies(graph).flatMap(({ plus, minus }) => [plus, minus]), ...graph.parts.flatMap(({ part, pins }) => pins.filter((pin) => pin.role === "give" || pin.role === "minus").map((pin) => graph.netOf(part.id, pin.id)))].filter((net): net is number => net !== undefined);
 /** The pins of a board that lead to a part without going through a supply. */
-function pinsNear(graph: Graph, board: CircuitPart, part: CircuitPart): number[] {
-  const rails = [...supplies(graph).flatMap(({ plus, minus }) => [plus, minus]), ...graph.parts.flatMap(({ part: item, pins }) => pins.filter((pin) => pin.role === "give" || pin.role === "minus").map((pin) => graph.netOf(item.id, pin.id)))].filter((net): net is number => net !== undefined);
+export function pinsNear(graph: Graph, board: CircuitPart, part: CircuitPart): number[] {
   const mine = graph.parts.find((item) => item.part.id === part.id)!.pins.map((pin) => graph.netOf(part.id, pin.id));
-  const near = reach(graph, mine, { nets: rails, parts: (item, def) => def.group === "board" });
+  const near = reach(graph, mine, { nets: rails(graph), parts: (item, def) => def.group === "board" });
   return Array.from({ length: pinsOf(board) }, (_, n) => n).filter((n) => { const net = graph.netOf(board.id, pinId(board.kind, n)); return net !== undefined && near.has(net); });
 }
 const loose = (graph: Graph, board: CircuitPart, n: number) => graph.netOf(board.id, pinId(board.kind, n)) === undefined;
@@ -77,15 +78,17 @@ const line = (n: number): Msg => (n > 0 ? msg("circuit.code.line", { n }) : msg(
 const ref = (part: CircuitPart, n: number) => ({ part: part.id, pin: pinId(part.kind, n) });
 
 /** Does the code name this pin anywhere? Numbers that are clearly a time, a text or something to compare with do not count. */
-function mentions(board: CircuitPart, n: number): boolean {
+export function mentions(board: CircuitPart, n: number): boolean {
   const code = board.code ?? "";
   if (python(board)) {
-    const text = code.replace(/#[^\n]*/g, " ").replace(/\b(?:sleep|sleep_ms|sleep_us|freq|duty\w*|randint|print)\s*\([^()]*\)/g, " ").replace(/[<>]=?\s*\d+/g, " ");
+    // Z17-31: a number a value is compared with is no pin either. "button.value() == 0" used to count as naming GP0,
+    // so a loose wire was offered that pin before the one the program really drives.
+    const text = code.replace(/#[^\n]*/g, " ").replace(/\b(?:sleep|sleep_ms|sleep_us|freq|duty\w*|randint|print)\s*\([^()]*\)/g, " ").replace(/[<>!=]=\s*-?\d+|[<>]\s*\d+|-?\d+\s*[<>!=]=/g, " ");
     // Pins that are counted out in a loop may be any of them.
     return /\brange\s*\(/.test(text) || new RegExp(`(?<![\\w.])(?:GP)?${chipOf(board.kind).gpio[n]}(?![\\w.])`).test(text);
   }
   let text = code.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'/g, " ");
-  text = text.replace(/\b(?:delay|delayMicroseconds|random|randomSeed|Serial\s*\.\s*\w+)\s*\([^()]*\)/g, " ").replace(/[<>]=?\s*\d+/g, " ");
+  text = text.replace(/\b(?:delay|delayMicroseconds|random|randomSeed|Serial\s*\.\s*\w+)\s*\([^()]*\)/g, " ").replace(/[<>!=]=\s*-?\d+|[<>]\s*\d+|-?\d+\s*[<>!=]=/g, " ");
   const names = n < 14 ? [`${n}`, ...(n === 13 ? ["LED_BUILTIN"] : [])] : [`A${n - 14}`, `${n}`, ...(/\banalogRead\s*\(/.test(text) ? [`${n - 14}`] : [])];
   // Ports of the chip by name: any pin may be meant.
   return /\b(?:PORT|DDR|PIN)[BCD]\b/.test(text) || new RegExp(`(?<![\\w.])(?:${names.join("|")})(?![\\w.])`).test(text);
@@ -94,6 +97,21 @@ function mentions(board: CircuitPart, n: number): boolean {
 /** Mistakes with an explanation of their own. */
 const FAULTS = new Set(["NameError", "AttributeError", "TypeError", "ValueError", "IndexError", "KeyError", "ZeroDivisionError", "ImportError", "OSError", "MemoryError", "RuntimeError", "AssertionError"]);
 const HANDS = ["button", "switch", "tilt", "knob"];
+/** So many changes a second come of a loop in which nothing waits. By hand nobody dims a light faster than that. */
+const WAITLESS = 20000;
+/** Pins that are switched on and off again without any wait between, where that is for a light, a motor or the like: a chip that is talked to may well be told things that fast. */
+export function noWait(graph: Graph, all: Board[]): Finding[] {
+  return all.flatMap(({ part, pins, seconds }) => pins.flatMap((pin, n): Finding[] => {
+    if (!pin.output || pin.pwmLine || pin.tone || pin.servo || pin.changes < 200 || pin.changes < WAITLESS * seconds) return [];
+    const near = graph.nets[graph.netOf(part.id, pinId(part.kind, n)) ?? -1] ?? [];
+    if (near.length < 2 || near.some((node) => node.part.id !== part.id && ["module", "sense", "drive", "board"].includes(node.def.group))) return [];
+    // Z17-19: a loop that waits in microseconds does wait. A motor or an infrared light switched twenty thousand times a
+    // second that way is meant to be, and the delay() this would ask for, in thousandths, would stop it working at all.
+    if (/delayMicroseconds\s*\(|sleep_us\s*\(|ticks_us\s*\(/.test(part.code ?? "")) return [];
+    const at = pinId(part.kind, n);
+    return [{ id: `code.noWait:${part.id}.${at}`, level: "fail", part: part.id, pin: at, where: "code", text: say(part, "noWait", { pin: ref(part, n), line: line(pin.wroteHigh || pin.wroteLow) }) }];
+  }));
+}
 /** Things in the code, or between the code and the wiring, that are wrong or about to be, whatever the circuit is for. `idle`: something does not work. */
 export function codeTrouble(graph: Graph, all: Board[], idle: boolean): Finding[] {
   const found: Finding[] = [];
@@ -144,6 +162,7 @@ export function codeTrouble(graph: Graph, all: Board[], idle: boolean): Finding[
       if (pin.pwmLine && (n === 3 || n === 11) && pins.some((item) => item.tone)) add("toneTakes", "warn", { ...at, line: line(pin.pwmLine) }, more);
       const servo = around(n).find((node) => node.def.kind === "servo" && node.pin.id === "signal");
       const fast = python(part) ? pin.hzMost > 100 : true;
+      if (servo && pin.noAngleLine) add("servoAngle", hard, { ...at, part: { part: servo.part.id }, line: line(pin.noAngleLine), now: pin.noAngle }, more);
       if (pin.pwmLine && servo && fast) add("servoFast", "warn", { ...at, part: { part: servo.part.id }, line: line(pin.pwmLine), now: amount(pin.hzMost, "Hz") }, more);
       // A pulse the servo cannot make sense of, by a mistake in the sum for it.
       const odd = oddPulse(pin);
@@ -197,7 +216,7 @@ export function whyCode(graph: Graph, part: CircuitPart, all: Board[], attempt: 
   const way = attempt(spots, (k, level) => !did(spots[k], level));
   if (way === "none" || (way === null && spots.some((spot) => did(spot, "high")))) return null;
   const goal: Setting = way ?? spots.map(() => "high");
-  const lacking = spots.flatMap((spot, k) => (did(spot, goal[k]) ? [] : [{ spot, level: goal[k] as Level }]));
+  let lacking = spots.flatMap((spot, k) => (did(spot, goal[k]) ? [] : [{ spot, level: goal[k] as Level }]));
   const why = (id: string, level: Finding["level"], spot: Spot, vars: Msg["vars"] = {}, more: Partial<Finding> = {}): Finding => ({ id: `code.${id}:${part.id}`, level, part: part.id, where: "code", text: say(boardOf(spot).part, id, { part: { part: part.id }, board: { part: spot.board }, pin: spotRef(spot), ...vars }), ...more });
 
   const flat = spots.find((spot) => { const use = deeds(spot); return use.pwmLine && !chipOf(boardOf(spot).part.kind).dims.has(spot.n) && use.pwmMost < 128; });
@@ -209,7 +228,25 @@ export function whyCode(graph: Graph, part: CircuitPart, all: Board[], attempt: 
     // Each pin has been where it should be, only not for long enough, or not at the same time.
     const quick = spots.findIndex((spot, k) => { if (goal[k] === "any") return false; const use = deeds(spot); const time = goal[k] === "low" ? use.lowFor : use.highFor; return time / (use.changes / 2 + 1) < BRIEF && time < 0.01 * boardOf(spot).seconds; });
     if (quick >= 0) return why("brief", boardOf(spots[quick]).settled ? "fail" : "unknown", spots[quick], { level: levelName(boardOf(spots[quick]).part, goal[quick] as Level), now: amount((goal[quick] === "low" ? deeds(spots[quick]).lowFor : deeds(spots[quick]).highFor) / (deeds(spots[quick]).changes / 2 + 1), "s") });
-    return why("together", spots.every((spot) => boardOf(spot).settled) ? "fail" : "unknown", spots[0]);
+    // Z17-29: not every line of the program has run, so the board does not count as settled, but its loop has been round three
+    // times or more. What it does with these pins has been seen that often, whatever other lines it keeps for later, so it is said
+    // as a fault and not as "the app cannot tell yet". Below three rounds the wording above this one holds: not seen is not done.
+    const round = spots.every((spot) => boardOf(spot).loops >= 3);
+    return why("together", round || spots.every((spot) => boardOf(spot).settled) ? "fail" : "unknown", spots[0]);
+  }
+  // One side of it hangs on a pin that the code drives, and the other leads to nothing but a pin that the code listens to, as by way of a button: that side was to go to the supply.
+  const heard = lacking.find(({ spot }) => { const use = deeds(spot); return !use.output && (use.readLine || use.analogLine); });
+  if (heard && spots.some((spot) => deeds(spot).output)) {
+    const { spot, level } = heard;
+    const board = boardOf(spot).part;
+    const to = graph.netOf(board.id, spot.pin);
+    const side = graph.parts.find((item) => item.part.id === part.id)!.pins.find((pin) => to !== undefined && reach(graph, [graph.netOf(part.id, pin.id)], { nets: rails(graph), parts: (item, def) => item.id === part.id || def.group === "board" }).has(to));
+    // By way of a resistor or another part it may reach that pole all the same. Then the wiring is right, and it is the code that has to do its part.
+    const poles = new Set(graph.parts.flatMap(({ part: item, pins }) => pins.filter((pin) => pin.role === (level === "low" ? "minus" : "give")).map((pin) => graph.netOf(item.id, pin.id))));
+    const leads = side && [...reach(graph, [graph.netOf(part.id, side.id)], { nets: [], parts: (item, def) => item.id === part.id || def.group === "board" || def.group === "power" })].some((net) => poles.has(net));
+    if (side && !leads) return why("noWayBack", "fail", spot, { leg: { part: part.id, pin: side.id }, line: line(deeds(spot).readLine || deeds(spot).analogLine), pole: msg(level === "low" ? "circuit.code.pole.minus" : "circuit.code.pole.plus") }, { id: `${level === "low" ? "noMinus" : "noPlus"}:${part.id}.${side.id}`, pin: side.id, where: "wiring" });
+    // Then it is not that pin that is waited for either, but the one that the code drives.
+    if (leads && lacking.some((item) => deeds(item.spot).output)) lacking = lacking.filter((item) => item !== heard);
   }
   // noTone() writes LOW to a pin as well, without making it an output.
   const forgot = lacking.find(({ spot, level }) => !deeds(spot).output && (deeds(spot).wroteHigh || deeds(spot).pwmLine || (level === "low" && deeds(spot).wroteLow && !/\bnoTone\b/.test(boardOf(spot).part.code ?? ""))));

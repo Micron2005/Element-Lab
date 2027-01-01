@@ -135,10 +135,17 @@ export class Uno implements Brain {
     const analog = program.at.analogRead;
     if (analog !== undefined) at(analog, (cpu) => { const n = cpu.data[24] >= 14 ? cpu.data[24] : cpu.data[24] + 14; if (n < PINS) this.reads(use.pins[n], n, true); });
     // The servo's own place in memory comes first, then the pin.
+    const arms = new Map<number, number>();
     for (const name of ["attach", "attachWide"] as const) {
       const byte = program.at[name];
-      if (byte !== undefined) at(byte, (cpu) => { const n = cpu.data[22]; if (n < PINS) use.pins[n].servo ||= use.line || -1; });
+      if (byte !== undefined) at(byte, (cpu) => { const n = cpu.data[22]; if (n < PINS) { use.pins[n].servo ||= use.line || -1; arms.set(cpu.data[24] | (cpu.data[25] << 8), n); } });
     }
+    // Servo.write() takes 0 to 180. From 544 up it takes the number for a pulse in microseconds, and in between it goes to the end.
+    // So a knob put straight into it, 0 to 1023, sweeps in the first sixth of its way, then stands still, and then starts over.
+    if (program.at.turn !== undefined) at(program.at.turn, (cpu) => {
+      const [n, value] = [arms.get(cpu.data[24] | (cpu.data[25] << 8)), cpu.data[22] | (cpu.data[23] << 8)];
+      if (n !== undefined && value >= 200 && value < 544) { use.pins[n].noAngle = Math.max(use.pins[n].noAngle, value); use.pins[n].noAngleLine ||= use.line || -1; }
+    });
     if (program.at.write !== undefined) at(program.at.write, (cpu) => { if (!(cpu.data[UART_ON] & 8)) use.unsent ||= use.line || -1; });
   }
   private reads(pin: PinUse, n: number, analog: boolean) {

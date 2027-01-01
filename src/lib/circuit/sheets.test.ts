@@ -68,9 +68,9 @@ describe("the catalog's motors against their sheets", { timeout: 120_000 }, () =
   const sheets = [
     // https://www.pololu.com/product/1117: "6 V: 11.5k RPM, 70 mA free-run, 800 mA stall". The page gives no stall torque.
     { name: "the small motor", kind: "motor", set: {}, source: "https://www.pololu.com/product/1117", volts: 6, rpm: 11500, idle: 0.07, stall: 0.8, torque: undefined, spec: SMALL_MOTOR },
-    // https://www.adafruit.com/product/3777: "Min. Operating Speed (6V): 200+/- 10% RPM", "Continuous No-Load Current: 150mA +/- 10%",
-    // "Stall Torque (6V): 0.8kg.cm", "1.5 Amps when stalled".
-    { name: "the yellow gear motor for 6 V", kind: "gearmotor", set: { model: "6 V" }, source: "https://www.adafruit.com/product/3777", volts: 6, rpm: 200, idle: 0.15, stall: 1.5, torque: 0.8 * KGF_CM, spec: GEAR_MOTORS["6 V"] },
+    // https://www.adafruit.com/product/3777: "At 6VDC we measured 160mA @ 250 RPM no-load, and 1.5 Amps when stalled."
+    // "Stall Torque (6V): 0.8kg.cm". The 200 RPM further down that page is the least it promises.
+    { name: "the yellow gear motor for 6 V", kind: "gearmotor", set: { model: "6 V" }, source: "https://www.adafruit.com/product/3777", volts: 6, rpm: 250, idle: 0.16, stall: 1.5, torque: 0.8 * KGF_CM, spec: GEAR_MOTORS["6 V"] },
     // https://www.pololu.com/product/3042: 150:1 HPCB 12 V: "220 RPM", "0.08 A" with nothing on it, stall "1.8 kg·cm" and "0.75 A".
     { name: "the metal gear motor for 12 V", kind: "gearmotor", set: { model: "12 V" }, source: "https://www.pololu.com/product/3042", volts: 12, rpm: 220, idle: 0.08, stall: 0.75, torque: 1.8 * KGF_CM, spec: GEAR_MOTORS["12 V"] },
   ] as const;

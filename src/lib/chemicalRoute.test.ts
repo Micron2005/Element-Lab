@@ -26,4 +26,15 @@ describe("looking up a substance", () => {
     expect(hazardStatements.map((line) => line.split(/[:(]/)[0].trim())).toEqual(["H360D", "H360F", "H360Fd", "H350i", "H350", "H300 + H310"]);
   });
   it("says when nothing goes by that name", async () => { expect((await ask(() => Response.json({}), false)).status).toBe(404); });
+  // Z17-34: turned away because PubChem is busy. The page tells people to try again in a moment, so the reason has to come through.
+  it("says when the library is busy, not that the lookup failed", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("", { status: 503 })));
+    const busy = await GET(new Request("https://x.test/api/chemical?q=acetone"));
+    expect(busy.status).toBe(503);
+    expect(await busy.json()).toMatchObject({ error: expect.stringContaining("busy") });
+    vi.unstubAllGlobals();
+    // Anything else it cannot answer is still a lookup that failed.
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("", { status: 500 })));
+    expect((await GET(new Request("https://x.test/api/chemical?q=acetone"))).status).toBe(502);
+  });
 });

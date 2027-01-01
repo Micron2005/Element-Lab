@@ -44,7 +44,7 @@ export const strongEn = {
   "build.fix.grain": "{part}, with the grain running this way: {axis}",
   "build.fix.stuff": "{part}: {material}, {making}",
 
-  "build.strong.waiting": "Cutting the part into small bricks and working out how each one is pulled and pushed. This takes a few seconds.",
+  "build.strong.waiting": "Cutting the part into small bricks and working out how each one is pulled and pushed. Most parts take a few seconds; threads, lattices and thin slanted pieces can take a minute or more.",
   "build.strong.progress": "Working out the strength",
   "build.strong.waitingSoft": "A rubbery part is bent step by step on its new shape. This takes up to half a minute.",
   "build.strong.checkingSecond": "Checking this a second way, with small bricks. If that gives a lower weight, it is said here in a few seconds.",
@@ -170,7 +170,7 @@ export const strongEs: Record<keyof typeof strongEn, string> = {
   "build.fix.grain": "{part}, con la veta en esta dirección: {axis}",
   "build.fix.stuff": "{part}: {material}, {making}",
 
-  "build.strong.waiting": "Cortando la pieza en ladrillos pequeños y calculando cómo se tira y se empuja cada uno. Tarda unos segundos.",
+  "build.strong.waiting": "Cortando la pieza en ladrillos pequeños y calculando cómo se tira y se empuja cada uno. Suele tardar unos segundos; con roscas, celosías o tirantes finos, un minuto o más.",
   "build.strong.progress": "Calculando la resistencia",
   "build.strong.waitingSoft": "Una pieza gomosa se dobla paso a paso sobre su nueva forma. Tarda hasta medio minuto.",
   "build.strong.checkingSecond": "Comprobándolo de otra manera, con ladrillos pequeños. Si sale un peso menor, se dice aquí en unos segundos.",

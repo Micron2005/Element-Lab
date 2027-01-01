@@ -1,3 +1,5 @@
+import { careNotes } from "../build/care";
+import { attackOn, type Attack, type MaterialId } from "../build/materials";
 import { fluidById, MIX, type Fluid } from "../build/mixes";
 import { endPull, wallShear } from "../build/pressure";
 import { friction, jetAt, pressureFor, reachInAir } from "../build/spray";
@@ -104,6 +106,39 @@ const hasTank = (flow: Flow) => flow.source === "tank";
 /** What the hose feels when the valve slams shut, bar on top. */
 const knockOf = (flow: Flow, fluid: Fluid, ml: number) => (flow.valve > 0 ? Math.min(1, (flow.long / 1000 / HOSE[flow.hose].knock) * 2 / 0.02) * fluid.densityKgM3 * HOSE[flow.hose].knock * ((ml * 1e-6) / area(flow.hole)) / 1e5 : 0);
 
+/**
+ * Z17-1: what each tank and hose is made of in the tables of Build, which say what a liquid does to it. What is not in them (acetal,
+ * silicone, soft PVC, copper) has no published pair here: water does none of them harm, and for anything else the answer says so.
+ */
+const TANK_IS: Partial<Record<StockId, MaterialId>> = { pla: "pla", petg: "petg", nylonPrint: "nylon", nylon: "nylon", brass: "brass", aluminium: "aluminium", stainless: "stainless", steel: "steel", hard: "steel" };
+const HOSE_IS: Partial<Record<HoseId, MaterialId>> = { pu: "tpu", nylon: "nylon", steel: "steel" };
+export interface Bite { part: "tank" | "hose"; worst: Attack | "unknown"; by?: string; /** Hydrogen comes off. */ gas: boolean }
+/** What the liquid does to what holds it. */
+export function bites(flow: Flow, fluid: Fluid): Bite[] {
+  const on = (part: Bite["part"], id?: MaterialId): Bite => {
+    const wet = fluid.parts.filter((item) => item.pct > 0);
+    if (!id) return { part, worst: wet.every((item) => item.id === "water") ? "ok" : "unknown", gas: false };
+    const { worst, by, unknown } = attackOn(id, wet);
+    return { part, worst: worst !== "bad" && unknown.length ? "unknown" : worst, by: by[0], gas: worst === "bad" && id === "aluminium" };
+  };
+  return [...(hasTank(flow) ? [on("tank", TANK_IS[flow.of])] : []), on("hose", HOSE_IS[flow.hose])];
+}
+const RUINS: Record<Bite["worst"], number> = { ok: 0, care: 1, unknown: 2, bad: 3 };
+const madeOf = (flow: Flow, part: Bite["part"]): Msg => ({ key: part === "tank" ? `machine.stock.${flow.of}` : `machine.hose.${flow.hose}` });
+/** What the report says of that: what is ruined, what is slowly affected, and what nobody was found to have tried. */
+function bitten(flow: Flow, fluid: Fluid): { ruined?: Msg; findings: Finding[]; notes: Msg[] } {
+  const findings: Finding[] = [];
+  const notes: Msg[] = [];
+  let ruined: Msg | undefined;
+  for (const { part, worst, by, gas } of bites(flow, fluid)) {
+    const vars = { fluid: fluid.name as Msg, material: madeOf(flow, part), part: { key: worst === "unknown" ? `machine.flow.part.${part}Small` : `machine.flow.part.${part}` }, ...(by ? { by: { key: `build.liquid.${by}` } } : {}) };
+    if (worst === "bad") { const text = { key: gas ? "machine.flow.attackedGas" : "machine.flow.attacked", vars }; ruined ??= text; findings.push({ id: `attack-${part}`, level: "fail", text: { key: "build.attack.bad", vars } }); }
+    else if (worst === "care") findings.push({ id: `attack-${part}`, level: "warn", text: { key: "build.attack.care", vars } });
+    else if (worst === "unknown") notes.push({ key: "machine.flow.note.untested", vars });
+  }
+  return { ruined, findings, notes };
+}
+
 const nothing = (headline: Msg, verdict: Answer["verdict"] = "unknown"): Answer => ({ verdict, headline, numbers: [], findings: [], notes: [], curve: [], need: null, off: 0, between: [] });
 const strength = (flow: Flow, bar: number, knock: number): Finding[] => {
   const level = (used: number): Finding["level"] => (used > LIMIT ? "fail" : used > 0.85 ? "warn" : "ok");
@@ -121,6 +156,9 @@ export function runFlow(machine: Machine, test: MachineTest): Answer {
   const fluid = fluidOf(flow);
   if (!fluid) return nothing({ key: "build.spray.noFluid" });
   if (fluid.blocked) return nothing(fluid.blocked as Msg, fluid.blocked.key === "build.mix.noThickness" ? "unknown" : "fail");
+  const liquid = bitten(flow, fluid);
+  const care = careNotes(fluid, flow.end === "nozzle") as Msg[];
+  if (test === "most" && liquid.ruined) return { ...nothing(liquid.ruined, "fail"), findings: liquid.findings, notes: care };
   if (test === "most") {
     if (flow.source === "height") return nothing({ key: "machine.flow.most.height" });
     const safe = Math.min(hoseBar(flow), hasTank(flow) ? tankBar(flow) : Infinity);
@@ -146,7 +184,8 @@ export function runFlow(machine: Machine, test: MachineTest): Answer {
     const worst = findings.reduce((a, b) => ((b.used ?? 0) > (a.used ?? 0) ? b : a));
     const bursts = (worst.used ?? 0) > SPARE;
     const over = (worst.used ?? 0) > LIMIT;
-    return { ...nothing({ key: bursts ? "machine.flow.jam.bursts" : over ? "machine.flow.jam.thin" : "machine.flow.jam.holds", vars: { part: { key: `machine.flow.part.${worst.id}` }, bar: n(top, "bar") } }, over ? "fail" : "pass"), findings, notes: [{ key: "machine.flow.note.ends" }], numbers: [{ label: { key: "machine.flow.num.bar" }, value: is(top, "bar") }] };
+    if (liquid.ruined && !over) return { ...nothing(liquid.ruined, "fail"), findings: [...liquid.findings, ...findings], notes: [...care, { key: "machine.flow.note.ends" }], numbers: [{ label: { key: "machine.flow.num.bar" }, value: is(top, "bar") }] };
+    return { ...nothing({ key: bursts ? "machine.flow.jam.bursts" : over ? "machine.flow.jam.thin" : "machine.flow.jam.holds", vars: { part: { key: `machine.flow.part.${worst.id}` }, bar: n(top, "bar") } }, over ? "fail" : "pass"), findings: [...findings, ...liquid.findings], notes: [...care, ...liquid.notes, { key: "machine.flow.note.ends" }], numbers: [{ label: { key: "machine.flow.num.bar" }, value: is(top, "bar") }] };
   }
 
   const run = timeline(flow, fluid);
@@ -158,7 +197,8 @@ export function runFlow(machine: Machine, test: MachineTest): Answer {
   const eats = (part: "hose" | "valve") => { const share = lost[part] / all; if (share > 0.35) findings.push({ id: `eats-${part}`, level: "warn", text: { key: `machine.flow.eats.${part}`, vars: { share: n(share * 100, "%") } } }); };
   eats("hose");
   eats("valve");
-  const notes: Msg[] = [{ key: "machine.flow.note.model" }];
+  findings.push(...liquid.findings);
+  const notes: Msg[] = [...care, { key: "machine.flow.note.model" }, ...liquid.notes];
   if (hasTank(flow)) notes.push({ key: "machine.flow.note.ends" });
   if (flow.fluid === "mix") notes.push({ key: "build.spray.note.thick" });
   const jet = flow.end === "nozzle" ? jetAt(fluid, q / area(flow.nozzle), flow.nozzle, flow.straight, Math.max(flow.nozzle, flow.hole)) : null;
@@ -176,8 +216,9 @@ export function runFlow(machine: Machine, test: MachineTest): Answer {
   const answer = (verdict: Answer["verdict"], headline: Msg): Answer => ({ verdict, headline, findings, notes, numbers, curve: [], need: { rpm: 0, torque: first.reach }, off: 0.2, between: [], ...chart });
   if (first.ml < 1e-6) return answer("fail", { key: flow.end === "cylinder" ? "machine.flow.cannot" : "machine.flow.none", vars: { force: n((topBar(flow, fluid) * 1e5 / 1.1) * area(flow.ram), "N") } });
   numbers.push({ label: { key: flow.end === "cylinder" ? "machine.flow.num.out" : "machine.flow.num.empty" }, value: run.stopped ? { key: "machine.flow.never" } : is(last.t, "s") });
-  const [strong] = [...findings].filter((item) => item.level === "fail").sort((a, b) => (b.used ?? 0) - (a.used ?? 0));
+  const [strong] = [...findings].filter((item) => item.level === "fail" && item.used !== undefined).sort((a, b) => (b.used ?? 0) - (a.used ?? 0));
   if (strong) return answer("fail", { key: "machine.flow.weak", vars: { part: { key: `machine.flow.part.${strong.id}` }, bar: n(top, "bar") } });
+  if (liquid.ruined) return answer("fail", liquid.ruined);
   if (flow.end === "cylinder") {
     if (run.stopped) return answer("fail", { key: amountOf(flow) < run.goal - 1e-9 ? "machine.flow.little" : "machine.flow.stops", vars: { way: n((last.out / run.goal) * flow.way, "mm"), of: n(flow.way, "mm"), needs: n(run.goal, "mL") } });
     if (flow.seconds > 0 && last.t > flow.seconds) return answer("fail", { key: "machine.flow.late", vars: { time: n(last.t, "s"), want: n(flow.seconds, "s") } });
@@ -208,7 +249,8 @@ export function flowTrouble(machine: Machine, test: MachineTest | "works" = "job
   const top = topBar(flow, fluid);
   const run = timeline(flow, fluid);
   const [first, last] = [run.moments[0], run.moments[run.moments.length - 1]];
-  const shares = [top / hoseBar(flow), ...(hasTank(flow) ? [top / tankBar(flow)] : [])];
+  // A wall that the liquid eats is no more fit for it than one four times too weak.
+  const shares = [top / hoseBar(flow), ...(hasTank(flow) ? [top / tankBar(flow)] : []), ...bites(flow, fluid).filter((item) => item.worst === "bad").map(() => 4)];
   const safe = shares.length;
   if (first.ml < 1e-6) shares.push(flow.end === "cylinder" ? Math.max(1.01, against(flow) / (top * 1e5)) : 9);
   else if (flow.end === "cylinder") {
@@ -238,19 +280,26 @@ export function flowIdeas(machine: Machine): Idea[] {
   for (const by of [1.5, 2]) put(`hole${by}`, "hole", mm(round(flow.hole * by)), { hole: round(flow.hole * by), ...(flow.valve > 0 ? { valve: round(flow.valve * by) } : {}) });
   put("long", "long", mm(round(flow.long / 2)), { long: round(flow.long / 2) });
   const hoses = Object.keys(HOSE) as HoseId[];
+  // A change of material is offered only where the liquid treats the new one no worse than the old, or hardly harms it.
+  const fluid = fluidOf(flow);
+  const ruin = (part: Bite["part"], to: Partial<Flow> = {}) => (fluid ? RUINS[bites({ ...flow, ...to }, fluid).find((item) => item.part === part)?.worst ?? "ok"] : 0);
+  const fair = (then: number, now: number) => then <= Math.max(RUINS.care, now);
   const next = hoses[hoses.indexOf(flow.hose) + 1];
-  if (next) put("hose", "hose", { of: { key: `machine.hose.${next}` } }, { hose: next });
+  for (const hose of hoses) if (hose !== flow.hose && (ruin("hose") === RUINS.bad ? ruin("hose", { hose }) < RUINS.unknown : hose === next && fair(ruin("hose", { hose }), ruin("hose")))) put(hose === next ? "hose" : `hose${hose}`, "hose", { of: { key: `machine.hose.${hose}` } }, { hose });
   for (const by of [1.5, 2]) put(`hoseWall${by}`, "hoseWall", mm(round(flow.hoseWall * by)), { hoseWall: round(flow.hoseWall * by) });
   if (flow.source === "tank") {
     for (const by of [0.5, 0.75, 1.25, 1.5, 2, 3]) put(`bar${by}`, "bar", { to: n(round(flow.bar * by), "bar") }, { bar: round(flow.bar * by) });
     for (const by of [1.5, 2, 3]) put(`wall${by}`, "wall", mm(round(flow.wall * by)), { wall: round(flow.wall * by) });
     for (const by of [1.5, 2, 4]) put(`gas${by}`, "gas", { to: n(round(flow.gas * by), "mL") }, { gas: round(flow.gas * by) });
     if (!flow.steady) put("steady", "steady", {}, { steady: true });
-    for (const stock of ["pom", "aluminium", "steel"] as StockId[]) if (STOCK[stock].once > STOCK[flow.of].once) put(`of${stock}`, "of", { of: { key: `machine.stock.${stock}` } }, { of: stock });
+    const eaten = ruin("tank") === RUINS.bad;
+    for (const stock of ["petg", "pom", "aluminium", "steel", "stainless"] as StockId[]) if (stock !== flow.of && (eaten ? ruin("tank", { of: stock }) < RUINS.unknown : stock !== "petg" && stock !== "stainless" && STOCK[stock].once > STOCK[flow.of].once && fair(ruin("tank", { of: stock }), ruin("tank")))) put(`of${stock}`, "of", { of: { key: `machine.stock.${stock}` } }, { of: stock });
   }
   if (flow.source !== "syringe") for (const by of [1.5, 2, 4]) put(`liquid${by}`, "liquid", { to: n(round(flow.liquid * by), "mL") }, { liquid: round(flow.liquid * by) });
   if (flow.source === "pump") for (const by of [1.5, 2, 3]) { put(`most${by}`, "most", { to: n(round(flow.most * by), "bar") }, { most: round(flow.most * by) }); put(`lpm${by}`, "lpm", { to: n(round(flow.lpm * by), "L/min") }, { lpm: round(flow.lpm * by) }); }
   if (flow.source === "syringe") { for (const by of [1.5, 2]) put(`push${by}`, "push", { to: n(round(flow.push * by), "N") }, { push: round(flow.push * by) }); for (const by of [0.7, 1.4]) put(`bore${by}`, "bore", mm(round(flow.bore * by)), { bore: round(flow.bore * by) }); put("stroke", "stroke", mm(round(flow.stroke * 1.5)), { stroke: round(flow.stroke * 1.5) }); }
   if (flow.source === "height") for (const by of [1.5, 2, 3]) put(`height${by}`, "height", { to: n(round(flow.height * by), "m") }, { height: round(flow.height * by) });
-  return list;
+  // Where the liquid eats the wall, no other size mends that: another material comes first.
+  const eatenNow = (["tank", "hose"] as const).some((part) => ruin(part) === RUINS.bad);
+  return eatenNow ? list.filter((idea) => ["machine.flow.change.of", "machine.flow.change.hose"].includes(idea.text.key)) : list;
 }

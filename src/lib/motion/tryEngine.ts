@@ -56,8 +56,10 @@ function harms(design: EngineDesign, rpm: number, watts: number): Finding[] {
   const piston = (2 * engine.stroke * rpm) / 60;
   out.push({ id: "piston", used: piston / 26, level: piston > 26 ? "fail" : piston > 19 ? "warn" : "ok", text: m("find.piston", { n: a(piston, "m/s") }) });
   if (design.fuel === "petrol") {
-    // The engines this was checked with go up to 14 without a turbo and about 16 with one, on the best fuel.
-    const knock = design.squeeze * Math.sqrt(1 + design.boost);
+    // The engines this was checked with go up to 14 without a turbo and about 16 with one, on the best fuel. Those are cooled by water and
+    // have four valves with the spark in the middle. Z17-7: a hot air-cooled head and a spark at the edge of a two-valve one make petrol
+    // go off sooner: such engines are sold with 8.5 to 11 (air, two valves) and up to 12 (air, four valves). From memory of maker's sheets.
+    const knock = design.squeeze * Math.sqrt(1 + design.boost) + (design.cooling === "air" ? 1.5 : 0) + (design.valves === 2 ? 1 : 0);
     out.push({ id: "knock", used: knock / 16.5, level: knock > 16.5 ? "fail" : knock > 13.5 ? "warn" : "ok", text: m(knock > 16.5 ? "find.knocks" : knock > 13.5 ? "find.knockNear" : "find.knock") });
   } else if (design.fuel === "diesel" && design.squeeze < 15) out.push({ id: "cold", used: 14 / design.squeeze, level: design.squeeze < 13 ? "fail" : "warn", text: m("find.cold") });
   // Kilowatts for each square centimetre of piston, against what air and water have carried off in engines that exist.
@@ -83,7 +85,7 @@ function engineReport(design: Design, test: Test): Report {
   const fastest = Math.min(plan.bestAt * 1.8, (26 * 30) / engine.stroke);
   const curve = proven ? Array.from({ length: 41 }, (_, k) => slowest + ((fastest - slowest) * k) / 40).map((rpm) => { const at = runAt(engine, rpm); return { rpm, torque: Math.max(0, at.torque), watts: Math.max(0, at.watts) }; }) : [];
   const size = row("size", sizeOf(engine) * 1e6, "cc");
-  const notes = [m(plan.fit ? "note.matched" : proven ? "note.engine" : "note.unproven", { off: a(off * 100, "%") }), m("note.parts"), ...(job.kind === "spin" || test !== "job" ? [] : [m("note.speeding")])];
+  const notes = [m(plan.fit ? "note.matched" : proven ? "note.engine" : "note.unproven", { off: a(off * 100, "%") }), m("note.exhaust"), m("note.parts"), ...(job.kind === "spin" || test !== "job" ? [] : [m("note.speeding")])];
   const base = { curve, notes, off };
   const cannot: Finding[] = [];
   if (plan.rod > plan.bore * 0.6) cannot.push({ id: "made", used: 9, level: "fail", text: m("cannot.rod") });

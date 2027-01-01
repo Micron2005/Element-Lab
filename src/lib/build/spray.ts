@@ -1,4 +1,5 @@
 import { fluidById, stockOf, type Fluid } from "./mixes";
+import { careNotes } from "./care";
 import { attackFindings, liquidDoubt, testPressure, unknown, type PressureReport } from "./pressure";
 import { ENTRY_HALF_ANGLE } from "./parts";
 import { nozzleEntry, type Resolved } from "./resolve";
@@ -176,6 +177,7 @@ export function testSpray(design: Design, resolved: Resolved): SprayReport {
   const doubt = liquidDoubt(attack, design.tests.pressure.staysOn);
   const notes: Msg[] = [msg(settings.whole ? "build.spray.note.reach" : "build.spray.note.air"), msg("build.spray.note.push")];
   if (fluid.id.startsWith("mix:")) notes.push(msg("build.spray.note.thick"));
+  notes.push(...careNotes(fluid, true));
 
   const finish = (jet: Jet, hole: number, bar: number, own: { verdict: TestReport["verdict"]; headline: Msg; findings: Finding[] }, more: Partial<SprayReport> = {}): SprayReport => {
     const verdict = ruined ? "fail" : own.verdict === "pass" && doubt ? "unknown" : own.verdict;

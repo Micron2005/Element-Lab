@@ -1,3 +1,4 @@
+import { inOrder } from "../circuit/round";
 import { fluidById, stockOf } from "../build/mixes";
 import { resolveDesign, type Resolved } from "../build/resolve";
 import { runTest as runBody } from "../build/tests";
@@ -6,7 +7,7 @@ import { findVessel, vesselBodies, type Vessel } from "../build/vessel";
 import { partDef } from "../circuit/catalog";
 import { capacity } from "../circuit/tests";
 import type { Circuit, CircuitPart, TestId as CircuitTestId, TestReport as CircuitReport } from "../circuit/types";
-import { FOLLOW_S } from "./follow";
+import { FOLLOW_S, LEAK_A } from "./follow";
 import { hollowsOf, type Hollow } from "./hollows";
 import { moversOf, type Mover } from "./movers";
 import { airShare, emptyWithAir, outflowOf } from "./outflow";
@@ -50,6 +51,11 @@ function reachedAt(track: Track, gone: number[], far: number): number | null {
 }
 /** A piston that is within this share of the end of its way is at the end. */
 const END_NEAR = 0.001;
+/** One that goes less than this share of its travel has not gone all the way, and one that goes less than the second has hardly left its place: that is asked about. */
+const SHORT_OF = 0.9;
+const BARELY = 0.5;
+/** How many times more slowly a program is run to see whether it only hurries its stepper. */
+const SLOWER = 4;
 /** A battery that never cuts out, to try whether a stouter one would mend it: more amps than any of these circuits takes. */
 const STOUT_A = 1000;
 /** With air shut in: at least this share of the liquid has to come out for the container to count as one that empties. */
@@ -442,8 +448,14 @@ export async function testProject(project: Project, body: Design | null, circuit
   const never = (mover: Mover): Finding => {
     const id = mover.id;
     const who = { part: id };
+    // One that goes round in an empty loop for ever does nothing later either, and the work test says on which line.
+    const stuck = saidOf(id);
+    if (stuck?.level === "fail" && stuck.id.startsWith("code.endless")) return found(`link.${id}`, "fail", msg("project.link.never.says", { mover: who, says: stuck.text as Msg }), "code", { notes: [followNote()] });
     // A program that had not got through its loop once by the end has not shown what it does. Not seen is another thing than not done.
     if (follow?.coded && follow.rounds !== null && follow.rounds < 1) return found(`link.${id}`, "unknown", msg("project.link.never.waiting", { mover: who, seconds: follow.seconds }), "limit", { open: "circuits", notes: [followNote()] });
+    // Seen to come on when the program was followed for longer, or not known to the work test either: then it is a wait, and no mistake.
+    if (follow?.later?.includes(id)) return found(`link.${id}`, "unknown", msg("project.link.never.later", { mover: who, seconds: follow.seconds }), "limit", { open: "circuits", notes: [followNote()] });
+    if (follow?.coded && saidOf(id)?.level === "unknown") return found(`link.${id}`, "unknown", msg("project.link.never.yet", { mover: who, seconds: follow.seconds }), "limit", { open: "circuits", notes: [followNote()] });
     const where = circuitSaid.work?.findings.find((item) => item.part === id && item.where)?.where;
     // One with a signal wire has current all the time. What it lacks is being told where to go.
     if (mover.behaviour === "servo") return found(`link.${id}`, "fail", msg("project.link.never.signal", { mover: who }), (where ? where === "code" : coded()) ? "code" : "circuit", { notes: [followNote()] });
@@ -572,11 +584,13 @@ export async function testProject(project: Project, body: Design | null, circuit
         const fill = vessel.volumeMl * (1 - (air ?? 0));
         if (rate !== null) { numbers.push(figure("rate", msg("build.unit.mlPerS", { n: rate })), figure("contains", ml(fill))); if (body.tests.spray.mode !== "now") notes.push(msg("project.valve.note.asDrawn")); } else notes.push(msg("project.valve.note.noJet", { says: spray.headline }));
         // One charge, if it were used again and again the way it was followed: the battery test knows what a full battery holds.
-        const cells = circuit.parts.filter(isBattery).filter((cell) => (follow.drawn[cell.id] ?? 0) > 0);
-        if (cells.length && !stays) {
-          const hours = Math.min(...cells.map((cell) => lasts(cell, follow.drawn[cell.id])));
-          numbers.push(figure("charge", number(Math.floor((hours * 3600) / follow.seconds))));
-          notes.push(msg("project.valve.note.charge", { seconds: follow.seconds }));
+        // A program that does it by itself does it once a round, and the rest in between may be long: then it is that round that counts.
+        const use = follow.whole === undefined ? follow : follow.whole && follow.whole.seconds > 0 ? follow.whole : null;
+        const cells = use ? circuit.parts.filter(isBattery).filter((cell) => (use.drawn[cell.id] ?? 0) > 0) : [];
+        if (use && cells.length && !stays) {
+          const hours = Math.min(...cells.map((cell) => lasts(cell, use.drawn[cell.id])));
+          numbers.push(figure("charge", number(Math.floor((hours * 3600) / use.seconds))));
+          notes.push(msg("project.valve.note.charge", { seconds: use.seconds }));
         }
         // It never shuts again: there is no "each time" then, and what one opening lets out is cut off by the time followed. What can be said is when it is empty.
         if (stays) {
@@ -663,17 +677,37 @@ export async function testProject(project: Project, body: Design | null, circuit
         carried = low;
         if (low > 0) numbers.push(figure("carries", amount(low, unit)));
       }
+      // A stepper that loses its place may be stepped too fast for its load. Only where the same program carries the load when it goes more slowly is it the program's doing.
+      let hurried = false;
+      if (carried !== null && mover.behaviour === "steps" && coded()) {
+        try { hurried = didIt(await tools.follow(loaded(circuit, loads, new Set(), most), seconds, { slower: SLOWER }), mover, circuit, needs); } catch { /* Not tried, so not said. */ }
+      }
+      // Too weak, while the program gives it only part of the power. Then it is tried with all of it: where that is enough, the program is what holds it back.
+      let whole: number | null = null;
+      if (!did && !off && !idle && follow.dims && needs <= mover.most && gives < needs) {
+        try {
+          const atFull = await tools.follow(loaded(circuit, new Map(), new Set([mover.id]), most), seconds, { full: true });
+          // Not with more on a part than it stands: then the level is low for a good reason.
+          const got = atFull.broke.length || atFull.over?.length ? 0 : atFull.movers[mover.id]?.most[key] ?? 0;
+          const could = mover.rated !== null ? Math.min(got, mover.rated) : got;
+          // Held still it pulls the volts of a supply down. So it is looked at running free as well.
+          const free = could >= needs ? await tools.follow(circuit!, seconds, { full: true }) : null;
+          if (free && !free.broke.length && !free.over?.length) whole = could;
+        } catch { /* It stays with what is known: it is too weak. */ }
+      }
+      const dimmed = whole !== null ? msg("project.link.dimmed", { mover: who, needs: { n: needs, u: unit }, gives: { n: gives, u: unit }, whole: { n: whole, u: unit } }) : null;
       const carries = carried !== null && carried > 0 ? msg("project.about", { n: { n: carried, u: unit } }) : null;
       // It did not do it against an eighth of the load either. Then strength is not what it lacks, and no figure for what it "carries" comes out of the
       // halving: it is how it is driven, or for how long. The work test of Circuits may know which, and what the mover did while it had current says the rest.
       const stuck = carried !== null && !(carried > 0);
       const why = saidOf(mover.id);
-      const lacks = blameOf(why, "circuit");
+      const lacks = whole !== null ? "code" : blameOf(why, hurried ? "code" : "circuit");
       const saysNote = why ? [msg("project.link.note.says", { says: why.text as Msg })] : [];
       const notStrength = (): Finding => {
         const fed = track.fed;
         const base = { mover: who, needs: { n: needs, u: unit }, gives: { n: gives, u: unit } };
-        const fedFor = fed ? [figure("fedFor", time(fed.longest))] : [];
+        // Z17-23: where the program dims it, the current comes in pulses of the level, and that is not the time it was switched on for.
+        const fedFor = fed ? [figure(follow.dims ? "pulse" : "fedFor", time(fed.longest))] : [];
         const sheet = mover.behaviour === "travels" ? mover.own?.numbers : undefined;
         if (sheet && fed && fed.longest > 0 && sheet.each > 0 && sheet.ohms > 0 && sheet.far > 0) {
           // How fast it goes against this load, by its own sheet: the volts it got are its current at the first moment, standing, times its ohms.
@@ -683,11 +717,12 @@ export async function testProject(project: Project, body: Design | null, circuit
           const went = track.most.moved ?? 0;
           if (speed > 0) {
             const whole = sheet.far / speed + SPIN_UP_S;
-            return found(id, "fail", msg("project.link.brief", { ...base, on: time(fed.longest), went: { mm: went }, far: { mm: sheet.far }, time: time(whole) }), blameOf(why, pace()),
+            return found(id, "fail", msg(follow.dims ? "project.link.briefPulse" : "project.link.brief", { ...base, on: time(fed.longest), went: { mm: went }, far: { mm: sheet.far }, time: time(whole) }), blameOf(why, follow.dims ? "code" : pace()),
               { numbers: [...numbers, ...fedFor, figure("went", msg("project.amount", { n: { mm: went } })), figure("pace", msg("project.perSecond", { n: { mm: speed } })), figure("travelTime", time(whole))], notes: [...notes, msg("project.link.note.brief"), ...saysNote] });
           }
         }
-        return found(id, "fail", msg("project.link.stuck", { ...base, least: { n: needs / 2 ** CARRY_TRIES, u: unit } }), blameOf(why, pace()), { numbers: [...numbers, ...fedFor], notes: [...notes, ...saysNote] });
+        // Z17-23: with the program dimming it, "look at how it is driven" is the level in the code, and that is said instead.
+        return found(id, "fail", msg(follow.dims ? "project.link.stuckPulse" : "project.link.stuck", { ...base, least: { n: needs / 2 ** CARRY_TRIES, u: unit } }), blameOf(why, follow.dims ? "code" : pace()), { numbers: [...numbers, ...fedFor], notes: [...notes, ...saysNote] });
       };
 
       if (link.does === "squeeze") {
@@ -700,6 +735,7 @@ export async function testProject(project: Project, body: Design | null, circuit
         let reached = did ? wanted : Math.min(wanted, carried === null ? lever!.toBody(gives) / (0.1 * area) : lever!.toBody(carried) / (0.1 * area));
         if (stuck) together.push(notStrength());
         else if (!did && carries) together.push(found(id, "fail", msg("project.squeeze.slips", { mover: who, part, bar: wanted, needs: { n: needs, u: unit }, gives: { n: gives, u: unit }, carries, reached }), lacks, { numbers: [...numbers, figure("bar", bars(reached))], notes: [...notes, ...saysNote] }));
+        else if (dimmed) together.push(found(id, "fail", dimmed, lacks, { numbers, notes: [...notes, ...saysNote] }));
         else if (!did) together.push(found(id, "fail", msg("project.squeeze.weak", { mover: who, part, bar: wanted, needs: { n: needs, u: unit }, gives: { n: gives, u: unit }, reached }), lacks, { numbers: [...numbers, figure("bar", bars(reached))], notes: [...notes, ...saysNote] }));
         else together.push(found(id, "ok", msg("project.squeeze.ok", { mover: who, part, bar: wanted, needs: { n: needs, u: unit }, gives: { n: gives, u: unit } }), undefined, { numbers, notes }));
         // How far the piston can go: until the container is empty, or, for a mover that goes along a line, until it is at the end of its own travel.
@@ -820,8 +856,17 @@ export async function testProject(project: Project, body: Design | null, circuit
       if (off || idle) { together.push(never(mover)); return; }
       if (stuck) together.push(notStrength());
       else if (!did && carries) together.push(found(id, "fail", msg(`project.${words}.slips`, { mover: who, part, needs: { n: needs, u: unit }, gives: { n: gives, u: unit }, carries }), lacks, { numbers, notes: [...notes, ...saysNote] }));
+      else if (dimmed) together.push(found(id, "fail", dimmed, lacks, { numbers, notes: [...notes, ...saysNote] }));
       else if (!did) together.push(found(id, "fail", msg(`project.${words}.weak`, { mover: who, part, needs: { n: needs, u: unit }, gives: { n: gives, u: unit } }), lacks, { numbers, notes: [...notes, ...saysNote] }));
       else together.push(found(id, "ok", msg(`project.${words}.ok`, { mover: who, part, needs: { n: needs, u: unit }, gives: { n: gives, u: unit } }), undefined, { numbers, notes }));
+      // One that goes along a line and is switched off on its way: how far that is gets said, since the app does not know how far this part has to go.
+      const sheetFar = mover.behaviour === "travels" ? Number(mover.own?.numbers.far) : NaN;
+      if (did && sheetFar > 0 && follow.finished && !((track.amps[track.amps.length - 1] ?? 0) > LEAK_A)) {
+        const places = track.read.map((read) => read.way ?? 0);
+        const goes = Math.max(track.most.way ?? 0, ...places) - Math.min(...places);
+        if (goes > 0 && goes < SHORT_OF * sheetFar) together.push(found(`${id}.short`, goes < BARELY * sheetFar ? "warn" : "ok", msg("project.link.short", { mover: who, went: { mm: goes }, far: { mm: sheetFar }, part }), goes < BARELY * sheetFar ? pace() : undefined,
+          { numbers: [figure("went", msg("project.amount", { n: { mm: goes } })), ...(track.fed ? [figure("fedFor", time(track.fed.longest))] : [])], notes: [followNote()] }));
+      }
       // A push goes the way the link says. Left out, it goes the way the strength test is set in Build, and the answer says so.
       const way = twists ? undefined : link.way;
       const pushed = (kg: number): Design => ({ ...body, tests: { ...body.tests, load: { ...body.tests.load, part: link.part!, kg, ...(way ? { way } : {}) } } });
@@ -942,21 +987,33 @@ export async function testProject(project: Project, body: Design | null, circuit
   }
 
   // Power: what it takes on average while it is used, and how long its battery gives that.
-  const heat = follow ? Object.values(follow.heat).reduce((sum, watts) => sum + watts, 0) : 0;
-  const watts = follow ? Math.max(follow.watts, heat) : 0;
-  if (circuit && follow) {
+  // Over a whole round of a program that goes by itself, where that could be followed.
+  const use = follow && (follow.whole ?? follow);
+  const heat = use ? Object.values(use.heat).reduce((sum, watts) => sum + watts, 0) : 0;
+  const watts = use ? Math.max(use.watts, heat) : 0;
+  if (circuit && follow && use) {
     try {
-      const notes = [followNote(), ...(follow.watts > 0 ? [] : [msg("project.power.note.board")])];
       const battery = circuitSaid.battery;
       const cells = circuit.parts.filter(isBattery);
       // The hours are those of the current its batteries really gave here, with the loads of this project. The one that runs out first sets them.
-      const giving = cells.filter((cell) => (follow!.drawn[cell.id] ?? 0) > 1e-6);
-      const first = giving.length ? giving.reduce((a, b) => (lasts(b, follow!.drawn[b.id]) < lasts(a, follow!.drawn[a.id]) ? b : a)) : null;
-      const amps = first ? follow.drawn[first.id] : null;
-      const hours = first ? lasts(first, amps!) : null;
+      const giving = cells.filter((cell) => (use.drawn[cell.id] ?? 0) > 1e-6);
+      // A round that takes as long as a good part of that is gone through piece by piece: with the work first, a battery may be flat before the rest begins.
+      let early = false;
+      const hoursOf = (cell: CircuitPart): number => {
+        const even = lasts(cell, use.drawn[cell.id]);
+        const steps = follow.whole?.steps[cell.id];
+        const hours = steps ? inOrder(steps, (amps) => (amps > 1e-9 ? 1 / lasts(cell, amps) : 0), 1) : null;
+        if (hours !== null) early = true;
+        return hours ?? even;
+      };
+      const first = giving.length ? giving.reduce((a, b) => (hoursOf(b) < hoursOf(a) ? b : a)) : null;
+      const amps = first ? use.drawn[first.id] : null;
+      const hours = first ? hoursOf(first) : null;
+      const notes = [followNote(), ...(follow.whole && follow.whole.seconds > follow.seconds ? [msg(early ? "project.power.note.roundLong" : "project.power.note.round", { time: time(follow.whole.seconds) })] : []), ...(use.watts > 0 ? [] : [msg("project.power.note.board")])];
       const numbers = [figure("watts", amount(watts, "W")), ...(first ? [figure("amps", amount(amps!, "A")), figure("store", amount((capacity(first, amps!) * first.values.charge) / 100, "Ah")), figure("hours", amount(hours!, "h"))] : [])];
       if (!cells.length) together.push(found("power", "ok", msg("project.power.plug", { watts: { n: watts, u: "W" } }), undefined, { numbers, notes }));
       else if (battery?.verdict === "fail") together.push(found("power", "fail", msg("project.power.says", { says: battery.headline }), "circuit", { numbers, notes, open: "circuits" }));
+      else if (follow.whole === null) together.push(found("power", "unknown", msg("project.power.noRound"), "limit", { notes, open: "circuits" }));
       else if (hours !== null) {
         // The battery test of Circuits ran the circuit as it is saved. Where its hours are others than these, the reader is told why.
         const alone = (battery?.numbers.find((item) => item.label.key.endsWith("battery.hours"))?.value.vars?.n ?? null) as { n: number; u: "h" } | null;
@@ -973,19 +1030,22 @@ export async function testProject(project: Project, body: Design | null, circuit
       const stock = stockOf(body, body.parts.find((part) => part.id === hollow.id)!);
       const part = hollow.name;
       const skin = hollow.skin / 1e6;
-      const [high, low] = SKIN_W.map((each) => ROOM_C + watts / (each * skin));
+      // A small box is as hot as it gets long before a battery is flat: what counts is the warmest stretch of a round, not the average over all of it.
+      const [warmth, warms] = follow.whole ? [follow.whole.busiest.watts, follow.whole.busiest.heat] : [watts, use!.heat];
+      const [high, low] = SKIN_W.map((each) => ROOM_C + warmth / (each * skin));
       // Which part makes most of it. Air holes help a box whose parts are within their own limits: a part that is itself too hot has to be mended in the circuit.
-      const [hottest, most] = Object.entries(follow.heat).reduce((top, one) => (one[1] > top[1] ? one : top), ["", 0] as [string, number]);
+      // The heat of a board itself is in no part. Where that is nearly all there is, no part is named.
+      const [hottest, most] = Object.entries(warms).reduce((top, one) => (one[1] > top[1] ? one : top), ["", 0.2 * warmth] as [string, number]);
       const burns = circuitSaid.burn?.verdict === "fail";
       // The circuit, unless the burn test itself says that it is the program that drives the part too hard.
       const where: Blame = burns ? blameOf(circuitSaid.burn?.findings.find((item) => item.level === "fail" && item.where), "circuit") : "body";
-      const notes = [msg("project.warm.note"), ...(most > 0 ? [msg(burns ? "project.warm.note.burns" : "project.warm.note.hottest", { part: { part: hottest }, watts: { n: most, u: "W" } })] : []), followNote()];
-      const numbers = [figure("inside", amount(watts, "W")), ...(most > 0 ? [figure("hottest", msg("project.warm.from", { part: { part: hottest }, watts: { n: most, u: "W" } }))] : []), figure("temp", msg("project.range", { low: amount(low, "°C"), high: amount(high, "°C") })), ...(stock?.softC ? [figure("soft", amount(stock.softC, "°C"))] : [])];
+      const notes = [msg("project.warm.note"), ...(hottest ? [msg(burns ? "project.warm.note.burns" : "project.warm.note.hottest", { part: { part: hottest }, watts: { n: most, u: "W" } })] : []), followNote()];
+      const numbers = [figure("inside", amount(warmth, "W")), ...(hottest ? [figure("hottest", msg("project.warm.from", { part: { part: hottest }, watts: { n: most, u: "W" } }))] : []), figure("temp", msg("project.range", { low: amount(low, "°C"), high: amount(high, "°C") })), ...(stock?.softC ? [figure("soft", amount(stock.softC, "°C"))] : [])];
       if (!stock?.softC) together.push(found("warmth", "unknown", msg("project.warm.noMaterial", { part, low, high }), "limit", { numbers, notes, open: "build" }));
       else {
-        const vars = { part, watts: { n: watts, u: "W" as const }, low, high, material: stock.name, soft: stock.softC };
+        const vars = { part, watts: { n: warmth, u: "W" as const }, low, high, material: stock.name, soft: stock.softC };
         // A part that burns by itself is not cooled by air holes: then the sentence names it, and it is the circuit that has to change.
-        const hot = (key: "fail" | "near") => (burns && most > 0 ? msg("project.warm.part", { ...vars, from: { part: hottest } }) : msg(key === "fail" ? "project.warm.fail" : "project.warm.near", vars));
+        const hot = (key: "fail" | "near") => (burns && hottest ? msg("project.warm.part", { ...vars, from: { part: hottest } }) : msg(key === "fail" ? "project.warm.fail" : "project.warm.near", vars));
         together.push(high > stock.softC ? found("warmth", "fail", hot("fail"), where, { numbers, notes }) : high > stock.softC - SOFT_NEAR ? found("warmth", "warn", hot("near"), where, { numbers, notes }) : found("warmth", "ok", msg("project.warm.ok", vars), undefined, { numbers, notes }));
       }
     } catch (error) { together.push(fault("warmth", error)); }

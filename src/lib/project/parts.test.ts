@@ -108,12 +108,13 @@ describe("the words", () => {
     // Some keys are put together from a stem and an id: the tests of the two tools, the figures, push and twist.
     const stems = ["project.test.", "project.n.", "project.push.", "project.twist."];
     // The page builds some from an id as well: what a mover does with its explanation, the two pieces, the levels, the examples, where a finding leads, and why saving failed.
-    const built = [/^project\.does\.[a-z]+(\.hint)?$/, /^project\.(body|circuit)(\.(none|go|open))?$/, /^project\.gone\.(body|circuit)$/, /^project\.level\.[a-z]+$/, /^project\.example\.[a-z]+(\.copy)?$/, /^project\.open\.[a-z]+$/, /^project\.save\.[a-z]+$/];
+    const built = [/^project\.does\.[a-z]+(\.hint)?$/, /^project\.(body|circuit)(\.(none|go|open))?$/, /^project\.gone\.(body|circuit)$/, /^project\.picture\.(body|circuit)Is$/, /^project\.level\.[a-z]+$/, /^project\.example\.[a-z]+(\.copy)?$/, /^project\.open\.[a-z]+$/, /^project\.save\.[a-z]+$/];
     for (const key of ours) expect(source.includes(`"${key}"`) || stems.some((stem) => key.startsWith(stem)) || built.some((shape) => shape.test(key)), key).toBe(true);
-    for (const made of ["`project.test.${", "`project.n.${", "`project.${words}.", "`project.does.${", "`project.${what}", "`project.level.${", "`project.example.${", "`project.open.${", "`project.save.${"]) expect(source.includes(made), made).toBe(true);
+    for (const made of ["`project.test.${", "`project.n.${", "`project.${words}.", "`project.does.${", "`project.${what}", "`project.level.${", "`project.example.${", "`project.open.${", "`project.save.${", "`project.picture.${what}Is`"]) expect(source.includes(made), made).toBe(true);
     // And each of those is there for every id it can be built from.
     for (const does of DOES) for (const end of ["", ".hint"]) expect(en, does).toHaveProperty([`project.does.${does}${end}`]);
     for (const what of ["body", "circuit"]) for (const end of ["", ".none", ".go", ".open"]) expect(en, what).toHaveProperty([`project.${what}${end}`]);
+    for (const what of ["body", "circuit"]) expect(en, what).toHaveProperty([`project.picture.${what}Is`]);
     for (const level of ["ok", "warn", "fail", "unknown"]) expect(en, level).toHaveProperty([`project.level.${level}`]);
     for (const id of EXAMPLES) expect(en, id).toHaveProperty([`project.example.${id}.copy`]);
     for (const where of ["build", "circuits", "project"]) expect(en, where).toHaveProperty([`project.open.${where}`]);

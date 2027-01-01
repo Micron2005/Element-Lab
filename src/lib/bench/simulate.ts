@@ -26,6 +26,7 @@ import {
   RUBBER_BREAKS_DOWN_C,
   ACID_METALS,
   gassingMetals,
+  hydrideGases,
   sulfurPerRubber,
   curdsInBath,
   evaporates,
@@ -57,10 +58,11 @@ import {
   INSIDE_SET_SECONDS,
   catecholPHSlowdown,
   IRON_MEASURED_TO_PH,
+  fizzBySalt,
   gasFreed,
 } from "./reactions";
 import { clashes } from "./violent";
-import { fireRisks, mixingHeat, OVEN_FILLS_FROM_G, OVEN_FILLS_G, SCALDS_FROM_C, swappingMetals } from "./heat";
+import { fireRisks, mixingHeat, OVEN_FILLS_FROM_G, OVEN_FILLS_G, SCALDS_FROM_C, superglueHeat, swappingMetals } from "./heat";
 import { eventParticipantIds } from "./participants";
 import type {
   Experiment,
@@ -227,6 +229,14 @@ export function dopeLoad(experiment: Experiment, ph = 7): number {
     return liquid > 0 ? sum + (100 * part.pct) / (part.pct + liquid) / range.ceiling : sum;
   }, 0);
 }
+/**
+ * C11-15: a jet of a dope far below its working range necks and beads as it sets, and each neck is a weak spot. That strength and stretch
+ * fall in step with how far below it is, is the model's own estimate; the note beside the result says so. 1 from the range's lower end up.
+ */
+export function jetQuality(experiment: Experiment, ph = 7, without: readonly string[] = []): number {
+  const load = dopeLoad(experiment, ph);
+  return experiment.parts.reduce((least, { id, pct }) => (DOPE_RANGE[id] && pct > 0 && !without.includes(id) ? Math.min(least, (load * DOPE_RANGE[id].ceiling) / DOPE_RANGE[id].usual[0]) : least), 1);
+}
 
 function whyUndissolved(experiment: Experiment, id: string, ph: number, alginateSet: boolean): WhyUndissolved | undefined {
   if (!["protein", "polymer"].includes(benchById[id].category) || !requiresSolutionSolvent(id, experiment.conditions.forming, experiment.conditions.tempC)) return undefined;
@@ -265,6 +275,7 @@ function reactionName(
   context: ReactionContext,
   locale: Locale,
 ): string {
+  if (id === "bicarbonate-bubbles" && fizzBySalt(context.present)) return tr(locale, "bench.reaction.name.saltFizz");
   if (id === "bicarbonate-bubbles" && !context.present.has("sodium-bicarbonate")) return tr(locale, "bench.reaction.name.chalkAcid");
   const metals = gassingMetals(context);
   if (id === "filler-reinforcement" && !metals.length && swappingMetals(context.experiment).metals.length) return tr(locale, "bench.reaction.name.metalSwap");
@@ -296,6 +307,7 @@ function reactionName(
 }
 
 function reactionMechanism(id: string, context: ReactionContext, locale: Locale): string {
+  if (id === "bicarbonate-bubbles" && fizzBySalt(context.present)) return tr(locale, "bench.reaction.mechanism.saltFizz");
   if (id === "bicarbonate-bubbles" && !context.present.has("sodium-bicarbonate")) return tr(locale, "bench.reaction.mechanism.chalkAcid");
   const metals = gassingMetals(context);
   if (id === "filler-reinforcement" && metals.length) {
@@ -1091,7 +1103,7 @@ function productWhileWet(
   digested: boolean,
 ): Product {
   const active = new Set(evaluated.filter((event) => event.activity >= SETS_FROM).map((event) => event.reaction.id));
-  if (active.has("sodium-water") || active.has("violent-mix")) return "dangerous";
+  if (active.has("sodium-water") || active.has("violent-mix") || active.has("hydride-gas")) return "dangerous";
   if (active.has("cyanoacrylate") && context.waterPct >= 1) {
     return "clumps";
   }
@@ -1468,6 +1480,10 @@ function simulateAt(experiment: Experiment, locale: Locale, forcedCure?: number)
   ) {
     warnings.push({ level: "warn", text: tr(locale, "bench.model.warning.ironColor") });
   }
+  const hydrides = hydrideGases(context);
+  for (const [id, gas] of hydrides) {
+    warnings.push({ level: "bad", text: tr(locale, "bench.model.warning.hydrideGas", { name: localizeBenchIngredient(benchById[id], locale).name, gas: tr(locale, `bench.gas.${gas}`) }) });
+  }
   const metals = gassingMetals(context);
   if (metals.length) {
     warnings.push({ level: "bad", text: metals.includes("iron-powder") ? tr(locale, "bench.model.warning.ironAcid") : tr(locale, "bench.model.warning.metalGas", { ingredient: metals.map((id) => localizeBenchIngredient(benchById[id], locale).name).join(", ") }) });
@@ -1487,7 +1503,7 @@ function simulateAt(experiment: Experiment, locale: Locale, forcedCure?: number)
   // What is missing is sulfur, however long it is heated: none of the links, or only part of them.
   if (present.has("latex") && shortOfSulfur(context)) warnings.push({ level: "warn", text: tr(locale, sulfurShare(context) > 0 ? "bench.model.warning.partSulfur" : "bench.model.warning.tooLittleSulfur") });
   if (evaluated.some((event) => event.reaction.id === "bicarbonate-bubbles" && event.activity > 0) && !degassed) {
-    warnings.push({ level: "warn", text: tr(locale, present.has("sodium-bicarbonate") ? "bench.model.warning.bubbles" : "bench.model.warning.chalkBubbles") });
+    warnings.push({ level: "warn", text: tr(locale, fizzBySalt(present) ? "bench.model.warning.saltBubbles" : present.has("sodium-bicarbonate") ? "bench.model.warning.bubbles" : "bench.model.warning.chalkBubbles") });
     // C12-13: 44 g of carbon dioxide is 24.5 L at room temperature, and a closed bottle has no room for it.
     const litres = (gasFreed({ amount: (part) => partAmount(experiment, part) }).gas / 44.01) * 24.5;
     if (litres >= GAS_BURSTS_FROM_L) warnings.push({ level: "warn", text: tr(locale, "bench.model.warning.gasBottle", { litres: fixed(Number(litres.toPrecision(litres < 1 ? 1 : 2)), litres < 10 ? 1 : 0, locale) }) });
@@ -1801,6 +1817,9 @@ function simulateAt(experiment: Experiment, locale: Locale, forcedCure?: number)
   elongation = Math.max(0, elongation);
 
   if (foams) tensile *= 0.3;
+  const thinBy = product === "fiber" ? jetQuality(partsExperiment, ph, undissolved.map((one) => one.id)) : 1;
+  tensile *= thinBy;
+  elongation *= thinBy;
   // A piece with nothing in it that gels, cures or has to dry was that piece from the start: a gum, say. It has no set
   // time, and the result says so. (An oven makes its piece in the time it was given.)
   let nothingToSet = false;
@@ -2121,6 +2140,14 @@ function simulateAt(experiment: Experiment, locale: Locale, forcedCure?: number)
     wetToxicity = Math.max(wetToxicity, least) as RunResult["wetToxicity"];
     skin = Math.max(skin, heat.level !== "warm" && heat.caustic ? 3 : least) as RunResult["skin"];
   }
+  // Z17-4: superglue that sets all at once.
+  const glued = superglueHeat(partsExperiment);
+  if (glued) {
+    const least = partsExperiment.conditions.tempC + glued.riseK >= SCALDS_FROM_C ? 2 : 1;
+    warnings.push({ level: least > 1 ? "bad" : "warn", text: tr(locale, "bench.model.warning.superglueHeat", { names: glued.with.map(named).join(", "), kj: fixed(Number(glued.kJ.toPrecision(2)), 0, locale) }) });
+    wetToxicity = Math.max(wetToxicity, least) as RunResult["wetToxicity"];
+    skin = Math.max(skin, least) as RunResult["skin"];
+  }
   // C11-4: a liquid that burns, at or above its flash point. Heated, its vapour gathers and the heater lights it.
   for (const risk of fireRisks(partsExperiment)) {
     if (risk.id === "cyanoacrylate") {
@@ -2165,7 +2192,9 @@ function simulateAt(experiment: Experiment, locale: Locale, forcedCure?: number)
       skin = Math.max(skin, event.reaction.effects.skin) as RunResult["skin"];
     }
   }
-  if (activeEventIds.has("sodium-water") || activeEventIds.has("violent-mix")) {
+  // Z17-10: a gas that is deadly at a few parts in a million is as bad as this scale goes.
+  if (hydrides.length) wetToxicity = 3;
+  if (activeEventIds.has("sodium-water") || activeEventIds.has("violent-mix") || activeEventIds.has("hydride-gas")) {
     wetToxicity = 3;
     curedToxicity = 3;
     skin = 3;

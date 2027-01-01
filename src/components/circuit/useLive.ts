@@ -46,6 +46,8 @@ class Store implements Readings {
     for (const heard of this.heard) heard();
   }
 }
+/** For a drawing of a circuit that is not run. */
+export const STILL: Readings = { get: () => NOTHING, subscribe: () => () => {}, fetched: () => () => {} };
 export const useNow = (readings: Readings): Now => useSyncExternalStore(readings.subscribe, readings.get, () => NOTHING);
 /** Only one thing out of the readings. Drawn again only when that changes. */
 export const useReading = <T extends string | number | boolean>(readings: Readings, pick: (now: Now) => T): T => useSyncExternalStore(readings.subscribe, () => pick(readings.get()), () => pick(NOTHING));

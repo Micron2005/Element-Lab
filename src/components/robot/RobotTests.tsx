@@ -4,6 +4,7 @@ import { nice } from "@/lib/build/format";
 import type { Msg } from "@/lib/circuit/types";
 import { TIMES, type Often } from "@/lib/robot/differs";
 import type { Tried } from "@/lib/robot/live";
+import { rewires } from "@/lib/robot/better";
 import type { Ran, Robot } from "@/lib/robot/types";
 import { useT } from "../LocaleProvider";
 
@@ -27,6 +28,8 @@ export default function RobotTests({ ran, stale, busy, tried, often, blind, say,
 }) {
   const { locale, t } = useT();
   const report = ran?.report;
+  // The program is not what to mend first when the same program does the job with the wires joined otherwise.
+  const wires = (report?.where === "code" || report?.where === "told") && !!tried?.list.some((item) => item.works && rewires(item));
   return (
     <section className="panel build-tests" aria-labelledby="robot-tests-title">
       <h2 id="robot-tests-title">{t("robot.test.title")}</h2>
@@ -36,7 +39,7 @@ export default function RobotTests({ ran, stale, busy, tried, often, blind, say,
           <div aria-live="polite" aria-atomic="true">
             <span className={`badge ${BADGE[report.verdict]}`}>{t(`build.test.verdict.${report.verdict}`)}</span>
             <p className="build-headline">{say(report.headline)}</p>
-            {report.where && <p className="robot-where">{t(`robot.where.${report.where}`)}</p>}
+            {report.where && <p className="robot-where">{t(wires ? "robot.where.wires" : `robot.where.${report.where}`)}</p>}
           </div>
           {["code", "circuit", "told"].includes(report.where ?? "") && <button type="button" className="button button-secondary" onClick={() => onOpen("circuit")}>{t("robot.where.open")}</button>}
           {report.numbers.length > 0 && <dl className="build-facts">{report.numbers.map((item) => <div key={item.label.key}><dt>{say(item.label)}</dt><dd>{say(item.value)}</dd></div>)}</dl>}

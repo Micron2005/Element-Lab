@@ -133,7 +133,24 @@ export interface Solid {
   ways: Float64Array;
 }
 
-export function assemble(grid: Grid, stuff: Stuff): Solid {
+/** One number for all the points of bricks that are one and the same, for bricks joined face to face. */
+function sharedPoints(all: number, joined: Int32Array): Int32Array {
+  const up = Int32Array.from({ length: all }, (_, i) => i);
+  const top = (i: number): number => { while (up[i] !== i) { up[i] = up[up[i]]; i = up[i]; } return i; };
+  const jump = [1, 3, 9];
+  for (let p = 0; p < joined.length; p += 3) {
+    const [a, b, axis] = [joined[p], joined[p + 1], joined[p + 2]];
+    const [u, v] = jump.filter((_, i) => i !== axis);
+    for (let i = 0; i < 3; i += 1) for (let j = 0; j < 3; j += 1) {
+      const [one, two] = [top(a * 27 + i * u + j * v + 2 * jump[axis]), top(b * 27 + i * u + j * v)];
+      if (one !== two) up[Math.max(one, two)] = Math.min(one, two);
+    }
+  }
+  return up.map((_, i) => top(i));
+}
+
+/** `trace`: what the empty part of a brick that is cut still carries, as a share of solid stuff. It keeps the sums at rest. */
+export function assemble(grid: Grid, stuff: Stuff, trace = TRACE.of): Solid {
   const [X, Y, Z] = grid.planes;
   const n = grid.planes.map((list) => list.length - 1);
   const [lx, ly, lz] = n.map((k) => 2 * k + 1);
@@ -141,18 +158,21 @@ export function assemble(grid: Grid, stuff: Stuff): Solid {
   const cell = (b: number): Vec => { const id = grid.bricks[b]; return [id % n[0], Math.floor(id / n[0]) % n[1], Math.floor(id / n[0] / n[1])]; };
   const corner = (b: number): Vec => { const [i, j, k] = cell(b); return [X[i], Y[j], Z[k]]; };
   const size = (b: number): Vec => { const [i, j, k] = cell(b); return [X[i + 1] - X[i], Y[j + 1] - Y[j], Z[k + 1] - Z[k]]; };
-  const names = new Int32Array(lx * ly * lz).fill(-1);
+  const on = (list: Float64Array, i: number) => (i % 2 ? (list[(i - 1) / 2] + list[(i + 1) / 2]) / 2 : list[i / 2]);
   const lattice = new Int32Array(bricks * 27);
   for (let b = 0; b < bricks; b += 1) {
     const [i, j, k] = cell(b);
-    for (let w = 0, m = 0; w < 3; w += 1) for (let v = 0; v < 3; v += 1) for (let u = 0; u < 3; u += 1, m += 1) { const id = ((2 * k + w) * ly + 2 * j + v) * lx + 2 * i + u; lattice[b * 27 + m] = id; names[id] = 0; }
+    for (let w = 0, m = 0; w < 3; w += 1) for (let v = 0; v < 3; v += 1) for (let u = 0; u < 3; u += 1, m += 1) lattice[b * 27 + m] = ((2 * k + w) * ly + 2 * j + v) * lx + 2 * i + u;
   }
+  // Bricks share the points where they meet. Taken apart, they only do where the solid runs on: every point of every brick is its own until joined.
+  const own = grid.apart ? sharedPoints(bricks * 27, grid.apart.joined) : lattice;
+  const names = new Int32Array(grid.apart ? bricks * 27 : lx * ly * lz).fill(-1);
+  for (const id of own) names[id] = 0;
   let count = 0;
   for (let id = 0; id < names.length; id += 1) if (names[id] === 0) names[id] = count++;
-  const points = lattice.map((id) => names[id]);
+  const points = own.map((id) => names[id]);
   const places = new Float64Array(count * 3);
-  const on = (list: Float64Array, i: number) => (i % 2 ? (list[(i - 1) / 2] + list[(i + 1) / 2]) / 2 : list[i / 2]);
-  for (let id = 0; id < names.length; id += 1) if (names[id] >= 0) places.set([on(X, id % lx), on(Y, Math.floor(id / lx) % ly), on(Z, Math.floor(id / lx / ly))], names[id] * 3);
+  for (let q = 0; q < points.length; q += 1) { const id = lattice[q]; places.set([on(X, id % lx), on(Y, Math.floor(id / lx) % ly), on(Z, Math.floor(id / lx / ly))], points[q] * 3); }
 
   // Which points share a brick.
   const first = new Int32Array(count + 1);
@@ -163,12 +183,13 @@ export function assemble(grid: Grid, stuff: Stuff): Solid {
   for (let q = 0; q < points.length; q += 1) inBrick[next[points[q]]++] = Math.floor(q / 27);
   const start = new Int32Array(count + 1);
   const seen = new Int32Array(count).fill(-1);
-  // A point shares bricks with 125 points at the very most.
-  let col = new Int32Array(Math.min(count * 125, Math.max(1024, count * 64)));
+  // A point shares bricks with 125 points at the very most, unless there are several bricks in one place.
+  let col = new Int32Array(Math.max(1024, count * 64));
   let end = 0;
   for (let p = 0; p < count; p += 1) {
     const from = end;
-    if (end + 125 > col.length) { const more = new Int32Array(Math.min(count * 125, col.length * 2 + 125)); more.set(col.subarray(0, end)); col = more; }
+    const most = (first[p + 1] - first[p]) * 27;
+    if (end + most > col.length) { const more = new Int32Array(col.length * 1.5 + most); more.set(col.subarray(0, end)); col = more; }
     for (let q = first[p]; q < first[p + 1]; q += 1) for (let m = 0; m < 27; m += 1) { const o = points[inBrick[q] * 27 + m]; if (seen[o] !== p) { seen[o] = p; col[end++] = o; } }
     col.subarray(from, end).sort();
     start[p + 1] = end;
@@ -190,7 +211,7 @@ export function assemble(grid: Grid, stuff: Stuff): Solid {
     if (spots) {
       sums.fill(0);
       slopes(spots, s, 1, sums);
-      for (let i = 0; i < 6561; i += 1) part[i] = table[i] * TRACE.of;
+      for (let i = 0; i < 6561; i += 1) part[i] = table[i] * trace;
       stiffen(sums, stuff, part);
       table = part;
     }
@@ -209,9 +230,12 @@ export function assemble(grid: Grid, stuff: Stuff): Solid {
 /** Adds a brick's table to the whole. */
 export function spread(to: Blocks, points: Int32Array, b: number, table: Float64Array): void {
   for (let a = 0; a < 27; a += 1) {
-    let k = to.start[points[b * 27 + a]];
+    const from = to.start[points[b * 27 + a]];
+    let k = from;
     for (let o = 0; o < 27; o += 1) {
       const want = points[b * 27 + o];
+      // The points of a brick are numbered in order, except where bricks were taken apart.
+      if (to.col[k] > want) k = from;
       while (to.col[k] !== want) k += 1;
       const [v, at] = [k * 9, a * 243 + o * 3];
       const val = to.val;
@@ -231,6 +255,14 @@ function inOne(list: Float64Array, x: number): number {
 }
 const DEEPER = [1e-5, 0.02, 0.1, 0.3, 0.7];
 
+/** Of the bricks in one place, the one whose piece of the solid lies closest. */
+function nearestCopy({ apart, spots }: Grid, b: number, u: Vec): number {
+  const copies = apart?.copies.get(b);
+  if (!copies) return b;
+  const gap = (c: number) => { const list = spots[c]!; let least = Infinity; for (let q = 0; q < list.length; q += 4) least = Math.min(least, (list[q] - u[0]) ** 2 + (list[q + 1] - u[1]) ** 2 + (list[q + 2] - u[2]) ** 2); return least; };
+  return copies.reduce((best, c) => (gap(c) < gap(best) ? c : best));
+}
+
 /** The brick a spot on the skin belongs to, looked up a hair inside, and where in it. */
 export function findBrick({ grid }: Solid, at: Vec, out: Vec = [0, 0, 0]): { b: number; u: Vec } | null {
   const [X, Y, Z] = grid.planes;
@@ -246,9 +278,22 @@ export function findBrick({ grid }: Solid, at: Vec, out: Vec = [0, 0, 0]): { b: 
     const j = inOne(Y, at[1] - out[1] * step);
     const k = inOne(Z, at[2] - out[2] * step);
     const b = grid.at[(k * ny + j) * nx + i];
-    if (b >= 0) return { b, u: [(at[0] - X[i]) / (X[i + 1] - X[i]), (at[1] - Y[j]) / (Y[j + 1] - Y[j]), (at[2] - Z[k]) / (Z[k + 1] - Z[k])] };
+    if (b < 0) continue;
+    const u: Vec = [(at[0] - X[i]) / (X[i + 1] - X[i]), (at[1] - Y[j]) / (Y[j + 1] - Y[j]), (at[2] - Z[k]) / (Z[k + 1] - Z[k])];
+    return { b: nearestCopy(grid, b, u), u };
   }
-  return null;
+  // A spot on the very line between two bricks, at an edge of the part: it was looked for on the empty side alone. Such a corner stayed where
+  // it was while all around it moved, so a bent arm was drawn as a wedge (U6). It belongs to whichever brick touches it.
+  let best: { b: number; u: Vec } | null = null;
+  let least = 0.02;
+  for (let k = Math.max(0, kz - 1); k <= Math.min(Z.length - 2, kz + 1); k += 1) for (let j = Math.max(0, ky - 1); j <= Math.min(ny - 1, ky + 1); j += 1) for (let i = Math.max(0, kx - 1); i <= Math.min(nx - 1, kx + 1); i += 1) {
+    const b = grid.at[(k * ny + j) * nx + i];
+    if (b < 0) continue;
+    const u: Vec = [(at[0] - X[i]) / (X[i + 1] - X[i]), (at[1] - Y[j]) / (Y[j + 1] - Y[j]), (at[2] - Z[k]) / (Z[k + 1] - Z[k])];
+    const away = Math.max(...u.map((v) => Math.max(-v, v - 1, 0)));
+    if (away < least) { least = away; best = { b: nearestCopy(grid, b, u), u }; }
+  }
+  return best;
 }
 
 /** Forces on the points from a push on the skin. `push` gives N per mm² at a spot. */

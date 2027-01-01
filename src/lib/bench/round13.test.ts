@@ -657,6 +657,19 @@ describe("C11-9 … C11-14: said plainly", () => {
     expect(at({ "silk-fibroin": 4, water: 96 }, film).notModelled.join(" ")).not.toMatch(/thinner than threads/);
     for (const preset of benchPresets) expect(simulate(preset.experiment, "en").notModelled.join(" "), preset.id).not.toMatch(/thinner than threads/);
   });
+  it("C11-15: a thread from a dope far below its range is weaker and stretches less, in step with how far", () => {
+    const into: Partial<Conditions> = { forming: "extrude-bath", bathId: "ethanol", cureMinutes: 60 };
+    const silk = (share: number) => at({ "silk-fibroin": share, water: 100 - share }, into);
+    const usual = silk(10);
+    expect(silk(20).tensileMPa / usual.tensileMPa).toBeCloseTo(1, 1);
+    for (const share of [3, 5, 8]) {
+      expect(silk(share).product).toBe("fiber");
+      expect(silk(share).tensileMPa / usual.tensileMPa).toBeCloseTo(share / 10, 1);
+      expect(silk(share).elongationPct / usual.elongationPct).toBeCloseTo(share / 10, 1);
+    }
+    // The one of the review: 2.2 silk and 1.7 PVA in water read 201 MPa, as strong as from a good dope.
+    expect(at({ "silk-fibroin": 2.2, pva: 1.7, water: 96.1 }, into).tensileMPa).toBeLessThan(0.6 * at({ "silk-fibroin": 11, pva: 8.5, water: 80.5 }, into).tensileMPa);
+  });
   it("C11-3: the page with the pictures does not say that acid and lye only mix, or that nothing was found", () => {
     const experiment = mix({ "citric-acid": 35, "sodium-hydroxide": 20, water: 45 });
     expect(insideFor(experiment, simulate(experiment, "en"), "en").happened).toEqual([]);

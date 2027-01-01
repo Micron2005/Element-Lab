@@ -10,7 +10,7 @@ import { useT } from "../LocaleProvider";
  * A size typed as a number, a name or a sum. What is typed is kept even while it is wrong. The design keeps the sum in one form for everyone
  * (a point for the decimals); the box shows and reads it as the reader's language writes numbers, and asks when a number could be two.
  */
-export function SizeField({ label, value, mm, unit, problem, step, least, suffix, onChange }: {
+export function SizeField({ label, value, mm, unit, problem, step, least, suffix, shared, onChange }: {
   label: string;
   value: string;
   /** What it works out to, in mm (or the plain number for angles). */
@@ -20,6 +20,8 @@ export function SizeField({ label, value, mm, unit, problem, step, least, suffix
   step: number;
   least: number;
   suffix?: string;
+  /** The size is one that other places use too, by this name: what is typed changes them all, unless it is taken off the name. */
+  shared?: { name: string; alone: () => void };
   onChange: (value: string) => void;
 }) {
   const { locale, t } = useT();
@@ -46,13 +48,19 @@ export function SizeField({ label, value, mm, unit, problem, step, least, suffix
       <div className="build-size">
         {plain && <button type="button" className="build-nudge" aria-label={t("build.sizes.less", { what: label })} onClick={() => nudge(-step)}><span aria-hidden="true">−</span></button>}
         <input id={id} className="input" type="text" autoComplete="off" autoCapitalize="none" spellCheck={false} value={mine ? mine.text : shown} maxLength={120}
-          aria-invalid={wrong ? true : undefined} aria-describedby={wrong ? `${id}-problem` : plain ? undefined : `${id}-is`} onChange={(event) => type(event.target.value)}
+          aria-invalid={wrong ? true : undefined} aria-describedby={[wrong ? `${id}-problem` : plain ? "" : `${id}-is`, shared ? `${id}-shared` : ""].filter(Boolean).join(" ") || undefined} onChange={(event) => type(event.target.value)}
           onBlur={() => { if (!mine?.ask) setDraft(null); }} />
         <span className="build-suffix" aria-hidden="true">{suffix ?? unit}</span>
         {plain && <button type="button" className="build-nudge" aria-label={t("build.sizes.more", { what: label })} onClick={() => nudge(step)}><span aria-hidden="true">+</span></button>}
       </div>
       {!plain && !wrong && mm !== undefined && <span className="build-hint" id={`${id}-is`}>{t("build.sizes.is", { size: suffix !== undefined ? `${nice(mm, locale)}${suffix}` : showLength(mm, unit, locale) })}</span>}
       {wrong && <span className="build-problem" id={`${id}-problem`} role={mine?.ask ? "alert" : undefined}>{wrong}</span>}
+      {shared && (
+        <span className="build-hint build-shared">
+          <span id={`${id}-shared`}>{t("build.sizes.shared", { name: shared.name })}</span>{" "}
+          <button type="button" aria-label={t("build.sizes.aloneWhat", { what: label })} onClick={shared.alone}>{t("build.sizes.alone")}</button>
+        </span>
+      )}
     </div>
   );
 }
@@ -61,7 +69,7 @@ export function SizeField({ label, value, mm, unit, problem, step, least, suffix
 export function NumberField({ label, value, min, max, onChange, hint, whole }: { label: string; value: number; min: number; max: number; onChange: (value: number) => void; hint?: string; /** For things that are counted: the nearest whole number is used. */ whole?: boolean }) {
   const { locale, t } = useT();
   const id = useId();
-  const [draft, setDraft] = useState<{ text: string; used: number } | null>(null);
+  const [draft, setDraft] = useState<{ text: string; used: number; before: number } | null>(null);
   // Undo, a fix or another design can change the value from outside. Then the old typing no longer counts.
   const text = draft && draft.used === value ? draft.text : null;
   const read = text === null ? { value } : readNumber(text, locale);
@@ -73,8 +81,12 @@ export function NumberField({ label, value, min, max, onChange, hint, whole }: {
       <input id={id} className="input" type="text" inputMode="decimal" autoComplete="off" value={text ?? writeNumber(value, locale)} aria-invalid={problem ? true : undefined} aria-describedby={[problem && `${id}-problem`, hint && `${id}-hint`].filter(Boolean).join(" ") || undefined}
         onChange={(event) => {
           const next = usedNumber(event.target.value, min, max, whole, locale);
-          setDraft({ text: event.target.value, used: next ?? value });
-          if (next !== undefined) onChange(next);
+          // A number that is too large is not half used: the "1" on the way to 1e9 gives way to what was there before the typing (U15).
+          const before = draft && draft.used === value ? draft.before : value;
+          const typed = readNumber(event.target.value, locale).value;
+          const use = next ?? (typed === undefined ? value : before);
+          setDraft({ text: event.target.value, used: use, before });
+          if (use !== value || next !== undefined) onChange(use);
         }}
         onBlur={() => { if (!problem || !text?.trim()) setDraft(null); }} />
       {problem && <span className="build-problem" id={`${id}-problem`} role="alert">{problem}</span>}

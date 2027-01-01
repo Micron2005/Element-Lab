@@ -311,13 +311,23 @@ export function infrared(button: () => string): Device {
 export function gps(get: Get<"north" | "east" | "speed" | "course">, sees: () => boolean): Device {
   const line = new Line(1);
   let next = Infinity;
+  /** Where it was set to be, how many degrees north and east it has gone since, and when it last said so. */
+  let [base, went, sent]: [[number, number], [number, number], number | null] = [[NaN, NaN], [0, 0], null];
   const sum = (text: string) => { let x = 0; for (const letter of text) x ^= letter.charCodeAt(0); return `$${text}*${x.toString(16).toUpperCase().padStart(2, "0")}\r\n`; };
   const angle = (value: number, wide: number, [plus, minus]: string) => { const a = Math.abs(value); const min = (a - Math.floor(a)) * 60; return `${String(Math.floor(a)).padStart(wide, "0")}${min.toFixed(5).padStart(8, "0")},${value < 0 ? minus : plus}`; };
   const send = (t: number) => {
     const now = new Date(BEGAN + Math.floor(t) * 1000);
     const two = (n: number) => String(n).padStart(2, "0");
     const clock = `${two(now.getUTCHours())}${two(now.getUTCMinutes())}${two(now.getUTCSeconds())}.00`;
-    const place = `${angle(get("north"), 2, "NS")},${angle(get("east"), 3, "EW")}`;
+    // It gets on by what it goes: a degree to the north is 111.32 km, and one to the east the less the further it is from the equator.
+    const spot: [number, number] = [get("north"), get("east")];
+    if (spot[0] !== base[0] || spot[1] !== base[1]) [base, went] = [spot, [0, 0]];
+    else if (sent !== null) {
+      const [way, turn] = [(get("speed") / 3600) * (t - sent), (get("course") * Math.PI) / 180];
+      went = [went[0] + (way * Math.cos(turn)) / 111.32, went[1] + (way * Math.sin(turn)) / (111.32 * Math.max(0.01, Math.cos((base[0] * Math.PI) / 180)))];
+    }
+    sent = t;
+    const place = `${angle(Math.max(-90, Math.min(90, base[0] + went[0])), 2, "NS")},${angle(((((base[1] + went[1] + 180) % 360) + 360) % 360) - 180, 3, "EW")}`;
     const text = sees()
       ? sum(`GPRMC,${clock},A,${place},${(get("speed") / 1.852).toFixed(3)},${get("course").toFixed(2)},${two(now.getUTCDate())}${two(now.getUTCMonth() + 1)}${two(now.getUTCFullYear() % 100)},,,A`) + sum(`GPGGA,${clock},${place},1,08,1.01,35.0,M,47.0,M,,`)
       : sum(`GPRMC,${clock},V,,,,,,,${two(now.getUTCDate())}${two(now.getUTCMonth() + 1)}${two(now.getUTCFullYear() % 100)},,,N`) + sum("GPGGA,,,,,,0,00,99.99,,,,,,");
@@ -376,17 +386,20 @@ export function shifter(): Device {
   let [data, clock, latch, off, clear] = [false, false, false, false, false];
   let bits = 0;
   let out = 0;
+  /** How many bits went in, and how often what went in was shown. */
+  let [moved, shown] = [0, 0];
   return {
     edge: (pin, high) => {
       if (pin === "ser") data = high;
-      else if (pin === "srclk") { if (high && !clock && !clear) bits = ((bits << 1) | (data ? 1 : 0)) & 255; clock = high; } else if (pin === "rclk") { if (high && !latch) out = bits; latch = high; } else if (pin === "oe") off = high;
+      else if (pin === "srclk") { if (high && !clock) { moved += 1; if (!clear) bits = ((bits << 1) | (data ? 1 : 0)) & 255; } clock = high; } else if (pin === "rclk") { if (high && !latch) { shown += 1; out = bits; } latch = high; } else if (pin === "oe") off = high;
       else if (pin === "mr") { clear = !high; if (clear) bits = 0; }
     },
-    spi: { sck: "srclk", mosi: "ser", talk: { byte: (value) => { if (!clear) bits = value; return null; } } },
+    spi: { sck: "srclk", mosi: "ser", talk: { byte: (value) => { moved += 8; if (!clear) bits = value; return null; } } },
     drives: (pin) => (pin === "qh" ? ((bits >> 7) as 0 | 1) : off ? null : (((out >> Number(pin.slice(1))) & 1) as 0 | 1)),
     power: () => { bits = 0; out = 0; },
     amps: () => 1e-5,
-    read: () => ({ out }),
+    // No program shows more often than it puts bits in, and with the two wires changed round it is eight times as often.
+    read: () => ({ out, latched: shown >= 8 && moved > 0 && shown > 3 * moved ? 1 : 0 }),
   };
 }
 

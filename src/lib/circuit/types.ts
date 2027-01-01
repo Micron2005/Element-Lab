@@ -96,6 +96,8 @@ export interface Finding {
   move?: { from: string; to: string };
   /** Pins that the code uses and nothing is joined to. A loose signal wire most likely belongs at one of them. */
   goes?: string[];
+  /** Two pins of its part whose wires changed places. */
+  swaps?: [string, string];
   /** The finding this one follows from: put that right and this one goes with it. */
   cause?: string;
 }

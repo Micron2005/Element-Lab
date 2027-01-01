@@ -42,12 +42,12 @@ export function reveal(id: string, focus?: string, go = true): void {
 }
 
 /** The tabs of something: which one is open, moving between them with the arrow keys, and the strip and the panels to draw. Every panel stays as it was left. */
-function useTabs(tabs: readonly WorkTab[], start: string | undefined, onChosen?: () => void) {
+function useTabs(tabs: readonly WorkTab[], start: string | undefined, onChosen?: (id: string) => void) {
   const { t } = useT();
   const base = useId();
   const [tab, setTab] = useState(start ?? tabs[0].id);
   const now = tabs.find((item) => item.id === tab) ?? tabs[0];
-  const choose = (id: string) => { setTab(id); onChosen?.(); };
+  const choose = (id: string) => { setTab(id); onChosen?.(id); };
   const key = (event: KeyboardEvent<HTMLButtonElement>) => {
     const at = tabs.indexOf(now);
     const to = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: tabs.length - 1 }[event.key];
@@ -77,6 +77,22 @@ export function PageTabs({ tabs, start }: { tabs: readonly WorkTab[]; start?: st
   return <div className="page-tabs">{strip}{panels}</div>;
 }
 
+/** Where the tabs lie under the picture, as on a phone (the same line as in workspace.css). */
+const STACKED = "(max-width: 999px), (max-height: 559px)";
+
+/**
+ * On a phone a tab that was pressed near the foot of the screen changed nothing that could be seen: what it opens lies further down (U3).
+ * So the page moves up until the tabs are under the bar for an answer, and no lower than four tenths of the screen for settings, where the
+ * picture they change stays in sight.
+ */
+function bringUp(side: HTMLElement | null, answer: boolean) {
+  if (!side || !window.matchMedia(STACKED).matches) return;
+  const bar = Number.parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 60;
+  const top = side.getBoundingClientRect().top;
+  const want = answer || top < bar ? bar : Math.max(bar, window.innerHeight * 0.4);
+  if (top > want + 1 || top < bar - 1) window.scrollBy({ top: top - want, behavior: isCalm() ? "auto" : "smooth" });
+}
+
 /**
  * Where a design is worked on, the same in every tool: what can be added on the left, the design itself large in the middle,
  * and tabs on the right for its settings, its tests and its file. On a wide screen it fills the window and only the side scrolls;
@@ -85,9 +101,14 @@ export function PageTabs({ tabs, start }: { tabs: readonly WorkTab[]; start?: st
 export default function Workspace({ bar, notes, add, addLabel, stage, stageLabel, tabs, start }: {
   bar: ReactNode; notes?: ReactNode; add?: ReactNode; addLabel?: string; stage: ReactNode; stageLabel: string; tabs: readonly WorkTab[]; start?: string;
 }) {
+  const { t } = useT();
   const side = useRef<HTMLDivElement>(null);
-  const { base, now, choose, strip, panels } = useTabs(tabs, start, () => { if (side.current) side.current.scrollTop = 0; });
   const told = tabs.find((item) => item.about);
+  const { now, choose, strip, panels } = useTabs(tabs, start, (id) => {
+    if (side.current) side.current.scrollTop = 0;
+    // What the tab shows is only drawn after this press.
+    window.setTimeout(() => bringUp(side.current?.parentElement ?? null, id === told?.id));
+  });
 
   // The page around it makes room: no large heading and no foot, which are for reading pages.
   useEffect(() => {
@@ -104,8 +125,8 @@ export default function Workspace({ bar, notes, add, addLabel, stage, stageLabel
         <section className="workspace-stage" aria-label={stageLabel}>
           {stage}
           {told && (
-            <button type="button" className="workspace-verdict" onClick={() => { choose(told.id); document.getElementById(`${base}-${told.id}`)?.scrollIntoView({ block: "nearest", behavior: isCalm() ? "auto" : "smooth" }); }}>
-              <span>{told.about}</span>{told.mark && <span className={`badge badge-${told.mark.tone}`}>{told.mark.words}</span>}
+            <button type="button" className="workspace-verdict" onClick={() => choose(told.id)}>
+              <span>{told.about}</span><span role="status">{told.mark ? <span className={`badge badge-${told.mark.tone}`}>{told.mark.words}</span> : t("work.busy")}</span>
             </button>
           )}
         </section>

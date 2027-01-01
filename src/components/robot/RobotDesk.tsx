@@ -17,7 +17,7 @@ import { missing } from "@/lib/robot/report";
 import { fromFile, ROBOT_KEY, ROBOT_OPEN_KEY, robots, toFile } from "@/lib/robot/store";
 import type { Frame, Ran, Robot } from "@/lib/robot/types";
 import { decodeShare, readShareHash, type SharePayload } from "@/lib/share";
-import { change, deviceShelf, redo, startHistory, undo, type History, type SaveResult } from "@/lib/shelf";
+import { change, deviceShelf, printOf, redo, startHistory, undo, type History, type SaveResult } from "@/lib/shelf";
 import { insideOf, replaced } from "@/lib/replaced";
 import { useCode } from "../circuit/useCode";
 import { useT } from "../LocaleProvider";
@@ -208,11 +208,12 @@ export default function RobotDesk() {
   const last = film.frames[film.frames.length - 1]?.t ?? 0;
   const busy = state === "code" ? (code.got === null ? t("robot.busy.code") : t("code.getting", { now: nice(code.got / 1e6, locale), all: nice(TOOLS_BYTES / 1e6, locale) })) : state === "run" ? t("robot.busy.run", { t: nice(Math.round(last), locale), all: nice(robot?.job.seconds ?? 0, locale) }) : "";
 
+  const openReady = (made: Robot) => { if (!robot || printOf(robot) !== printOf(made)) openRobot(robots.twin(deviceShelf(), made, robot?.id) ?? made); };
   useArrival(({ start, open: id }) => {
     const example = EXAMPLES.find((item) => item === start);
     const kept = id ? robots.load(deviceShelf(), id) : null;
     if (start === "new") { if (robot) openRobot(null); }
-    else if (example) openRobot(exampleOf(example, t(`robot.example.${example}`), locale === "es"));
+    else if (example) openReady(exampleOf(example, t(`robot.example.${example}`), locale === "es"));
     else if (kept && kept.id !== robot?.id) openRobot(kept);
     else if (id && !kept) setNotice({ key: "mine.gone", bad: true });
   });
@@ -251,7 +252,7 @@ export default function RobotDesk() {
   return (
     <div className="build motion machine robot">
       {!robot && notes}
-      {!robot ? <StartForm onNew={(kind) => openRobot(emptyRobot(t("robot.untitled"), kind))} onExample={(next) => openRobot(exampleOf(next, t(`robot.example.${next}`), locale === "es"))} /> : (
+      {!robot ? <StartForm onNew={(kind) => openRobot(emptyRobot(t("robot.untitled"), kind))} onExample={(next) => openReady(exampleOf(next, t(`robot.example.${next}`), locale === "es"))} /> : (
         <Workspace stageLabel={t("robot.title")} notes={notes}
           bar={
             <WorkBar id="robot-name" label={t("robot.name")} name={robot.name} max={60} onName={(name) => edit((now) => ({ ...now, name }), "name")} back={Boolean(history?.past.length)} forth={Boolean(history?.future.length)} onBack={() => setHistory((now) => now && undo(now))} onForth={() => setHistory((now) => now && redo(now))}

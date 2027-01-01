@@ -21,7 +21,7 @@ import { asLoaded, hasRoom, takeFix } from "@/lib/circuit/view";
 import { example } from "@/lib/code/examples";
 import { download, fileName } from "@/lib/download";
 import { decodeShare, encodeShare, MAX_ENCODED_LENGTH, readShareHash, type SharePayload } from "@/lib/share";
-import { change, deviceShelf, redo, startHistory, undo, type History, type SaveResult } from "@/lib/shelf";
+import { change, deviceShelf, printOf, redo, startHistory, undo, type History, type SaveResult } from "@/lib/shelf";
 import { insideOf, replaced } from "@/lib/replaced";
 import { Choice, Tick } from "../build/fields";
 import { useT } from "../LocaleProvider";
@@ -41,7 +41,7 @@ import { Shades } from "./shades";
 import MakeForm from "./MakeForm";
 import OwnForm from "./OwnForm";
 import PartPanel, { type Edit } from "./PartPanel";
-import { useCode } from "./useCode";
+import { useCode, type Code } from "./useCode";
 import { useLive, useNow, useReading, type Readings } from "./useLive";
 
 interface Notice {
@@ -132,7 +132,8 @@ export default function CircuitDesk() {
     if (how === "saved") show(next);
     else setWaiting({ circuit: next, why: how });
   }, [circuit, saved, show]);
-  const openDemo = (kind: string, board: DemoBoard) => { const made = demo(kind, board, t(`circuit.part.${kind}`), locale); if (made) openCircuit(made); };
+  const openReady = (made: Circuit) => { if (printOf(circuit) !== printOf(made)) openCircuit(circuits.twin(deviceShelf(), made, circuit.id) ?? made); };
+  const openDemo = (kind: string, board: DemoBoard) => { const made = demo(kind, board, t(`circuit.part.${kind}`), locale); if (made) openReady(made); };
 
   const latest = useRef({ circuit, saved: saved.circuit, openCircuit });
   useEffect(() => { latest.current = { circuit, saved: saved.circuit, openCircuit }; }, [circuit, saved, openCircuit]);
@@ -215,6 +216,21 @@ export default function CircuitDesk() {
     edit((now) => ("part" in what ? removePart(now, what.part) : cut(now, what.wire)));
     if (!chosen || JSON.stringify(what) === JSON.stringify(chosen)) setChosen(null);
   }
+  // A wire takes no focus of its own, so its Delete key is heard for the whole drawing. In a box, or on a button of the page, the key keeps its own meaning.
+  const removes = useRef<() => void>(() => undefined);
+  const wired = chosen !== null && "wire" in chosen && page === "desk" && look !== "board";
+  useEffect(() => { removes.current = () => remove(chosen); });
+  useEffect(() => {
+    if (!wired) return;
+    const heard = (event: globalThis.KeyboardEvent) => {
+      if ((event.key !== "Delete" && event.key !== "Backspace") || event.defaultPrevented) return;
+      if (event.target instanceof HTMLElement && (event.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT|BUTTON|A|SUMMARY)$/.test(event.target.tagName))) return;
+      event.preventDefault();
+      removes.current();
+    };
+    document.addEventListener("keydown", heard);
+    return () => document.removeEventListener("keydown", heard);
+  }, [wired]);
   const join = (a: string, b: string) => edit((now) => connect(now, a, b));
   const press = useCallback((id: string, down: boolean) => setPressed((now) => { if (now.has(id) === down) return now; const next = new Set(now); if (down) next.add(id); else next.delete(id); return next; }), []);
   const setOption = (id: string, key: string, value: string) => edit((now) => patch(now, id, (part) => ({ ...part, options: { ...part.options, [key]: value } })));
@@ -234,8 +250,8 @@ export default function CircuitDesk() {
     const [plain, wireless] = [STARTERS.find((item) => item === start), AIR_DEMOS.find((item) => item === start)];
     const kept = id ? circuits.load(deviceShelf(), id) : null;
     if (start === "new") openCircuit(emptyCircuit(t("circuit.untitled")));
-    else if (plain) openCircuit(starter(plain, t(`circuit.starter.${plain}`), locale));
-    else if (wireless) openCircuit(airDemo(wireless, t(`circuit.starter.${wireless}`), locale));
+    else if (plain) openReady(starter(plain, t(`circuit.starter.${plain}`), locale));
+    else if (wireless) openReady(airDemo(wireless, t(`circuit.starter.${wireless}`), locale));
     else if (start.startsWith("demo:")) openDemo(start.slice(5), "uno");
     else if (kept && kept.id !== circuit.id) openCircuit(kept);
     else if (id && !kept) setNotice({ key: "mine.gone", bad: true });
@@ -323,7 +339,7 @@ export default function CircuitDesk() {
           </ul>
           <h3>{t("circuit.start.examples")}</h3>
           <ul className="build-picker">
-            {STARTERS.map((id) => <li key={id}><button type="button" onClick={() => openCircuit(starter(id, t(`circuit.starter.${id}`), locale))}><strong>{t(`circuit.starter.${id}`)}</strong><span>{t(`circuit.starter.${id}.copy`)}</span></button></li>)}
+            {STARTERS.map((id) => <li key={id}><button type="button" onClick={() => openReady(starter(id, t(`circuit.starter.${id}`), locale))}><strong>{t(`circuit.starter.${id}`)}</strong><span>{t(`circuit.starter.${id}.copy`)}</span></button></li>)}
           </ul>
         </section>
           ) },
@@ -332,7 +348,7 @@ export default function CircuitDesk() {
           <h2>{t("circuit.start.air")}</h2>
           <p className="build-hint">{t("circuit.start.air.copy")}</p>
           <ul className="build-picker">
-            {AIR_DEMOS.map((id) => <li key={id}><button type="button" onClick={() => openCircuit(airDemo(id, t(`circuit.starter.${id}`), locale))}><strong>{t(`circuit.starter.${id}`)}</strong><span>{t(`circuit.starter.${id}.copy`)}</span></button></li>)}
+            {AIR_DEMOS.map((id) => <li key={id}><button type="button" onClick={() => openReady(airDemo(id, t(`circuit.starter.${id}`), locale))}><strong>{t(`circuit.starter.${id}`)}</strong><span>{t(`circuit.starter.${id}.copy`)}</span></button></li>)}
           </ul>
         </section>
           ) },
@@ -354,6 +370,7 @@ export default function CircuitDesk() {
           stage={
             <>
               <RunBar readings={readings} circuit={circuit} going={going} slower={slower} onGoing={setGoing} onSlower={setSlower} onRestart={() => { restart(); setGoing(true); }} />
+                <NotLoaded circuit={circuit} names={names} code={code} onCode={(id) => { setChosen({ part: id }); reveal("circuit-code"); }} />
                 <TryIt circuit={circuit} names={names} pressed={pressed} onPress={press} onToggle={toggle} edit={edit} />
                 <CircuitView key={circuit.id} circuit={running} names={names} readings={readings} going={going} symbols={symbols} volts={volts} chosen={chosen} onChoose={choose} onJoin={join} onDelete={remove} onPress={press} onToggle={toggle}
                   onMove={(id, at) => edit((now) => patch(now, id, (part) => ({ ...part, at: [Math.max(-400, Math.min(400, at[0])), Math.max(-400, Math.min(400, at[1]))] })), `${id}:at`)} />
@@ -368,7 +385,7 @@ export default function CircuitDesk() {
             { id: "part", label: t("work.tab.part"), body: <div id="circuit-part"><PartPanel circuit={circuit} names={names} readings={readings} chosen={chosen} edit={edit} onChoose={setChosen} onJoin={join} onDelete={remove} onCopy={copy} onOwn={setOwning} onDemo={openDemo} /></div> },
             ...(hasCode ? [{ id: "code", label: t("work.tab.code"), wide: true, body: <><CodePanel circuit={circuit} names={names} readings={readings} code={code} going={going} chosen={chosen && "part" in chosen ? chosen.part : null} edit={edit} onGoing={setGoing} onStep={step} onType={type} onClear={clear} /></> }] : []),
             ...(hasAir ? [{ id: "air", label: t("work.tab.air"), body: <AirPanel circuit={circuit} names={names} readings={readings} edit={edit} onAir={air} onChoose={(id) => setChosen({ part: id })} /> }] : []),
-            ...(circuit.parts.length > 0 ? [{ id: "test", label: t("circuit.test.title"), body: <CircuitTests circuit={loaded} programs={code.programs} test={test} onTest={setTest} say={say} edit={edit} onFault={setFault} onShow={(what) => { setChosen(what); reveal("circuit-part"); }} onFix={(fix) => edit((now) => takeFix(now, fix.circuit))} /> }] : []),
+            ...(circuit.parts.length > 0 ? [{ id: "test", label: t("circuit.test.title"), body: <CircuitTests circuit={loaded} programs={code.programs} test={test} onTest={setTest} say={say} edit={edit} onFault={setFault} onShow={(what, inCode) => { setChosen(what); reveal(inCode ? "circuit-code" : "circuit-part"); }} onFix={(fix) => edit((now) => takeFix(now, fix.circuit))} /> }] : []),
             { id: "file", label: t("work.tab.file"), body: <>{files}{motorsOf(circuit).length > 0 && <ToRobot circuit={circuit} />}</> },
           ]} />
       )}
@@ -384,6 +401,23 @@ function Fault({ readings, other }: { readings: Readings; other: string }) {
   const detail = live || other;
   if (detail) return <p className="build-problem build-problem-box" role="alert">{t("circuit.fault.live", { detail })}</p>;
   return stuck ? <p className="build-problem build-problem-box" role="alert">{t("circuit.run.stuck")}</p> : null;
+}
+
+/** A board does nothing until its code is on it, here as on the desk at home. Said where the board is, with the button that puts it on. */
+function NotLoaded({ circuit, names, code, onCode }: { circuit: Circuit; names: Map<string, string>; code: Code; onCode: (id: string) => void }) {
+  const { t } = useT();
+  const empty = circuit.parts.filter((part) => runsCode(part) && (part.code ?? "").trim() && !code.loaded.has(part.id));
+  if (!empty.length) return null;
+  const board = empty.map((part) => names.get(part.id) ?? "").join(", ");
+  const busy = empty.some((part) => code.waiting.includes(part.id));
+  // It was tried, and the code would not go on.
+  const wrong = busy ? undefined : empty.find((part) => code.answers.has(part.id));
+  return (
+    <div className="circuit-state circuit-unloaded" role="status">
+      <p>{t(busy ? "work.code.busy" : wrong ? "work.code.wrong" : "work.code.none", { board })}</p>
+      {!busy && <button type="button" className={`button ${wrong ? "button-secondary" : "button-primary"}`} onClick={() => { if (wrong) onCode(wrong.id); else for (const part of empty) code.upload(part); }}>{t(wrong ? "work.code.look" : "code.upload")}</button>}
+    </div>
+  );
 }
 
 const PACES = ["1", "10", "100", "1000"] as const;

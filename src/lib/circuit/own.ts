@@ -26,7 +26,7 @@ const PULLS = [n("amps", "A", 1, 0.0001, 1000), n("maxAmps", "A", 0, 0, 5000, "l
 const MOVE_NUMBERS: Record<Moves, OwnNumber[]> = {
   turns: [...COIL, n("each", "N·m/A", 0.01, 1e-9, 1000), n("drop", "V", 0, 0, 5, "brushes"), n("gear", "×", 1, 1, 10000), n("keeps", "%", 100, 1, 100), ...SHAFT, ...HEAT],
   three: [...COIL, n("each", "N·m/A", 0.01, 1e-9, 1000), n("poles", "×", 14, 2, 200), n("amps", "A", 1, 0.0001, 5000), ...SHAFT, ...HEAT],
-  steps: [...COIL, n("each", "N·m/A", 0.2, 1e-9, 1000), n("steps", "×", 200, 4, 10000), n("gear", "×", 1, 1, 10000), n("keeps", "%", 100, 1, 100), n("amps", "A", 1, 0.0001, 100), ...SHAFT, ...HEAT],
+  steps: [...COIL, n("each", "N·m/A", 0.2, 1e-9, 1000), n("steps", "×", 200, 4, 10000), n("gear", "×", 1, 1, 10000), n("keeps", "%", 100, 1, 100), n("amps", "A", 1, 0.0001, 100), n("top", "rpm", 0, 0, 1e6), ...SHAFT, ...HEAT],
   slides: [...COIL, ...PULLS, n("far", "mm", 10, 0.01, 5000), n("farN", "N", 2, 1e-6, 1e6), n("midN", "N", 0, 0, 1e6), n("nearN", "N", 0, 0, 1e6), n("spring", "N", 0.2, 0, 1e6), n("moving", "g", 10, 1e-6, 1e8), n("load", "N", 0, 0, 1e6), n("locks", "N", 0, 0, 1e6), ...HEAT],
   flips: [...COIL, ...PULLS, n("far", "°", 45, 0.1, 360), n("farN", "N·m", 0.02, 1e-9, 1e4), n("midN", "N·m", 0, 0, 1e4), n("nearN", "N·m", 0, 0, 1e4), n("spring", "N·m", 0.002, 0, 1e4), n("moving", "g·cm²", 10, 1e-6, 1e12, "movingRound"), n("load", "N·m", 0, 0, 1e4), ...HEAT],
   voice: [...COIL, ...PULLS, n("each", "N/A", 5, 1e-6, 1e5), n("far", "mm", 10, 0.01, 5000), n("spring", "N", 0.1, 0, 1e6), n("moving", "g", 20, 1e-6, 1e8), n("load", "N", 0, 0, 1e6), ...HEAT],

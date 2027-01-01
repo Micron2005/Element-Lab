@@ -57,7 +57,22 @@
 .periodic-lanthanide { background: #3a2140; }
 .periodic-actinide { background: #46203b; }
 .periodic-superheavy { background: #1d1f24; }
-.periodic-detail { margin-top: 14px; padding-top: 16px; border-top: 2px solid; }
+.periodic-picked { align-items: center; gap: 14px; }
+.periodic-picked b { display: grid; width: 58px; height: 58px; flex: none; place-items: center; border: 2px solid; border-radius: 10px; font-size: 24px; }
+.periodic-picked p { min-width: 0; flex: 1; margin: 0; line-height: 1.35; }
+.periodic-picked p strong { font-size: 1.15rem; }
+.periodic-picked p span { color: #b9c9c7; }
+.periodic-picked p small { display: block; margin-top: 3px; color: #a9babb; font-size: .84rem; }
+.periodic-picked .button { min-height: 44px; flex: none; }
+/* Where the whole table is in sight, in its own gap. Else in a bar at the foot of the screen, as long as the facts are further down. */
+.periodic-picked.is-inside { display: none; margin: 0 14px; grid-area: 1 / 3 / 4 / 13; }
+.periodic-picked.is-under { position: sticky; z-index: 5; bottom: 0; display: flex; gap: 10px; margin: 0 -8px; padding: 8px; border: 1px solid #2d4246; border-radius: 12px; background: #0f181b; }
+.periodic-picked.is-under b { width: 46px; height: 46px; font-size: 19px; }
+@media (min-width: 1000px) {
+  .periodic-picked.is-inside { display: flex; }
+  .periodic-picked.is-under, .periodic-slide { display: none; }
+}
+.periodic-detail { scroll-margin-top: 72px; margin-top: 14px; padding-top: 16px; border-top: 2px solid; }
 
 @media (max-width: 720px) {
   .inside-viewer { grid-template-columns: minmax(0, 1fr); }

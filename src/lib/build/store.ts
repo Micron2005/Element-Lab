@@ -8,7 +8,7 @@ export const BUILD_KEY = "elementlab.build.designs";
 export const BUILD_OPEN_KEY = "elementlab.build.open";
 /** Where the Bench leaves a mix for the Build page to pick up. */
 export const BUILD_MIX_KEY = "elementlab.build.mix";
-export const { load: loadDesign, list: listDesigns, inText: designIn, save: saveDesign, remove: deleteDesign } = makeStore<Design>(BUILD_KEY, BUILD_OPEN_KEY, cleanDesign);
+export const { load: loadDesign, list: listDesigns, inText: designIn, save: saveDesign, remove: deleteDesign, twin: designTwin } = makeStore<Design>(BUILD_KEY, BUILD_OPEN_KEY, cleanDesign);
 
 export function leaveMix(shelf: Shelf, mix: SavedMix): boolean {
   try {

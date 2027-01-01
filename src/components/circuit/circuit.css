@@ -13,6 +13,8 @@
 .circuit .button[aria-pressed="true"]:not(.button-primary) { border-color: var(--accent); background: #143531; }
 .circuit-time { min-height: 1.6em; margin: 0; font-variant-numeric: tabular-nums; }
 .circuit-state { margin: 0; padding: 8px 12px; border-left: 3px solid #31634c; background: #0f1a1c; font-size: .93rem; }
+.circuit-unloaded { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; border-color: #e9b949; }
+.circuit-unloaded p { min-width: 0; flex: 1 1 200px; margin: 0; }
 .circuit-state.is-bad { border-color: #c65b5b; }
 
 .circuit-view { display: grid; min-width: 0; gap: 8px; }

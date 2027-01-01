@@ -1,6 +1,6 @@
 import { WATER_REACTIVE_METAL_IDS } from "./elementIngredients";
 import { benchById } from "./library";
-import { ACID_METALS, amineTargets, glutaraldehydeTargets, LATEX_ALCOHOLS } from "./reactions";
+import { ACID_METALS, amineTargets, fizzingSalts, glutaraldehydeTargets, LATEX_ALCOHOLS } from "./reactions";
 import { clashes } from "./violent";
 import type { Experiment } from "./types";
 
@@ -99,7 +99,7 @@ export function eventParticipantIds(
       add(...clashes(experiment).flatMap(({ a, b }) => [a, b]));
       break;
     case "bicarbonate-bubbles":
-      add("sodium-bicarbonate", "caco3", "acetic-acid", "formic-acid", "citric-acid");
+      add("sodium-bicarbonate", "caco3", "acetic-acid", "formic-acid", "citric-acid", ...fizzingSalts(new Set(present)));
       break;
     case "filler-reinforcement":
       add("graphene", "cnt", "silica", "cnf", "graphene-oxide", "gold-np", "silver-np", ...ACID_METALS, "element-al", "sodium-hydroxide");

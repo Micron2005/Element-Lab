@@ -26,7 +26,7 @@ const LIST: [what: string, make: () => Circuit, first: string, repaired?: string
   ["nothing that holds the probe's wire high", () => without(pico("wire1"), "r"), "module.needsPull", "pullWith", true],
   ["colours that are never sent", () => recode(pico("strip"), "strip.write()", "pass"), "idle.strip"],
   ["no card inside", () => option(pico("sd"), "m", { card: "no" }), "module.noCard", "cardIn"],
-  ["a screen without contrast", () => change(pico("lcdWires"), "k", (part) => ({ values: { ...part.values, turn: 90 } })), "idle.lcdWires"],
+  ["a screen without contrast", () => change(pico("lcdWires"), "k", (part) => ({ values: { ...part.values, turn: 90 } })), "contrast"],
   ["5 V on a card reader", () => { const circuit = pico("rfid"); return { ...circuit, wires: circuit.wires.map((wire) => ({ ...wire, a: wire.a === "p.3v3" ? "p.vbus" : wire.a })) }; }, "broke"],
   ["the bus through a shifter that cannot carry it", () => kind(pico("lcd"), "s", "levelsFast"), "module.shiftBus", "shiftKind"],
   ["a clock too fast for a level shifter", () => recode(kind(pico("matrix"), "s", "levels"), "baudrate=1_000_000", "baudrate=8_000_000"), "module.shiftFast", "shiftKind"],

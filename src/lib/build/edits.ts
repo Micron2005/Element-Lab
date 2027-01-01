@@ -1,13 +1,13 @@
 import { seatsFor } from "./clean";
 import { newCopies, newId, newPart, newStep, tidy } from "./doc";
-import { closureGap } from "./fit";
-import { setSize } from "./fix";
+import { sizeToFit } from "./fix";
 import { boundsOf, reach } from "./making";
 import { DRAWN_MOST } from "./outline";
-import { FINE_KINDS, kindDef, SITS_ON } from "./parts";
+import { FINE_KINDS, kindDef } from "./parts";
 import { MM_PER, resolveDesign } from "./resolve";
 import type { Copies, Design, JoinKind, Part, QuickKind, Step, StepKind } from "./types";
 
+export { sizeToFit };
 export const patchPart = (design: Design, id: string, patch: Partial<Part>): Design =>
   ({ ...design, parts: design.parts.map((part) => (part.id === id ? { ...part, ...patch } : part)) });
 
@@ -16,32 +16,6 @@ export const joinBetween = (design: Design, a: string, b: string) => design.join
 export function setJoin(design: Design, a: string, b: string, kind: JoinKind): Design {
   const old = joinBetween(design, a, b);
   return { ...design, joins: old ? design.joins.map((join) => (join === old ? { ...join, kind } : join)) : [...design.joins, { id: newId(), a, b, kind, glue: "epoxy" }] };
-}
-
-/** Sizes a cap, nozzle or lid from what it sits on, leaving room to go in. */
-export function sizeToFit(design: Design, id: string): Design {
-  const resolved = resolveDesign(design);
-  const closure = resolved.byId.get(id);
-  const on = closure?.part.seat ? resolved.byId.get(closure.part.seat.on) : undefined;
-  const step = closure?.part.steps.find((item) => !item.hidden);
-  const base = on?.steps[0];
-  if (!step || !base || SITS_ON[step.kind] !== base.kind) return design;
-  let next = design;
-  const set = (key: string, mm: number) => { next = setSize(next, step.id, key, mm); };
-  if (base.kind === "tube") {
-    const bore = base.v.outside - 2 * base.v.wall;
-    set("fits", Math.max(0.5, bore - 0.2));
-    set("flange", base.v.outside);
-    const now = resolveDesign(next).byId.get(id)!;
-    const deep = base.v.length - base.v.floor;
-    if (now.steps[0]?.v.plug > deep) set("plug", deep / 2);
-  } else {
-    set("length", base.v.length);
-    set("width", base.v.width);
-    const gap = closureGap(resolveDesign(next).byId.get(on!.id)!, resolveDesign(next).byId.get(id)!);
-    set("inset", gap ? gap.best : base.v.wall + 0.2);
-  }
-  return next;
 }
 
 export function seatOn(design: Design, id: string, seat: Part["seat"]): Design {

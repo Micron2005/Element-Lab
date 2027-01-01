@@ -13,7 +13,7 @@ import { fromFile, MOTION_KEY, MOTION_OPEN_KEY, motions, toFile } from "@/lib/mo
 import { easyJob } from "@/lib/motion/size";
 import type { Change, Design, Job, Report, Test, With } from "@/lib/motion/types";
 import { decodeShare, readShareHash, type SharePayload } from "@/lib/share";
-import { change, deviceShelf, redo, startHistory, undo, type History, type SaveResult } from "@/lib/shelf";
+import { change, deviceShelf, printOf, redo, startHistory, undo, type History, type SaveResult } from "@/lib/shelf";
 import { insideOf, replaced } from "@/lib/replaced";
 import { useT } from "../LocaleProvider";
 import { useArrival } from "../useArrival";
@@ -107,7 +107,10 @@ export default function MotionDesk() {
           setMaking(null);
           // A new size for the design on the desk is one more change to it, which can be undone. One that was changed meanwhile asks for something else.
           if (asked === latest.current.design) edit((now) => ({ ...from, name: now.name }));
-          else if (asked.id !== latest.current.design?.id) latest.current.openDesign(from);
+          else if (asked.id !== latest.current.design?.id) {
+            const open = latest.current.design;
+            if (!open || printOf(open) !== printOf(from)) latest.current.openDesign(motions.twin(deviceShelf(), from, open?.id) ?? from);
+          }
         },
         fault: (why) => { setMaking(null); setFault(why); },
       });

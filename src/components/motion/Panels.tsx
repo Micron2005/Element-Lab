@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { TORQUE_UNITS } from "@/lib/motion/agrees";
+import { FORCE_UNITS, TORQUE_UNITS, unitsFor } from "@/lib/motion/agrees";
 import { ELECTRIC, FAMILIES, FAMILY_NAMES, blank, fromItem, itemOf, jobsFor, needsOf, SUPPLY_LIMITS, type BoughtDesign, type Family } from "@/lib/motion/bought";
 import { ENGINE_LIMITS, fitJob, HOLD, isWhole, MOTOR_LIMITS, PULL, PULL_LIMITS, ROUND_LIMITS, STEP_LIMITS, SWING_LIMITS, VOICE } from "@/lib/motion/doc";
 import { factorOf } from "@/lib/motion/flat";
@@ -186,10 +186,9 @@ function Bought({ design, edit, group }: Part) {
   const item = itemOf(bought);
   const put = (next: BoughtDesign, tag = "") => edit((now) => fitJob({ ...now, bought: next }), tag);
   const parts = LIBRARY.filter((one) => one.family === bought.family);
-  // Sheets give a turning force in several units. The one chosen here is only how the boxes read and show it: what is kept is newton metres.
-  const [unit, setUnit] = useState("N·m");
-  const by = TORQUE_UNITS[unit] ?? 1;
-  const turns = Object.keys(needsOf(bought.family)).some((key) => key.endsWith("Nm"));
+  // Sheets give forces in several units. The ones chosen here are only how the boxes read and show them: what is kept is newton metres and newtons.
+  const [chosen, setChosen] = useState<Record<string, string>>({ "N·m": "N·m", N: "N" });
+  const asks = (kept: string) => !item && Object.keys(needsOf(bought.family)).some((key) => unitsFor(key)?.kept === kept);
   return (
     <>
       {group("bought", (
@@ -200,14 +199,17 @@ function Bought({ design, edit, group }: Part) {
           </div>
           {item ? <p className="build-hint"><a href={item.url} target="_blank" rel="noopener noreferrer">{t("motion.library.source")}</a></p> : <p className="build-hint">{t("motion.library.type")}</p>}
           <div className="build-fields">
-            {turns && !item && <Choice label={t("motion.bought.unit")} hint={t("motion.bought.unit.hint")} value={unit} options={Object.keys(TORQUE_UNITS).map((value) => ({ value, label: value }))} onChange={setUnit} />}
+            {asks("N·m") && <Choice label={t("motion.bought.unit")} hint={t("motion.bought.unit.hint")} value={chosen["N·m"]} options={Object.keys(TORQUE_UNITS).map((value) => ({ value, label: value }))} onChange={(unit) => setChosen({ ...chosen, "N·m": unit })} />}
+            {asks("N") && <Choice label={t("motion.bought.unitN")} hint={t("motion.bought.unitN.hint")} value={chosen.N} options={Object.keys(FORCE_UNITS).map((value) => ({ value, label: value }))} onChange={(unit) => setChosen({ ...chosen, N: unit })} />}
             {Object.entries(needsOf(bought.family)).map(([key, [least, most, , unknown]]) => {
               // Not a figure of the sheet but what its amps count: the battery's, or the peak in each wire.
               if (key === "wireAmps") return <Choice key={key} label={t("motion.bought.wireAmps")} hint={t("motion.bought.wireAmps.hint")} value={bought.n.wireAmps > 0 ? "1" : "0"} options={["0", "1"].map((value) => ({ value, label: t(`motion.bought.wireAmps.${value}`) }))} onChange={(value) => put({ ...bought, n: { ...bought.n, wireAmps: Number(value) } })} />;
-              // A library part shows its sheet as it is kept, in newton metres.
-              const k = key.endsWith("Nm") && !item ? by : 1;
+              // A library part shows its sheet as it is kept, in newton metres and newtons.
+              const force = item ? null : unitsFor(key);
+              const unit = force ? chosen[force.kept] : "";
+              const k = force?.units[unit] ?? 1;
               const shown = (value: number) => Number((value / k).toPrecision(6));
-              return <NumberField key={`${bought.family}${key}${k}`} label={k === 1 ? t(`motion.bought.${key}`) : t(`motion.bought.${key}`).replace("(N·m)", `(${unit})`)} hint={unknown === 0 ? t("motion.bought.unknown") : undefined} value={shown(bought.n[key])} min={unknown === 0 ? 0 : shown(least)} max={shown(most)} onChange={(typed) => { const value = typed * k; put({ ...bought, n: { ...bought.n, [key]: unknown === 0 && value > 0 ? Math.max(least, value) : value } }, key); }} />;
+              return <NumberField key={`${bought.family}${key}${k}`} label={k === 1 ? t(`motion.bought.${key}`) : t(`motion.bought.${key}`).replace(/\((N·m|newtons)\)/, `(${unit})`)} hint={unknown === 0 ? t("motion.bought.unknown") : undefined} value={shown(bought.n[key])} min={unknown === 0 ? 0 : shown(least)} max={shown(most)} onChange={(typed) => { const value = typed * k; put({ ...bought, n: { ...bought.n, [key]: unknown === 0 && value > 0 ? Math.max(least, value) : value } }, key); }} />;
             })}
           </div>
         </>

@@ -5,10 +5,11 @@ import { applyRotation, invert, type ResolvedPart } from "../build/resolve";
 import { screwHeights, type MeshData } from "../build/shape";
 import type { Design, Part, Side, Vec } from "../build/types";
 import { bendsEasyWay, bucklesAt, squeezeOf } from "./bend";
-import { CannotRun, fineSkin, most, run, setUp, sizeFor, slantedGaps, usedAt, type Answer, type Job, type Notch } from "./field";
-import { cutUp, facing, trianglesOf, type Fine, type Triangles } from "./grid";
+import { CannotRun, fineSkin, most, run, setUp, sizeFor, slantedGaps, usedAt, weakness, type Answer, type Job, type Notch, type SlantedGap } from "./field";
+import { cutUp, facing, into, trianglesOf, turned, type Fine, type Triangles, type Turn } from "./grid";
 import { LASTING_STIFFNESS, limitsOf, stuffOf, type Way } from "./limits";
-import { toTriangle, type Bore, type Region } from "./places";
+import { dot, toTriangle, type Bore, type Region } from "./places";
+import type { Stuff } from "./solid";
 import { bendFar, pullAt, tpu, type Bent } from "./soft";
 import { solver } from "./sparse";
 
@@ -278,8 +279,27 @@ const SIDEWAYS_COUNTS = 8;
 /** The sideways load has settled when finer bricks move it by less than this, and is no answer when they still move it by more than that. */
 const SIDEWAYS_CALM = 0.06;
 const SIDEWAYS_LOST = 0.2;
-/** Finer looks at slanted struts: the bricks all along, and those right in the gap, in times the strut's thickness. */
-const GAP_LOOKS = [[3, 1], [2, 0.5], [1.4, 0.4]] as const;
+/**
+ * Looks at slanted struts, each finer than the one before: the bricks all along and those right in the gap, in times the strut's thickness,
+ * and the share of the size bricks have elsewhere that none is larger than.
+ * Bricks that lie along the strut follow it with far fewer. Stuff with a grain keeps the bricks the grain's way.
+ */
+const ALONG_LOOKS = [[6, 2.5, 1], [4.5, 1.4, 0.8], [3.2, 0.9, 0.65]] as const;
+const GAP_LOOKS = [[3, 1, 1], [2, 0.5, 1], [1.4, 0.4, 1]] as const;
+/** A member is a strut from this many times as long as thick, and this many of them are looked at: those that bow out first. */
+const STRUT = 6;
+const MOST_STRUTS = 3;
+/** The directions along each strut that meets something at a slant, the most slender first. */
+function strutWays(gaps: readonly SlantedGap[]): { turn: Turn; thick: number }[] {
+  const ways: { turn: Turn; thick: number }[] = [];
+  for (const gap of [...gaps].sort((a, b) => weakness(b) - weakness(a))) {
+    if (gap.long < STRUT * gap.thick) continue;
+    if (ways.some(({ turn }) => Math.abs(dot(turn[0], gap.runs)) > 0.9999 && Math.abs(dot(turn[2], gap.face)) > 0.9999)) continue;
+    ways.push({ turn: [gap.runs, gap.along, gap.face], thick: gap.thick });
+  }
+  return ways.slice(0, MOST_STRUTS);
+}
+const alikeEveryWay = ({ pull, side, slip }: Stuff): boolean => [pull, side, slip].every((list) => Math.max(...list) - Math.min(...list) <= 1e-9 * Math.max(...list));
 /** With more slanted corners than this (a thread has hundreds) they are not followed one by one. */
 const MOST_GAPS = 24;
 /** The most bricks a finer look may take. */
@@ -337,29 +357,42 @@ export function judge(asked: Asked, told: (share: number) => void = () => {}, qu
   let change: number | undefined;
   const breaks = most((f) => answer.spots.reduce((top, spot) => Math.max(top, usedAt(job.limits, spot, f).used), 0));
   if (first.left < 0.03 && sideways > 0 && sideways < SIDEWAYS_COUNTS * breaks) {
-    // Where all the corners run the same way, along one of the bricks' own directions, nothing changes along them: the bricks stay long there.
-    const flat = [0, 1, 2].findIndex((i) => gaps.every(({ along }) => Math.abs(along[i]) > 0.999));
-    const thin = Math.min(...gaps.map((gap) => gap.thick));
-    let last = 0;
-    if (gaps.length) for (const [look, [whole, inGap]] of GAP_LOOKS.entries()) {
-      const fine = (by: number): Fine => {
-        const each = (mm: number) => [0, 1, 2].map((i) => (i === flat ? size : Math.min(size, mm * by))) as Vec;
-        return { size, sides: each(whole * thin), near: gaps.length > MOST_GAPS ? [] : gaps.map(({ at, thick }) => ({ at, size: each(inGap * thick) })) };
-      };
-      let by = 1;
-      let count = cutUp(tri, fine(by)).bricks.length;
-      while (count > GAP_BRICKS && by < 20) { by *= 1.15; count = cutUp(tri, fine(by)).bricks.length; }
-      // No finer than the look before: nothing more can be learnt.
-      if (count < 1.15 * last) break;
-      last = count;
-      again(size, fine(by));
-      if (!(first.left < 0.03)) break;
-      const now = bucklesAt(setup.solid, first.x, solve, 9, (part) => told(0.94 + 0.02 * (look + part)));
-      if (!(now.times > 0)) break;
-      change = Math.abs(now.times / sideways - 1);
-      [sideways, settled] = [now.times, now.settled];
-      if (change < SIDEWAYS_CALM) break;
+    const struts = alikeEveryWay(job.stuff) ? strutWays(gaps) : [];
+    const ways = struts.length || !gaps.length ? struts : [{ turn: null, thick: Math.min(...gaps.map((gap) => gap.thick)) }];
+    const coarse = sideways;
+    let found: { times: number; settled: boolean; change: number } | null = null;
+    for (const [nth, { turn, thick }] of ways.entries()) {
+      // Where all the corners run the same way, along one of the bricks' own directions, nothing changes along them: the bricks stay long there.
+      const flat = [0, 1, 2].findIndex((i) => gaps.every(({ along }) => Math.abs(turn ? dot(turn[i], along) : along[i]) > 0.999));
+      const looks = turn ? ALONG_LOOKS : GAP_LOOKS;
+      // The first look along a strut is another way of looking, so how far it lies from the coarse one says nothing about the bricks.
+      let before = turn ? 0 : coarse;
+      let last = 0;
+      let here: { times: number; settled: boolean; change: number } | null = null;
+      for (const [look, [whole, inGap, rest]] of looks.entries()) {
+        const fine = (by: number): Fine => {
+          const each = (mm: number) => [0, 1, 2].map((i) => (i === flat ? size : Math.min(size * rest * by, size, mm * by))) as Vec;
+          return { size, split: true, ...(turn ? { turn } : {}), sides: each(whole * thick), near: gaps.length > MOST_GAPS ? [] : gaps.map((gap) => ({ at: turn ? into(turn, gap.at) : gap.at, size: each(inGap * gap.thick) })) };
+        };
+        const turnedTri = turn ? turned(tri, turn) : tri;
+        let by = 1;
+        let count = cutUp(turnedTri, fine(by)).bricks.length;
+        while (count > GAP_BRICKS && by < 20) { by *= 1.15; count = cutUp(turnedTri, fine(by)).bricks.length; }
+        // No finer than the look before: nothing more can be learnt.
+        if (count < 1.15 * last) break;
+        last = count;
+        again(size, fine(by));
+        if (!(first.left < 0.03)) break;
+        const now = bucklesAt(setup.solid, first.x, solve, 9, (part) => told(0.94 + (0.06 * (nth + (look + part) / looks.length)) / ways.length));
+        if (!(now.times > 0)) break;
+        here = { ...now, change: before ? Math.abs(now.times / before - 1) : Infinity };
+        before = now.times;
+        if (here.change < SIDEWAYS_CALM) break;
+      }
+      // Every look is at the whole part, and bricks can only make it too stiff: the lowest is the closest.
+      if (here && (!found || here.times < found.times)) found = here;
     }
+    if (found) ({ times: sideways, settled, change } = found);
     if (gaps.length && (change === undefined || change > SIDEWAYS_LOST)) settled = false;
   }
   told(1);

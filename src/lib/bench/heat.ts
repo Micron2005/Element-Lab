@@ -74,8 +74,33 @@ const SWAP_SALTS = { cuso4: 159.61, fecl3: 162.2 } as const;
 const CHLORIDES = ["nacl", "cacl2", "fecl3", "zncl2"];
 /** The least of a powder and of a salt that is said, in parts of 100. Below it, it is a tarnish. */
 const SWAP_FROM_PCT = 0.5;
-/** Magnesium in acid, Mg + 2 H⁺ → Mg²⁺ + H₂: 467 kJ/mol. The other metals here are slower, and give a third of that or less. */
-const MAGNESIUM_IN_ACID_KJ = 467;
+/**
+ * Metal powder in acid, M + 2 H⁺ → M²⁺ + H₂, from the same heats of formation. The one that gives its electrons most easily goes first.
+ * Iron is left out (89 kJ/mol): citric and formic acid take about 5 g an hour from a square metre of it, and 10 g of ordinary powder
+ * have about half a square metre, so its heat is spread over hours and the pot stays lukewarm (an estimate). Its hydrogen is said.
+ */
+const IN_ACID_KJ: [id: string, kJ: number][] = [["element-mg", 467], ["element-mn", 221], ["element-zn", 154]];
+/**
+ * Z17-4: superglue gives about 58 kJ as a mole of it (125 g) links up (ethyl cyanoacrylate; figure from memory of calorimetry papers), 0.46 kJ a gram.
+ * A drop loses that to what it lies on. A pool of it on something that sets it off all at once cannot.
+ */
+const SUPERGLUE_KJ_PER_G = 58 / 125.1;
+/** What sets superglue off at once, and from how many parts of 100: water, cotton and paper, baking soda (the model maker's trick), lye. */
+const SETS_SUPERGLUE: Record<string, number> = { water: 1, cnf: 2, "sodium-bicarbonate": 1, "sodium-hydroxide": 0.5 };
+/** The heat of superglue that sets all at once in this mix: kJ in 100 g, the rise if none is lost, and what sets it off. */
+export function superglueHeat(experiment: Experiment): { kJ: number; riseK: number; with: string[] } | null {
+  const total = experiment.parts.reduce((sum, part) => sum + Math.max(part.pct, 0), 0);
+  if (total <= 0) return null;
+  const share = (id: string) => (100 * experiment.parts.reduce((sum, part) => sum + (part.id === id ? Math.max(part.pct, 0) : 0), 0)) / total;
+  const starters = Object.keys(SETS_SUPERGLUE).filter((id) => (id === "water" ? (100 * potWater(experiment)) / total : share(id)) >= SETS_SUPERGLUE[id]);
+  const glue = share("cyanoacrylate");
+  // Acid is what keeps it liquid in the bottle.
+  if (!starters.length || glue <= 0 || share("formic-acid") + share("citric-acid") >= 0.1) return null;
+  const water = (100 * potWater(experiment)) / total;
+  const kJ = glue * SUPERGLUE_KJ_PER_G;
+  const riseK = (kJ * 1000) / (CP_WATER * water + CP_OTHER * (100 - water));
+  return riseK >= HEAT_SAID_FROM_K ? { kJ, riseK, with: starters } : null;
+}
 /** Aluminium in lye, Al + OH⁻ + 3 H₂O → Al(OH)₄⁻ + 1½ H₂: about 415 kJ/mol. It is how drain cleaner boils. */
 const ALUMINIUM_IN_LYE_KJ = 415;
 
@@ -174,7 +199,11 @@ export function mixingHeat(experiment: Experiment): MixingHeat {
     }
   }
   if (lyeLeft > 0 && water > 0) react("element-al", Math.min(left.get("element-al") ?? 0, lyeLeft), ALUMINIUM_IN_LYE_KJ, ["sodium-hydroxide"]);
-  else if (acidLeft > 0) react("element-mg", Math.min(left.get("element-mg") ?? 0, acidLeft / 2), MAGNESIUM_IN_ACID_KJ, Object.keys(ACID_MOL_PER_GRAM).filter((id) => amount(id) > 0));
+  else for (const [id, each] of IN_ACID_KJ) {
+    const moles = Math.min(left.get(id) ?? 0, acidLeft / 2);
+    react(id, moles, each, Object.keys(ACID_MOL_PER_GRAM).filter((acid) => amount(acid) > 0));
+    acidLeft -= 2 * moles;
+  }
   const cp = (CP_WATER * water + CP_OTHER * (100 - water)) / 100;
   const riseK = Math.max(0, (kJ * 1000) / (100 * cp));
   const boilC = waterBoilingPointC(experiment.conditions.pressureKPa);

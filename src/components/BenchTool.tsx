@@ -35,7 +35,7 @@ import { findBestMixesAsync, notUsable } from "@/lib/bench/optimize";
 import { benchPresets, localizeBenchPreset } from "@/lib/bench/presets";
 import { localizeReaction, localizeReactionEvent, REACTIONS } from "@/lib/bench/reactions";
 import { bathHazard, simulate } from "@/lib/bench/simulate";
-import { fixed, plain, tr, trText, type Locale } from "@/lib/i18n";
+import { fixed, plain, tr, trText, type Locale, type MessageKey } from "@/lib/i18n";
 import { buildMixScene } from "@/lib/bench/scene";
 import CustomIngredientForm from "./CustomIngredientForm";
 import MixViewer from "./MixViewer";
@@ -71,6 +71,8 @@ import "./bench.css";
 import QuestBanner from "./QuestBanner";
 import { PageIntro } from "./shared";
 import { Term } from "./Term";
+import { NOTEBOOK_KEY } from "@/lib/mine";
+import { everyday, EVERYDAY_NOTES, plainWords } from "@/lib/bench/everyday";
 import { useArrival } from "./useArrival";
 import Workspace, { reveal } from "./Workspace";
 import { useT } from "./LocaleProvider";
@@ -96,7 +98,6 @@ interface BenchShareUndo {
 }
 
 const CURRENT_KEY = "elementlab.bench.current";
-const NOTEBOOK_KEY = "elementlab.notebook";
 const MAX_RUNS = 50;
 /** Older or damaged runs are left out one by one, so that the others stay. */
 function safeNotebook(raw: unknown): NotebookEntry[] {
@@ -544,16 +545,17 @@ export default function BenchTool() {
   }
 
   const visibleIngredients = useMemo(() => {
-    const normalizedQuery = query.trim().toLowerCase();
+    const asked = plainWords(query);
     const customIds = new Set(customList.map((ingredient) => ingredient.id));
-    return allBenchIngredients().filter((ingredient) => {
+    const found = allBenchIngredients().filter((ingredient) => {
       if (ingredient.id.startsWith(CUSTOM_PREFIX) && !customIds.has(ingredient.id)) return false;
       if (!ingredientMatchesFilter(ingredient, filter)) return false;
-      if (!normalizedQuery) return true;
-      return `${ingredient.name} ${localizeBenchIngredient(ingredient, locale).name} ${ingredient.formula} ${ingredient.id}`
-        .toLowerCase()
-        .includes(normalizedQuery);
+      if (!asked) return true;
+      return plainWords(`${ingredient.name} ${localizeBenchIngredient(ingredient, locale).name} ${ingredient.formula} ${ingredient.id}`).includes(asked) || Boolean(everyday(ingredient.id, query, locale));
     });
+    // "Salt" is table salt before it is road salt.
+    const exact = (ingredient: BenchIngredient) => (asked && plainWords(everyday(ingredient.id, query, locale) ?? "") === asked ? 0 : 1);
+    return found.sort((a, b) => exact(a) - exact(b));
   }, [customList, filter, query, locale]);
 
   const totalPct = experiment.parts.reduce((total, part) => total + part.pct, 0);
@@ -738,7 +740,15 @@ export default function BenchTool() {
   }
 
   const [picking, setPicking] = useState(true);
-  useArrival(({ start }) => loadPreset(start));
+  const [openGone, setOpenGone] = useState(false);
+  useArrival(({ start, open }) => {
+    if (!open) return loadPreset(start);
+    // Read from what is kept: this page may not have read its own list yet.
+    const entry = safeNotebook(readKept(NOTEBOOK_KEY).value).find((item) => item.id === open);
+    setOpenGone(!entry);
+    // After the page put back the mixture that was on it.
+    if (entry) window.setTimeout(() => loadNotebookEntry(entry), 0);
+  });
 
   function loadNotebookEntry(entry: NotebookEntry) {
     const snapshot = cloneExperiment(entry.experiment);
@@ -877,6 +887,7 @@ export default function BenchTool() {
       <PageIntro title="bench.title" description="ui.benchDescription" />
       <Workspace stageLabel={t("ui.yourMixture")} addLabel={t("bench.ui.addIngredients")}
         notes={<>
+      {openGone && <p role="status">{t("mine.gone")}</p>}
       <Suspense fallback={null}>
         <QuestBanner mode="mix" experiment={lastRunExperiment} result={result} />
       </Suspense>
@@ -987,6 +998,7 @@ export default function BenchTool() {
                     <div className="bench-library-copy">
                       <strong>{localizeBenchIngredient(ingredient, locale).name}</strong>
                       <span>{benchIngredientFormulaLabel(ingredient, locale)}</span>
+                      {query && EVERYDAY_NOTES.has(ingredient.id) && everyday(ingredient.id, query, locale) && <span>{t(`bench.everyday.${ingredient.id}` as MessageKey)}</span>}
                       {ingredient.id.startsWith(CUSTOM_PREFIX) && (
                       <span className="bench-yours-badge">{t("ui.yours")}</span>
                       )}
@@ -1014,7 +1026,11 @@ export default function BenchTool() {
                 );
               })}
               {visibleIngredients.length === 0 && (
-                <p className="bench-muted">{t("ui.noIngredientsMatch")}</p>
+                <div className="bench-muted" role="status">
+                  <p>{t("ui.noIngredientsMatch")}</p>
+                  {query.trim() && filter !== "All" && <button className="button button-secondary" type="button" onClick={() => setFilter("All")}>{t("bench.none.all")}</button>}
+                  {query.trim() && filter === "All" && <p>{t("bench.none.own")}</p>}
+                </div>
               )}
             </div>
           </section>
@@ -1029,7 +1045,8 @@ export default function BenchTool() {
               </span>
             </div>
             {experiment.parts.length === 0 ? (
-              <div className="bench-empty">{t("ui.addIngredientsStart")}</div>
+              // Run was pressed with nothing in the mix: the box that says what to do says it again, instead of a second one under it.
+              <div className={`bench-empty${runError ? " is-asked" : ""}`} role={runError ? "alert" : undefined}>{t("ui.addIngredientsStart")}</div>
             ) : (
               <div className="bench-mix-list">
                 {experiment.parts.map((part, index) => {
@@ -1144,7 +1161,7 @@ export default function BenchTool() {
             </div>
           </section>
           <button className="button button-primary bench-run-button" type="button" onClick={() => runExperiment()}>{t("ui.runExperiment")}</button>
-        {runError && <p className="bench-empty" role="alert">{runError}</p>}
+        {runError && experiment.parts.length > 0 && <p className="bench-empty" role="alert">{runError}</p>}
         {full && <p className="bench-empty" role="alert">{t("bench.ui.notebookFull", { count: MAX_RUNS })} <button className="button button-secondary" type="button" onClick={exportNotebook}>{t("bench.exportJson")}</button></p>}
         {result && (
           <div className="bench-formed" id="bench-formed">

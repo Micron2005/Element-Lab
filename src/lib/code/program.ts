@@ -24,5 +24,5 @@ export const RAM_BYTES = 2048;
 /** Functions that say which pin the code means, by the name the compiler gives them. */
 export const WATCHED = {
   setup: "setup", loop: "loop", pinMode: "pinMode", digitalWrite: "digitalWrite", digitalRead: "digitalRead", analogRead: "analogRead", analogWrite: "analogWrite",
-  pulseIn: "pulseIn", write: "_ZN14HardwareSerial5writeEh", attach: "_ZN5Servo6attachEi", attachWide: "_ZN5Servo6attachEiii", tone: "_Z4tonehjm",
+  pulseIn: "pulseIn", write: "_ZN14HardwareSerial5writeEh", attach: "_ZN5Servo6attachEi", attachWide: "_ZN5Servo6attachEiii", turn: "_ZN5Servo5writeEi", tone: "_Z4tonehjm",
 } as const;

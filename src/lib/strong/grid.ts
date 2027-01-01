@@ -16,6 +16,12 @@ export interface Grid {
   spots: (Float64Array | null)[];
   /** Share of the solid's weight that is there. Below 1 when it is printed hollow. */
   heavy: number;
+  /**
+   * Only when asked for (`split`): a brick with two or more pieces in it that do not touch there is several bricks in the same place, one for
+   * each piece, and bricks side by side are joined only where the solid runs on from one to the other. `joined` holds those pairs as three
+   * numbers each: the lower brick, the higher one, and the direction they lie in. `copies`: all the bricks in a place that has several.
+   */
+  apart?: { joined: Int32Array; copies: Map<number, number[]> };
 }
 
 export interface Triangles { corners: Float64Array; count: number; low: Vec; high: Vec; volume: number; area: number }
@@ -40,6 +46,23 @@ export function trianglesOf(mesh: MeshData): Triangles {
     volume += (corners[t * 9] * n[0] + corners[t * 9 + 1] * n[1] + corners[t * 9 + 2] * n[2]) / 6;
   }
   return { corners, count, low, high, volume, area };
+}
+
+/** Other directions to cut along: three of length 1, square to each other, each along one direction of the bricks. */
+export type Turn = readonly [Vec, Vec, Vec];
+/** A place or a direction as the turned bricks see it. */
+export const into = (turn: Turn, [x, y, z]: ArrayLike<number> & Iterable<number>): Vec => turn.map((row) => row[0] * x + row[1] * y + row[2] * z) as Vec;
+/** The same solid as the turned bricks see it. */
+export function turned(tri: Triangles, turn: Turn): Triangles {
+  const corners = new Float64Array(tri.corners.length);
+  const low: Vec = [Infinity, Infinity, Infinity];
+  const high: Vec = [-Infinity, -Infinity, -Infinity];
+  for (let p = 0; p < corners.length; p += 3) {
+    const at = into(turn, tri.corners.subarray(p, p + 3));
+    corners.set(at, p);
+    for (let i = 0; i < 3; i += 1) { if (at[i] < low[i]) low[i] = at[i]; if (at[i] > high[i]) high[i] = at[i]; }
+  }
+  return { ...tri, corners, low, high };
 }
 
 /** Straight out of a triangle, twice its area long. */
@@ -90,7 +113,11 @@ function cuts(tri: Triangles, axis: number, most: (x: number) => number, least: 
   return Float64Array.from(out);
 }
 
-export interface Fine { size: number; /** Each direction with its own largest size, where they differ. */ sides?: Vec; /** Finer round some places, each direction with its own size. */ near?: { at: Vec; size: Vec }[]; hollow?: Hollow }
+export interface Fine { size: number; /** Each direction with its own largest size, where they differ. */ sides?: Vec; /** Finer round some places, each direction with its own size. */ near?: { at: Vec; size: Vec }[]; hollow?: Hollow;
+  /** The bricks lie along these directions instead of x, y and z. `sides` and `near` are then along these too. Only for stuff that is alike every way. */
+  turn?: Turn;
+  /** See `apart` of the grid. What is empty carries all but nothing then: round a thin strut it would count (B11-17). */
+  split?: boolean }
 /** Printed with a full skin this thick, in mm, and a filling that carries this share of what solid material would, and weighs that share. */
 export interface Hollow { skin: number; stiff: number; heavy: number }
 const GROW = 0.45;
@@ -109,6 +136,62 @@ function even([a, b, c]: Vec): Float64Array {
   const out = new Float64Array(a * b * c * 4);
   for (let i = 0, q = 0; i < a; i += 1) for (let j = 0; j < b; j += 1) for (let k = 0; k < c; k += 1, q += 4) out.set([(i + 0.5) / a, (j + 0.5) / b, (k + 0.5) / c, 1 / a / b / c], q);
   return out;
+}
+
+/** A stretch of solid on one of the upright lines through a brick: which line, from where to where (0 to 1), where its spots are, and in which brick it ends up. */
+interface Piece { u: number; v: number; from: number; to: number; q: number; of: number }
+/** Gives every piece in a brick that stands by itself a brick of its own, and says which bricks touch. */
+function takeApart({ n, at, bricks, filled, spots, inPieces }: { n: number[]; at: Int32Array; bricks: number[]; filled: number[]; spots: (Float64Array | null)[]; inPieces: Map<number, Piece[]> }): Grid["apart"] {
+  const copies = new Map<number, number[]>();
+  const meet = (a: Piece, b: Piece) => Math.min(a.to, b.to) - Math.max(a.from, b.from) > 1e-6;
+  const pieces: (Piece[] | null)[] = spots.map(() => null);
+  for (let b = 0, all = bricks.length; b < all; b += 1) {
+    const list = spots[b] && inPieces.get(bricks[b]);
+    if (!list) continue;
+    // Lines side by side belong together where their stretches of solid overlap.
+    const groups: Piece[][] = [];
+    for (const first of list) {
+      if (first.of >= 0) continue;
+      const group = [first];
+      first.of = groups.length;
+      for (let g = 0; g < group.length; g += 1) for (const other of list) if (other.of < 0 && Math.abs(other.u - group[g].u) + Math.abs(other.v - group[g].v) === 1 && meet(other, group[g])) { other.of = first.of; group.push(other); }
+      groups.push(group);
+    }
+    if (groups.length > 1) {
+      const from = spots[b]!;
+      const ids = groups.map((_, i) => (i === 0 ? b : bricks.length + i - 1));
+      groups.forEach((group, i) => {
+        const own = Float64Array.from(group.flatMap((piece) => [...from.subarray(piece.q, piece.q + 12)]));
+        let share = 0;
+        for (let q = 3; q < own.length; q += 4) share += own[q];
+        if (i) { bricks.push(bricks[b]); filled.push(share); spots.push(own); pieces.push(group); } else { filled[b] = share; spots[b] = own; pieces[b] = group; }
+      });
+      copies.set(b, ids);
+    } else [pieces[b]] = groups;
+  }
+  const joined: number[] = [];
+  const full = (u: number, v: number): Piece => ({ u, v, from: 0, to: 1, q: 0, of: 0 });
+  /** The stretches of a brick on the side where it meets its neighbour. */
+  const edge = (b: number, axis: number, high: boolean): Piece[] => {
+    const own = pieces[b] ?? Array.from({ length: FINE * FINE }, (_, i) => full(Math.floor(i / FINE), i % FINE));
+    if (axis === 2) return own.filter((piece) => (high ? piece.to > 1 - 1e-6 : piece.from < 1e-6));
+    return own.filter((piece) => (axis ? piece.v : piece.u) === (high ? FINE - 1 : 0));
+  };
+  const jump = [1, n[0], n[0] * n[1]];
+  for (let cell = 0; cell < at.length; cell += 1) {
+    if (at[cell] < 0) continue;
+    const where = [cell % n[0], Math.floor(cell / n[0]) % n[1], Math.floor(cell / jump[2])];
+    for (let axis = 0; axis < 3; axis += 1) {
+      const next = where[axis] + 1 < n[axis] ? at[cell + jump[axis]] : -1;
+      if (next < 0) continue;
+      const [ones, others] = [at[cell], next].map((b) => copies.get(b) ?? [b]);
+      for (const a of ones) for (const b of others) {
+        const [lower, higher] = [edge(a, axis, true), edge(b, axis, false)];
+        if (lower.some((one) => higher.some((other) => (axis === 2 ? one.u === other.u && one.v === other.v : (axis ? one.u === other.u : one.v === other.v) && meet(one, other))))) joined.push(a, b, axis);
+      }
+    }
+  }
+  return { joined: Int32Array.from(joined), copies };
 }
 
 export function cutUp(tri: Triangles, fine: Fine): Grid {
@@ -171,6 +254,7 @@ export function cutUp(tri: Triangles, fine: Fine): Grid {
   const filled: number[] = [];
   const spots: (Float64Array | null)[] = [];
   const at = new Int32Array(total).fill(-1);
+  const inPieces = fine.split ? new Map<number, Piece[]>() : null;
   const add = (cell: number, share: number, list: number[] | null) => { at[cell] = bricks.length; bricks.push(cell); filled.push(share); spots.push(list && Float64Array.from(list)); };
   for (let j = 0; j < n[1]; j += 1) for (let i = 0; i < n[0]; i += 1) {
     const cells = Array.from({ length: n[2] }, (_, k) => (k * n[1] + j) * n[0] + i);
@@ -191,6 +275,7 @@ export function cutUp(tri: Triangles, fine: Fine): Grid {
           if (!(to > from)) continue;
           const list = lists.get(k) ?? [];
           lists.set(k, list);
+          if (inPieces) { const cell = (k * n[1] + j) * n[0] + i; const found = inPieces.get(cell); const piece = { u, v, from, to, q: list.length, of: -1 }; if (found) found.push(piece); else inPieces.set(cell, [piece]); }
           for (let g = 0; g < 3; g += 1) list.push(a, b, from + GAUSS[g] * (to - from), (SHARE[g] * (to - from)) / side ** 2);
         }
       }
@@ -205,6 +290,7 @@ export function cutUp(tri: Triangles, fine: Fine): Grid {
       else if (share > 1e-4) add(cells[k], share, list);
     }
   }
+  const apart = inPieces ? takeApart({ n, at, bricks, filled, spots, inPieces }) : undefined;
   let heavy = 1;
   if (fine.hollow) {
     const { skin, stiff, heavy: light } = fine.hollow;
@@ -235,5 +321,5 @@ export function cutUp(tri: Triangles, fine: Fine): Grid {
     }
     heavy = mass / all;
   }
-  return { planes, bricks: Int32Array.from(bricks), at, filled: Float64Array.from(filled), spots, heavy };
+  return { planes, bricks: Int32Array.from(bricks), at, filled: Float64Array.from(filled), spots, heavy, ...(apart ? { apart } : {}) };
 }

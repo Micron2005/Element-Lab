@@ -36,6 +36,8 @@ describe("finding something to make from the front page", () => {
     ["robot", `/robots?start=${NEW}`],
     ["periodic table", "/elements"],
     ["17HS19", "/motors?start=item%3A"],
+    ["vinegar", "/bench?start=baking-soda-vinegar"],
+    ["thermometer", "/circuits?start=demo%3Adht"],
   ])("%s: %s is among the first three", (typed, href) => {
     expect(top(typed).slice(0, 3).some((found) => found.startsWith(href)), top(typed).join(" ")).toBe(true);
   });
@@ -50,6 +52,16 @@ describe("finding something to make from the front page", () => {
   ])("in Spanish, %s: %s is among the first three", (typed, href) => {
     expect(top(typed, "es").slice(0, 3), top(typed, "es").join(" ")).toContain(href);
   });
+
+  it.each([
+    ["en", "brackit", "/build?start=bracket"], ["en", "arduno", "/circuits?start="], ["en", "bridge", `/build?start=${NEW}`], ["en", "phone stand", `/build?start=${NEW}`], ["en", "table leg", `/build?start=${NEW}`],
+    ["en", "chair", `/build?start=${NEW}`], ["en", "toy for my kid", `/build?start=${NEW}`], ["en", "salt", "/bench"], ["en", "lava", "/bench?start=baking-soda-vinegar"],
+    ["es", "sirkuito", `/circuits?start=${NEW}`], ["es", "silla", `/build?start=${NEW}`], ["es", "puente", `/build?start=${NEW}`], ["es", "sal", "/bench"],
+  ] as const)("the first answer, in %s, to %s is %s, spelled wrong or not (U12)", (locale, typed, href) => {
+    expect(top(typed, locale)[0], top(typed, locale).join(" ")).toMatch(new RegExp(`^${href.replace("?", "\\?")}`));
+  });
+
+  it("help alone is no bicycle that helps", () => expect(top("help").filter((href) => href.includes("bike"))).toEqual([]));
 
   it("says nothing for nothing, and nothing for what it does not know", () => {
     for (const typed of ["", "   ", "?!", "qqzzxx"]) expect(top(typed)).toEqual([]);
