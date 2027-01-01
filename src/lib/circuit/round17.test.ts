@@ -193,3 +193,17 @@ describe("Z17-30: a coil that is never switched on does not hide how long the ba
     expect(one.notes).toContain("circuit.battery.round");
   });
 });
+
+describe("Z17-22: work that is done once when the program starts", { timeout: 170_000 }, () => {
+  /** Six AA, a light that blinks, and a solenoid pulled open for 2 s in setup() and never again. */
+  const ONCE = "void setup() {\n  pinMode(13, OUTPUT);\n  pinMode(9, OUTPUT);\n  digitalWrite(9, HIGH);\n  delay(2000);\n  digitalWrite(9, LOW);\n}\nvoid loop() {\n  digitalWrite(13, HIGH);\n  delay(250);\n  digitalWrite(13, LOW);\n  delay(250);\n}\n";
+  const NEVER = ONCE.replace("digitalWrite(9, HIGH);\n  delay(2000);\n  digitalWrite(9, LOW);", "digitalWrite(9, LOW);");
+  const valve = (code: string) => on(code, { u: ["uno", { by: "code", usb: "no" }], b: ["aa", { cells: "6" }], d: ["led", { colour: "red" }], r: ["resistor", { ohms: "330" }], q: ["nmos"], s: ["solenoid"], f: ["diode"] },
+    ["b.plus u.vin s.1 f.k", "s.2 f.a q.d", "q.s b.minus u.gnd", "u.d9 q.g", "u.d13 r.1", "r.2 d.a", "d.k b.minus"]);
+  const notesOf = (circuit: Circuit) => (runTest(circuit, "battery").notes ?? []).map((note) => note.key);
+  it("is named, instead of being passed over in silence", async () => {
+    // The hours are for the light going round; the 2 s of the solenoid is said, not counted.
+    expect(notesOf(await valve(ONCE))).toContain("circuit.battery.onceOnly");
+    expect(notesOf(await valve(NEVER))).not.toContain("circuit.battery.onceOnly");
+  });
+});

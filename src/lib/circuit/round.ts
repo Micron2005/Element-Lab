@@ -131,6 +131,11 @@ export interface Round {
   /** The most that a limit which warms something comes to then, as a share of what it stands. */
   warm: (id: string, peak: Peak) => number;
   /**
+   * Z17-22: the seconds in which a part drew current before the round began and none within the round itself, such as a valve
+   * pulled open once in `setup()`. 0 where it also works within the round, or did nothing before it.
+   */
+  onlyAtStart: (id: string) => number;
+  /**
    * Z17-30: how many rounds of the program `seconds` covers, where the figures are the average over several of them because
    * the circuit was still settling at the start. One, or nothing, where `seconds` is one round of the program itself.
    */
@@ -424,8 +429,11 @@ export class Rounds {
       pass(span);
       return most;
     };
+    /** The seconds of these pieces in which this part had current worth the name, whichever way it flowed. */
+    const drew = (list: Piece[], id: string) => list.reduce((sum, piece) => sum + (Math.abs(piece.rates.get(`${id}|q`) ?? 0) > 0.002 ? piece.dt : 0), 0);
     return {
       seconds: seconds ?? dt,
+      onlyAtStart: (id) => { const before = drew(pieces.slice(0, from), id); return before > 0.05 && drew(span, id) === 0 ? before : 0; },
       ...(loops !== undefined && loops > 1 ? { loops } : {}),
       amps: (id) => mean(`${id}|q`),
       steps: (id) => {
