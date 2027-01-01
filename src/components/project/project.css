@@ -1,0 +1,68 @@
+.project { align-content: start; }
+.project .panel > h2 { margin: 0 0 6px; }
+.project h2:focus-visible, .project h3:focus-visible { outline-offset: 4px; }
+.project-copy { max-width: 72ch; margin: 0 0 14px; color: #c2d0ce; line-height: 1.55; }
+.project-sub { margin: 20px 0 6px; font-size: 1rem; }
+
+.project-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin: 0; padding: 10px 14px; border: 1px solid #2f5a55; border-radius: 10px; background: #0f2120; color: #d9ebe7; }
+.project-notice.build-problem-box { border-color: #a34b4b; background: #2a1414; color: #ffd0d0; }
+.project-notice > span { flex: 1 1 220px; min-width: 0; }
+
+.project-name { max-width: 460px; margin-bottom: 16px; }
+.project-pieces { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 16px; }
+.project-piece { display: grid; min-width: 0; align-content: start; gap: 4px; padding: 14px; border: 1px solid #263b41; border-radius: 12px; background: #0d1618; }
+.project-piece .build-row { margin-top: 8px; }
+.project .select, .project .input { min-height: 44px; }
+
+.project-sits { max-width: 460px; }
+/* A wrapper that only listens: the field inside stays the item of the grid. */
+.project-length { display: contents; }
+.project-when { margin: 0; }
+.project-other { border-color: #8a6d2f; background: #241d0f; color: #f6e3b4; }
+/* What went wrong, in words for the reader; what the engine said about it is folded away underneath. */
+.project-fault { margin-top: 12px; }
+.project-fault > p { margin: 0; }
+.project-technical summary { min-height: 44px; padding-block: 11px; cursor: pointer; font-size: 14px; }
+.project-technical p { margin: 0 0 6px; }
+.project-technical code { font-size: 13px; overflow-wrap: anywhere; }
+.project-mover { min-width: 0; margin: 10px 0 0; padding: 12px 14px 14px; border: 1px solid #263b41; border-radius: 12px; background: #0d1618; }
+.project-mover legend { padding: 0 6px; font-weight: 650; overflow-wrap: anywhere; }
+.project-mover .build-settings { align-items: start; }
+
+.project-live { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+/* The one button turns from "test" into "stop". Fading between the two looks would pass through text that is hard to read. */
+.project-toggle { transition: none; }
+.project-running { margin-top: 12px; }
+.project-running p { margin: 0; color: #d9ebe7; }
+
+.project-result { margin-top: 16px; }
+/* An answer about how it was, or one that is being replaced: marked by its outline. Fading it would make its words hard to read. */
+.project-result.is-old { border-style: dashed; border-color: #6f7466; }
+.project-result.is-old .project-verdict .badge { border-style: dashed; }
+.project-result.is-unknown { border-color: #66562f; }
+.project-verdict { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0; }
+.project-verdict .badge { display: inline-flex; align-items: center; gap: 6px; font-size: .95rem; }
+.project-verdict .build-hint { margin: 0; }
+.project-group { min-width: 0; }
+.project-group h4 { margin: 6px 0 8px; font-size: 1rem; }
+.project-findings { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.project-finding { display: grid; min-width: 0; gap: 8px; padding: 10px 12px; border-left: 4px solid #31634c; border-radius: 0 8px 8px 0; background: #0f1a1c; overflow-wrap: anywhere; }
+.project-finding.is-warn { border-left-color: #b98a35; border-left-style: dashed; }
+.project-finding.is-fail { border-left-color: #c65b5b; border-left-style: double; border-left-width: 6px; }
+.project-finding.is-unknown { border-left-color: #7d8f93; border-left-style: dotted; }
+.project-said { margin: 0; line-height: 1.5; }
+.project-mark { display: inline-flex; align-items: center; gap: 5px; margin-right: 6px; padding: 1px 8px; border: 1px solid currentColor; border-radius: 999px; font-size: .82rem; font-weight: 700; white-space: nowrap; }
+.project-mark.is-ok { color: #8fe0b4; }
+.project-mark.is-warn { color: #f0c469; }
+.project-mark.is-fail { color: #ffadad; }
+.project-mark.is-unknown { color: #c2d0ce; }
+.project-finding .build-facts, .project-finding .build-notes { margin: 0; }
+.project-todo { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 0; }
+.project-list .button[aria-disabled="true"] { opacity: .7; cursor: default; }
+.build-picker button[aria-disabled="true"] { opacity: .6; cursor: progress; }
+
+html[data-contrast="1"] .project-copy, html[data-contrast="1"] .project-mark.is-unknown { color: var(--text); }
+
+@media (max-width: 560px) {
+  .project-piece, .project-mover { padding: 12px; }
+}

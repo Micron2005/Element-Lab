@@ -144,6 +144,8 @@ export interface Report {
   notes: Msg[];
   /** The most it gives at each speed, for a short while. Empty when that is not known. */
   curve: CurvePoint[];
+  /** Between what that force really is at each speed, where it is not simply `off` either way. */
+  band?: { rpm: number; low: number; high: number }[];
   /** What the curve runs along when that is not speed: `rpm` then holds the way still to go. */
   along?: "mm" | "°";
   unit?: "N" | "N·m";

@@ -1,15 +1,20 @@
 import { fmtTime, hazardWord } from "../formula";
+import { minutesText } from "./time";
 import { DEFAULT_LOCALE, fixed, plain, tr, type Locale, type MessageKey } from "../i18n";
 import { effectivePH, hasWater } from "./conditions";
 import { localizeBenchIngredient, benchById } from "./library";
+import { eventParticipantIds } from "./participants";
 import { localizeReactionEvent } from "./reactions";
+import { isNotSolid } from "./simulate";
 import { BENCH_REACTION_STATUS_LABEL_KEYS } from "./displayLabels";
-import type { EventStatus, Experiment, Forming, Product, RunResult } from "./types";
+import type { BenchIngredient, EventStatus, Experiment, Forming, RunResult } from "./types";
 
 export interface CompareInput {
   name: string;
   experiment: Experiment;
   result: RunResult;
+  /** Its own ingredients as they were when it was run. Older runs did not keep them. */
+  own?: BenchIngredient[];
 }
 
 export interface Comparison {
@@ -41,16 +46,7 @@ const FORMING_KEYS: Record<Forming, MessageKey> = {
   "heat-cure": "bench.model.compare.forming.heatCure",
 };
 
-const NON_SOLID_PRODUCTS: RunResult["product"][] = [
-  "solution",
-  "nothing",
-  "clumps",
-  "dangerous",
-];
-
-export function isNotSolid(product: RunResult["product"]): boolean {
-  return NON_SOLID_PRODUCTS.includes(product);
-}
+export { isNotSolid };
 
 export function reactionStatusLabel(
   status: EventStatus | "absent",
@@ -61,8 +57,20 @@ export function reactionStatusLabel(
     : tr(locale, BENCH_REACTION_STATUS_LABEL_KEYS[status]);
 }
 
-function formatPct(value: number, locale: Locale): string {
-  return `${plain(Number(value.toFixed(1)), locale)}%`;
+export function formatPct(value: number, locale: Locale): string {
+  // A trace counts too.
+  return `${plain(Number(value >= 1 ? value.toFixed(1) : value.toPrecision(2)), locale)}%`;
+}
+
+/** Two shares that are not the same, written so that they do not read the same: with more digits where the usual ones hide the difference. */
+function pctPair(before: number, after: number, locale: Locale): [string, string] {
+  const usual: [string, string] = [formatPct(before, locale), formatPct(after, locale)];
+  if (usual[0] !== usual[1]) return usual;
+  for (let digits = 2; digits <= 4; digits += 1) {
+    const written = [before, after].map((value) => `${plain(Number(value.toFixed(digits)), locale)}%`) as [string, string];
+    if (written[0] !== written[1]) return written;
+  }
+  return usual;
 }
 
 function formatMPa(value: number, locale: Locale): string {
@@ -78,8 +86,11 @@ function formatCost(value: number, locale: Locale): string {
   return value < 10 && value > -10 ? fixed(value, 2, locale) : Math.round(value).toString();
 }
 
-function formatTime(seconds: number, locale: Locale): string {
-  return seconds > 0 ? fmtTime(seconds, locale) : tr(locale, "bench.model.compare.noSet");
+/** A piece that was solid from the start has no set time either, but it is no mix that fails to set: it gets its own words. */
+function formatTime({ setSeconds, nothingToSet, frozen }: RunResult, locale: Locale): string {
+  // A frozen mix is not one that fails to set: nothing sets until it thaws.
+  if (frozen) return tr(locale, "bench.model.setTime.frozen");
+  return setSeconds > 0 ? fmtTime(setSeconds, locale) : tr(locale, nothingToSet ? "bench.model.nothingToSet" : "bench.model.compare.noSet");
 }
 
 function formatHazard(value: number, locale: Locale): string {
@@ -90,12 +101,34 @@ function maxHazard(result: RunResult): number {
   return Math.max(result.wetToxicity, result.curedToxicity, result.skin);
 }
 
-function conditionValues(input: CompareInput, locale: Locale): string[] {
+/** An own ingredient that was deleted since still has the name it had in the run, if the run kept it. */
+function nameOf(id: string, runs: CompareInput[], locale: Locale): string {
+  const ingredient = benchById[id] ?? runs.flatMap(({ own }) => own ?? []).find((item) => item.id === id);
+  return ingredient ? localizeBenchIngredient(ingredient, locale).name : tr(locale, "bench.deletedIngredient");
+}
+
+/** How much of the mix each ingredient is. Only that matters: 5 parts in 25 is the same mix as 20 in 100. */
+function sharesOf({ parts }: Experiment): Map<string, number> {
+  const used = parts.filter(({ pct }) => pct > 0);
+  const whole = used.reduce((sum, { pct }) => sum + pct, 0);
+  const shares = new Map<string, number>();
+  for (const { id, pct } of used) shares.set(id, (shares.get(id) ?? 0) + pct);
+  if (Math.abs(whole - 100) > 0.01) for (const [id, pct] of shares) shares.set(id, (pct / whole) * 100);
+  return shares;
+}
+/** Amounts are typed with two decimals, so a share can be off by that much. */
+const sameShare = (a: number | null, b: number | null) => a === b || (a !== null && b !== null && Math.abs(a - b) < 0.006 && Math.abs(a - b) <= 0.02 * Math.max(a, b));
+
+/** Whether an own ingredient still counts the same. Its words change nothing, and a number may lose its last digits when it is kept. */
+export function sameValues(a: BenchIngredient, b: BenchIngredient): boolean {
+  const values = (item: BenchIngredient) => JSON.stringify({ ...item, name: "", formula: "", notes: "", bonding: "" }, (_key, value) => (typeof value === "number" ? Number(value.toPrecision(9)) : value));
+  return values(a) === values(b);
+}
+
+function conditionValues(input: CompareInput, runs: CompareInput[], locale: Locale): string[] {
   const { conditions } = input.experiment;
-  const bathIngredient = conditions.bathId ? benchById[conditions.bathId] : undefined;
-  const bath = bathIngredient
-    ? localizeBenchIngredient(bathIngredient, locale).name
-    : conditions.bathId ?? tr(locale, "bench.model.compare.none");
+  // A bath chosen earlier plays no part once nothing is pushed into it.
+  const bath = conditions.forming === "extrude-bath" && conditions.bathId ? nameOf(conditions.bathId, runs, locale) : tr(locale, "bench.model.compare.none");
   const atmosphereKey = conditions.atmosphere === "air"
     ? "bench.model.compare.atmosphere.air"
     : conditions.atmosphere === "vacuum"
@@ -107,7 +140,7 @@ function conditionValues(input: CompareInput, locale: Locale): string[] {
     tr(locale, atmosphereKey),
     `${conditions.humidityPct}%`,
     `${conditions.mixRpm} rpm × ${plain(conditions.mixMinutes, locale)} min`,
-    `${plain(conditions.cureMinutes, locale)} min`,
+    minutesText(conditions.cureMinutes, plain(conditions.cureMinutes, locale), locale),
     tr(locale, FORMING_KEYS[conditions.forming]),
     bath,
     hasWater(input.experiment) ? fixed(effectivePH(input.experiment), 1, locale) : tr(locale, "bench.ph.dry"),
@@ -143,13 +176,14 @@ function makeMeasures(runs: CompareInput[], locale: Locale): Comparison["measure
     best: number | null = null,
     numbers?: number[],
     delta: (value: number) => string = (value) => signed(value, 1, locale),
-    requireSolid = false,
+    /** Whether a run has this number at all. */
+    has: (result: RunResult) => boolean = () => true,
   ): Comparison["measures"][number] => ({
     label,
     values,
     best,
     deltas: runs.map((run, index) => {
-      if (index === 0 || !numbers || (requireSolid && (isNotSolid(first.product) || isNotSolid(run.result.product)))) {
+      if (index === 0 || !numbers || !has(first) || !has(run.result)) {
         return "—";
       }
       return delta(numbers[index] - numbers[0]);
@@ -164,7 +198,7 @@ function makeMeasures(runs: CompareInput[], locale: Locale): Comparison["measure
       bestAmongSolids(results.map(({ tensileMPa }) => tensileMPa), "higher"),
       results.map(({ tensileMPa }) => tensileMPa),
       (value) => (value !== 0 && Math.abs(value) < 1 ? `${value < 0 ? "−" : "+"}${formatMPa(Math.abs(value), locale)} MPa` : `${signed(value, 1, locale)} MPa`),
-      true,
+      ({ product }) => !isNotSolid(product),
     ),
     metric(
       tr(locale, "bench.model.compare.measure.stretch"),
@@ -172,7 +206,7 @@ function makeMeasures(runs: CompareInput[], locale: Locale): Comparison["measure
       bestAmongSolids(results.map(({ elongationPct }) => elongationPct), "higher"),
       results.map(({ elongationPct }) => elongationPct),
       (value) => `${signed(value, 1, locale)}%`,
-      true,
+      ({ product }) => !isNotSolid(product),
     ),
     metric(
       tr(locale, "bench.model.compare.measure.toughness"),
@@ -180,25 +214,29 @@ function makeMeasures(runs: CompareInput[], locale: Locale): Comparison["measure
       bestAmongSolids(results.map(({ toughnessMJm3 }) => toughnessMJm3), "higher"),
       results.map(({ toughnessMJm3 }) => toughnessMJm3),
       (value) => `${signed(value, 2, locale)} MJ/m³`,
-      true,
+      ({ product }) => !isNotSolid(product),
     ),
     metric(
       tr(locale, "bench.model.compare.measure.stickiness"),
-      results.map(({ tack }) => `${fixed(tack, 1, locale)}/10`),
+      // Like strength: the result panel gives no stickiness for what is not a solid, so this row gives none either.
+      results.map((result) => isNotSolid(result.product) ? tr(locale, "bench.model.compare.notSolid") : `${fixed(result.tack, 1, locale)}/10`),
       null,
       results.map(({ tack }) => tack),
       (value) => `${signed(value, 1, locale)}/10`,
+      ({ product }) => !isNotSolid(product),
     ),
     metric(
       tr(locale, "bench.model.compare.measure.setTime"),
-      results.map(({ setSeconds }) => formatTime(setSeconds, locale)),
+      results.map((result) => formatTime(result, locale)),
       null,
       results.map(({ setSeconds }) => setSeconds),
       (value) => `${value < 0 ? "−" : "+"}${fmtTime(Math.abs(value), locale)}`,
+      // 0 stands for a mix that never sets.
+      ({ setSeconds }) => setSeconds > 0,
     ),
     metric(
       tr(locale, "bench.model.compare.measure.cost"),
-      results.map(({ costPerKg }) => `$${formatCost(costPerKg, locale)}/kg`),
+      results.map(({ costPerKg, costBasis }) => tr(locale, costBasis === "piece" ? "bench.model.cost.piece" : "bench.model.cost.mix", { cost: formatCost(costPerKg, locale) })),
       bestAmongSolids(results.map(({ costPerKg }) => costPerKg), "lower"),
       results.map(({ costPerKg }) => costPerKg),
       (value) => `${value > 0 ? "+" : value < 0 ? "−" : ""}$${formatCost(Math.abs(value), locale)}/kg`,
@@ -240,23 +278,6 @@ function runLabel(run: CompareInput, index: number, locale: Locale): string {
     : tr(locale, "bench.model.compare.run", { name: String.fromCharCode(65 + index) });
 }
 
-const PRODUCT_LABEL_KEYS: Record<Product, MessageKey> = {
-  nothing: "bench.model.product.nothing",
-  solution: "bench.model.product.solution",
-  gel: "bench.model.product.gel",
-  slime: "bench.model.product.slime",
-  fiber: "bench.model.product.fiber",
-  film: "bench.model.product.film",
-  adhesive: "bench.model.product.adhesive",
-  solid: "bench.model.product.solid",
-  clumps: "bench.model.product.clumps",
-  dangerous: "bench.model.product.dangerous",
-};
-
-function productLabel(product: Product, locale: Locale): string {
-  return tr(locale, PRODUCT_LABEL_KEYS[product]);
-}
-
 function makeWhy(
   runs: CompareInput[],
   ingredients: Comparison["ingredients"],
@@ -266,30 +287,47 @@ function makeWhy(
 ): string[] {
   const why: string[] = [];
   const base = runs[0];
-  const ingredientMaps = runs.map((run) => {
-    const amounts = new Map<string, number>();
-    for (const part of run.experiment.parts) {
-      amounts.set(part.id, (amounts.get(part.id) ?? 0) + part.pct);
-    }
-    return amounts;
-  });
   const runMeasures: { label: string; values: number[]; unit: string; solidOnly?: boolean }[] = [
     { label: tr(locale, "bench.model.compare.measure.strength"), values: runs.map(({ result }) => result.tensileMPa), unit: " MPa", solidOnly: true },
     { label: tr(locale, "bench.model.compare.measure.stretch"), values: runs.map(({ result }) => result.elongationPct), unit: "%" , solidOnly: true },
     { label: tr(locale, "bench.model.compare.measure.toughness"), values: runs.map(({ result }) => result.toughnessMJm3), unit: " MJ/m³", solidOnly: true },
-    { label: tr(locale, "bench.model.compare.measure.stickiness"), values: runs.map(({ result }) => result.tack), unit: "/10" },
+    { label: tr(locale, "bench.model.compare.measure.stickiness"), values: runs.map(({ result }) => result.tack), unit: "/10", solidOnly: true },
     { label: tr(locale, "bench.model.compare.measure.setTime"), values: runs.map(({ result }) => result.setSeconds), unit: " s" },
     { label: tr(locale, "bench.model.compare.measure.cost"), values: runs.map(({ result }) => result.costPerKg), unit: " $/kg" },
     { label: tr(locale, "bench.model.compare.measure.safetyShort"), values: runs.map(({ result }) => maxHazard(result)), unit: ` ${tr(locale, "bench.model.compare.hazardLevel", { value: "" }).trim()}` },
     { label: tr(locale, "bench.model.compare.measure.confidence"), values: runs.map(({ result }) => result.confidence * 100), unit: "%" },
   ];
 
+  /** What is not the same in this run and the first, for one reaction: the ingredients that take part in it first, then the conditions. */
+  const differencesFor = (reactionId: string, index: number): string[] => {
+    const changed = ingredients.filter(({ pcts }) => !sameShare(pcts[0], pcts[index]));
+    const takesPart = new Set([...eventParticipantIds(reactionId, base.experiment), ...eventParticipantIds(reactionId, runs[index].experiment)]);
+    const own = (runs[index].own ?? []).filter((item) => {
+      const was = base.own?.find(({ id }) => id === item.id);
+      return was && !sameValues(was, item);
+    }).map(({ id }) => id);
+    const amounts = (list: typeof changed) => list.map(({ name, pcts }) => {
+      const [before, after] = pctPair(pcts[0] ?? 0, pcts[index] ?? 0, locale);
+      return `${name} ${before} → ${after}`;
+    });
+    const set = conditions.filter(({ changed: differs, values }) => differs && values[index] !== values[0]).map(({ label, values }) => `${label} ${values[0]} → ${values[index]}`);
+    const near = [
+      ...amounts(changed.filter(({ id }) => takesPart.has(id))),
+      ...own.filter((id) => takesPart.has(id)).map((id) => tr(locale, "bench.model.compare.ownValues", { ingredient: nameOf(id, runs, locale) })),
+      ...set,
+    ];
+    const all = near.length ? near : [...amounts(changed), ...own.map((id) => tr(locale, "bench.model.compare.ownValues", { ingredient: nameOf(id, runs, locale) }))];
+    return all.slice(0, 4);
+  };
+
   for (let index = 1; index < runs.length; index += 1) {
     const label = runLabel(runs[index], index, locale);
     for (const reaction of reactions) {
       if (!reaction.changed || reaction.statuses[index] === reaction.statuses[0]) continue;
       const currentEvent = runs[index].result.events.find((event) => event.id === reaction.id);
-      const reason = currentEvent
+      // The reason a reaction gives for itself is the same whatever the other run was. What made it change is what differs between the two.
+      const differences = currentEvent ? differencesFor(reaction.id, index) : [];
+      const reason = currentEvent && !differences.length
         ? localizeReactionEvent(currentEvent, locale).reasons.join("; ")
         : "";
       why.push(tr(locale, "bench.model.compare.whyReaction", {
@@ -297,31 +335,40 @@ function makeWhy(
         reaction: reaction.name,
         before: reactionStatusLabel(reaction.statuses[0], locale),
         after: reactionStatusLabel(reaction.statuses[index], locale),
-        reason: reason
-          ? tr(locale, "bench.model.compare.whyReason", { reason })
-          : "",
+        reason: differences.length
+          ? tr(locale, "bench.model.compare.whyDiffers", { differences: differences.join("; ") })
+          : reason
+            ? tr(locale, "bench.model.compare.whyReason", { reason })
+            : "",
       }));
     }
 
     for (const ingredient of ingredients) {
-      const before = ingredientMaps[0].get(ingredient.id) ?? null;
-      const after = ingredientMaps[index].get(ingredient.id) ?? null;
-      if (before === after) continue;
+      const before = ingredient.pcts[0];
+      const after = ingredient.pcts[index];
+      if (sameShare(before, after)) continue;
       if (before === null && after !== null) {
         why.push(tr(locale, "bench.model.compare.whyAdds", { run: label, ingredient: ingredient.name, amount: formatPct(after, locale) }));
       } else if (before !== null && after === null) {
         why.push(tr(locale, "bench.model.compare.whyRemoves", { run: label, ingredient: ingredient.name, amount: formatPct(before, locale) }));
-      } else if (before !== null && after !== null && Math.abs(after - before) >= 1) {
+      } else if (before !== null && after !== null) {
+        // Every change is told, however small: a fifth of a percent of sulfur or of a salt can decide the result.
+        const [was, now] = pctPair(before, after, locale);
         why.push(
           tr(locale, "bench.model.compare.whyUses", {
             run: label,
             direction: tr(locale, after < before ? "bench.model.compare.direction.less" : "bench.model.compare.direction.more"),
             ingredient: ingredient.name,
-            before: formatPct(before, locale),
-            after: formatPct(after, locale),
+            before: was,
+            after: now,
           }),
         );
       }
+    }
+
+    for (const item of runs[index].own ?? []) {
+      const was = base.own?.find(({ id }) => id === item.id);
+      if (was && !sameValues(was, item)) why.push(tr(locale, "bench.model.compare.whyOwnChanged", { run: label, ingredient: nameOf(item.id, runs, locale) }));
     }
 
     for (const condition of conditions) {
@@ -334,8 +381,9 @@ function makeWhy(
     if (base.result.product !== runs[index].result.product) {
       why.push(tr(locale, "bench.model.compare.whyProduct", {
         run: label,
-        before: productLabel(base.result.product, locale),
-        after: productLabel(runs[index].result.product, locale),
+        // C9-16: the run's own name for what it made, as the row above shows it ("Frozen", not "No useful solid").
+        before: base.result.productLabel,
+        after: runs[index].result.productLabel,
       }));
     }
 
@@ -353,18 +401,18 @@ function makeWhy(
     for (const measure of largest) {
       const before = measure.values[0];
       const after = measure.values[index];
-      const render = (value: number) => {
+      const render = (value: number, of: RunResult) => {
         if (measure.label === tr(locale, "bench.model.compare.measure.strength")) return `${formatMPa(value, locale)}${measure.unit}`;
         if (measure.label === tr(locale, "bench.model.compare.measure.stretch")) return `${plain(Number(value.toFixed(1)), locale)}${measure.unit}`;
         if (measure.label === tr(locale, "bench.model.compare.measure.toughness")) return `${formatToughness(value, locale)}${measure.unit}`;
         if (measure.label === tr(locale, "bench.model.compare.measure.stickiness")) return `${fixed(value, 1, locale)}${measure.unit}`;
-        if (measure.label === tr(locale, "bench.model.compare.measure.setTime")) return formatTime(value, locale);
+        if (measure.label === tr(locale, "bench.model.compare.measure.setTime")) return formatTime(of, locale);
         if (measure.label === tr(locale, "bench.model.compare.measure.cost")) return `$${formatCost(value, locale)}/kg`;
         if (measure.label === tr(locale, "bench.model.compare.measure.safetyShort")) return `${formatHazard(value, locale)}${measure.unit}`;
         return `${Math.round(value)}${measure.unit}`;
       };
       why.push(tr(locale, "bench.model.compare.whyMeasure", {
-        run: label, measure: measure.label, before: render(before), after: render(after),
+        run: label, measure: measure.label, before: render(before, base.result), after: render(after, runs[index].result),
       }));
     }
   }
@@ -380,21 +428,19 @@ export function compareRuns(
     throw new Error(tr(locale, "bench.model.compare.countError"));
   }
 
-  const ingredientIds = [...new Set(runs.flatMap(({ experiment }) => experiment.parts.map(({ id }) => id)))];
+  const shares = runs.map(({ experiment }) => sharesOf(experiment));
+  const ingredientIds = [...new Set(shares.flatMap((amounts) => [...amounts.keys()]))];
   const ingredients = ingredientIds.map((id) => {
-    const pcts = runs.map(({ experiment }) => {
-      const parts = experiment.parts.filter((part) => part.id === id);
-      return parts.length ? parts.reduce((sum, part) => sum + part.pct, 0) : null;
-    });
+    const pcts = shares.map((amounts) => amounts.get(id) ?? null);
     return {
       id,
-      name: benchById[id] ? localizeBenchIngredient(benchById[id], locale).name : id,
+      name: nameOf(id, runs, locale),
       pcts,
-      changed: pcts.some((value) => value !== pcts[0]),
+      changed: pcts.some((value) => !sameShare(value, pcts[0])),
     };
   });
 
-  const conditionRows = runs.map((run) => conditionValues(run, locale));
+  const conditionRows = runs.map((run) => conditionValues(run, runs, locale));
   const conditions = CONDITION_LABEL_KEYS.map((key, index) => {
     const label = tr(locale, key);
     const values = conditionRows.map((row) => row[index]);

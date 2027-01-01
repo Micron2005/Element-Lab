@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { beforeAll, describe, expect, it } from "vitest";
 import { codeEn, codeEs } from "../i18n/messages/code";
 import { example, EXAMPLES } from "../code/examples";
-import { check } from "./check";
+import { check, nearest } from "./check";
 import { compile } from "./compile";
 import { parse } from "./parse";
 import { runPlain } from "./plain";
@@ -49,6 +49,21 @@ describe("Python as on the board", () => {
     expect(check("from machine import Pin\nled = Pin(15, Pin.OUT)\nldd.on()\n").mistakes).toMatchObject([{ id: "py.name", line: 3, name: "ldd", better: "led", mild: true }]);
     expect(check("p = Pin(15)\n").mistakes).toMatchObject([{ id: "py.needsImport", name: "Pin" }]);
     expect(check("def f(a, *b, **c):\n    global z\n    z = [x for x in b if x != a]\n    return len(z), c\nprint(f(1), z, __name__)\ntry:\n    pass\nexcept OSError as e:\n    print(e)\n").mistakes).toEqual([]);
+  });
+
+  it("spelling help prefers what the program has, and two letters that changed places are one slip", () => {
+    const better = (code: string) => check(code).mistakes.map((item) => `${item.name}>${item.better}`);
+    // Round 8 A10: "type" is two letters from "tmie" as well, and came first.
+    expect(better("from machine import Pin\nimport time\nled = Pin(15, Pin.OUT)\nwhile True:\n    led.toggle()\n    tmie.sleep(1)\n")).toEqual(["tmie>time"]);
+    // As close to a name of the program as to one every program has: the program's own.
+    expect(better("tipe = 3\nprint(tspe)\n")).toEqual(["tspe>tipe"]);
+    expect(better("def blink(n):\n    pass\nblnik(3)\n")).toEqual(["blnik>blink"]);
+    // A name inside the function it is used in counts as the program's.
+    expect(better("def f():\n    count = 1\n    return cuont\nprint(f())\n")).toEqual(["cuont>count"]);
+    // One that every program has still wins when it is closer.
+    expect(better("pin = 3\nprit(pin)\n")).toEqual(["prit>print"]);
+    expect(nearest("abcd", ["badc", "abdc"])).toBe("abdc");
+    expect(nearest("zzzz", ["time", "type"])).toBe("");
   });
 
   it("has nothing to say about its own examples", () => {

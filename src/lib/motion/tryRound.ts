@@ -1,7 +1,7 @@
 import { forceSure, heatSure } from "./fitted";
 import { FOR_GOOD, hotter, OUTSIDE as OUT, warmBoth, type Warmth } from "./heat";
 import { GRADES } from "./motor";
-import { type RoundDesign, type RoundFacts, roundFacts, kvOf } from "./round";
+import { type RoundDesign, type RoundFacts, roundFacts, kvOf, TIGHT } from "./round";
 import { a, HEAT_OFF, m, row, type Turner, TURN, tryTurner } from "./turner";
 import type { Design, Report, Test } from "./types";
 
@@ -66,9 +66,12 @@ export function roundTurner(d: RoundDesign): Turner {
         warm: warmBoth(coil, body, (now) => { const ohms = facts.r * hotter(now); return [phases * amps(ohms) ** 2 * ohms + brush * amps(ohms), 0]; }, FOR_GOOD, STANDS), safe: Number((Math.floor(safe / step) * step).toPrecision(2)),
       };
     },
-    flies: facts.flies, inertia: facts.inertia, magnets: { hot: grade.hot, at: (warmth) => (d.drive === "brushed" ? OUT + 0.4 * (warmth.body - OUT) : OUT + 0.7 * (warmth.body - OUT)) },
+    flies: facts.flies, inertia: facts.inertia, magnets: { hot: grade.hot, br: grade.br, at: (warmth) => (d.drive === "brushed" ? OUT + 0.4 * (warmth.body - OUT) : OUT + 0.7 * (warmth.body - OUT)) },
     size: [row(facts.m === 1 ? "ohmsAll" : "ohms", facts.r, "Ω"), { label: m("num.kv"), value: m("amount", { n: a(kvOf(facts), "rpm/V") }) }, row("gapTesla", facts.tesla, "T"), row("toothTesla", facts.toothTesla, "T"), { label: m("num.fill"), value: m("amount", { n: a(facts.fill * 100, "%") }) }, row("across", facts.across, "mm"), row("weight", (facts.copperKg + facts.magnetKg + facts.ironKg) * 1000, "g"), { label: m("num.turnsAll"), value: amount(d.turns * d.slots) }],
-    extra: facts.toothTesla > 1.75 ? [{ id: "full", level: "warn", text: m("find.full", { n: a(facts.toothTesla, "T") }) }] : [],
+    // Wire wound by hand fills 0.6 to 0.7 of a slot, counted as here in squares of lacquered wire (0.45 to 0.5 of the slot as bare
+    // copper: Hendershot and Miller, "Design of Brushless Permanent-Magnet Machines", slot fill; from memory). Up to 0.92 the sums
+    // allow it, but nobody winds that: above 0.7 the result says the wire may not go in.
+    extra: [...(facts.toothTesla > 1.75 ? [{ id: "full", level: "warn" as const, text: m("find.full", { n: a(facts.toothTesla, "T") }) }] : []), ...(facts.fill > TIGHT ? [{ id: "tight", level: "warn" as const, text: m("find.tight", { n: a(facts.fill * 100, "%") }) }] : [])],
     notes: [m(d.fit ? "note.matched" : d.drive === "brushed" ? "note.brushed" : "note.round", { off: a(roundOff(d) * 100, "%") }), m(d.drive === "brushed" ? "note.wears" : "note.driver")],
   };
 }

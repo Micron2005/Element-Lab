@@ -12,6 +12,9 @@ const BADGE = { pass: "badge-good", fail: "badge-bad", warn: "badge-warn", unkno
 const RANK = { fail: 0, warn: 1, ok: 2 };
 const [MOST, HOLD] = ["#3987e5", "#d95926"];
 
+/** What the page leaves out, said on the page: nobody should take silence for a pass. */
+const NOT_HERE = ["belt", "couplings", "flywheels", "cams", "fourBar", "suction", "gas"] as const;
+
 export default function MachineTests({ machine, test, onTest, answer, changes, say, onChange }: {
   machine: Machine;
   test: MachineTest;
@@ -67,7 +70,7 @@ export default function MachineTests({ machine, test, onTest, answer, changes, s
                   <p className="build-hint">{t("machine.better.checked")}</p>
                   <ul>{changes.map((change) => (
                     <li key={change.id}>
-                      <div><strong>{say(change.text)}</strong>{change.steps && <ul className="build-notes">{change.steps.map((step, k) => <li key={k}>{say(step)}</li>)}</ul>}<span className="build-hint">{t(change.passes ? "motion.test.better.passes" : "motion.test.better.closer")}</span></div>
+                      <div><strong>{say(change.text)}</strong>{change.steps && <ul className="build-notes">{change.steps.map((step, k) => <li key={k}>{say(step)}</li>)}</ul>}<span className="build-hint">{t(change.passes ? "motion.test.better.passes" : change.close ? "motion.test.better.maybe" : change.after >= change.before * 0.999 ? "motion.test.better.part" : "motion.test.better.closer")}</span></div>
                       <button type="button" className="button button-primary" aria-label={`${t("motion.test.better.do")}: ${say(change.text)}`} onClick={() => onChange(change.machine)}>{t("motion.test.better.do")}</button>
                     </li>
                   ))}</ul>
@@ -92,6 +95,10 @@ export default function MachineTests({ machine, test, onTest, answer, changes, s
             </>
           )}
           <ul className="build-notes">{answer.notes.map((note) => <li key={note.key}>{say(note)}</li>)}</ul>
+          <details className="motion-table">
+            <summary>{t("machine.notHere.title")}</summary>
+            <ul className="build-notes">{NOT_HERE.map((id) => <li key={id}>{t(`machine.notHere.${id}`)}</li>)}</ul>
+          </details>
         </div>
       </div>
     </section>

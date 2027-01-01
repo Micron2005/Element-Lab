@@ -2,6 +2,7 @@ import { CUSTOM_PREFIX } from "../bench/custom";
 import { elementSymbolOf, WATER_REACTIVE_METAL_IDS } from "../bench/elementIngredients";
 import { effectivePH } from "../bench/conditions";
 import { benchById, localizeBenchIngredient } from "../bench/library";
+import { swappingMetals } from "../bench/heat";
 import { gassingMetals, vulcanizes } from "../bench/reactions";
 import { simulate } from "../bench/simulate";
 import { clashes } from "../bench/violent";
@@ -83,11 +84,11 @@ function lessonIdsFor(event: ReactionEvent, present: string[], experiment: Exper
   }
   if (event.id === "bicarbonate-bubbles") return [present.includes("sodium-bicarbonate") ? "bicarbonate-bubbles" : "chalk-acid"];
   if (event.id === "filler-reinforcement") {
-    const metals = gassingMetals({ present: new Set(present), effectivePH: effectivePH(experiment), waterPct: experiment.parts.reduce((sum, { id, pct }) => sum + (id === "water" || id === "acetic-acid" ? pct : 0), 0) });
+    const metals = gassingMetals({ experiment, present: new Set(present), effectivePH: effectivePH(experiment), waterPct: experiment.parts.reduce((sum, { id, pct }) => sum + (id === "water" || id === "acetic-acid" ? pct : 0), 0) });
     const ironInAcid = metals.includes("iron-powder");
     const filled = FILLERS.some((id) => present.includes(id)) &&
       present.some((id) => ["protein", "polymer"].includes(benchById[id].category));
-    return [...(ironInAcid ? ["iron-acid" as const] : metals.length ? ["metal-gas" as const] : []), ...(filled ? ["filler-reinforcement" as const] : [])];
+    return [...(ironInAcid ? ["iron-acid" as const] : metals.length ? ["metal-gas" as const] : swappingMetals(experiment).metals.length ? ["metal-swap" as const] : []), ...(filled ? ["filler-reinforcement" as const] : [])];
   }
   return Object.hasOwn(LESSONS_EN, event.id) ? [event.id as LessonId] : [];
 }
@@ -168,7 +169,8 @@ export function insideFor(experiment: Experiment, result: RunResult, locale: Loc
     blocked: result.events
       .filter(({ status }) => status === "blocked")
       .map(({ name, reasons }) => ({ name, reasons })),
-    fallback: (es ? PRODUCT_LESSONS_ES : PRODUCT_LESSONS_EN)[result.product],
+    // A frozen mix is "nothing" as a product, but the reason is the ice, not a lack of long chains.
+    fallback: (es ? PRODUCT_LESSONS_ES : PRODUCT_LESSONS_EN)[result.frozen ? "frozen" : result.product],
     items,
     elements: [...new Set(items.flatMap(({ structure }) => elementsIn(structure).map(({ el }) => el)))]
       .sort((a, b) => (atomicNumber(a) ?? 0) - (atomicNumber(b) ?? 0)),
@@ -223,7 +225,7 @@ export function predictChange(
     const next = changedExperiment(experiment, lessonId);
     if (!next) continue;
     const after = simulate(next, locale);
-    const eventId = lessonId === "latex-vulcanized" ? "latex-cure" : lessonId === "iron-acid" || lessonId === "metal-gas" ? "filler-reinforcement" : lessonId === "chalk-acid" ? "bicarbonate-bubbles" : lessonId;
+    const eventId = lessonId === "latex-vulcanized" ? "latex-cure" : lessonId === "iron-acid" || lessonId === "metal-gas" || lessonId === "metal-swap" ? "filler-reinforcement" : lessonId === "chalk-acid" ? "bicarbonate-bubbles" : lessonId;
     const stopped = after.events.find(({ id, status }) => id === eventId && status === "blocked");
     return {
       lessonId,

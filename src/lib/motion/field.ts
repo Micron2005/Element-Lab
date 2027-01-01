@@ -54,6 +54,57 @@ export function pieces(block: Block, fine = 14): Float64Array {
   return Float64Array.from(out);
 }
 
+/**
+ * The edge of one end, as a closed line of straight pieces going round the same area: x, y in a row, anticlockwise. A round edge is
+ * set a little further out, so that the many-sided shape holds what the round one does.
+ */
+export function edgeOf(block: Block, sides = 36): Float64Array {
+  const out: number[] = [];
+  if (block.shape === "arc") {
+    const [a, b, span] = [block.inner!, block.outer!, block.span!];
+    const n = Math.max(2, Math.ceil((span / (2 * Math.PI)) * sides * 2));
+    const step = span / n;
+    const more = Math.sqrt(step / Math.sin(step));
+    for (let k = 0; k <= n; k += 1) out.push(b * more * Math.cos(-span / 2 + k * step), b * more * Math.sin(-span / 2 + k * step));
+    if (a > 0) for (let k = n; k >= 0; k -= 1) out.push(a * more * Math.cos(-span / 2 + k * step), a * more * Math.sin(-span / 2 + k * step));
+    else out.push(0, 0);
+  } else if (block.shape === "disc") {
+    const step = (2 * Math.PI) / sides;
+    const r = (block.across! / 2) * Math.sqrt(step / Math.sin(step));
+    for (let k = 0; k < sides; k += 1) out.push(block.at! + r * Math.cos(k * step), r * Math.sin(k * step));
+  } else {
+    const [l, w] = [block.long! / 2, block.wide! / 2];
+    out.push(block.at! - l, -w, block.at! + l, -w, block.at! + l, w, block.at! - l, w);
+  }
+  return Float64Array.from(out);
+}
+/**
+ * How much of the whole view a flat shape fills, seen from a place `h` above its plane (below, with a minus sign): 2π right on it, and
+ * area x h / distance³ from far off. A sheet of magnetic charge gives a field of its strength times this over 4π, exactly, however
+ * close the place is. A sum over small pieces as if each were a point gives the same from afar, but grows without end over the
+ * middle of a piece once the place is closer than the pieces are wide: 12 T came out 0.05 mm above a magnet of 1.3 T.
+ * (Three-cornered pieces, each by the rule of Van Oosterom and Strackee, 1983.)
+ */
+export function viewOf(edge: Float64Array, x: number, y: number, h: number): number {
+  if (h === 0) return 0;
+  const n = edge.length / 2;
+  // From the first corner to each side in turn. Pieces that lie outside the shape count as less than nothing, and so cancel.
+  const [ax, ay] = [edge[0] - x, edge[1] - y];
+  const hh = h * h;
+  const a = Math.sqrt(ax * ax + ay * ay + hh);
+  let [bx, by] = [edge[2] - x, edge[3] - y];
+  let b = Math.sqrt(bx * bx + by * by + hh);
+  let sum = 0;
+  for (let k = 2; k < n; k += 1) {
+    const [cx, cy] = [edge[2 * k] - x, edge[2 * k + 1] - y];
+    const c = Math.sqrt(cx * cx + cy * cy + hh);
+    const twice = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+    if (twice !== 0) sum += 2 * Math.atan2(h * twice, a * b * c + (ax * bx + ay * by + hh) * c + (ax * cx + ay * cy + hh) * b + (bx * cx + by * cy + hh) * a);
+    [bx, by, b] = [cx, cy, c];
+  }
+  return sum;
+}
+
 /** One end of a ring of magnets: at what height, and how strongly, north up counting as plus. */
 export interface Sheet { z: number; strength: number }
 
@@ -93,26 +144,18 @@ export function sheetsOf(rings: Ring[], images = 12): Sheet[] {
   return [...sum.values()].filter((sheet) => Math.abs(sheet.strength) > 1e-9);
 }
 
-/** The part of the field that goes up, at one place. */
-export function fieldAt(rings: Ring[], x: number, y: number, z: number, cut = rings.map((ring) => pieces(ring.magnet)), sheets = rings.map((ring) => sheetsOf([ring]))): number {
+/** The part of the field that goes up, at one place. `cut` is kept for callers of before: the edges of the ends are what is summed. */
+export function fieldAt(rings: Ring[], x: number, y: number, z: number, cut?: Float64Array[], sheets = rings.map((ring) => sheetsOf([ring]))): number {
+  void cut;
   let sum = 0;
   rings.forEach((ring, n) => {
-    const bits = cut[n];
+    const edge = edgeOf(ring.magnet);
     for (let k = 0; k < ring.poles; k += 1) {
       const angle = (-2 * Math.PI * k) / ring.poles;
       const [c, s] = [Math.cos(angle), Math.sin(angle)];
       const [px, py] = [x * c - y * s, x * s + y * c];
       const sign = k % 2 ? -1 : 1;
-      for (const sheet of sheets[n]) {
-        const h = z - sheet.z;
-        let part = 0;
-        for (let i = 0; i < bits.length; i += 3) {
-          const [dx, dy] = [px - bits[i], py - bits[i + 1]];
-          const d = dx * dx + dy * dy + h * h;
-          part += bits[i + 2] / (d * Math.sqrt(d));
-        }
-        sum += (sign * sheet.strength * h * part) / (4 * Math.PI);
-      }
+      for (const sheet of sheets[n]) sum += (sign * sheet.strength * viewOf(edge, px, py, z - sheet.z)) / (4 * Math.PI);
     }
   });
   return sum;

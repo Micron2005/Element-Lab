@@ -133,8 +133,11 @@ describe("predictions", () => {
     "bicarbonate-bubbles": mix({ "sodium-bicarbonate": 5, "citric-acid": 5, water: 90 }),
     "filler-reinforcement": mix({ pva: 10, silica: 0.5, water: 89.5 }, { forming: "cast-film" }),
     "metal-gas": mix({ "element-zn": 5, "citric-acid": 5, water: 90 }),
+    "metal-swap": mix({ "element-zn": 5, cuso4: 5, water: 90 }),
     "chalk-acid": mix({ caco3: 5, "citric-acid": 5, water: 90 }),
     "iron-acid": mix({ "iron-powder": 5, "acetic-acid": 10, water: 85 }),
+    // C10-2: PVA pushed into alcohol, the non-solvent bath that sets it.
+    "bath-coagulation": mix({ pva: 15, water: 85 }, { forming: "extrude-bath", bathId: "ethanol" }),
   };
 
   it.each(Object.keys(LESSONS_EN) as LessonId[])("%s: the change stops it, and nothing else is altered", (lessonId) => {

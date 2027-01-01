@@ -171,9 +171,15 @@ describe("a motor that would fly apart before its best speed", () => {
     const flies = factsOf(from.motor).flies;
     expect(topSpeed(from.motor, factsOf(from.motor))).toBeGreaterThan(flies);
     const report = run(from, "most");
-    const { watts, rpm } = report.headline.vars as Record<string, { n: number }>;
+    // Flat out it breaks, so the test fails and its headline says where and why. It used to lead with the power, as "warn", beside this failure.
+    expect(report.verdict).toBe("fail");
+    expect(report.headline.key).toBe("motion.head.breaks");
+    expect((report.headline.vars as Record<string, { n: number }>).rpm.n).toBeCloseTo(flies, 6);
+    expect(report.findings.find((item) => item.id === "flies")?.level).toBe("fail");
+    // The power it is told to give is what it reaches below that speed.
+    const under = report.numbers.find((item) => item.label.key === "motion.num.mostUnder")!;
+    const [rpm, watts] = [(under.label.vars as Record<string, { n: number }>).rpm, (under.value.vars as Record<string, { n: number }>).n];
     expect(rpm.n).toBeLessThanOrEqual(flies);
     expect(watts.n).toBeCloseTo(mostTorque(from.motor, factsOf(from.motor), rpm.n * TURN) * rpm.n * TURN, 3);
-    expect(report.findings.find((item) => item.id === "flies")?.level).toBe("fail");
   });
 });

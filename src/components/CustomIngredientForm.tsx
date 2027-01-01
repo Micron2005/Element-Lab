@@ -1,10 +1,13 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
 import {
   draftFromIngredient,
+  draftInLanguage,
   emptyDraft,
+  firstWrong,
   newCustomId,
+  traitWorks,
   validateCustomDraft,
 } from "@/lib/bench/custom";
 import {
@@ -18,6 +21,8 @@ import { useT } from "./LocaleProvider";
 
 interface CustomIngredientFormProps {
   initial?: BenchIngredient;
+  /** Counts each press of "New" or "Edit", so that a press while the form is already open brings it back into view too. */
+  asked?: number;
   onSave(ingredient: BenchIngredient): void;
   onCancel(): void;
   onDelete?(): void;
@@ -43,21 +48,35 @@ function errorId(field: keyof CustomDraft): string {
 
 export default function CustomIngredientForm({
   initial,
+  asked = 0,
   onSave,
   onCancel,
   onDelete,
 }: CustomIngredientFormProps) {
   const { locale, t } = useT();
   const [draft, setDraft] = useState<CustomDraft>(() =>
-    initial ? draftFromIngredient(initial) : emptyDraft(),
+    initial ? draftFromIngredient(initial, locale) : emptyDraft(),
   );
+  // "1.500" is one and a half in English and fifteen hundred in Spanish: when the language changes, the numbers are written anew.
+  const [written, setWritten] = useState(locale);
+  if (written !== locale) {
+    setWritten(locale);
+    setDraft((current) => draftInLanguage(current, written, locale));
+  }
   const [errors, setErrors] = useState<Partial<Record<keyof CustomDraft, string>>>({});
+  // The form opens above the button that was pressed: bring it into view and put the cursor in its first box, in one move.
+  // The page scrolls smoothly only for those who have not asked for less motion.
+  const form = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    form.current?.scrollIntoView({ block: "start" });
+    form.current?.querySelector<HTMLInputElement>("#custom-ingredient-name")?.focus({ preventScroll: true });
+  }, [asked]);
   const categoryOptions: { value: Category; label: string }[] = (
     Object.keys(CUSTOM_CATEGORY_LABEL_KEYS) as Category[]
   ).map((value) => ({ value, label: t(CUSTOM_CATEGORY_LABEL_KEYS[value]) }));
-  const traitOptions: { value: CustomTrait; label: string }[] = [
-    { value: "protein", label: t("bench.custom.trait.protein") },
-    { value: "diol", label: t("bench.custom.trait.diol") },
+  const traitOptions: { value: CustomTrait; label: string; only?: string }[] = [
+    { value: "protein", label: t("bench.custom.trait.protein"), only: t("bench.custom.trait.proteinOnly") },
+    { value: "diol", label: t("bench.custom.trait.diol"), only: t("bench.custom.trait.diolOnly") },
     { value: "elastomer", label: t("bench.custom.trait.elastomer") },
   ];
 
@@ -175,6 +194,8 @@ export default function CustomIngredientForm({
     const result = validateCustomDraft(draft, initial?.id ?? newCustomId(), locale);
     if ("errors" in result) {
       setErrors(result.errors);
+      // The box can be far above the button.
+      document.getElementById(`custom-ingredient-${firstWrong(result.errors)}`)?.focus();
       return;
     }
     onSave(result.ingredient);
@@ -197,8 +218,10 @@ export default function CustomIngredientForm({
     Object.keys(CUSTOM_WATER_LABEL_KEYS) as WaterBehavior[]
   ).map((value) => ({ value, label: t(CUSTOM_WATER_LABEL_KEYS[value]) }));
 
+  const wrong = firstWrong(errors);
+
   return (
-    <form className="bench-custom-form" onSubmit={submit} aria-label={t(initial ? "bench.custom.form.ariaEdit" : "bench.custom.form.ariaCreate")}>
+    <form ref={form} className="bench-custom-form" style={{ scrollMarginTop: 90 }} onSubmit={submit} aria-label={t(initial ? "bench.custom.form.ariaEdit" : "bench.custom.form.ariaCreate")}>
       <div>
         <h4>{t(initial ? "bench.custom.heading.edit" : "bench.custom.heading.create")}</h4>
         <p className="bench-muted">{t("bench.custom.intro")}</p>
@@ -214,18 +237,25 @@ export default function CustomIngredientForm({
         {traitOptions.map((trait) => {
           const id = `custom-ingredient-trait-${trait.value}`;
           const fieldError = errors.traits;
+          // A box that would change nothing for this type is switched off and says why. The tick comes back with a type it works for.
+          const works = traitWorks(trait.value, draft.category);
+          const hint = works ? undefined : `${id}-hint`;
           return (
-            <label className="toggle-row" htmlFor={id} key={trait.value}>
-              <span>{trait.label}</span>
-              <input
-                id={id}
-                type="checkbox"
-                checked={draft.traits.includes(trait.value)}
-                aria-describedby={fieldError ? errorId("traits") : undefined}
-                aria-invalid={Boolean(fieldError)}
-                onChange={(event) => toggleTrait(trait.value, event.target.checked)}
-              />
-            </label>
+            <Fragment key={trait.value}>
+              <label className="toggle-row" htmlFor={id} style={works ? undefined : { cursor: "default" }}>
+                <span>{trait.label}</span>
+                <input
+                  id={id}
+                  type="checkbox"
+                  checked={works && draft.traits.includes(trait.value)}
+                  disabled={!works}
+                  aria-describedby={[hint, fieldError ? errorId("traits") : undefined].filter(Boolean).join(" ") || undefined}
+                  aria-invalid={Boolean(fieldError)}
+                  onChange={(event) => toggleTrait(trait.value, event.target.checked)}
+                />
+              </label>
+              {hint && <span className="bench-muted" id={hint}>{trait.only}</span>}
+            </Fragment>
           );
         })}
         {errors.traits && <span className="bench-inline-error" id={errorId("traits")}>{errors.traits}</span>}
@@ -274,6 +304,7 @@ export default function CustomIngredientForm({
       </div>
       {renderStringField("notes", t("bench.custom.notes"), { textarea: true })}
 
+      {wrong && <p className="bench-inline-error" role="alert">{t("bench.custom.notSaved", { problem: errors[wrong] ?? "" })}</p>}
       <div className="bench-custom-actions">
         <button className="button button-primary" type="submit">{t("bench.custom.save")}</button>
         <button className="button button-secondary" type="button" onClick={onCancel}>{t("bench.custom.cancel")}</button>

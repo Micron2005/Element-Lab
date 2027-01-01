@@ -90,7 +90,23 @@ export function repair(circuit: Circuit, board: Board, amps: Amps, fix: Repair, 
     for (const seed of [1, 2]) ways.push(() => placeAgain(circuit, board, parts, amps, seed, turn()));
     if (board.grows) for (const mm of [4, 10]) ways.push(() => placeAgain(circuit, bigger(board, mm), parts, amps, 1, turn()));
   } else if (fix.do === "thick") ways.push(() => look(circuit, { ...board, thick: fix.mm }, amps));
-  else if (fix.do === "gap") ways.push(() => look(circuit, { ...board, gap: fix.mm }, amps), () => autoRoute(circuit, { ...board, gap: fix.mm }, amps, { end: turn() }));
+  else if (fix.do === "gap") {
+    // Filled copper keeps its distance by itself. Tracks that are too close have to be drawn again with more room, and where there are any that comes first.
+    const wider = { ...board, gap: Math.max(board.gap, fix.mm) };
+    const both = [() => look(circuit, wider, amps), () => autoRoute(circuit, wider, amps, { end: turn() })];
+    // Between the points it draws on, a slanted track can come a few hundredths nearer to another than it was asked to. At the maker's least that is too near, so the last ways draw with room to spare.
+    const spare = (more: number) => () => look(circuit, { ...autoRoute(circuit, { ...wider, gap: wider.gap + more }, amps, { end: turn() }).board, gap: wider.gap }, amps);
+    ways.push(...(now.checked.problems.some((item) => item.key === "closeMaker") ? both.reverse() : both), spare(0.05), spare(0.1));
+  } else if (fix.do === "ring") {
+    // More copper around the hole where there is room for it. Where there is none, the hole goes and what it joined is joined again.
+    ways.push(() => look(circuit, { ...board, vias: board.vias.map((via) => (via.id === fix.via ? { ...via, across: fix.across } : via)) }, amps));
+    ways.push(() => again({ ...board, vias: board.vias.filter((via) => via.id !== fix.via) }));
+  }
+  else if (fix.do === "legs") {
+    // Larger pads for this part. Where a track then passes too close, the ways to the part are drawn again, and at last all of them.
+    const larger = { ...board, rings: { ...board.rings, [fix.part]: fix.ring } };
+    ways.push(() => look(circuit, larger, amps), () => again(freeParts(circuit, larger, new Set([fix.part]))), () => autoRoute(circuit, larger, amps, { end: turn() }));
+  }
   else if (fix.do === "grow") ways.push(() => look(circuit, bigger(board, fix.mm), amps));
   else if (fix.do === "layers") ways.push(() => again(withLayers(board, fix.layers, lay(circuit, board).items)));
   else if (fix.do === "screw") {
@@ -152,14 +168,14 @@ export function groundOf(circuit: Circuit): string | null {
   for (const part of circuit.parts) for (const pin of ["minus", "gnd", "gnd1"]) if (circuit.wires.some((wire) => wire.a === `${part.id}.${pin}` || wire.b === `${part.id}.${pin}`)) return `${part.id}.${pin}`;
   return null;
 }
-/** Sensible settings for a circuit: thin copper for small currents, thick for strong ones, minus on a whole layer. */
+/** Sensible settings for a circuit: thin copper for small currents, thick for strong ones and never thinner than was chosen, minus on a whole layer. */
 export function suggest(circuit: Circuit, board: Board, amps: Amps): Board {
   const laid = lay(circuit, board);
   const flows = netAmps(laid, amps);
   const most = Math.max(0, ...laid.nets.map((net, n) => (net.used ? flows(n) : 0)));
   const ground = groundOf(circuit);
   const inner = board.layers >= 4;
-  return rulesFor(circuit, { ...board, copper: most > 6 && MAKERS[board.maker].copper.includes(70) ? 70 : board.copper, fills: ground && board.layers > 1 && !board.only ? [{ layer: inner ? 1 : board.layers - 1, pin: ground }] : board.fills.filter((fill) => fill.layer < board.layers && !middleLayer(board, fill.layer)) });
+  return rulesFor(circuit, { ...board, copper: most > 6 && board.copper < 70 && MAKERS[board.maker].copper.includes(70) ? 70 : board.copper, fills: ground && board.layers > 1 && !board.only ? [{ layer: inner ? 1 : board.layers - 1, pin: ground }] : board.fills.filter((fill) => fill.layer < board.layers && !middleLayer(board, fill.layer)) });
 }
 export interface Finished { files: MadeFile[]; proof: Proof }
 export function finish(circuit: Circuit, board: Board): Finished {

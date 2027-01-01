@@ -48,12 +48,15 @@ export function withTried(design: Design, part: Pick<Part, "material" | "making"
   };
 }
 
+/** A strip on supports closer together than this many times its thickness does not simply bend. The warning says this same number. */
+export const SHORT_STRIP = 12;
+
 /** What stands out when a strip is set beside what is published for the same stuff. */
 export function triedNotes(book: Stock, tried: Tried | undefined): { level: Finding["level"]; text: Msg }[] {
   const now = learned(tried, book.family);
   const out: { level: Finding["level"]; text: Msg }[] = [];
-  const say = (key: string, level: Finding["level"] = "warn") => out.push({ level, text: msg(`build.tried.${key}`) });
-  if (tried?.span && tried.thick && tried.span < 12 * tried.thick) say("short");
+  const say = (key: string, level: Finding["level"] = "warn", vars?: Msg["vars"]) => out.push({ level, text: msg(`build.tried.${key}`, vars) });
+  if (tried?.span && tried.thick && tried.span < SHORT_STRIP * tried.thick) say("short", "warn", { times: SHORT_STRIP, span: { mm: SHORT_STRIP * tried.thick } });
   if (book.known && now.along !== undefined) { const share = now.along / book.grade.along; if (share < 0.5) say("weak"); else if (share > 1.9) say("strong"); }
   if (now.across !== undefined && now.along !== undefined && now.across > now.along * 1.1) say("swapped");
   if (book.known && book.grade.stiffnessGPa !== null && now.stiffnessGPa !== undefined) { const share = now.stiffnessGPa / book.grade.stiffnessGPa; if (share < 0.4 || share > 2.2) say("sagOdd"); }

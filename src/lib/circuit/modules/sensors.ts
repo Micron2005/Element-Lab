@@ -190,8 +190,10 @@ export function dht(get: Get<"celsius" | "damp">, simple: () => boolean): Device
       const bytes = [...last, last.reduce((a, b) => a + b, 0) & 255];
       line.clear(null);
       let at = t + 3e-5;
-      line.set(at, 0); line.set((at += 8e-5), 1); at += 8e-5;
-      for (const byte of bytes) for (let bit = 7; bit >= 0; bit -= 1) { line.set(at, 0); at += 5e-5; line.set(at, 1); at += (byte >> bit) & 1 ? 7e-5 : 2.7e-5; }
+      // It only ever pulls the wire low and lets go of it again: its resistor is what makes a high. So a board that still holds the wire low
+      // while it answers carries no more than that resistor lets through. (That it has an open output is from memory, not from its data sheet.)
+      line.set(at, 0); line.set((at += 8e-5), null); at += 8e-5;
+      for (const byte of bytes) for (let bit = 7; bit >= 0; bit -= 1) { line.set(at, 0); at += 5e-5; line.set(at, null); at += (byte >> bit) & 1 ? 7e-5 : 2.7e-5; }
       line.set(at, 0);
       line.set(at + 5e-5, null);
     },

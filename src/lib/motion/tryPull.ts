@@ -1,5 +1,6 @@
 import { forceSure, heatSure } from "./fitted";
 import { hotter, OUTSIDE, type Store, warmBoth } from "./heat";
+import { GRADES } from "./motor";
 import { type Mover, type Stroke, tryMover } from "./mover";
 import { type PullDesign, type PullFacts, pullFacts, type SwingDesign, swingFacts, swingWide } from "./pull";
 import { a, HEAT_OFF, m, row } from "./turner";
@@ -89,7 +90,7 @@ export function pullMover(d: PullDesign): Mover {
       // Sent back by its spring; the load helps or not, which is not counted.
       return { there, home: spring > 0 ? Math.sqrt((2 * (stroke.mass + facts.movingKg) * stroke.way) / 1000 / spring) * 1.3 : 0 };
     },
-    electric: side.electric, heat: side.heat, jam: "burns", safe: side.safe, off: forceSure(d, pullOff(d)), heatOff: heatSure(d, HEAT_OFF), ohmsSure: d.fit?.ohms !== undefined, size, extra: () => [],
+    electric: side.electric, heat: side.heat, jam: "burns", safe: side.safe, off: forceSure(d, pullOff(d)), heatOff: heatSure(d, HEAT_OFF), ohmsSure: d.fit?.ohms !== undefined, ...(voice ? { br: GRADES[d.grade].br } : {}), size, extra: () => [],
     notes: [m(d.fit ? "note.matched" : hold ? "note.hold" : voice ? "note.voice" : "note.plunger", { off: a(pullOff(d) * 100, "%") })],
   };
 }

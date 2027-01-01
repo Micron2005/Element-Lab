@@ -190,7 +190,8 @@ describe("every answer", () => {
         const again = cleanMachine(change.machine)!;
         expect(again.links.length).toBeLessThanOrEqual(16);
         expect({ ...again, links: again.links.map((link) => ({ ...link, id: "" })) }, change.id).toEqual({ ...change.machine, links: change.machine.links.map((link) => ({ ...link, id: "" })) });
-        expect(runMachine(again, "job").verdict === "fail", `${machine.name} ${change.id}`).toBe(!change.passes);
+        // Round 9 (M9-5): "passes" is a pass when run again. A warning is told as close, where it used to count as doing the job.
+        expect(runMachine(again, "job").verdict, `${machine.name} ${change.id}`).toBe(change.passes ? "pass" : change.close ? "warn" : "fail");
       }
     }
   }, 60_000);

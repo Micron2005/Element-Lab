@@ -6,18 +6,23 @@ import { nice } from "@/lib/build/format";
 import { loadTargets } from "@/lib/build/load";
 import { MIX, PLAIN_FLUIDS } from "@/lib/build/mixes";
 import type { Resolved } from "@/lib/build/resolve";
-import { TEST_IDS, type Design, type Msg, type TestId, type TestReport, type TestSettings } from "@/lib/build/types";
+import { SIDES, TEST_IDS, type Design, type Msg, type TestId, type TestReport, type TestSettings } from "@/lib/build/types";
+import { boresOf } from "@/lib/strong/judge";
+import { seeksFixes } from "@/lib/strong/report";
 import { vesselBodies } from "@/lib/build/vessel";
 import { useBeta } from "../BetaProvider";
 import { useT } from "../LocaleProvider";
 import ReportProblemButton from "../ReportProblemButton";
 import { Choice, NumberField, Tick } from "./fields";
 import type { Edit } from "./StepsPanel";
+import type { StrongState } from "./useStrong";
+
+export type Choosing = "held" | "where" | null;
 
 /** The fit test needs the shapes, which take a moment. */
-export const isWaiting = (report: TestReport) => report.headline.key === "build.fit.waiting";
+export const isWaiting = (report: TestReport) => report.headline.key === "build.fit.waiting" || report.headline.key === "build.strong.waiting";
 
-export default function TestsPanel({ design, resolved, test, onTest, report, onFix, edit, say }: {
+export default function TestsPanel({ design, resolved, test, onTest, report, onFix, edit, say, strong, choosing, onChoose }: {
   design: Design;
   resolved: Resolved;
   test: TestId;
@@ -26,12 +31,18 @@ export default function TestsPanel({ design, resolved, test, onTest, report, onF
   onFix: (fix: Fix) => void;
   edit: Edit;
   say: (message: Msg) => string;
+  strong: StrongState;
+  /** Which faces are being chosen on the picture. */
+  choosing: Choosing;
+  onChoose: (what: Choosing) => void;
 }) {
   const { locale, t } = useT();
   const { isOn } = useBeta();
   const tabs = useRef<HTMLDivElement>(null);
   const input = useDeferredValue(useMemo(() => ({ design, test, report }), [design, test, report]));
-  const fixes = useMemo(() => {
+  const byStrong = test === "load" && report.headline.key.startsWith("build.strong.");
+  const quick = useMemo(() => {
+    if (input.report.headline.key.startsWith("build.strong.")) return [];
     try {
       return suggestFixes(input.design, input.test, input.report);
     } catch (error) {
@@ -39,7 +50,10 @@ export default function TestsPanel({ design, resolved, test, onTest, report, onF
       return [];
     }
   }, [input]);
-  const settled = input.report === report;
+  const fixes = byStrong ? strong.fixes : quick;
+  const settled = byStrong || input.report === report;
+  // Changes are tried only after a failure they can mend: not for a part in pieces, which no size or material joins.
+  const sought = byStrong && seeksFixes(report);
 
   function key(event: KeyboardEvent) {
     const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
@@ -62,12 +76,15 @@ export default function TestsPanel({ design, resolved, test, onTest, report, onF
         ))}
       </div>
       <div className="build-test" id="build-test" role="tabpanel" aria-labelledby={`build-tab-${test}`}>
-        <Settings design={design} resolved={resolved} test={test} edit={edit} />
+        <Settings design={design} resolved={resolved} test={test} edit={edit} choosing={choosing} onChoose={onChoose} />
         <div className={`build-result is-${report.verdict}`}>
           <div aria-live="polite" aria-atomic="true">
             {!waiting && <span className={`badge ${report.verdict === "pass" ? "badge-good" : failed ? "badge-bad" : "badge-warn"}`}>{t(`build.test.verdict.${report.verdict}`)}</span>}
             <p className="build-headline">{report.blame && !waiting && <strong>{t(`build.test.blame.${report.blame}`)} </strong>}{say(report.headline)}</p>
           </div>
+          {waiting && test === "load" && <progress className="build-progress" max={100} value={Math.round(strong.share * 100)} aria-label={t("build.strong.progress")} />}
+          {waiting && test === "load" && strong.asked?.soft && <p className="build-hint">{t("build.strong.waitingSoft")}</p>}
+          {test === "load" && !byStrong && report.verdict === "pass" && strong.pending && <p className="build-hint" role="status">{t("build.strong.checkingSecond")}</p>}
           {report.blame === "limit" && !waiting && <p className="build-hint">{t("build.test.limit")}</p>}
           {report.blame === "fault" && !isOn("report-problem") && <ReportProblemButton />}
 
@@ -85,7 +102,8 @@ export default function TestsPanel({ design, resolved, test, onTest, report, onF
               </ul>
             </div>
           )}
-          {settled && failed && !fixes.length && report.blame === "design" && report.findings.some((item) => item.used) && <p className="build-hint">{t("build.test.nofix")}</p>}
+          {sought && strong.trying && <p className="build-hint" role="status">{t("build.strong.trying")}</p>}
+          {settled && failed && !fixes.length && !(sought && strong.trying) && report.blame === "design" && report.findings.some((item) => item.used) && <p className="build-hint">{t("build.test.nofix")}</p>}
 
           {report.numbers.length > 0 && <dl className="build-facts">{report.numbers.map((item) => <div key={item.label.key}><dt>{say(item.label)}</dt><dd>{say(item.value)}</dd></div>)}</dl>}
           {report.findings.length > 0 && !(report.findings.length === 1 && say(report.findings[0].text) === say(report.headline)) && (
@@ -115,7 +133,9 @@ export default function TestsPanel({ design, resolved, test, onTest, report, onF
   );
 }
 
-function Settings({ design, resolved, test, edit }: { design: Design; resolved: Resolved; test: TestId; edit: Edit }) {
+type Load = TestSettings["load"];
+
+function Settings({ design, resolved, test, edit, choosing, onChoose }: { design: Design; resolved: Resolved; test: TestId; edit: Edit; choosing: Choosing; onChoose: (what: Choosing) => void }) {
   const { locale, t } = useT();
   const { pressure, spray, load } = design.tests;
   const set = <K extends keyof TestSettings>(id: K, change: Partial<TestSettings[K]>) =>
@@ -138,12 +158,42 @@ function Settings({ design, resolved, test, edit }: { design: Design; resolved: 
   if (test === "load") {
     const targets = loadTargets(resolved);
     const target = targets.find((part) => part.id === load.part) ?? targets[0];
+    const hangs = target?.steps[0]?.kind === "bracket";
+    const holes = (now: string) => (now === "holes" || (target && boresOf(target).length > 0) ? ["holes" as const] : []);
+    const held: { value: Load["held"]; label: string }[] = [
+      ...(hangs ? [{ value: load.held === "both" ? "both" as const : "one" as const, label: t("build.test.held.wall") }] : [{ value: "one" as const, label: t("build.test.held.one") }, { value: "both" as const, label: t("build.test.held.both") }]),
+      ...holes(load.held).map((value) => ({ value, label: t("build.test.held.holes") })),
+      ...SIDES.map((value) => ({ value, label: t(`build.test.side.${value}`) })), { value: "picked", label: t("build.test.held.picked") },
+    ];
+    const where: { value: Load["where"]; label: string }[] = [
+      { value: "tip", label: t("build.test.where.tip") }, { value: "spread", label: t("build.test.where.spread") },
+      ...holes(load.where).map((value) => ({ value, label: t("build.test.where.holes") })),
+      ...SIDES.map((value) => ({ value, label: t(`build.test.side.${value}`) })), { value: "picked", label: t("build.test.where.picked") },
+    ];
+    const way = load.way ?? "bottom";
+    const picker = (what: "held" | "where") => {
+      const key = what === "held" ? "heldAt" as const : "whereAt" as const;
+      const count = load[key]?.length ?? 0;
+      return load[what] === "picked" && (
+        <div className="build-field build-pick">
+          <button type="button" id={`build-pick-${what}`} aria-describedby={`build-pick-${what}-keys`} className={`button ${choosing === what ? "button-primary" : "button-secondary"}`} aria-pressed={choosing === what} onClick={() => onChoose(choosing === what ? null : what)}>{t(choosing === what ? "build.test.pick.done" : `build.test.pick.${what}`)}</button>
+          <span className="build-hint" role="status">{choosing === what ? `${t("build.test.pick.on", { part: target?.part.name ?? "" })} ` : ""}{t("build.test.pick.count", { n: count })}</span>
+          {/* This button goes away with the last face, so what is in use moves to the one beside it first. */}
+          {count > 0 && <button type="button" className="button button-secondary" onClick={() => { document.getElementById(`build-pick-${what}`)?.focus(); set("load", { [key]: undefined }); }}>{t("build.test.pick.clear")}</button>}
+          <span className="build-hint" id={`build-pick-${what}-keys`}>{t("build.test.pick.keys")}</span>
+        </div>
+      );
+    };
     return (
       <div className="build-settings">
         {parts(targets, load.part, (part) => set("load", { part }))}
-        <NumberField label={t("build.test.kg")} value={load.kg} min={0} max={1e6} onChange={(kg) => set("load", { kg })} />
-        <Choice label={t("build.test.where")} value={load.where} options={[{ value: "tip", label: t("build.test.where.tip") }, { value: "spread", label: t("build.test.where.spread") }]} onChange={(where) => set("load", { where })} />
-        {target?.steps[0]?.kind !== "bracket" && <Choice label={t("build.test.held")} value={load.held} options={[{ value: "one", label: t("build.test.held.one") }, { value: "both", label: t("build.test.held.both") }]} onChange={(held) => set("load", { held })} />}
+        {way === "twist" ? <NumberField label={t("build.test.turn")} value={load.turn ?? 1} min={0} max={1e6} onChange={(turn) => set("load", { turn })} hint={t("build.test.turn.hint")} />
+          : <NumberField label={t(way === "bottom" ? "build.test.kg" : "build.test.push")} value={load.kg} min={0} max={1e6} onChange={(kg) => set("load", { kg })} />}
+        <Choice label={t("build.test.where")} value={load.where} options={where} onChange={(value) => { set("load", { where: value }); if (value === "picked") onChoose("where"); }} />
+        {picker("where")}
+        <Choice label={t("build.test.way")} value={way} options={([...SIDES, "in", "out", "twist"] as const).map((value) => ({ value, label: t(`build.test.way.${value}`) }))} onChange={(value) => set("load", { way: value })} />
+        <Choice label={t("build.test.held")} value={load.held} options={held} onChange={(value) => { set("load", { held: value }); if (value === "picked") onChoose("held"); }} />
+        {picker("held")}
         <Tick label={t("build.test.stays")} checked={load.staysOn} onChange={(staysOn) => set("load", { staysOn })} />
         {margin(load.margin, (value) => set("load", { margin: value }))}
         <NumberField label={t("build.test.droop")} value={load.droop} min={1} max={1000} onChange={(droop) => set("load", { droop })} />

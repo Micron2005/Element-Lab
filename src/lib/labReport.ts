@@ -1,7 +1,8 @@
 import { hasWater } from "./bench/conditions";
 import { fmtCrossSection, fmtOneIn, measuredHalfLife } from "./nuclearFusion";
 import { analyzeNucleus } from "./nuclear";
-import { cureLabel, fmtTime, hazardWord, waterLabel, type Part as FormulaPart, type FormulaResult } from "./formula";
+import { cureLabel, fmtTime, hazardWord, labConditionsLine, waterLabel, type Part as FormulaPart, type FormulaResult } from "./formula";
+import { minutesText } from "./bench/time";
 import { byId, localizeIngredient, type Role } from "./ingredients";
 import { allBenchIngredients, localizeBenchIngredient } from "./bench/library";
 import { CATEGORY_LABEL_KEYS } from "./bench/displayLabels";
@@ -139,9 +140,9 @@ export function benchReport(
         head: [tr(locale, "report.ingredient"), tr(locale, "report.type"), "%"],
         rows: experiment.parts.map((part) => {
           const ingredient = ingredients.get(part.id);
-          const name = ingredient?.name ?? part.id;
+          const name = ingredient?.name ?? tr(locale, "bench.deletedIngredient");
           return [
-            `${name}${part.id.startsWith(CUSTOM_PREFIX) ? tr(locale, "report.yourIngredient") : ""}`,
+            `${name}${ingredient && part.id.startsWith(CUSTOM_PREFIX) ? tr(locale, "report.yourIngredient") : ""}`,
             ingredientType(ingredient?.category, locale),
             `${plain(part.pct, locale)}%`,
           ];
@@ -156,10 +157,10 @@ export function benchReport(
         [tr(locale, "report.atmosphere"), tr(locale, ATMOSPHERE_KEYS[experiment.conditions.atmosphere])],
         [tr(locale, "report.humidity"), `${experiment.conditions.humidityPct}%`],
         [tr(locale, "report.mixing"), `${experiment.conditions.mixRpm} rpm × ${plain(experiment.conditions.mixMinutes, locale)} min`],
-        [tr(locale, "report.cureTime"), `${plain(experiment.conditions.cureMinutes, locale)} min`],
+        [tr(locale, "report.cureTime"), minutesText(experiment.conditions.cureMinutes, plain(experiment.conditions.cureMinutes, locale), locale)],
         [tr(locale, "report.forming"), tr(locale, FORMING_KEYS[experiment.conditions.forming])],
         ...(experiment.conditions.bathId && experiment.conditions.forming === "extrude-bath"
-          ? [[tr(locale, "report.bath"), ingredients.get(experiment.conditions.bathId)?.name ?? experiment.conditions.bathId] as [string, string]]
+          ? [[tr(locale, "report.bath"), ingredients.get(experiment.conditions.bathId)?.name ?? tr(locale, "bench.deletedIngredient")] as [string, string]]
           : []),
         [tr(locale, "report.phFromIngredients"), hasWater(experiment) ? fixed(result.effectivePH, 1, locale) : tr(locale, "bench.ph.dry")],
       ],
@@ -172,13 +173,17 @@ export function benchReport(
         [tr(locale, "report.stretch"), ifSolid(`${fixed(result.elongationPct, 1, locale)}%`)],
         [tr(locale, "report.stickiness"), ifSolid(`${fixed(result.tack, 1, locale)}/10`)],
         [tr(locale, "report.toughness"), ifSolid(`${small(result.toughnessMJm3)} MJ/m³`)],
-        [tr(locale, "report.setTime"), result.setSeconds > 0 ? fmtTime(result.setSeconds, locale) : tr(locale, "bench.notSet")],
+        [tr(locale, "report.setTime"), result.setSeconds > 0 ? fmtTime(result.setSeconds, locale) : tr(locale, result.nothingToSet ? "bench.model.nothingToSet" : "bench.notSet")],
+        // Where the piece gels and then dries, the set time is when it is dry: the earlier time goes by its own name.
+        ...(result.holdsSeconds !== undefined ? [[tr(locale, "report.holdsAfter"), fmtTime(result.holdsSeconds, locale)] as [string, string]] : []),
         [tr(locale, "report.howDissolves"), `${waterLabel(result.water, locale)}; ${result.dissolveTime}`],
-        [tr(locale, "report.costKg"), `$${fixed(result.costPerKg, 2, locale)}`],
+        [tr(locale, "report.costKg"), tr(locale, result.costBasis === "piece" ? "bench.model.cost.piece" : "bench.model.cost.mix", { cost: fixed(result.costPerKg, 2, locale) })],
       ],
     },
     {
       heading: tr(locale, "report.whatHappened"),
+      // C9-16: a heading with nothing under it reads as a fault. Where nothing reacted, say so.
+      ...(result.events.length ? {} : { paragraph: tr(locale, "report.nothingHappened") }),
       bullets: result.events.map(
         (event) =>
           `${event.name} (${EVENT_STATUS_KEYS[event.status] ? tr(locale, EVENT_STATUS_KEYS[event.status]) : event.status}): ${event.mechanism}${event.reasons.length ? ` ${event.reasons.join("; ")}` : ""}`,
@@ -202,7 +207,7 @@ export function benchReport(
         [tr(locale, "report.wetToxicity"), hazardWord(result.wetToxicity, locale)],
         [tr(locale, "report.curedToxicity"), hazardWord(result.curedToxicity, locale)],
         [tr(locale, "report.skinContact"), hazardWord(result.skin, locale)],
-        [tr(locale, "report.edible"), result.edible ? tr(locale, "report.yes") : tr(locale, "report.no")],
+        [tr(locale, "report.edible"), result.edibleUnknown ? tr(locale, "bench.edible.unknown") : result.edible ? tr(locale, "report.yes") : tr(locale, "report.no")],
         [tr(locale, "report.biodegradable"), result.biodegradable ? tr(locale, "report.yes") : tr(locale, "report.no")],
       ],
       ...(result.warnings.length
@@ -334,6 +339,9 @@ export function formulaReport(
   locale: Locale = DEFAULT_LOCALE,
 ): LabReportDoc {
   extra = { ...extra, locale };
+  // The same digits, and the same words for what is not a solid, as the Bench's own report.
+  const small = (value: number) => (value >= 1 || value === 0 ? fixed(value, 2, locale) : plain(Number(value.toPrecision(2)), locale));
+  const ifSolid = (value: string) => (result.solid ? value : tr(locale, "bench.notSolid"));
   const sections: ReportSection[] = [
     {
       heading: tr(locale, "report.materials"),
@@ -348,15 +356,19 @@ export function formulaReport(
     },
     {
       heading: tr(locale, "report.results"),
+      // The numbers are the Bench's for this mix at the Lab's conditions, so the report says which those are:
+      // the waiting time chosen on the page among them.
+      paragraph: `${result.productLabel}. ${result.summary} ${labConditionsLine(result.waitMinutes, locale)}`,
       rows: [
         [tr(locale, "report.solids"), `${fixed(result.solidsPct, 1, locale)}%`],
-        [tr(locale, "report.strength"), `${fixed(result.tensileMPa, 2, locale)} MPa`],
-        [tr(locale, "report.stretch"), `${fixed(result.elongationPct, 1, locale)}%`],
-        [tr(locale, "report.toughness"), `${fixed(result.toughnessMJm3, 2, locale)} MJ/m³`],
-        [tr(locale, "report.stickiness"), `${fixed(result.tack, 1, locale)}/10`],
-        [tr(locale, "report.setTime"), fmtTime(result.cureSeconds, locale)],
+        [tr(locale, "report.strength"), ifSolid(`${small(result.tensileMPa)} MPa`)],
+        [tr(locale, "report.stretch"), ifSolid(`${fixed(result.elongationPct, 1, locale)}%`)],
+        [tr(locale, "report.toughness"), ifSolid(`${small(result.toughnessMJm3)} MJ/m³`)],
+        [tr(locale, "report.stickiness"), ifSolid(`${fixed(result.tack, 1, locale)}/10`)],
+        [tr(locale, "report.setTime"), result.cureSeconds > 0 ? fmtTime(result.cureSeconds, locale) : tr(locale, result.nothingToSet ? "bench.model.nothingToSet" : "bench.notSet")],
+        ...(result.holdsSeconds !== undefined ? [[tr(locale, "report.holdsAfter"), fmtTime(result.holdsSeconds, locale)] as [string, string]] : []),
         [tr(locale, "report.densityCured"), `${fixed(result.densityCured, 2, locale)} g/cm³`],
-        [tr(locale, "report.costKg"), `$${fixed(result.costPerKg, 2, locale)}`],
+        [tr(locale, "report.costKg"), tr(locale, result.costBasis === "piece" ? "bench.model.cost.piece" : "bench.model.cost.mix", { cost: fixed(result.costPerKg, 2, locale) })],
         [tr(locale, "report.howDissolves"), `${waterLabel(result.water, locale)}; ${result.dissolveTime}`],
       ],
     },
@@ -375,9 +387,15 @@ export function formulaReport(
         [tr(locale, "report.wetToxicity"), hazardWord(result.wetToxicity, locale)],
         [tr(locale, "report.curedToxicity"), hazardWord(result.curedToxicity, locale)],
         [tr(locale, "report.skinContact"), hazardWord(result.skin, locale)],
-        [tr(locale, "report.edible"), result.edible ? tr(locale, "report.yes") : tr(locale, "report.no")],
+        [tr(locale, "report.edible"), result.edibleUnknown ? tr(locale, "bench.edible.unknown") : result.edible ? tr(locale, "report.yes") : tr(locale, "report.no")],
         [tr(locale, "report.biodegradable"), result.biodegradable ? tr(locale, "report.yes") : tr(locale, "report.no")],
       ],
+    },
+    // As in the Bench's own report: how far the model trusts this run, and what it has no rule for.
+    {
+      heading: tr(locale, "report.modelLimits"),
+      rows: [[tr(locale, "report.confidence"), `${Math.round(result.confidence * 100)}%`]],
+      ...(result.notModelled.length ? { bullets: result.notModelled } : {}),
     },
     { heading: tr(locale, "report.notes"), ruledLines: 5 },
   ];

@@ -1,4 +1,4 @@
-import { type Block, pieces, type Ring, sheetsOf } from "./field";
+import { type Block, edgeOf, type Ring, sheetsOf, viewOf } from "./field";
 
 /**
  * A flat motor without iron in its coils: magnets on one or both sides of coils that lie flat, wound or drawn on a board.
@@ -39,8 +39,14 @@ export interface FlatResult {
   /** Copper in one coil. */
   metres: number;
   turns: number;
-  /** Strongest field through the middle of the coils. */
+  /** The field the copper passes through when the middle of a magnet is over it, averaged over all the copper. */
   tesla: number;
+  /** The strongest field anywhere in the coils. */
+  peak: number;
+  /** How far the field swings at the copper as the magnets pass, averaged over the copper by its square: what heats it. As large as `tesla` for a clean wave. */
+  swing: number;
+  /** What two rings of magnets that face each other pull with, newtons. Nothing for one ring. */
+  pull: number;
   /** Flux linked with one coil against the angle, over one pair of poles. */
   wave: number[];
 }
@@ -77,8 +83,8 @@ export function solveFlat({ rings: asMade, winding }: Flat, steps = 96, rows = 2
   const whole = steps * pairs;
   const step = (2 * Math.PI) / whole;
   const wave = new Array<number>(steps).fill(0);
-  let tesla = 0;
-  const cut = rings.map((ring): Cut => ({ near: pieces(ring.magnet), far: pieces(ring.magnet, 5) }));
+  let [peak, copper, passed, swung] = [0, 0, 0, 0];
+  const cut = rings.map(cutOf);
   // With steel on both sides each ring sees itself in both.
   const steel = rings.length === 2 && rings.every((ring) => ring.steel);
   const sheets = rings.map((ring, n) => (steel ? imagesIn(ring, rings[1 - n]) : sheetsOf([ring])));
@@ -87,6 +93,13 @@ export function solveFlat({ rings: asMade, winding }: Flat, steps = 96, rows = 2
     const some = winding.turns.filter((_, k) => weight[k] > 0);
     const weights = weight.filter((w) => w > 0);
     if (!some.length) continue;
+    // How much copper lies at each distance from the shaft: the field there is the one the copper is in.
+    const lengths = new Float64Array(rows);
+    some.forEach((turn, i) => turn.line.forEach((a, k) => {
+      const b = turn.line[(k + 1) % turn.line.length];
+      const at = Math.hypot((a.x + b.x) / 2, (a.y + b.y) / 2);
+      lengths[Math.max(0, Math.min(rows - 1, Math.floor(((at - near) / (far - near || 1)) * rows)))] += weights[i] * Math.hypot(b.x - a.x, b.y - a.y);
+    }));
     for (let row = 0; row < rows; row += 1) {
       const r = near + ((far - near) * (row + 0.5)) / rows;
       const cell = r * ((far - near) / rows) * step;
@@ -98,7 +111,12 @@ export function solveFlat({ rings: asMade, winding }: Flat, steps = 96, rows = 2
         some.forEach((turn, i) => { if (inside(turn.line, x, y)) count[k] += weights[i]; });
       }
       const field = rowOfField(rings, cut, sheets, r, z, steps, pairs);
-      for (const b of field) tesla = Math.max(tesla, Math.abs(b));
+      let [most, squares] = [0, 0];
+      for (const b of field) { most = Math.max(most, Math.abs(b)); squares += b * b; }
+      peak = Math.max(peak, most);
+      copper += lengths[row];
+      passed += lengths[row] * most;
+      swung += (lengths[row] * 2 * squares) / steps;
       for (let shift = 0; shift < steps; shift += 1) {
         let sum = 0;
         for (let k = 0; k < whole; k += 1) if (count[k]) sum += count[k] * field[(((k - shift) % steps) + steps) % steps];
@@ -111,7 +129,28 @@ export function solveFlat({ rings: asMade, winding }: Flat, steps = 96, rows = 2
   const [top, rest] = harmonics(wave);
   const spread = factorOf(winding.coils, poles, winding.phases);
   const metres = winding.turns.reduce((sum, turn) => sum + lengthOf(turn.line), 0);
-  return { ke: top * pairs * turnsInRow * spread, rough: rest / top, top: steepest(wave) * pairs * turnsInRow * spread, ohms: (ohmsPerMetre(winding.area) * metres * turnsInRow) / winding.parallel, metres, turns: winding.turns.length, tesla, wave };
+  return { ke: top * pairs * turnsInRow * spread, rough: rest / top, top: steepest(wave) * pairs * turnsInRow * spread, ohms: (ohmsPerMetre(winding.area) * metres * turnsInRow) / winding.parallel, metres, turns: winding.turns.length, tesla: copper > 0 ? passed / copper : 0, peak, swing: copper > 0 ? Math.sqrt(swung / copper) : 0, pull: pullOf(rings, cut, sheets, steps, pairs), wave };
+}
+const MU0 = 4e-7 * Math.PI;
+/**
+ * What two rings that face each other pull with: the field through the plane half way between them, squared, over 2 µ0, summed over
+ * that plane (Maxwell). Half way the field goes straight across, so nothing else counts. It can never be more than the magnets' own
+ * strength squared over 2 µ0 on the area of their ends.
+ */
+function pullOf(rings: Ring[], cut: Cut[], sheets: { z: number; strength: number }[][], steps: number, pairs: number, rows = 24): number {
+  if (rings.length !== 2) return 0;
+  const { magnet } = rings[0];
+  const [inner, outer] = magnet.shape === "arc" ? [magnet.inner!, magnet.outer!] : magnet.shape === "disc" ? [magnet.at! - magnet.across! / 2, magnet.at! + magnet.across! / 2] : [magnet.at! - magnet.long! / 2, Math.hypot(magnet.at! + magnet.long! / 2, magnet.wide! / 2)];
+  const apart = Math.abs(rings[1].face - rings[0].face);
+  const [from, to] = [Math.max(0, inner - 2 * apart), outer + 2 * apart];
+  let sum = 0;
+  for (let row = 0; row < rows; row += 1) {
+    const r = from + ((to - from) * (row + 0.5)) / rows;
+    let squares = 0;
+    for (const b of rowOfField(rings, cut, sheets, r, (rings[0].face + rings[1].face) / 2, steps, pairs)) squares += b * b;
+    sum += (squares / steps) * 2 * Math.PI * r * ((to - from) / rows);
+  }
+  return sum / (2 * MU0);
 }
 const distance = (a: Point, b: Point) => {
   const [dx, dy] = [b.x - a.x, b.y - a.y];
@@ -123,7 +162,14 @@ function imagesIn(ring: Ring, other: Ring) {
   const ghost: Ring = { ...other, br: 0 };
   return sheetsOf([ring, ghost], 12);
 }
-interface Cut { near: Float64Array; far: Float64Array }
+/** The edge of a magnet's end, finely for places close to it and coarsely for those far off, and how wide it is. */
+interface Cut { near: Float64Array; far: Float64Array; size: number }
+const cutOf = (ring: Ring): Cut => {
+  const near = edgeOf(ring.magnet);
+  let twice = 0;
+  for (let k = 0, n = near.length / 2; k < n; k += 1) { const next = (k + 1) % n; twice += near[2 * k] * near[2 * next + 1] - near[2 * next] * near[2 * k + 1]; }
+  return { near, far: edgeOf(ring.magnet, 12), size: Math.sqrt(Math.abs(twice) / 2) };
+};
 /**
  * Field round one circle over one pair of poles. It is the same on both sides of a magnet's middle, and repeats itself with the sign turned
  * after each pole, so a quarter is enough. Magnets that take turns cancel each other further away, so sheets more than three poles off
@@ -136,26 +182,17 @@ function rowOfField(rings: Ring[], cut: Cut[], sheets: { z: number; strength: nu
   const angles = Array.from({ length: quarter + 1 }, (_, k) => (k * 2 * Math.PI) / (steps * pairs));
   const sums = new Float64Array(quarter + 1);
   rings.forEach((ring, n) => {
-    const size = Math.sqrt(cut[n].far.reduce((sum, v, i) => (i % 3 === 2 ? sum + v : sum), 0));
+    const { size } = cut[n];
     const wide = Math.max(pole, size);
     for (const sheet of sheets[n]) {
       const h = z - sheet.z;
       if (Math.abs(h) > 3 * wide) continue;
-      const bits = Math.abs(h) > 0.5 * size ? cut[n].far : cut[n].near;
-      const scale = (sheet.strength * h) / (4 * Math.PI);
+      // How much of the view the end of each magnet fills from here: right however close the place is to it.
+      const edge = Math.abs(h) > size ? cut[n].far : cut[n].near;
+      const scale = sheet.strength / (4 * Math.PI);
       for (let k = 0; k < ring.poles; k += 1) {
         const middle = (2 * Math.PI * k) / ring.poles;
-        for (let a = 0; a <= quarter; a += 1) {
-          const [x, y] = [r * Math.cos(angles[a] - middle), r * Math.sin(angles[a] - middle)];
-          let part = 0;
-          for (let i = 0; i < bits.length; i += 3) {
-            const dx = x - bits[i];
-            const dy = y - bits[i + 1];
-            const d = dx * dx + dy * dy + h * h;
-            part += bits[i + 2] / (d * Math.sqrt(d));
-          }
-          sums[a] += (k % 2 ? -1 : 1) * scale * part;
-        }
+        for (let a = 0; a <= quarter; a += 1) sums[a] += (k % 2 ? -1 : 1) * scale * viewOf(edge, r * Math.cos(angles[a] - middle), r * Math.sin(angles[a] - middle), h);
       }
     }
   });

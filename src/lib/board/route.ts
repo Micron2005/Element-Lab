@@ -1,6 +1,7 @@
 import { newId, widthFor } from "./heat";
 import { boundsOf, inside, padShape, toLine, type Shape } from "./geometry";
 import { padOnLayer, type Laid, type PadOn } from "./netlist";
+import { leastGap, leastTrack, ringOf } from "./makers";
 import { middleLayer, type Track, type Via, type XY } from "./types";
 
 export interface Routed {
@@ -59,7 +60,9 @@ export function wantedWidth(laid: Laid, amps: (net: number) => number): (net: nu
  * until each has its own way (the "PathFinder" method). What still cannot be joined is left open and named.
  */
 export function route(laid: Laid, amps: (net: number) => number = () => 0, { kept = { tracks: [], vias: [] }, end = Infinity }: { kept?: Kept; end?: number } = {}): Routed {
-  const { board, pads, nets } = laid;
+  const { pads, nets } = laid;
+  // What is drawn here is never thinner or closer than the maker etches in this copper, whatever the board asks for.
+  const board = { ...laid.board, width: Math.max(laid.board.width, leastTrack(laid.board.maker, laid.board.copper)), gap: Math.max(laid.board.gap, leastGap(laid.board.maker, laid.board.copper)) };
   const [W, H] = board.shape === "round" ? [board.size[0], board.size[0]] : board.size;
   const fine = pads.some((pad) => !pad.hole && Math.min(...pad.size) < 0.3) ? 0.1 : pads.some((pad) => !pad.hole && Math.min(...pad.size) < 0.55) ? 0.125 : laid.coils.length ? Math.min(0.2, Math.max(0.1, board.gap / 1.5)) : 0.25;
   const step = Math.max(fine, Math.sqrt((W * H * board.layers) / 1.2e6));
@@ -71,13 +74,15 @@ export function route(laid: Laid, amps: (net: number) => number = () => 0, { kep
   const layers = Array.from({ length: board.layers }, (_, k) => k).filter((k) => !filled.has(k));
   const L = layers.length;
   const { gap } = board;
-  const want = wantedWidth(laid, amps);
+  const want = wantedWidth({ ...laid, board }, amps);
   // A few widths, from the thinnest to the widest any net wants.
   const wide = Math.max(board.width, ...nets.map((net, n) => (net.used ? want(n) : 0)));
   const widths = [...new Set([board.width, ...[0.4, 0.7, 1.2, 2, 3.2, 5].filter((w) => w > board.width * 1.3 && w < wide * 0.8), wide].map((w) => Math.round(w * 100) / 100))];
   const K = widths.length;
-  const viaOf = (net: number) => { const strong = want(net) > 0.6; return strong ? { hole: 0.6, across: 1.2 } : { hole: 0.3, across: board.layers > 1 && fine < 0.12 ? 0.6 : 0.7 }; };
-  const viaR = nets.some((net, n) => net.used && want(n) > 0.6) ? 0.6 : 0.35;
+  // Some makers want more copper around a hole in thick copper than the smallest hole here would get.
+  const ringed = (hole: number, across: number) => Math.max(across, Math.ceil((hole + 2 * ringOf(board.maker, board.copper)) * 20 - 1e-6) / 20);
+  const viaOf = (net: number) => { const strong = want(net) > 0.6; return strong ? { hole: 0.6, across: ringed(0.6, 1.2) } : { hole: 0.3, across: ringed(0.3, board.layers > 1 && fine < 0.12 ? 0.6 : 0.7) }; };
+  const viaR = Math.max(nets.some((net, n) => net.used && want(n) > 0.6) ? ringed(0.6, 1.2) / 2 : 0.35, ringed(0.3, 0.6) / 2);
   const reach = [...widths.map((w) => w / 2), viaR];
   // Who may pass: 0 anyone, n + 1 only net n, -1 nobody. For every width, and last for vias.
   const fixed = reach.map(() => new Int32Array(cells * L));
@@ -125,8 +130,8 @@ export function route(laid: Laid, amps: (net: number) => number = () => 0, { kep
     for (let x = 0; x < cx; x += 1) for (let y = 0; y < cy; y += 1) {
       const spot: XY = [pad.at[0] + (x - (cx - 1) / 2) * 1.2, pad.at[1] + (y - (cy - 1) / 2) * 1.2];
       if (kept.vias.some(({ via }) => Math.hypot(via.at[0] - spot[0], via.at[1] - spot[1]) < 0.5)) continue;
-      vias.push({ id: newId(), at: spot, hole: 0.3, across: 0.6 });
-      block({ a: spot, b: spot, r: 0.3 }, () => true, pad.net + 1, gap);
+      vias.push({ id: newId(), at: spot, hole: 0.3, across: ringed(0.3, 0.6) });
+      block({ a: spot, b: spot, r: ringed(0.3, 0.6) / 2 }, () => true, pad.net + 1, gap);
     }
   }
 

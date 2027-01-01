@@ -87,7 +87,8 @@ export function copperLayer(laid: Laid, layer: number): string {
 export function ownersOf(laid: Laid): Map<string, number> {
   const { board, pads } = laid;
   const owner = new Map<string, number>();
-  const things = [...board.tracks.map((track) => ({ id: track.id, layers: [track.layer], shapes: track.points.slice(1).map((b, k): Shape => ({ a: track.points[k], b, r: track.width / 2 })) })), ...board.vias.map((via) => ({ id: via.id, layers: Array.from({ length: board.layers }, (_, k) => k), shapes: [{ a: via.at, b: via.at, r: via.across / 2 } as Shape] }))];
+  // A track of no width is no copper, and belongs to nothing.
+  const things = [...board.tracks.filter((track) => track.width > 0).map((track) => ({ id: track.id, layers: [track.layer], shapes: track.points.slice(1).map((b, k): Shape => ({ a: track.points[k], b, r: track.width / 2 })) })), ...board.vias.map((via) => ({ id: via.id, layers: Array.from({ length: board.layers }, (_, k) => k), shapes: [{ a: via.at, b: via.at, r: via.across / 2 } as Shape] }))];
   const todo = pads.map((pad) => ({ net: pad.net, layers: Array.from({ length: board.layers }, (_, k) => k).filter((layer) => padOnLayer(pad, layer, board.layers)), shapes: [padShape(pad)] }));
   while (todo.length) {
     const now = todo.pop()!;

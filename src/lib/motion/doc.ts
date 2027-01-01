@@ -22,7 +22,8 @@ export const HOLD: PullDesign = { ...PULL, works: "hold", out: 40, long: 25, cor
 export const SWING: SwingDesign = { hole: 16, tall: 8, coils: 1, away: -4, turns: 250, wire: 0.25, magnet: 10, thick: 10, grade: "N42", angle: 90, spring: 0, volts: 5, limit: 0, cooling: "open" };
 export const ENGINE: EngineDesign = {
   bore: 68, stroke: 45, cylinders: 1, squeeze: 9, strokes: 4, fuel: "petrol", valves: 2, breathing: "simple", bestAt: 2500, variable: false, boost: 0,
-  wall: 6, block: "aluminium", rod: 13, rodOf: "aluminium", cooling: "air", tank: 3,
+  // A steel rod: with an aluminium one of this width the engine the page starts with broke its own rod in every test.
+  wall: 6, block: "aluminium", rod: 13, rodOf: "steel", cooling: "air", tank: 3,
 };
 export const JOB: Job = {
   kind: "spin", torque: 0.1, rpm: 1500, liftKg: 5, drum: 40, liftSpeed: 0.2, driveKg: 90, wheel: 400, kmh: 20, slope: 3, front: 0.5, gear: 1, minutes: 30,
@@ -72,13 +73,15 @@ const CHOICES: Record<string, readonly unknown[]> = {
   drive: ["brushless", "brushed"], magnets: ["outside", "inside"], join: ["star", "delta"], brush: ["metal", "carbon"], steps: [200, 400], works: ["plunger", "voice", "hold"], face: ["flat", "cone"], metal: ["copper", "aluminium"],
 };
 const WHOLE = new Set(["count", "poles", "layers", "cylinders", "turns", "strands", "slots"]);
+/** Things that are counted have no fractions. Whoever types one gets the nearest whole number at once, not only when the design is opened again. */
+export const isWhole = (key: string): boolean => WHOLE.has(key);
 function clean<T extends object>(raw: unknown, base: T, limits: Limits<T>): T {
   const from = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
   const out = { ...base } as Record<string, unknown>;
   for (const key of Object.keys(base)) {
     const [value, was] = [from[key], out[key]];
     const range = limits[key as keyof T];
-    if (range) { if (typeof value === "number" && Number.isFinite(value)) out[key] = Math.min(range[1], Math.max(range[0], WHOLE.has(key) ? Math.round(value) : value)); }
+    if (range) { if (typeof value === "number" && Number.isFinite(value)) out[key] = Math.min(range[1], Math.max(range[0], isWhole(key) ? Math.round(value) : value)); }
     else if (typeof was === "boolean") { if (typeof value === "boolean") out[key] = value; }
     // The swing design counts its coils; the flat motor says what they are made of.
     else if (key === "coils" && typeof was === "number") { if (value === 1 || value === 2) out[key] = value; }

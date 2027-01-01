@@ -34,13 +34,15 @@ export function bandOf(points: CurvePoint[], of: (point: CurvePoint) => number, 
 }
 
 /** One quantity against speed, or against the way still to go. `lines` are drawn in the order given. */
-export default function Curve({ title, unit, points, lines, need, along, x: axis, band }: {
+export default function Curve({ title, unit, points, lines, need, along, x: axis, band, range }: {
   title: string;
   unit: string;
   points: CurvePoint[];
   lines: { name: string; colour: string; of: (point: CurvePoint) => number }[];
   /** How far off the first line can be, as a share. */
   band?: number;
+  /** The same where the result says it for each speed. */
+  range?: { rpm: number; low: number; high: number }[];
   need?: { rpm: number; value: number; name: string } | null;
   along?: "mm" | "°";
   /** What goes along the bottom, when it is neither turns nor the way to go. */
@@ -58,8 +60,8 @@ export default function Curve({ title, unit, points, lines, need, along, x: axis
     return () => watcher.disconnect();
   }, []);
   // A job far outside the curve would squash it, so then the job is left out and the words above tell it.
-  const spread = band ? bandOf(points, lines[0].of, Math.min(0.6, band), !along) : [];
-  const top = Math.max(...points.flatMap((point) => lines.map((line, k) => line.of(point) * (k ? 1 : 1 + (band ?? 0)))));
+  const spread = range ?? (band ? bandOf(points, lines[0].of, Math.min(0.6, band), !along) : []);
+  const top = Math.max(...points.flatMap((point) => lines.map((line, k) => line.of(point) * (k || range ? 1 : 1 + (band ?? 0)))), ...(range ?? []).map(({ high }) => high));
   const end = spread.at(-1)?.rpm ?? points[points.length - 1].rpm;
   const fits = need && need.value <= top * 3 && need.rpm <= end * 1.6 ? need : null;
   const across = Math.max(end, fits?.rpm ?? 0);
@@ -89,7 +91,7 @@ export default function Curve({ title, unit, points, lines, need, along, x: axis
           {ticks(high).map((n) => <g key={n}><line className="motion-grid" x1={LEFT} x2={width - RIGHT} y1={y(n)} y2={y(n)} /><text x={LEFT - 8} y={y(n) + 4} textAnchor="end">{showAmount({ n, u: unit }, words)}</text></g>)}
           {ticks(across, width < 380 ? 3 : 5).map((n) => <text key={n} x={x(n)} y={HEIGHT - BOTTOM + 18} textAnchor="middle">{n.toLocaleString(words)}</text>)}
           <text x={(LEFT + width - RIGHT) / 2} y={HEIGHT - 5} textAnchor="middle">{axis?.label ?? t(along ? "motion.chart.left" : "motion.chart.rpm", { unit: along ?? "" })}</text>
-          {band ? <path className="motion-band" fill={lines[0].colour} d={`${[...spread.map(({ rpm, high }) => [rpm, high]), ...[...spread].reverse().map(({ rpm, low }) => [rpm, low])].map(([rpm, value], k) => `${k ? "L" : "M"}${x(rpm)} ${y(value)}`).join("")}Z`} /> : null}
+          {spread.length ? <path className="motion-band" fill={lines[0].colour} d={`${[...spread.map(({ rpm, high }) => [rpm, high]), ...[...spread].reverse().map(({ rpm, low }) => [rpm, low])].map(([rpm, value], k) => `${k ? "L" : "M"}${x(rpm)} ${y(value)}`).join("")}Z`} /> : null}
           {lines.map((line) => <path key={line.name} fill="none" stroke={line.colour} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" d={points.map((point, k) => `${k ? "L" : "M"}${x(point.rpm).toFixed(1)} ${y(line.of(point)).toFixed(1)}`).join("")} />)}
           {fits && (
             <g>

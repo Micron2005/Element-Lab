@@ -18,7 +18,8 @@ function experiment(
 
 describe("bench simulation", () => {
   it("keeps the reaction table to the specified rules", () => {
-    expect(REACTIONS).toHaveLength(23);
+    // C10-2: 24 with the rule for a jet that sets in a bath its polymer does not dissolve in (23 before).
+    expect(REACTIONS).toHaveLength(24);
   });
 
   it("forms alginate fiber in a calcium bath and warns about calcium-first beaker mixing", () => {
@@ -90,8 +91,9 @@ describe("bench simulation", () => {
       { id: "transglutaminase", pct: 2 },
       { id: "acetic-acid", pct: 3 },
     ];
+    // Y16: the enzyme is given the three hours it needs at 50 °C (it was counted as done within the hour).
     const good = simulate(
-      experiment(ingredients, { tempC: 50 }),
+      experiment(ingredients, { tempC: 50, cureMinutes: 180 }),
     );
     const event = good.events.find((item) => item.id === "transglutaminase");
     expect(event?.status).toBe("happened");
@@ -140,7 +142,9 @@ describe("bench simulation", () => {
       { id: "sulfur", pct: 30 },
     ];
     const cold = simulate(experiment(parts, { tempC: 25, cureMinutes: 30 }));
-    const hot = simulate(experiment(parts, { tempC: 150, cureMinutes: 30, forming: "heat-cure" }));
+    // C9-3: five hours in the oven. Sulfur alone needs about 2.5 at 150 °C; the half hour that stood here was a
+    // full cure only under the old ten-minute rule.
+    const hot = simulate(experiment(parts, { tempC: 150, cureMinutes: 300, forming: "heat-cure" }));
     expect(cold.events.find((event) => event.id === "latex-cure")?.status).toBe("blocked");
     expect(hot.events.find((event) => event.id === "latex-cure")?.status).toBe("happened");
     expect(hot.tensileMPa).toBeGreaterThan(cold.tensileMPa);
@@ -220,7 +224,7 @@ describe("bench simulation", () => {
           { id: "sulfur", pct: 60 },
           { id: "water", pct: 30 },
         ],
-        { tempC: 25, forming: "cast-film" },
+        { tempC: 25, forming: "cast-film", cureMinutes: 1440 },
       ),
     );
     const silkAndWater = simulate(
@@ -229,7 +233,7 @@ describe("bench simulation", () => {
           { id: "spider-silk", pct: 40 },
           { id: "water", pct: 60 },
         ],
-        { forming: "cast-film" },
+        { forming: "cast-film", cureMinutes: 1440 },
       ),
     );
     const dryPowder = simulate(
@@ -250,7 +254,7 @@ describe("bench simulation", () => {
           { id: "formic-acid", pct: 70 },
           { id: "water", pct: 30 },
         ],
-        { forming: "cast-film" },
+        { forming: "cast-film", cureMinutes: 1440 },
       ),
     );
     const slimePreset = benchPresets.find((preset) => preset.id === "borax-slime")!;
@@ -298,10 +302,11 @@ describe("bench simulation", () => {
     const waterFilm = simulate(
       experiment(
         [
-          { id: "pva", pct: 40 },
-          { id: "water", pct: 60 },
+          // C11-5: 25 parts where there were 40: above 30 in 100 PVA is a paste that cannot be cast.
+          { id: "pva", pct: 25 },
+          { id: "water", pct: 75 },
         ],
-        { forming: "cast-film" },
+        { forming: "cast-film", cureMinutes: 1440 },
       ),
     );
     const alcoholFilm = simulate(
@@ -310,12 +315,14 @@ describe("bench simulation", () => {
           { id: "zein", pct: 40 },
           { id: "ethanol", pct: 60 },
         ],
-        { forming: "cast-film" },
+        { forming: "cast-film", cureMinutes: 1440 },
       ),
     );
 
-    expect(waterFilm.setSeconds).toBe(2 * 60 * 60);
-    expect(alcoholFilm.setSeconds).toBe(20 * 60);
+    // Y16: a day with water and four hours with alcohol, where it was two hours and twenty minutes: cast films are
+    // dried for a day or two (see drySecondsOf).
+    expect(waterFilm.setSeconds).toBe(24 * 60 * 60);
+    expect(alcoholFilm.setSeconds).toBe(4 * 60 * 60);
   });
 });
 
@@ -325,7 +332,8 @@ describe("what forms in a beaker", () => {
     expect(mix([["water", 96], ["alginate", 2], ["cacl2", 2]]).product).toBe("gel");
     expect(mix([["water", 96], ["alginate", 2], ["zncl2", 2]]).product).toBe("gel");
     expect(mix([["water", 89], ["silk-fibroin", 10], ["hrp", 0.5], ["hydrogen-peroxide", 0.5]], { tempC: 25 }).product).toBe("gel");
-    expect(mix([["pu", 100]], { humidityPct: 60 }).product).toBe("solid");
+    // C3: given two hours: at 60 % humidity it holds after about 70 minutes, where the hour just sufficed before.
+    expect(mix([["pu", 100]], { humidityPct: 60, cureMinutes: 120 }).product).toBe("solid");
     expect(mix([["latex", 97], ["sulfur", 3]], { tempC: 145, cureMinutes: 30 }).product).toBe("solid");
     expect(mix([["water", 50], ["silk-fibroin", 10], ["ethanol", 40]]).product).toBe("gel");
   });
@@ -339,8 +347,9 @@ describe("what forms in a beaker", () => {
     expect(mix([...alginate, ["trypsin", 1]], { tempC: 37 }).product).toBe("gel");
   });
   it("says what water does to salts and liquids", () => {
-    for (const id of ["kcl", "nacl", "ethanol", "water", "acetic-acid"]) expect(mix([[id, 100]]).water, id).toBe("dissolves");
-    expect(mix([["silica", 100]]).water).toBe("resists");
-    expect(mix([["graphene", 100]]).water).toBe("resists");
+    // C17: none of these is a piece, so the page gives no water answer; what water does to the loose mix is kept for the pot test.
+    for (const id of ["kcl", "nacl", "ethanol", "water", "acetic-acid"]) expect(mix([[id, 100]]), id).toMatchObject({ product: "nothing", water: "none", looseWater: "dissolves" });
+    expect(mix([["silica", 100]])).toMatchObject({ water: "none", looseWater: "resists" });
+    expect(mix([["graphene", 100]])).toMatchObject({ water: "none", looseWater: "resists" });
   });
 });

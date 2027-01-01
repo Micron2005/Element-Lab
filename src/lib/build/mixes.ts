@@ -1,6 +1,6 @@
 import { benchById } from "../bench/library";
 import { DEFAULT_SHOT, fluidFromMix, shootTest } from "../bench/shootTest";
-import { simulate } from "../bench/simulate";
+import { holdsAfter, simulate } from "../bench/simulate";
 import type { RunResult } from "../bench/types";
 import { CASTING_ALLOWANCE, isMaterial, MATERIALS, type Family, type Grade, type MaterialId } from "./materials";
 import { withTried } from "./tried";
@@ -74,7 +74,7 @@ export function whyNotFluid(mix: Pick<SavedMix, "experiment" | "custom">, result
   const { verdict } = shootTest(mix.experiment, result, DEFAULT_SHOT);
   if (verdict === "unsafe") return msg("build.mix.unsafe");
   if (verdict === "nothing-to-shoot") return msg("build.mix.empty");
-  if (verdict === "sets-in-cartridge") return msg("build.mix.setsInside", { seconds: result.setSeconds });
+  if (verdict === "sets-in-cartridge") return msg("build.mix.setsInside", { seconds: holdsAfter(result) });
   return fluidFromMix(mix.experiment, result).viscosityPas === null ? msg("build.mix.noThickness") : null;
 }
 
@@ -115,6 +115,9 @@ const STRETCHY_PCT = 50;
 export const canMake = (material: string, making: Making): boolean =>
   isMaterial(material) ? Boolean(MATERIALS[material].makings[making]) : making === "moulded";
 export const makingsOf = (material: string): Making[] => (["printed", "cut", "moulded"] as const).filter((making) => canMake(material, making));
+
+/** What printed layers of this material hold each other with, as a whole percentage of its strength along them: its own figure, 76 for ABS. */
+export const layerPercent = (stock: Pick<Stock, "grade">): number => Math.round((100 * stock.grade.across) / Math.max(stock.grade.along, 1e-9));
 
 /** The numbers for a part's material, made the way the part says, and from a real strip of it if one was tried. Null when it no longer exists. */
 export function stockOf(design: Design, part: Pick<Part, "material" | "making">, careful = false): Stock | null {

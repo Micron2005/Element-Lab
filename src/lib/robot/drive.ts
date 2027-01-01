@@ -28,6 +28,8 @@ interface Live extends Turning {
   rolled: number;
   /** What it last gave the floor. */
   pushed: number;
+  /** N·m at the wheel that a driven one has to give here just to keep going at a steady speed: its share of the pull of the slope and of what rolling costs. Smoothed over a tenth of a second. */
+  needs: number;
   /** Where it stands on the floor, from the middle of the robot, in metres. A track does so all along its length. */
   feet: Spot[];
 }
@@ -95,7 +97,7 @@ export class Drive {
       // The belt of a track, about as heavy as a bar of rubber round both of its wheels, moves with them.
       const weighs = 500 * Math.PI * radius ** 3 * 0.66 * (kind === "track" ? 2 + (2 * long) / 1000 / (Math.PI * radius) : 1);
       const feet = kind === "track" ? Array.from({ length: LINKS }, (_, k): Spot => [(x + long * (k / (LINKS - 1) - 0.5)) / 1000, y / 1000]) : [[x / 1000, y / 1000] as Spot];
-      return { ...item, spin: 0, turned: 0, radius, own: kind === "ball" ? 0 : 0.6 * weighs * radius ** 2, press: 0, slid: 0, rolled: 0, pushed: 0, feet };
+      return { ...item, spin: 0, turned: 0, radius, own: kind === "ball" ? 0 : 0.6 * weighs * radius ** 2, press: 0, slid: 0, rolled: 0, pushed: 0, needs: 0, feet };
     });
   }
 
@@ -155,6 +157,14 @@ export class Drive {
         };
       });
     });
+    // The hand sum for a climb: weight × (slope + rolling) × wheel radius, shared by the wheels that are driven. Speeding up and turning on the spot are not in it.
+    const driven = live.filter((item) => item.shaft && item.wheel.kind !== "ball");
+    const pace = Math.hypot(this.vx, this.vy);
+    const ahead = driven.reduce((sum, item) => sum + item.spin, 0) < 0 ? -1 : 1;
+    const [wx, wy] = pace > 0.02 ? [this.vx / pace, this.vy / pace] : [ahead * Math.cos(this.turn), ahead * Math.sin(this.turn)];
+    const climb = Math.max(0, -mass * G * (px * wx + py * wy));
+    const rolling = live.reduce((sum, item) => sum + item.press * (item.wheel.kind === "ball" ? BALL_RUB : floor.roll + (item.wheel.kind === "track" ? BELT : 0)), 0);
+    for (const item of driven) item.needs += (((climb + rolling) * item.radius) / driven.length - item.needs) * (1 - Math.exp(-h / 0.1));
     const push = (rx: number, ry: number, fx: number, fy: number) => { this.vx += fx / mass; this.vy += fy / mass; this.spin += (rx * fy - ry * fx) / round; };
     this.hits = touches(footOf(robot, this.x, this.y, this.turn), this.walls);
     const walls = this.hits.map((hit) => ({ hit, rx: hit.x - this.x, ry: hit.y - this.y, out: 0, side: 0 }));

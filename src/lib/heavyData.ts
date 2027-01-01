@@ -14,6 +14,10 @@ export const MEASURED_YIELD: readonly (readonly [number, number, number, number,
   [26, 58, 83, 209, 7.5e-12, 1, 14], [27, 59, 82, 208, 2.6e-12, 1, 14.9], [28, 64, 82, 208, 1.5e-11, 1, 9.9], [28, 62, 82, 208, 3.5e-12, 1, 14], [28, 64, 83, 209, 3.5e-12, 1, 12.5], [29, 65, 82, 208, 1.7e-12, 1, 13.2], [30, 70, 82, 208, 5e-13, 1, 11], [30, 70, 83, 209, 2.6e-14, 1, 14],
   [20, 48, 92, 238, 2.5e-12, 3, 35], [20, 48, 93, 237, 9e-13, 3, 36], [20, 48, 94, 242, 4.5e-12, 4, 40], [20, 48, 94, 244, 5.3e-12, 4, 40], [20, 48, 95, 243, 8.5e-12, 3, 36], [20, 48, 96, 248, 3.3e-12, 4, 38.9], [20, 48, 96, 245, 3.7e-12, 3, 37.9], [20, 48, 97, 249, 3e-12, 4, 41], [20, 48, 98, 249, 5e-13, 3, 36],
   [22, 50, 94, 244, 4.4e-13, 4, 41], [22, 50, 94, 242, 3.2e-13, 3, 36], [24, 54, 92, 238, 3.6e-14, 4, 41],
+  // Not a heavy element, but the one light beam here with a measured figure the model missed 4.5 times: protons on radium-226 make
+  // actinium-225 with 710 ± 68 mb at 16.8 MeV, two neutrons off (Apostolidis and others, Appl. Radiat. Isot. 62 (2005) 383; the IAEA's
+  // EXFOR entry O1236 lists it, read 2026-12-31). The model alone gave 157 mb.
+  [1, 1, 88, 226, 0.71, 2, 21.7],
 ];
 
 /** Searches that saw nothing: the same, with the most it can have been. */
@@ -27,7 +31,8 @@ type Kind = { z: number; n: number };
  * above, in powers of ten: a slope with the number of protons, the help of a nearly full shell of 184 neutrons, less for a very cool start
  * (`heat`: MeV left over at the best energy), more for lead and bismuth with their full shells, and more for targets rich in neutrons.
  * With each experiment hidden in turn the answer is within 2.6 times for half of them, usually within 5, and at worst 50 times off. It also stays under what
- * the five searches that saw nothing allow, which were not used to set it.
+ * the five searches that saw nothing allow, which were not used to set it. All of that is for elements 102 to 118 (`TESTED`). Past them
+ * nothing holds it: see `beamCeiling` for the one thing the experiments do say there.
  */
 export function heavyShift(projectile: Kind, target: Kind, heat: number): number {
   const [z, n] = [projectile.z + target.z, projectile.n + target.n];
@@ -38,6 +43,53 @@ export function heavyShift(projectile: Kind, target: Kind, heat: number): number
 }
 export const TYPICAL_MISS = 5;
 export const WORST_MISS = 50;
+/** The elements whose real experiments the rule was set on and checked against. Past them nothing says how far off it is. */
+export const TESTED = { from: 102, to: 118 } as const;
+/** The factor either way that is shown for an element past the tested ones. It is no measure: there is nothing to measure it with. */
+export const FAR_MISS = 100;
+
+/**
+ * What a heavier beam costs on targets from radium up. For one and the same nucleus the measured yield falls 8 to 12 times with each two
+ * protons more in the beam: element 116 by calcium-48 on curium-248 3.3 pb, by titanium-50 on plutonium-244 0.44 pb, by chromium-54 on
+ * uranium-238 0.036 pb (all in the table above). The model follows that as far as iron. Then it makes nickel-64 and zinc-70 too easy,
+ * as they start cool and their nuclei come near 184 neutrons, where the rule adds a help that no experiment has reached.
+ * So no estimate for a beam heavier than calcium may lie above this line: the most that calcium-48 made of that element or of any
+ * heavier one (which is generous past 118, as the yield falls from 116 to 118), less the gentler of the measured steps, 7.5 times
+ * for two protons. The three measured ones lie under it (it is 0.49 pb and 0.066 pb at element 116, for 0.44 and 0.036 measured).
+ */
+export const BEAM_STEP = Math.log10(3.3 / 0.44) / 2;
+export function beamCeiling(projectile: Kind, target: Kind): number | undefined {
+  if (projectile.z <= 20 || target.z < 88) return undefined;
+  const z = Math.min(TESTED.to, projectile.z + target.z);
+  const calcium = Math.max(0, ...MEASURED_YIELD.filter(([z1, a1, z2]) => z1 === 20 && a1 === 48 && z2 >= 88 && z1 + z2 >= z).map((row) => row[4]));
+  return calcium * 10 ** (-BEAM_STEP * (projectile.z - 20));
+}
+
+/**
+ * The beam the laboratory really used where it made the most, in MeV: beam (protons, mass), target (protons, mass). The heat in the
+ * table above is what the experimenters worked out with the weights they expected for nuclei nobody had weighed. The app's weights
+ * for those differ by 2 to 5 MeV, so counting back from the heat put the calcium beams 3 to 5 MeV too high.
+ * Oganesson: 251 MeV in the 2005 run (Wikipedia "Oganesson", read December 2026). The others from memory of the Dubna papers
+ * (Oganessian and others, Phys. Rev. C 69 054607, 70 064609, 74 044602, 76 011601, 87 014302; Phys. Rev. Lett. 104 142502).
+ */
+export const REAL_BEAM: readonly (readonly [number, number, number, number, number])[] = [
+  [20, 48, 92, 238, 234], [20, 48, 93, 237, 244], [20, 48, 94, 242, 244], [20, 48, 94, 244, 243], [20, 48, 95, 243, 243.4],
+  [20, 48, 96, 248, 247], [20, 48, 96, 245, 249], [20, 48, 97, 249, 252], [20, 48, 98, 249, 251],
+  // Protons on radium-226: the 16.8 MeV at which the most actinium-225 was made (the same paper as in the table above).
+  [1, 1, 88, 226, 16.8],
+];
+
+/**
+ * Pairs that leave the nucleus in a state other than the one the table of half-lives lists: beam, target, what is made (protons,
+ * neutrons), seconds. Oxygen-18 on curium-248 and neon-22 on plutonium-244 make rutherfordium-261 in its high-spin state, half gone
+ * in 74 s by alpha decay. The 2.1 s in the table is the other state, which is reached when heavier nuclei fall apart
+ * (NUBASE2020 as listed in Wikipedia "Isotopes of rutherfordium", read December 2026).
+ */
+export const MADE_STATE: readonly (readonly [number, number, number, number, number, number, number])[] = [
+  [8, 18, 96, 248, 104, 157, 74], [10, 22, 94, 244, 104, 157, 74],
+];
+export const madeSeconds = (projectile: Kind, target: Kind, made: Kind): number | undefined =>
+  MADE_STATE.find(([z1, a1, z2, a2, z, n]) => z1 === projectile.z && a1 === projectile.z + projectile.n && z2 === target.z && a2 === target.z + target.n && z === made.z && n === made.n)?.[6];
 
 /** Half-lives measured again after the table in `nuclides.data.ts` was made: protons, neutrons, seconds. As those same pages list them. */
 export const LATER_HALF_LIFE: readonly (readonly [number, number, number])[] = [

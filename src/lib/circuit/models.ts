@@ -64,8 +64,9 @@ export function source(s: Stamps, view: View, minus: number, plus: number, volts
   const free = (volts - v) / ohms;
   const region = s.region(free > most ? 1 : free < least ? -1 : 0);
   const held = region > 0 ? most : region < 0 ? least : free;
-  // Never quite flat, so there is always one answer.
-  const soft = region ? 1e-5 : 1;
+  // Never quite flat, so there is always one answer. With a small limit the slope is smaller still, or what leaks past it would be a good part of the limit itself.
+  const limit = Math.abs(region > 0 ? most : least);
+  const soft = !region ? 1 : limit > 0 && Number.isFinite(limit) ? Math.min(1e-5, (5e-5 * limit * ohms) / Math.max(1, Math.abs(volts))) : 1e-5;
   const g = soft / ohms;
   s.gm(from, plus, minus, plus, g);
   s.i(from, plus, held + (free - held) * soft + g * v);
@@ -160,6 +161,8 @@ export class Inputs {
 /** A chip that only works above some voltage. After dropping out it needs a moment to start again, as real ones do. */
 export class Awake {
   on = false;
+  /** When it last came on. */
+  from = 0;
   private since = -1;
   constructor(private readonly plus: number, private readonly minus: number, private readonly least: () => number) {}
   settle(view: View) {
@@ -167,7 +170,10 @@ export class Awake {
     if (this.on && v < this.least() * 0.92) {
       this.on = false;
       this.since = view.t;
-    } else if (!this.on && v > this.least() && (this.since < 0 || view.t - this.since > 0.02)) this.on = true;
+    } else if (!this.on && v > this.least() && (this.since < 0 || view.t - this.since > 0.02)) {
+      this.on = true;
+      this.from = view.t;
+    }
   }
 }
 
@@ -270,11 +276,23 @@ export interface MotorSpec {
   /** Turning force when held still, N·m, at the shaft that comes out. */
   torque: number;
   gear: number;
+  /** The share its gears pass on. Left out, it is what makes the sheet's own turning force come out: see `motorKeeps`. */
+  keeps?: number;
 }
+/** Volts for each radian a second at the motor inside, which is also newton metres for each amp: from how fast it turns with nothing on it. */
+const motorEach = (spec: MotorSpec) => (spec.volts - spec.idle * (spec.volts / spec.stall)) / (((spec.rpm * spec.gear) / 60) * 2 * Math.PI);
+/**
+ * The share of the motor's turning force that comes out of its gears.
+ * A sheet gives speed and amps with nothing on, and amps and turning force held still. The first three fix what the current makes inside
+ * (the 6 V gear motor: 0.348 N·m after its 48 to 1). The sheet's own figure is lower (0.078 N·m): gears, brushes and rounding take the
+ * rest, and that loss is put here, in the gears, so that all four figures of the sheet come out. Never more than all of it: a sheet whose
+ * turning force is above what its current can make keeps the smaller figure.
+ */
+export const motorKeeps = (spec: MotorSpec): number => spec.keeps ?? Math.min(1, spec.torque / Math.max(1e-12, motorEach(spec) * (spec.stall - spec.idle) * spec.gear));
 export function motor(spec: MotorSpec, load: () => number, jammed: () => boolean): Running & { speed: () => number } {
   const ohms = spec.volts / spec.stall;
-  const full = ((spec.rpm * spec.gear) / 60) * 2 * Math.PI;
-  const kt = (spec.volts - spec.idle * ohms) / full;
+  const kt = motorEach(spec);
+  const keeps = motorKeeps(spec);
   const inertia = (0.06 * kt * kt) / ohms;
   const drag = kt * spec.idle;
   const coil = new Coil(() => ohms, () => ohms * 2e-4);
@@ -282,8 +300,12 @@ export function motor(spec: MotorSpec, load: () => number, jammed: () => boolean
   let turned = 0;
   let still = true;
   const share = () => Math.max(0, load());
-  /** Friction and the load, as a share of what it can do when held still. Both only ever slow it down. */
-  const against = () => drag + share() * kt * spec.stall;
+  /**
+   * Friction and the load, as a share of what its sheet says it turns with when it is held still. Both only ever slow it down.
+   * That figure is what is left after its own friction, so all of it is where it stops, at the current of its sheet: counted from
+   * all the current instead, it stopped at nine tenths and would have taken more than its sheet's most with all of it on.
+   */
+  const against = () => drag + share() * kt * (spec.stall - spec.idle);
   const terms = (dt: number): [push: number, ohms: number] => {
     if (jammed() || still) return [0, 0];
     const slowing = Math.sign(speed) * against();
@@ -313,7 +335,7 @@ export function motor(spec: MotorSpec, load: () => number, jammed: () => boolean
       set speed(next) { if (jammed()) return; speed = next * spec.gear; still = speed === 0; },
       get at() { return turned / spec.gear; },
       set at(next) { turned = next * spec.gear; },
-      inertia: inertia * spec.gear ** 2, keeps: 1,
+      inertia: inertia * spec.gear ** 2, keeps,
     }),
     heat: () => coil.amps ** 2 * ohms,
     read: () => ({ rpm: (speed * 60) / (2 * Math.PI) / spec.gear, torque: share() * spec.torque * (still ? 0 : 1), jammed: jammed() || (still && Math.abs(coil.amps) > spec.stall * 0.2) ? 1 : 0 }),
@@ -339,12 +361,13 @@ export class ServoDrive implements Shaft {
   }
   go(dt: number, goal: number, on: boolean, share: number) {
     const { stall, free, inertia } = this;
-    const most = on ? stall * share : 0;
+    const rub = 0.06 * stall;
+    // What its sheet gives is what comes out of it: it turns with that, and it gets to that speed, after what it rubs away inside.
+    const most = on ? stall * share + rub : 0;
     const [stiff, calm] = [most / 0.05, (most * 0.03) / 0.05];
     const wanted = (this.speed + (dt / inertia) * stiff * (goal - this.at)) / (1 + (dt / inertia) * (calm + stiff * dt));
     const push = Math.min(most, Math.max(-most, stiff * (goal - this.at - wanted * dt) - calm * wanted));
     const slows = on ? stall / free : 0;
-    const rub = 0.06 * stall;
     this.used = most ? Math.min(1, Math.abs(push - slows * this.speed) / most) : 0;
     const next = (this.speed + (dt / inertia) * push) / (1 + (dt / inertia) * slows);
     const slower = (dt / inertia) * rub;

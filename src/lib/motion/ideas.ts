@@ -1,3 +1,4 @@
+import { sheetDoubt, sheetSlip } from "./agrees";
 import { boughtMover, boughtTurner, ELECTRIC, FAMILIES, gramsOf } from "./bought";
 import { problemOfPull, type PullDesign, pullFacts, type SwingDesign, swingFacts, swingWide } from "./pull";
 import { problemOfRound, type RoundDesign, slotOf } from "./round";
@@ -107,6 +108,10 @@ export function boughtIdeas(design: Design, failing: boolean): Idea[] {
   const { bought } = design;
   const { out, add, gears } = list(design, "bought");
   const { n, family, supply, limit } = bought;
+  // A sheet that cannot be is mended first, by the unit that fits: nothing else helps until then.
+  const slip = sheetSlip(bought);
+  for (const one of (slip ?? sheetDoubt(bought))?.slips ?? []) add(one.id, m("slip", { what: { key: `motion.bought.${one.key}` }, unit: one.unit, now: a(one.now, one.show) }), { n: { ...n, ...one.patch }, item: "" });
+  if (slip) return out;
   if (FAMILIES[family].acts === "turn") gears();
   if (ELECTRIC(family)) {
     const rated = n.volts;

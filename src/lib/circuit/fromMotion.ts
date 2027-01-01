@@ -11,7 +11,8 @@ import { type Store, warmBoth } from "../motion/heat";
 import type { Design } from "../motion/types";
 import { arrange } from "./layout";
 import { newId, wire } from "./doc";
-import { isMove, type Moves } from "./moves";
+import { countsWires } from "../motion/agrees";
+import { isMove, PER_WIRE, type Moves } from "./moves";
 import { MOVE_MARKS, OWN, OWN_SHAPE } from "./own";
 import type { Circuit, OwnPart } from "./types";
 
@@ -43,7 +44,7 @@ function against(design: Design, own: number, rests = true) {
   return { load: rests && eased ? need.long.torque : swings ? (weight + rub) / job.gear / keeps : need.torque, loadInertia: (heavy / job.gear ** 2) * KG, goal: job.kind === "hold" ? 0 : swings ? need.rpm / 2 : need.rpm };
 }
 
-interface Given { behaviour: Moves; n: Record<string, number> }
+interface Given { behaviour: Moves; n: Record<string, number>; /** What its sheet says it gives at the current the sheet names, where the numbers are made to fit that: carried through, so that rounding them does not move it. */ gives?: number }
 function convert(design: Design): Given | Extract<Joined, { why: string }> {
   const { job } = design;
   switch (design.kind) {
@@ -134,9 +135,15 @@ function bought(design: Design): ReturnType<typeof convert> {
     }
     case "brushless": {
       const e = 30 / Math.PI / n.kv;
-      const sheet = { ...spinSheet({ volts: n.volts, idleRpm: n.kv * n.volts, idleAmps: n.idleAmps, stallAmps: n.volts / n.ohms, stallNm: e * (n.volts / n.ohms), grams: n.grams, contAmps: n.contAmps }), rub: e * n.idleAmps };
+      // M11-5: hobby makers print what the controller takes from the battery instead. Here both are turned into the peak in a wire.
+      const perWire = countsWires(n) ? 1 : 1 / PER_WIRE;
+      const [most, lasting] = [n.maxAmps * perWire, n.contAmps * perWire];
+      // Makers and drivers count the peak of the current in one wire, and so do the numbers of this part. What a controller takes from
+      // its supply for it is √3/2 of that peak (PER_WIRE), so one amp as the maker counts gives 9.549 × √3/2 = 8.27/Kv N·m, as on the
+      // Motors page (ODrive's own sheet for the D6374 at 150 Kv: 0.055 N·m/A). Its coils warm by what the controller takes.
+      const sheet = { ...spinSheet({ volts: n.volts, idleRpm: n.kv * n.volts, idleAmps: n.idleAmps, stallAmps: n.volts / n.ohms, stallNm: e * (n.volts / n.ohms), grams: n.grams, contAmps: lasting ? lasting * PER_WIRE : n.contAmps }), rub: e * n.idleAmps };
       // Sheets give what two wires in line measure. In a star each phase has half the resistance and 1/1.65 of the voltage.
-      return { behaviour: "three", n: { ...spun(sheet, inner(n.grams)), maxVolts: supply, ohms: n.ohms / 2, henry: (n.ohms / 2) * 3e-4, each: e / 1.654, poles: 14, amps: n.maxAmps, maxAmps: n.maxAmps } };
+      return { behaviour: "three", n: { ...spun(sheet, inner(n.grams)), maxVolts: supply, ohms: n.ohms / 2, henry: (n.ohms / 2) * 3e-4, each: e / 1.654, poles: 14, amps: most, maxAmps: most } };
     }
     case "step": {
       const watts = 2 * n.amps ** 2 * n.ohms;
@@ -145,13 +152,26 @@ function bought(design: Design): ReturnType<typeof convert> {
     }
     case "servo": return { behaviour: "servo", n: { maxVolts: n.volts, stallNm: n.stallNm, sec60: n.sec60, stallAmps: n.stallAmps || 0.8, idleAmps: n.idleAmps || 0.1, far: n.angle, load: armOf(job).weight + armOf(job).rub, perWatt: 85 / ((n.stallAmps || 0.8) * n.volts * 0.3), seconds: 60, hot: 110 } };
     case "screw": {
-      const [loaded, idle] = [n.ampsLoad || 1, n.ampsIdle || (n.ampsLoad || 1) * 0.25];
       const [slow, quick] = [(n.speedLoad || n.speedIdle * 0.6) / 1000, n.speedIdle / 1000];
+      // A sheet without a current: an amp, or what it takes for the sheet's force to come out at the sheet's speeds with a fifth lost on the way.
+      const loaded = n.ampsLoad || Math.max(1, (1.25 * n.pushN * (quick - 0.25 * slow)) / (0.5625 * n.volts));
+      const idle = n.ampsIdle || loaded * 0.25;
       // Two points of its sheet, idle and fully loaded, give what the motor inside is like.
-      const each = (n.volts * (loaded - idle)) / Math.max(1e-9, loaded * quick - idle * slow);
-      const ohms = Math.max(0.02, (n.volts - each * quick) / idle);
-      const watts = loaded ** 2 * ohms;
-      return { behaviour: "travels", n: { maxVolts: n.volts, ohms, henry: ohms * 5e-4, amps: loaded, maxAmps: 0, each, keeps: (100 * n.pushN) / (each * (loaded - idle)), rub: each * idle, far: n.far, load: job.force, ...lasting(watts, n.duty || 25, (n.grams || 100) * 0.3) } };
+      let each = (n.volts * (loaded - idle)) / Math.max(1e-9, loaded * quick - idle * slow);
+      let ohms = Math.max(0.02, (n.volts - each * quick) / idle);
+      let keeps = n.pushN / (each * (loaded - idle));
+      let amps = loaded;
+      // A sheet that gives one current only gives the one it takes when it is held still: both Actuonix sheets here call it "stall current".
+      // Then that current fixes its resistance, the speed with nothing on it fixes the motor, and the speed at full load fixes what the screw loses.
+      // Read as the current at full load, the same figures made it take a third more held still than its sheet says (0.28 A against 0.21 A).
+      // Where no motor fits the sheet that way, more would come out than goes in: then it was the current at full load after all.
+      if (n.ampsLoad > 0 && !(n.ampsIdle > 0) && quick > slow) {
+        const [stalled, inside] = [n.volts / loaded, (n.volts - idle * (n.volts / loaded)) / quick];
+        const passes = (stalled * n.pushN) / (inside * inside * (quick - slow));
+        if (inside > 0 && passes <= 1) [each, ohms, keeps, amps] = [inside, stalled, passes, idle + n.pushN / (passes * inside)];
+      }
+      const watts = amps ** 2 * ohms;
+      return { behaviour: "travels", gives: n.pushN, n: { maxVolts: n.volts, ohms, henry: ohms * 5e-4, amps, maxAmps: 0, each, keeps: 100 * keeps, rub: each * idle, far: n.far, load: job.force, ...lasting(watts, n.duty || 25, (n.grams || 100) * 0.3) } };
     }
     case "solenoid": case "rotary": {
       const turns = family === "rotary";
@@ -197,6 +217,9 @@ export function fromMotion(design: Design): Joined {
   if (made.n.maxVolts > 60) return { why: "volts" };
   const item = design.kind === "bought" ? itemOf(design.bought) : undefined;
   const numbers = Object.fromEntries(OWN_SHAPE[made.behaviour].numbers.map(({ key, start, min, max }) => { const n = made.n[key]; return [key, Number.isFinite(n) ? Number(Math.min(max, Math.max(min, n)).toPrecision(4)) : start]; }));
+  // The force of its sheet comes back from the rounded numbers as it stands there: the share that its screw passes on takes up what rounding moved.
+  const pulls = numbers.each * numbers.amps - numbers.rub;
+  if (made.behaviour === "travels" && made.gives && pulls > made.gives) numbers.keeps = Number(((100 * made.gives) / pulls).toPrecision(9));
   const twoWay = ["voice", "swings", "travels"].includes(made.behaviour) || numbers.locks > 0 || (made.behaviour === "turns" && (design.job.kind === "turn" || design.job.kind === "push"));
   return { own: { id: newId(), name: (design.name || item?.name || "").slice(0, 60), sheet: item?.url ?? "", behaviour: made.behaviour, pins: [...MOVE_MARKS[made.behaviour]], numbers, ...coilOf(design) }, twoWay, weighs: design.job.kind === "lift" && ["turns", "three", "steps"].includes(made.behaviour) };
 }
@@ -341,7 +364,7 @@ void loop() {
       const share = n.goal ? Math.min(1, Math.max(0.1, push / n.maxVolts)) : 0.6;
       const wanted = Math.round(1060 + 800 * share);
       const first = Math.min(wanted, Math.round(1060 + 800 * Math.min(1, Math.max(0.03, (2.3 * amps * (n.ohms + 0.12 / Number(size))) / n.maxVolts))));
-      const wait = slowly(n, Math.min(Number(size), n.maxAmps || Infinity) - amps, 1.654 * n.each, wanted - first);
+      const wait = slowly(n, Math.min(Number(size), (n.maxAmps || Infinity) * PER_WIRE) - amps, 1.654 * n.each, wanted - first);
       return build("esc", { b: bench(n.maxVolts, Math.max(1, 3 * amps)), c: cap(n.maxVolts, 1e-3), d: ["esc", { most: size }] }, ["b.plus d.plus c.1", "b.minus d.minus c.2", "u.gnd d.gnd", "u.d9 d.signal", "d.a m.p1", "d.b m.p2", "d.c m.p3"], `#include <Servo.h>
 
 Servo motor;
@@ -407,7 +430,9 @@ void loop() {
     const working = Math.min(start, (n.rub + n.load / (n.keeps / 100)) / n.each);
     // Each time it starts, all the current there is flows for a moment, which warms it as well.
     const rest = behaviour === "travels" ? Math.round(Math.min(120000, Math.max(200, 1000 * (((working ** 2 + 0.13 * start ** 2) * n.ohms * n.perWatt) / (0.6 * (n.hot - outside)) - 1))) / 100) * 100 : 0;
-    const most = Math.max(steady, turns ? Math.min(start, 2 * steady) : start);
+    // A screw drive never needs more than what it takes at its full load. Held still it would take all there is, so where a driver
+    // can hold the current back, it is set a little over that and no higher.
+    const most = Math.max(steady, turns ? Math.min(start, 2 * steady) : behaviour === "travels" ? Math.min(start, 1.25 * steady) : start);
     const pulls = behaviour === "travels" ? [1000, 1000] : [on, Math.max(200, off - on)];
     const loop = (a: string, b: string, quiet: string) => `void loop() {
   ${a}

@@ -15,9 +15,11 @@ export const benchPresets: BenchPreset[] = [
     name: "Baking soda + vinegar fizz",
     experiment: {
       parts: [
-        { id: "sodium-bicarbonate", pct: 10 },
-        { id: "acetic-acid", pct: 10 },
-        { id: "water", pct: 80 },
+        // C11-6: the acid sets the gas free, and the library's vinegar is a 2 % solution: 97 parts of it hold acid for
+        // about 2.7 parts of baking soda (0.032 mol), which gives ten times the gas the water keeps dissolved. It was
+        // 10 parts of soda and 10 of vinegar in 80 of water: acid for 0.3 parts of soda, hardly a bubble.
+        { id: "sodium-bicarbonate", pct: 3 },
+        { id: "acetic-acid", pct: 97 },
       ],
       conditions: {
         ...DEFAULT_CONDITIONS,
@@ -52,6 +54,8 @@ export const benchPresets: BenchPreset[] = [
       ],
       conditions: {
         ...DEFAULT_CONDITIONS,
+        // A cast layer with water in it takes a day to dry into a film at room conditions.
+        cureMinutes: 1440,
         forming: "cast-film",
       },
     },
@@ -69,6 +73,8 @@ export const benchPresets: BenchPreset[] = [
       conditions: {
         ...DEFAULT_CONDITIONS,
         tempC: 30,
+        // C5: the enzyme needs about an hour and a half here to cut the gel to a liquid: the example is given two.
+        cureMinutes: 120,
         forming: "beaker",
       },
     },
@@ -95,13 +101,17 @@ export const benchPresets: BenchPreset[] = [
     experiment: {
       parts: [
         { id: "mfp5", pct: 15 },
-        { id: "water", pct: 80.75 },
+        { id: "water", pct: 80.6 },
         { id: "fecl3", pct: 1 },
-        { id: "sodium-hydroxide", pct: 0.25 },
+        // Enough lye for about pH 8.7: there the air needs most of a day (it is about ten times slower per pH unit
+        // below 9, see catecholPHSlowdown; with 0.25 % the mix is at pH 8 and would need three days).
+        { id: "sodium-hydroxide", pct: 0.4 },
         { id: "sodium-bicarbonate", pct: 3 },
       ],
       conditions: {
         ...DEFAULT_CONDITIONS,
+        // Iron holds it within a minute; the air needs most of a day to make it as sticky as it gets.
+        cureMinutes: 1440,
         forming: "beaker",
       },
     },
@@ -118,7 +128,8 @@ export const benchPresets: BenchPreset[] = [
       conditions: {
         ...DEFAULT_CONDITIONS,
         tempC: 50,
-        cureMinutes: 60,
+        // The enzyme needs two and a half hours here to make nearly all of its links.
+        cureMinutes: 180,
         forming: "beaker",
       },
     },
@@ -136,7 +147,8 @@ export const benchPresets: BenchPreset[] = [
         ...DEFAULT_CONDITIONS,
         tempC: 150,
         mixRpm: 300,
-        cureMinutes: 30,
+        // With zinc oxide and no accelerator the cure takes about 3 hours at 140 °C, half of that at 150 °C: see cureSeconds.
+        cureMinutes: 90,
         forming: "heat-cure",
       },
     },
@@ -146,8 +158,10 @@ export const benchPresets: BenchPreset[] = [
     name: "Silk fiber (β-sheet bath)",
     experiment: {
       parts: [
-        { id: "spider-silk", pct: 55 },
-        { id: "water", pct: 40 },
+        // C11-5: 45 parts of silk in 50 of water, where there were 55 in 40: a spider's gland holds about half
+        // silk, and more than that is a paste nobody can push through a nozzle.
+        { id: "spider-silk", pct: 45 },
+        { id: "water", pct: 50 },
         { id: "ethanol", pct: 5 },
       ],
       conditions: {

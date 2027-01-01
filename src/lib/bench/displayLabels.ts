@@ -8,7 +8,8 @@ import type {
   StretchVerdict,
 } from "./materialTests";
 import type { ShotVerdict } from "./shootTest";
-import type { Category, EventStatus, Hazard, Product, WaterBehavior } from "./types";
+import type { Category, EventStatus, Hazard, Product, RunResult, WaterBehavior } from "./types";
+import { isNotSolid } from "./simulate";
 
 export type IngredientFilter =
   | "All"
@@ -145,6 +146,7 @@ export const BENCH_TEST_STATUS_LABEL_KEYS: Record<BenchTestVerdict, MessageKey> 
   melts: "bench.test.status.melts",
   chars: "bench.test.status.chars",
   burns: "bench.test.status.burns",
+  "turns-to-gas": "bench.test.status.turns-to-gas",
   dissolves: "bench.test.status.dissolves",
   swells: "bench.test.status.swells",
   "no-change": "bench.test.status.no-change",
@@ -206,6 +208,24 @@ export function benchCategoryLabel(category: Category, locale: Locale): string {
   return tr(locale, CATEGORY_LABEL_KEYS[category]);
 }
 
+/**
+ * The line of strength, stretch and stickiness that the assistant is told about a mix. Where there is no piece to
+ * pull on it says so and gives no numbers, as the Bench and the Lab do on their pages.
+ */
+export function assistantNumbersLine(
+  result: { product: Product; productLabel: string; tensileMPa: number; elongationPct: number; tack: number; toughnessMJm3: number },
+  withToughness: boolean,
+  locale: Locale,
+): string {
+  if (isNotSolid(result.product)) return tr(locale, "bench.assistant.notSolid", { product: result.productLabel });
+  // A weak gel is not told as "0.0 MPa": below one, two digits that count.
+  const small = (value: number, digits: number) => (value >= 1 || value === 0 ? value.toFixed(digits) : String(Number(value.toPrecision(2))));
+  const values = { strength: small(result.tensileMPa, 1), stretch: result.elongationPct.toFixed(1), stickiness: result.tack.toFixed(1) };
+  return withToughness
+    ? tr(locale, "assistant.state.estimatedResults", { ...values, toughness: small(result.toughnessMJm3, 2) })
+    : tr(locale, "assistant.state.strengthStretch", values);
+}
+
 export function benchConfidenceLabel(confidence: number, locale: Locale): string {
   const level = confidence >= 0.8 ? "high" : confidence >= 0.5 ? "medium" : "low";
   return tr(locale, BENCH_CONFIDENCE_LABEL_KEYS[level]);
@@ -226,6 +246,20 @@ export function benchBooleanLabel(value: boolean, locale: Locale): string {
   return tr(locale, value ? BENCH_BOOLEAN_LABEL_KEYS.yes : BENCH_BOOLEAN_LABEL_KEYS.no);
 }
 
+/** The answer to "edible": yes, no, or "not known" where an edible ingredient with no published limit is a main part of the mix. */
+export function edibleLabel(result: { edible: boolean; edibleUnknown?: true }, locale: Locale): string {
+  return result.edibleUnknown ? tr(locale, "bench.edible.unknown") : benchBooleanLabel(result.edible, locale);
+}
+
 export function benchScenePhaseBadgeLabel(id: BenchScenePhaseId, locale: Locale): string {
   return tr(locale, BENCH_SCENE_PHASE_LABEL_KEYS[id]);
+}
+
+/**
+ * The words for a run with no set time to show. A frozen mix and a piece that was solid from the start are not
+ * mixes that fail to set, so each gets its own words; `otherwise` is the page's "does not set" text.
+ */
+export function noSetKey(result: Pick<RunResult, "frozen" | "nothingToSet">, otherwise: MessageKey): MessageKey {
+  if (result.frozen) return "bench.model.setTime.frozen";
+  return result.nothingToSet ? "bench.model.nothingToSet.short" : otherwise;
 }

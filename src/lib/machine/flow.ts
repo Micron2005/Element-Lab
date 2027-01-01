@@ -67,7 +67,7 @@ export function flowAt(flow: Flow, fluid: Fluid, out: number): number {
 }
 
 export interface Moment { t: number; bar: number; ml: number; out: number; reach: number; push: number }
-export interface Run { moments: Moment[]; /** It stopped before all of it was out, or before the cylinder was all the way. */ stopped: boolean; goal: number }
+export interface Run { moments: Moment[]; /** It stopped before all of it was out, or before the cylinder was all the way. */ stopped: boolean; goal: number; /** It still ran after three days: no more was looked at. */ endless?: boolean }
 export function timeline(flow: Flow, fluid: Fluid): Run {
   const has = amountOf(flow);
   const wants = flow.end === "cylinder" ? area(flow.ram) * flow.way * 1000 : has;
@@ -81,7 +81,7 @@ export function timeline(flow: Flow, fluid: Fluid): Run {
     const jet = flow.end === "nozzle" ? jetAt(fluid, q / area(flow.nozzle), flow.nozzle, flow.straight, Math.max(flow.nozzle, flow.hole)) : null;
     moments.push({ t, bar: pushOf(flow, fluid, out, q) / 1e5, ml: q * 1e6, out, reach: jet ? reachInAir(fluid, jet, flow.nozzle) : 0, push: jet?.pushN ?? 0 });
     if (k === steps) break;
-    if (q < 1e-12 || t > 86400 * 3) return { moments, stopped: true, goal: wants };
+    if (q < 1e-12 || t > 86400 * 3) return { moments, stopped: true, goal: wants, endless: q >= 1e-12 };
     t += (goal / steps) * 1e-6 / q;
   }
   return { moments, stopped: goal < wants - 1e-9, goal: wants };
@@ -124,10 +124,21 @@ export function runFlow(machine: Machine, test: MachineTest): Answer {
   if (test === "most") {
     if (flow.source === "height") return nothing({ key: "machine.flow.most.height" });
     const safe = Math.min(hoseBar(flow), hasTank(flow) ? tankBar(flow) : Infinity);
-    const at = withBar(flow, fluid, safe);
-    const told = runFlow({ ...machine, flow: { ...at, reach: 0, seconds: 0 } }, "job");
+    const tell = (bar: number) => runFlow({ ...machine, flow: { ...withBar(flow, fluid, bar), reach: 0, seconds: 0 } }, "job");
+    let told = tell(safe);
+    // A jet does not go ever farther with more pressure: past a point it breaks into finer drops that the air stops sooner. So the
+    // farthest reach is looked for at every pressure up to the safe one, and the answer names the pressure it was found at.
+    let best = safe;
+    if (flow.end === "nozzle" && told.need) {
+      const reach = (answer: Answer) => (answer.verdict === "pass" || answer.findings.some((item) => item.level === "fail") ? answer.need?.torque ?? 0 : 0);
+      let far = reach(told);
+      for (let k = 1; k < 48; k += 1) { const bar = safe * 0.02 ** (k / 48); const now = tell(bar); if (reach(now) > far * 1.0005) { far = reach(now); best = bar; told = now; } }
+      if (best < safe) for (const bar of [best * 1.04, best * 1.02, best * 0.98, best * 0.96]) { const now = bar < safe ? tell(bar) : told; if (reach(now) > far) { far = reach(now); best = bar; told = now; } }
+    }
+    // Where nothing comes out even then, that is the answer, in its own words.
+    if (told.verdict !== "pass" && !told.findings.some((item) => item.level === "fail")) return { ...told, need: null };
     const first = hasTank(flow) && tankBar(flow) < hoseBar(flow) ? "tank" : "hose";
-    return { ...told, headline: { key: `machine.flow.most.${flow.end === "nozzle" ? "nozzle" : flow.end === "cylinder" ? "cylinder" : "open"}`, vars: { bar: n(safe, "bar"), part: { key: `machine.flow.part.${first}` }, reach: n(told.need?.torque ?? 0, "m"), force: n(((safe * 1e5) / 1.1) * area(flow.ram), "N") } }, need: null, findings: told.findings.filter((item) => item.id === "tank" || item.id === "hose") };
+    return { ...told, headline: { key: `machine.flow.most.${flow.end === "nozzle" ? (best < safe * 0.97 ? "nozzleBest" : "nozzle") : flow.end === "cylinder" ? "cylinder" : "open"}`, vars: { best: n(best, "bar"), bar: n(safe, "bar"), part: { key: `machine.flow.part.${first}` }, reach: n(told.need?.torque ?? 0, "m"), force: n(((safe * 1e5) / 1.1) * area(flow.ram), "N") } }, need: null, findings: told.findings.filter((item) => item.id === "tank" || item.id === "hose") };
   }
   const top = topBar(flow, fluid);
   if (test === "jam") {
@@ -172,6 +183,8 @@ export function runFlow(machine: Machine, test: MachineTest): Answer {
     if (flow.seconds > 0 && last.t > flow.seconds) return answer("fail", { key: "machine.flow.late", vars: { time: n(last.t, "s"), want: n(flow.seconds, "s") } });
     return answer("pass", { key: "machine.flow.pushes", vars: { force: n(flow.load, "N"), time: n(last.t, "s") } });
   }
+  // A trickle that is still running after three days does no job, whatever was asked of it.
+  if (run.endless) return answer("fail", { key: "machine.flow.drips", vars: { flow: n(first.ml, "mL/s") } });
   if (flow.end === "nozzle" && flow.reach > 0 && first.reach < flow.reach) return answer("fail", { key: "machine.flow.short", vars: { reach: n(first.reach, "m"), want: n(flow.reach, "m") } });
   if (flow.seconds > 0 && lasts < flow.seconds) return answer("fail", { key: flow.reach > 0 && flow.end === "nozzle" ? "machine.flow.fades" : run.stopped ? "machine.flow.ends" : "machine.flow.empty", vars: { time: n(lasts, "s"), want: n(flow.seconds, "s") } });
   if (flow.end === "nozzle") return answer("pass", { key: run.stopped ? "machine.flow.sprays.left" : "machine.flow.sprays", vars: { reach: n(first.reach, "m"), last: n(last.reach, "m"), time: n(last.t, "s") } });
@@ -187,7 +200,8 @@ function withBar(flow: Flow, fluid: Fluid, bar: number): Flow {
   }
 }
 
-export function flowTrouble(machine: Machine, test: MachineTest = "job"): { score: number; worst: number; passes: boolean } {
+/** How bad it is. Blocked ("jam"), only its strength counts, and with "works" only what it is for. */
+export function flowTrouble(machine: Machine, test: MachineTest | "works" = "job"): { score: number; worst: number; passes: boolean } {
   const { flow } = machine;
   const fluid = fluidOf(flow);
   if (!fluid || fluid.blocked) return { score: 1e9, worst: 99, passes: false };
@@ -204,14 +218,13 @@ export function flowTrouble(machine: Machine, test: MachineTest = "job"): { scor
     if (flow.end === "nozzle" && flow.reach > 0) shares.push(flow.reach / Math.max(0.001, first.reach));
     const good = flow.end === "nozzle" && flow.reach > 0 ? run.moments.filter((item) => item.reach >= flow.reach) : run.moments;
     if (flow.seconds > 0) shares.push(flow.seconds / Math.max(flow.seconds / 50, good.length ? good[good.length - 1].t : 0));
+    // A trickle that never empties fails the job, so it is trouble here too: by how many times three days it would take as it starts.
+    // (It counted as no trouble at all, and so a flow that only drips was offered no change.)
+    if (run.endless) shares.push(Math.max(1.01, amountOf(flow) / first.ml / (86400 * 3)));
   }
-  if (test === "jam") {
-    // Blocked, only its strength counts. The job still has to go well.
-    if (shares.slice(safe).some((share) => share > LIMIT)) return { score: 1e6, worst: 99, passes: false };
-    shares.length = safe;
-  }
-  const over = shares.filter((share) => share > LIMIT);
-  return { score: over.reduce((sum, share) => sum + Math.log(1 + share) * 3, 0), worst: Math.max(...shares), passes: !over.length };
+  const asked = test === "jam" ? shares.slice(0, safe) : test === "works" ? shares.slice(safe) : shares;
+  const over = asked.filter((share) => share > LIMIT);
+  return { score: over.reduce((sum, share) => sum + Math.log(1 + share) * 3, 0), worst: Math.max(0, ...asked), passes: !over.length };
 }
 const round = (value: number) => Number(value.toPrecision(2));
 export function flowIdeas(machine: Machine): Idea[] {

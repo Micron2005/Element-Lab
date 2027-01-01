@@ -3,6 +3,7 @@ import { isMove } from "./moves";
 import { OWN } from "./own";
 import type { Seen, Trial } from "./trial";
 import { amount, msg, type Amount, type Circuit, type CircuitPart, type Finding, type Msg, type OwnPart, type TestReport } from "./types";
+import { clock } from "./clock";
 
 /**
  * Real parts are never quite what is printed on them. This says how far off they may be: from the marks on ordinary parts and the least and most
@@ -94,7 +95,7 @@ export interface Tools {
 }
 /** Builds it many times over with other parts from the same bags, and tries each. */
 export function testVary(circuit: Circuit, end: number, { work, look, fine }: Tools): TestReport {
-  const start = Date.now();
+  const start = clock.now();
   const first = work(circuit, end);
   // One that does not work as drawn needs that put right first.
   if (first.verdict !== "pass") return { ...first, headline: first.verdict === "fail" ? c("first", { why: first.headline }) : first.headline };
@@ -109,7 +110,7 @@ export function testVary(circuit: Circuit, end: number, { work, look, fine }: To
   const bad: { how: number[]; report: TestReport; far: boolean }[] = [];
   const tried = { usual: 0, far: 0 };
   let open = 0;
-  for (let k = 0; k < BUILDS && Date.now() < until; k += 1) {
+  for (let k = 0; k < BUILDS && clock.now() < until; k += 1) {
     // Every third one has each part as far off as it may be. That is rare, and shows what it would take.
     const far = k % 3 === 2;
     const how = offs.map(({ range: [least, most] }) => (far ? (roll() < 0.5 ? least : most) : least + (most - least) * ((roll() + roll()) / 2)));
@@ -127,11 +128,11 @@ export function testVary(circuit: Circuit, end: number, { work, look, fine }: To
   const told = new Set<string>();
   // Which part is behind it? The one that, put back to what it should be, makes that build work again.
   for (const { how, report, far } of bad) {
-    if (Date.now() > end || told.size > 3) break;
+    if (clock.now() > end || told.size > 3) break;
     let found = false;
     for (const part of circuit.parts) {
       const mine = offs.map((off, k) => ({ ...off, k })).filter((off) => off.part === part.id);
-      if (!mine.length || Date.now() > end) continue;
+      if (!mine.length || clock.now() > end) continue;
       if (told.has(part.id)) { found = true; continue; }
       const back = how.map((value, k) => (offs[k].part === part.id ? plain(offs[k]) : value));
       if (work(built(circuit, offs, back), end).verdict !== "pass") continue;

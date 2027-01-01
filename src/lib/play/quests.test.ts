@@ -118,19 +118,27 @@ describe("play quests", () => {
     expect(slime.grade(weakerSlime, run(weakerSlime)).stars).toBe(1);
 
     const film = questById("mix-vanishing-film") as MixQuest;
+    // C9-14: the weaker film was PVA with gelatin 30. A film that is mostly gelatin swells in cold water and does
+    // not dissolve, so it is no vanishing film at all (see below). A dear dissolving film stands here instead.
     const weakerFilm = mix([
       { id: "pva", pct: 12 },
-      { id: "gelatin", pct: 30 },
-      { id: "water", pct: 58 },
-    ], { forming: "cast-film" });
+      { id: "hyaluronic-acid", pct: 1 },
+      { id: "water", pct: 87 },
+      // Y16: a cast layer takes a day to dry (two hours before), so the film is given its day.
+    ], { forming: "cast-film", cureMinutes: 1440 });
     expect(film.grade(weakerFilm, run(weakerFilm)).stars).toBe(2);
+    const gelatinFilm = mix([{ id: "pva", pct: 12 }, { id: "gelatin", pct: 30 }, { id: "water", pct: 58 }], { forming: "cast-film", cureMinutes: 1440 });
+    expect(run(gelatinFilm).water).toBe("swells");
+    expect(film.grade(gelatinFilm, run(gelatinFilm)).stars).toBe(0);
 
     const sticky = questById("mix-sticky-situation") as MixQuest;
     const weakerGlue = mix([
       { id: "mfp5", pct: 5 },
       { id: "water", pct: 93 },
       { id: "sodium-bicarbonate", pct: 2 },
-    ]);
+      // C17: at the pH of baking soda air needs about four days to link the glue (one hour gave an adhesive before, when
+      // the time did not follow pH), so the weaker recipe is given the same four days as the quest's own.
+    ], { cureMinutes: 5760 });
     expect(sticky.grade(weakerGlue, run(weakerGlue)).stars).toBe(1);
 
     const strand = questById("mix-strand") as MixQuest;
@@ -191,7 +199,8 @@ describe("play quests", () => {
 
   it("exposes thresholds calibrated from the model and reference recipes", () => {
     expect(MIX_THRESHOLDS.slimeElongationPct).toBe(40);
-    expect(MIX_THRESHOLDS.filmCostPerKg).toBe(1);
+    // C10-3: $4 per kg of the dry film. It was $1 per kg of the wet mix, which more water always met.
+    expect(MIX_THRESHOLDS.filmCostPerKg).toBe(4);
     expect(NUCLEAR_THRESHOLDS.splitEnergyMeV).toBe(150);
     expect(NUCLEAR_THRESHOLDS.bindingThreeStarFraction).toBe(0.99);
   });

@@ -1,8 +1,8 @@
 import { hasRadio, usesAir } from "../air/room";
 import { chipOf } from "../code/boards";
-import type { PartDef } from "./catalog";
+import { BOARDS, type PartDef } from "./catalog";
 import type { Node } from "./graph";
-import { graphOf, reach, runsCode, supplies, type Graph } from "./graph";
+import { apart, graphOf, reach, runsCode, supplies, type Graph } from "./graph";
 import { msg, type Circuit, type CircuitPart, type Finding } from "./types";
 
 const DIODES = ["diode", "schottky", "zener"];
@@ -55,6 +55,36 @@ export function polesOf(graph: Graph, without?: string | readonly string[], /** 
   return { high: new Set([...up].filter((net) => !down.has(net))), low: new Set([...down].filter((net) => !up.has(net))) };
 }
 
+/** The pins that power comes from when it leaves a part at this one: across a transistor, contacts, a fuse or a coil, next to no resistance, and a diode the right way round. */
+function comesFrom(def: PartDef, part: CircuitPart, at: string): string[] {
+  const other = (a: string, b: string) => (at === a ? [b] : at === b ? [a] : []);
+  if (def.kind === "npn" || def.kind === "pnp") return other("c", "e");
+  if (def.kind === "nmos" || def.kind === "pmos") return other("d", "s");
+  if (def.kind === "relay" || def.kind === "relayBoard") return at === "com" ? ["no", "nc"] : at === "no" || at === "nc" ? ["com"] : [];
+  if (def.kind === "diode" || def.kind === "schottky") return at === "k" ? ["a"] : [];
+  return ["button", "switch", "tilt", "fuse", "polyfuse", "coil"].includes(def.kind) || (def.kind === "resistor" && part.values.ohms <= 10) ? other("1", "2") : [];
+}
+/** Can power get to this net from a supply, a power pin, a regulator or the output of a driver, straight or through what switches and guards it? */
+export function fedFrom(graph: Graph, from: number, high: Set<number>, but: string): boolean {
+  const seen = new Set<number>();
+  const todo = [from];
+  while (todo.length) {
+    const net = todo.pop()!;
+    if (seen.has(net)) continue;
+    seen.add(net);
+    if (high.has(net)) return true;
+    for (const { part, def, pin } of graph.nets[net]) {
+      if (part.id === but) continue;
+      if (pin.role === "give" || (def.group === "drive" && pin.role === "out")) return true;
+      for (const id of comesFrom(def, part, pin.id)) {
+        const next = graph.netOf(part.id, id);
+        if (next !== undefined) todo.push(next);
+      }
+    }
+  }
+  return false;
+}
+
 /** Level shifters. Their boards have what they need to work. */
 const LEVELS = new Set(["levels", "levelsFast"]);
 /** A pin that pushes current out or pulls it in by itself. */
@@ -69,6 +99,9 @@ export function checkWiring(circuit: Circuit, graph: Graph = graphOf(circuit)): 
   const sources = supplies(graph);
   if (!sources.length) add("noPower", "fail", "noPower");
   for (const { part, plus, minus } of sources) if (plus !== undefined && plus === minus) add(`short:${part.id}`, "fail", "short", { part: { part: part.id } }, { part: part.id });
+
+  // A button or a switch from plus straight to minus is that same short, each time it is closed.
+  for (const [id, { leg, plus, minus }] of shortedBy(graph)) add(`shortBy:${id}`, "fail", "shortBy", { part: { part: id }, plus, minus }, { part: id, pin: leg });
 
   // A regulator or a board gives power too, and its own way out can be shorted just as well.
   for (const { part, pins } of graph.parts) {
@@ -86,6 +119,11 @@ export function checkWiring(circuit: Circuit, graph: Graph = graphOf(circuit)): 
     // Two outputs of one driver that are told the same thing work as one that is twice as strong. The makers allow that.
     const twins = own.length === 2 && own[0].part.id === own[1].part.id && own[0].def.kind === "driver2" && ["in1", "in2", "pwm"].every((name) => { const [a, b] = ["a", "b"].map((side) => graph.netOf(own[0].part.id, name === "pwm" ? `pwm${side}` : `${side}${name}`)); return a === b; }) && own[0].pin.id.slice(1) === own[1].pin.id.slice(1);
     if (own.length > 1 && !twins) add(`fight:${net}`, own.every(({ part }) => runsCode(part) && part.id === own[0].part.id) ? "warn" : "fail", "fight", { a: { part: own[0].part.id, pin: own[0].pin.id }, b: { part: own[1].part.id, pin: own[1].pin.id } }, { part: owners[0].part.id });
+    // An output of a motor driver joined straight to the plus or the minus it switches between: each time it switches to the other one, that is a short through the chip.
+    const supply = sources.some(({ plus, minus }) => plus === net || minus === net) ? [...nodes].sort((a, b) => Number(b.def.group === "power") - Number(a.def.group === "power")).find((node) => sources.some(({ part }) => part.id === node.part.id) && (node.pin.role === "plus" || node.pin.role === "minus" || node.pin.role === "give")) : undefined;
+    const rail = supply && { part: supply.part.id, pin: supply.pin.id };
+    const out = nodes.find((node) => node.pin.role === "out" && node.def.group === "drive");
+    if (rail && out) add(`outShort:${out.part.id}.${out.pin.id}`, "fail", "outShort", { pin: { part: out.part.id, pin: out.pin.id }, to: rail }, { part: out.part.id, pin: out.pin.id });
     const gives = nodes.filter((node) => node.pin.role === "give");
     const turned = gives.some(({ part, def }) => /^(reg|buck|boost)/.test(def.kind) && !sources.some(({ plus }) => plus !== undefined && plus === graph.netOf(part.id, "in")));
     // A board without its cable, and with nothing on its other power pins, takes power here and gives none.
@@ -114,7 +152,13 @@ export function checkWiring(circuit: Circuit, graph: Graph = graphOf(circuit)): 
         // Two legs of a knob make a resistor that can be turned.
         if (def.kind === "knob" && pin.id !== "wiper" && joined.length === 2) continue;
         if (pin.role === "in" && !pin.held) add(`floating:${part.id}.${pin.id}`, "fail", "floating", { pin: ref }, ref);
-        else add(`loose:${part.id}.${pin.id}`, pin.role === "out" || pin.role === "pull" || pin.role === "give" ? "warn" : "fail", "loose", { pin: ref }, ref);
+        else {
+          // A module with one way to answer, and that one joined to nothing, can tell nobody anything.
+          const lone = pin.role === "out" && def.look === "module" && pins.filter((one) => (one.role === "out" || one.role === "both") && !one.spare).length === 1;
+          // The wire that belongs on it is often on the pin beside it, as on RX in place of TX.
+          const beside = lone ? pins.find((one) => one.role === "in" && one.spare && graph.nets[graph.netOf(part.id, one.id) ?? -1]?.some((node) => node.def.group === "board" && node.pin.role === "both")) : undefined;
+          add(`loose:${part.id}.${pin.id}`, (pin.role === "out" && !lone) || pin.role === "pull" || pin.role === "give" ? "warn" : "fail", "loose", { pin: ref }, { ...ref, ...(beside ? { move: { from: beside.id, to: pin.id } } : {}) });
+        }
         continue;
       }
       const reads = (pin.role === "in" && !pin.held && def.kind !== "npn" && def.kind !== "pnp") || (def.group === "board" && pin.role === "both" && graph.modeOf(part, pin.id) === "read" && graph.nets[net].length > 1);
@@ -125,6 +169,18 @@ export function checkWiring(circuit: Circuit, graph: Graph = graphOf(circuit)): 
         const way = pull && runsCode(part) && !chip.listens.has(chip.ports.indexOf(pin.id)) ? (chip.lang === "python" ? `Pin.PULL_${pull === "needsPull" ? "DOWN" : "UP"}` : pull === "needsPull" ? "" : "INPUT_PULLUP") : "";
         add(`floating:${part.id}.${pin.id}`, "fail", def.kind === "pmos" || graph.nets[net].some((node) => node.pin.role === "pull") ? "needsPullUp" : way ? `${pull}Code` : pull ?? "floating", { pin: ref, ...(way ? { way } : {}) }, ref);
       }
+    }
+    // Something that moves takes far more than a pin can give, and a pin that carries a signal is not there all the time.
+    if (def.group === "move" || def.group === "drive") for (const pin of pins) {
+      const net = pin.role === "plus" ? graph.netOf(part.id, pin.id) : undefined;
+      // Only when nothing but that pin can feed it. A pin that listens on a wire which a transistor or a switch feeds from a supply does no harm there.
+      const from = net === undefined || fedFrom(graph, net, high, part.id) ? undefined : graph.nets[net].find((node) => node.def.group === "board" && node.pin.role === "both");
+      // What moves needs the 5 V, so it is told which pin of that board gives them: the one for 5 V, or on a board with none the pin its cable feeds.
+      const spec = from && def.group === "move" ? BOARDS[from.part.kind] : undefined;
+      const five = !spec ? undefined : spec.five && (from!.part.options.usb === "yes" || (from!.part.kind === "uno" && graph.netOf(from!.part.id, spec.feed) !== undefined)) ? spec.five : !spec.five && from!.part.options.usb === "yes" ? spec.feed : undefined;
+      // A chip that drives something has its own needs. Through its first supply pin goes all that its motor takes, and no pin of a board gives that. What goes into a regulator or a converter depends on what has to come out, so no pin can be named there either.
+      const drives = !from || def.group !== "drive" ? undefined : pins.some((one) => one.role === "give") ? "fedByPinIn" : pin === pins.find((one) => one.role === "plus") ? "fedByPinDrive" : undefined;
+      if (from) add(`fedByPin:${part.id}`, "fail", five ? "fedByPinFive" : spec ? "fedByPinOwn" : drives ?? "fedByPin", { pin: { part: part.id, pin: pin.id }, from: { part: from.part.id, pin: from.pin.id }, ...(five ? { to: { part: from.part.id, pin: five } } : {}), ...(drives ? { board: { part: from.part.id }, ...(drives === "fedByPinIn" ? { part: { part: part.id } } : {}) } : {}) }, { part: part.id, pin: pin.id });
     }
     // A chip and a board fed by nothing, or by one side only.
     const minus = pins.find((pin) => pin.role === "minus" && !pin.spare);
@@ -253,6 +309,12 @@ export function checkWiring(circuit: Circuit, graph: Graph = graphOf(circuit)): 
     const [a, b] = [feeds(from), switches ? feeds(home) : undefined];
     if (a && (b || !switches)) add(`noGround:${a.part.id}:${part.id}`, "fail", "noGround", { a: { part: a.part.id }, b: { part: b?.part.id ?? part.id } }, { part: part.id });
   }
+  // And for a module that a board talks to over wires both ends can pull on, where nobody is seen to send.
+  for (const { part, def, pins } of graph.parts) if (def.look === "module") for (const board of graph.parts) if (board.def.group === "board") {
+    const talks = pins.some((pin) => (pin.role === "in" || pin.role === "out" || pin.role === "both") && graph.nets[graph.netOf(part.id, pin.id) ?? -1]?.some((node) => node.part.id === board.part.id && node.pin.role === "both"));
+    if (!talks || found.some((item) => item.id === `noGround:${board.part.id}:${part.id}` || item.id === `noGround:${part.id}:${board.part.id}`)) continue;
+    if (pins.some((pin) => pin.role === "minus" && graph.netOf(part.id, pin.id) !== undefined) && apart(graph, board.part.id, part.id)) add(`noGround:${board.part.id}:${part.id}`, "fail", "noGround", { a: { part: board.part.id }, b: { part: part.id } }, { part: part.id });
+  }
   const rank = { fail: 0, unknown: 1, warn: 2, ok: 3 };
   // The resistor that holds its gate is in the wrong place only because the whole part is.
   const turned = new Set(found.filter((item) => /^(fet|ends)Turned:/.test(item.id)).map((item) => item.part));
@@ -293,10 +355,32 @@ function toWhich(graph: Graph, net: number): "needsPull" | "needsPullPlus" | nul
 }
 
 /** Does something always set this input's voltage, even with every switch open? */
+/**
+ * Buttons and switches whose two legs sit straight on the plus and the minus of a supply: which leg is on plus, and the pins of the supply they join.
+ * A pin of a board that listens there reads the same whether it is pressed or not, and pressing it shorts the supply.
+ */
+export function shortedBy(graph: Graph): Map<string, { leg: string; plus: { part: string; pin: string }; minus: { part: string; pin: string } }> {
+  const [up, down] = [new Map<number, { part: string; pin: string }>(), new Map<number, { part: string; pin: string }>()];
+  const put = (map: typeof up, part: string, pin: string | undefined) => { const net = pin === undefined ? undefined : graph.netOf(part, pin); if (net !== undefined && !map.has(net)) map.set(net, { part, pin: pin! }); };
+  for (const { part, def, pins } of graph.parts) {
+    if (def.group === "power") { put(up, part.id, def.plus); put(down, part.id, def.minus); }
+    if (def.group === "board") for (const pin of pins) { if (pin.role === "give") put(up, part.id, pin.id); if (pin.role === "minus") put(down, part.id, pin.id); }
+  }
+  const found = new Map<string, { leg: string; plus: { part: string; pin: string }; minus: { part: string; pin: string } }>();
+  for (const { part, def, pins } of graph.parts) if (["button", "switch", "tilt"].includes(def.kind) && pins.length === 2) {
+    const [a, b] = pins.map((pin) => graph.netOf(part.id, pin.id));
+    if (a === undefined || b === undefined || a === b) continue;
+    if (up.has(a) && down.has(b)) found.set(part.id, { leg: pins[0].id, plus: up.get(a)!, minus: down.get(b)! });
+    else if (up.has(b) && down.has(a)) found.set(part.id, { leg: pins[1].id, plus: up.get(b)!, minus: down.get(a)! });
+  }
+  return found;
+}
 function holds(graph: Graph, net: number, self: { part: string }, been: ReadonlySet<number> = new Set()): boolean {
   // Another input of the same chip with a resistor inside holds it too, as RESET joined to SLEEP does.
   if (graph.nets[net].some((node) => node.part.id === self.part && node.pin.held && graph.nets[net].length > 1)) return true;
   if (graph.nets[net].some((node) => node.part.id !== self.part && (drives(node) || node.mode === "pull" || ["give", "minus", "plus", "set"].includes(node.pin.role)))) return true;
+  // A board's own pin for 5 V, 3.3 V or minus holds one of its inputs as well as that of any other part does.
+  if (graph.nets[net].some((node) => node.part.id === self.part && node.def.group === "board" && (node.pin.role === "give" || node.pin.role === "minus"))) return true;
   // The signal goes on through a level shifter. The slower kind has a resistor of its own on each side.
   for (const { part, def, pin } of graph.nets[net]) if (LEVELS.has(def.kind) && part.id !== self.part && /^[ab]\d$/.test(pin.id)) {
     const other = graph.netOf(part.id, `${pin.id[0] === "a" ? "b" : "a"}${pin.id[1]}`);

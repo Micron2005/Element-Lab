@@ -154,13 +154,19 @@ export function letterLoops(text: string, tall: number): P2[][] {
 /** How deep the grooves of a thread go. A sharp one is that of ISO metric screws, a square one that of lead screws. */
 export const threadDepth = (v: Record<string, number>, form: string): number => v.pitch * (form === "square" ? 0.5 : 0.6134);
 
+/** How many flat faces a thread is drawn with, once round, and how many steps it takes to climb one turn. */
+const threadFlats = (v: Record<string, number>): number => (v.length / v.pitch > 25 ? 48 : Math.min(96, flatsFor(v.across)));
+const threadSteps = (v: Record<string, number>): number => (v.length / v.pitch > 60 ? 16 : 24);
+/** How far inside its round the flat faces of a drawn thread lie at most, as a share of the radius: each spans a flat and a step of the climb. */
+export const threadSag = (v: Record<string, number>): number => 1 - Math.cos(Math.PI / threadFlats(v) + Math.PI / threadSteps(v));
+
 function thread(k: Kernel, step: ResolvedStep): Manifold {
   const { v, options } = step;
   const cut = step.op === "cut";
   const [top, deep] = [(v.across + (cut ? v.play : 0)) / 2, threadDepth(v, options.form)];
   // Seen from the end, a screw is a single bump round a circle. Twisting that as it is pulled up gives the thread exactly.
   const [crest, side] = options.form === "square" ? [0.366, 0.134] : [0.125, 0.3541];
-  const around = v.length / v.pitch > 25 ? 48 : Math.min(96, flatsFor(v.across));
+  const around = threadFlats(v);
   const loop: P2[] = [];
   for (let i = 0; i < around; i += 1) {
     const u = Math.abs(((i / around + 0.5) % 1) - 0.5);
@@ -168,7 +174,7 @@ function thread(k: Kernel, step: ResolvedStep): Manifold {
     loop.push([r * Math.cos((2 * Math.PI * i) / around), r * Math.sin((2 * Math.PI * i) / around)]);
   }
   const turns = v.length / v.pitch;
-  const levels = Math.max(1, Math.ceil(turns * (turns > 60 ? 16 : 24)));
+  const levels = Math.max(1, Math.ceil(turns * threadSteps(v)));
   const over = cut ? PAST : 0;
   const rod = k.Manifold.extrude([loop], v.length + 2 * over, levels, (options.hand === "left" ? -360 : 360) * ((v.length + 2 * over) / v.pitch)).translate([0, 0, -over]);
   // Real screws start with a slope, so the first turn finds its way in.

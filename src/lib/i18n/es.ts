@@ -15,6 +15,8 @@ import { insideEs } from "./messages/inside";
 import { machineEs } from "./messages/machine";
 import { robotEs } from "./messages/robot";
 import { airEs } from "./messages/air";
+import { strongEs } from "./messages/strong";
+import { projectEs } from "./messages/project";
 import { modulesEs } from "./messages/modules";
 import { makeElementEs } from "./messages/makeElement";
 
@@ -28,6 +30,7 @@ export const es: Record<MessageKey, string> = {
   "meta.motors": "Motores y actuadores",
   "meta.machines": "Máquinas",
   "meta.robots": "Robots",
+  "meta.project": "Proyecto entero",
   "meta.play": "Jugar",
   "meta.elements": "Elementos",
   "meta.lab": "Laboratorio de fórmulas",
@@ -45,6 +48,7 @@ export const es: Record<MessageKey, string> = {
   "nav.motors": "Motores",
   "nav.machines": "Máquinas",
   "nav.robots": "Robots",
+  "nav.project": "Proyecto",
   "nav.lab": "Fórmulas",
   "nav.chemicals": "Químicos",
   "nav.elements": "Elementos",
@@ -93,6 +97,10 @@ export const es: Record<MessageKey, string> = {
   "home.robotsLabel": "CUERPO, CIRCUITO Y CÓDIGO",
   "home.robotsCopy": "Da ruedas o un brazo a tu circuito y tu código. Mándalo por una sala y mira qué hace, y por qué falla.",
   "home.robotsAction": "Probar un robot",
+  "home.projectTitle": "Proyecto entero",
+  "home.projectLabel": "TODO JUNTO",
+  "home.projectCopy": "Une un cuerpo con un circuito y su código, di qué hace cada motor y pruébalos como una sola cosa: fuerza, sitio, pila y calor.",
+  "home.projectAction": "Probar un proyecto",
   "home.labTitle": "Laboratorio de fórmulas",
   "home.labLabel": "MATERIALES E INGENIERÍA",
   "home.labCopy": "Explora cómo los ingredientes podrían afectar la resistencia, elasticidad, adherencia, costo y seguridad estimados de una fórmula.",
@@ -440,10 +448,6 @@ export const es: Record<MessageKey, string> = {
   "ingredient.borax": "Bórax (borato de sodio)",
   "ingredient.glycerol": "Glicerol",
   "ingredient.sodiumBicarbonate": "Bicarbonato de sodio",
-  "formulaPreset.silkAdhesive": "Adhesivo de seda (seda + pegamento de mejillón)",
-  "formulaPreset.budgetSilk": "Fibra de seda económica (fibroína + genipina)",
-  "formulaPreset.rubberFiber": "Fibra de caucho elástica",
-  "formulaPreset.slime": "Slime (PVA + bórax)",
   "ui.benchDescription": "Mezcla proteínas, enzimas, polímeros, sales y condiciones de proceso. Ejecuta un modelo, observa los cambios o busca una mezcla mejor.",
   "ui.items": "ingredientes",
   "ui.makeYourOwn": "+ Crea uno",
@@ -533,6 +537,8 @@ export const es: Record<MessageKey, string> = {
   "lab.shareFormula": "Compartir fórmula",
   "lab.saveWork": "Guarda tu trabajo",
   "lab.autosave": "La fórmula activa se guarda automáticamente en este navegador.",
+  "lab.undo.savedOver": "Se guardó encima de «{name}».",
+  "lab.undo.deleted": "Se eliminó «{name}».",
   "lab.nameFormula": "Ponle un nombre a esta fórmula",
   "lab.savedFormulas": "Fórmulas guardadas",
   "chem.quickIngredientSearch": "BÚSQUEDA RÁPIDA EN LA BIBLIOTECA DE INGREDIENTES",
@@ -837,6 +843,8 @@ export const es: Record<MessageKey, string> = {
   ...robotEs,
   ...modulesEs,
   ...airEs,
+  ...strongEs,
+  ...projectEs,
   ...makeElementEs,
   ...buildEs,
   ...circuitEs,

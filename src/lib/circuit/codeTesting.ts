@@ -36,7 +36,7 @@ export function read(circuit: Circuit, report: TestReport, more: Msg[] = []) {
   }
 }
 export const look = (circuit: Circuit) => { const report = runTest(circuit, "work"); read(circuit, report); return { ...report, ids: report.findings.map((item) => item.id), first: report.findings[0] }; };
-export const repaired = (circuit: Circuit, report: TestReport) => { const fixes = fixesFor(circuit, "work", report); read(circuit, report, fixes.map((fix) => fix.text)); return fixes.some((fix) => runTest(fix.circuit, "work").verdict === "pass"); };
+export const repaired = (circuit: Circuit, report: TestReport) => { const fixes = fixesFor(circuit, "work", report); read(circuit, report, fixes.flatMap((fix) => [...(fix.steps ?? [fix.text]), ...(fix.why ? [fix.why] : [])])); return fixes.some((fix) => runTest(fix.circuit, "work").verdict === "pass"); };
 
 /** The same, for a board that runs Python. */
 export const board = (kind: "pico" | "esp32"): Parts[string] => [kind, { by: "code" }];

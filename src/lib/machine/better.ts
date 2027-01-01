@@ -2,6 +2,7 @@ import { cleanMachine, newId } from "./doc";
 import { flowTrouble, flowIdeas } from "./flow";
 import { choiceOf, labelOf } from "./labels";
 import { ENDS, holdsStill } from "./links";
+import { runMachine } from "./run";
 import { BEARING, BEARING_IDS, BELT, CHAIN, STOCK } from "./stock";
 import { giveOf, nameOf, through, trouble, turnsOf, wattsOf } from "./train";
 import type { BeltId, Better, ChainId, Link, Machine, MachineTest, Msg, StockId } from "./types";
@@ -238,11 +239,17 @@ type Judge = (machine: Machine) => { score: number; worst: number; passes: boole
 export function better(machine: Machine, test: MachineTest): Better[] {
   const flows = machine.kind === "flows";
   if (test === "most") return [];
-  const judge: Judge = flows ? (item) => flowTrouble(item, test) : (item) => trouble(item, test);
+  const plain = (of: MachineTest): Judge => (flows ? (item) => flowTrouble(item, of) : (item) => trouble(item, of));
+  // What makes it hold when it is stuck may not cost it its job, and may not make worse what already went wrong there.
+  const works: Judge = flows ? (item) => flowTrouble(item, "works") : plain("job");
+  const [was, held] = [works(machine), plain("jam")(machine)];
+  const judge: Judge = test === "job" ? plain("job") : (item) => { const now = works(item); return (was.passes ? now.passes : now.score <= was.score * (1 + 1e-9)) ? plain("jam")(item) : { score: 1e9, worst: 99, passes: false }; };
+  // And no help with the job may put a pressure on a tank or a hose that it does not hold.
+  const safe = (item: Machine) => test !== "job" || !flows || ((now) => now.passes || (now.worst <= held.worst * (1 + 1e-9) && now.score <= held.score * (1 + 1e-9)))(flowTrouble(item, "jam"));
   const ideas = (item: Machine): Idea[] => (flows ? flowIdeas(item) : [...item.links.flatMap((_, k) => linkIdeas(item, k)), ...wholeIdeas(item, test)]).filter(fair(item));
   const start = judge(machine);
   if (start.score <= 0 || start.score >= 1e9) return [];
-  const tried = ideas(machine).map((idea) => ({ idea, now: judge(idea.machine) })).filter(({ now }) => now.score < start.score * 0.97);
+  const tried = ideas(machine).map((idea) => ({ idea, now: judge(idea.machine) })).filter(({ idea, now }) => now.score < start.score * 0.97 && safe(idea.machine));
   tried.sort((a, b) => Number(b.now.passes) - Number(a.now.passes) || a.now.score - b.now.score);
   const seen = new Set<string>();
   const out: Better[] = [];
@@ -267,8 +274,14 @@ export function better(machine: Machine, test: MachineTest): Better[] {
     }
     const said = told(machine, now, [...taken.values()]);
     const steps = [...said, ...along(machine, now, said)];
-    if (steps.length > 1) out.unshift({ id: "all", text: { key: score.passes ? "machine.change.all" : "machine.change.some", vars: { n: steps.length } }, steps, machine: now, before: start.worst, after: score.worst, passes: score.passes });
+    if (steps.length > 1 && safe(now)) out.unshift({ id: "all", text: { key: score.passes ? "machine.change.all" : "machine.change.some", vars: { n: steps.length } }, steps, machine: now, before: start.worst, after: score.worst, passes: score.passes });
   }
-  return out;
+  // What is said of a change is what the test itself then says: a warning is "close", not "does the job".
+  // And a change that leaves the worst share worse than it was is no help, whatever else it mends.
+  return out.flatMap((item): Better[] => {
+    const verdict = runMachine(item.machine, test).verdict;
+    if (verdict !== "pass" && item.after > item.before * (1 + 1e-9)) return [];
+    return [{ ...item, passes: verdict === "pass", ...(verdict === "warn" ? { close: true } : {}), ...(item.id === "all" ? { text: { ...item.text, key: verdict === "fail" ? "machine.change.some" : "machine.change.all" } } : {}) }];
+  });
 }
 export const powerIn = (machine: Machine) => wattsOf(through(machine)[0]);

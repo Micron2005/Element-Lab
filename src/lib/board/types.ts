@@ -60,6 +60,13 @@ export interface Board {
   width: number;
   gap: number;
   maker: Maker;
+  /**
+   * Copper around the holes for legs, at least: pads that have less in their drawing are made larger, as far as the other pads of
+   * their part leave room. Nothing or 0 leaves every pad as it is drawn.
+   */
+  ring?: number;
+  /** The same for single parts, by their name. */
+  rings?: Record<string, number>;
   /** How much warmer than the air a track may get, °C. */
   warmer: number;
   places: Record<string, Place>;

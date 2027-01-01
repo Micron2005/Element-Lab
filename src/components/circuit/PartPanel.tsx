@@ -154,9 +154,9 @@ function OnePart({ circuit, names, readings, edit, onJoin, onDelete, onCopy, onO
 
 const READ: [key: string, unit: Unit][] = [["rpm", "rpm"], ["torque", "N·m"], ["angle", "°"], ["light", "%"], ["limit", "A"], ["gate", "V"], ["ohms", "Ω"], ["flows", "A"], ["warm", "%"]];
 /** What pushes or turns by its own numbers has units of its own. */
-const moveReads = (def: PartDef): [key: string, unit: Unit][] => { const { unit } = def.values[0]; const turns = unit === "N·m"; return [["push", unit], ["needs", unit], ["way", turns ? "°" : "mm"]]; };
+const moveReads = (def: PartDef): [key: string, unit: Unit][] => { const { unit } = def.values[0]; const turns = unit === "N·m"; return [["push", unit], ["needs", unit], ["allowed", unit], ["held", unit], ["way", turns ? "°" : "mm"]]; };
 /** In the order of what a person should know first. */
-const STATES: [key: string, bad: boolean][] = [["blown", true], ["tripped", true], ["jammed", true], ["slips", true], ["low", true], ["unarmed", true], ["lost", true], ["short", true], ["asleep", true], ["limiting", true], ["sound", false], ["pulled", false], ["speeding", false], ["on", false]];
+const STATES: [key: string, bad: boolean][] = [["blown", true], ["tripped", true], ["jammed", true], ["stuck", true], ["slips", true], ["low", true], ["unarmed", true], ["lost", true], ["short", true], ["asleep", true], ["limiting", true], ["sound", false], ["pulled", false], ["speeding", false], ["on", false]];
 const STATE_WORD: Record<string, string> = { sound: "beeping" };
 
 function LiveFacts({ part, def, readings }: { part: CircuitPart; def: PartDef; readings: Readings }) {
@@ -174,7 +174,8 @@ function LiveFacts({ part, def, readings }: { part: CircuitPart; def: PartDef; r
   const whole = def.level !== "limits";
   const across = plugged ? null : pins.length === 2 ? Math.abs(state.volts[0] - state.volts[1]) : plus >= 0 && minus >= 0 ? state.volts[plus] - state.volts[minus] : null;
   const through = pins.length === 2 ? Math.abs(state.amps[0]) : Math.max(...state.amps.map(Math.abs));
-  const words = STATES.filter(([key]) => read[key] === 1).slice(0, 2);
+  // One that strains towards an angle says so. `stuck` is for the one that is held where it already is.
+  const words = STATES.filter(([key]) => read[key] === 1 && !(key === "stuck" && read.jammed === 1)).slice(0, 2);
   return (
     <div className="circuit-now">
       <h3>{t("circuit.chosen.now")}</h3>

@@ -114,10 +114,11 @@ describe("material bench tests", () => {
   it("adds an air burn warning for a protein film but not in nitrogen", () => {
     const exp = experiment(
       [
-        { id: "spider-silk", pct: 55 },
-        { id: "water", pct: 45 },
+        // C11-5: 45 parts where there were 55: above 50 in 100 the silk is a paste, not a solution.
+        { id: "spider-silk", pct: 45 },
+        { id: "water", pct: 55 },
       ],
-      { forming: "cast-film" },
+      { forming: "cast-film", cureMinutes: 1440 },
     );
     const sample = run(exp);
     expect(sample.result.product).toBe("film");

@@ -13,6 +13,9 @@ const BADGE = { pass: "badge-good", fail: "badge-bad", warn: "badge-warn", unkno
 const RANK = { fail: 0, warn: 1, ok: 2 };
 const [MOST, HOLD] = ["#3987e5", "#d95926"];
 
+/** What the page leaves out, said on the page: nobody should take silence for a pass. */
+const NOT_HERE = ["props", "battery", "poles", "air", "ac", "pulse", "pullIn"] as const;
+
 export default function MotionTests({ design, test, onTest, report, current, changes, say, onChange, making, onResize }: {
   design: Design;
   test: Test;
@@ -45,7 +48,7 @@ export default function MotionTests({ design, test, onTest, report, current, cha
   const show = (n: number, u: string) => showAmount({ n, u }, words);
   // Both ends in the units of the number itself.
   const between = ({ value, range }: Report["numbers"][number]) => { const { u } = value.vars!.n as { u: string }; return t("motion.between", { low: show(range![0], u), high: show(range![1], u) }); };
-  const told = (change: Change) => !failing ? t(test === "jam" ? "motion.test.better.cooler" : "motion.test.better.saves", { percent: nice(Math.round((1 - change.after / change.before) * 100), locale) }) : t(change.passes ? "motion.test.better.passes" : change.close ? "motion.test.better.maybe" : "motion.test.better.closer");
+  const told = (change: Change) => test === "most" ? t("motion.test.better.unit") : !failing ? t(test === "jam" ? "motion.test.better.cooler" : "motion.test.better.saves", { percent: nice(Math.round((1 - change.after / change.before) * 100), locale) }) : t(change.passes ? "motion.test.better.passes" : change.close ? "motion.test.better.maybe" : change.after >= change.before * 0.999 ? "motion.test.better.part" : "motion.test.better.closer");
   return (
     <section className="panel build-tests" aria-labelledby="motion-tests-title">
       <h2 id="motion-tests-title">{t("motion.test.title")}</h2>
@@ -73,7 +76,7 @@ export default function MotionTests({ design, test, onTest, report, current, cha
                   ))}
                 </ul>
               )}
-              {test !== "most" && !(burner && test === "jam") && report.verdict !== "unknown" && (
+              {(test !== "most" || !!changes?.length) && !(burner && test === "jam") && report.verdict !== "unknown" && (
                 <div className="build-fixes" aria-live="polite">
                   <h3>{t("motion.test.better")}</h3>
                   {!current || !changes ? <p className="build-hint">{t("motion.test.better.busy")}</p> : !changes.length ? <p className="build-hint">{t(failing ? "motion.test.better.none" : "motion.test.better.fine")}</p> : (
@@ -96,7 +99,7 @@ export default function MotionTests({ design, test, onTest, report, current, cha
                 <>
                   <div className="motion-curves">
                     <Curve title={t(report.along ? "motion.chart.push" : "motion.chart.torque", { unit: report.unit ?? "N·m" })} unit={report.unit ?? "N·m"} points={report.curve} along={report.along}
-                      band={report.off} lines={hold ? [{ name: t("motion.chart.most"), colour: MOST, of: (point) => point.torque }, { name: t("motion.chart.hold"), colour: HOLD, of: (point) => point.hold ?? 0 }] : [{ name: t("motion.chart.push", { unit: report.unit ?? "N·m" }), colour: MOST, of: (point) => point.torque }]}
+                      band={report.off} range={report.band} lines={hold ? [{ name: t("motion.chart.most"), colour: MOST, of: (point) => point.torque }, { name: t("motion.chart.hold"), colour: HOLD, of: (point) => point.hold ?? 0 }] : [{ name: t("motion.chart.push", { unit: report.unit ?? "N·m" }), colour: MOST, of: (point) => point.torque }]}
                       need={report.need && { rpm: report.need.rpm, value: report.need.torque, name: t("motion.chart.need") }} />
                     {!report.along && <Curve title={t("motion.chart.watts")} unit="W" points={report.curve} lines={[{ name: t("motion.chart.watts"), colour: MOST, of: (point) => point.watts }]}
                       need={report.need && { rpm: report.need.rpm, value: (report.need.torque * report.need.rpm * Math.PI) / 30, name: t("motion.chart.need") }} />}
@@ -122,6 +125,10 @@ export default function MotionTests({ design, test, onTest, report, current, cha
                 </div>
               )}
               <ul className="build-notes">{report.notes.map((note) => <li key={note.key}>{say(note)}</li>)}</ul>
+              <details className="motion-table">
+                <summary>{t("motion.notHere.title")}</summary>
+                <ul className="build-notes">{NOT_HERE.map((id) => <li key={id}>{t(`motion.notHere.${id}`)}</li>)}</ul>
+              </details>
             </>
           )}
         </div>

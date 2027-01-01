@@ -97,7 +97,7 @@ export const LESSONS_ES: Record<LessonId, LessonText> = {
   "catechol-iron": {
     what: {
       simple: "Un átomo de hierro sujeta hasta tres brazos pegajosos a la vez, y eso ata las cadenas.",
-      standard: "El hierro(III) atrae los pares de oxígeno de los grupos catecol. Cerca de pH 8, un hierro puede sujetar tres catecoles de tres cadenas distintas.",
+      standard: "El hierro(III) atrae los pares de oxígeno de los grupos catecol. Por encima de pH 9,1 un hierro sujeta tres catecoles de tres cadenas distintas; de pH 5,6 a 9,1 sujeta dos.",
       deeper: "Cada catecol aporta dos oxígenos, así que tres llenan los seis lugares alrededor del hierro. Con un pH más bajo solo caben uno o dos, y el color pasa de rojo a morado y a verde.",
     },
     why: {
@@ -302,6 +302,19 @@ export const LESSONS_ES: Record<LessonId, LessonText> = {
     },
     change: "Quita el ácido.",
   },
+  "bath-coagulation": {
+    what: {
+      simple: "El baño le saca el líquido al chorro. Lo que queda es el sólido que estaba disuelto, con forma de hilo.",
+      standard: "El chorro es un polímero disuelto en un líquido. El baño es un líquido que se mezcla con ese líquido pero no disuelve el polímero. Los dos líquidos se cambian de sitio y el polímero sale como sólido.",
+      deeper: "El disolvente sale del chorro y el no disolvente entra por difusión. Cuando el líquido que rodea las cadenas ya es malo para ellas, se separan: primero en la piel del chorro y luego hacia dentro. Con polímeros que solo se disuelven a cierto pH, un baño de otro pH hace lo mismo.",
+    },
+    why: {
+      simple: "Un polímero solo sigue disuelto en un líquido que le va bien. En el líquido equivocado sus cadenas se agarran entre sí.",
+      standard: "Así se hacen las fibras de viscosa, las acrílicas y las de quitosano. Al principio el hilo es débil y está lleno de líquido; estirarlo y secarlo lo hace fuerte.",
+      deeper: "Un cambio rápido da una piel y un interior poroso; uno lento, un hilo más denso. El modelo no tiene cifras para eso: si la ruta no es de las habituales, muestra menos resistencia y menos confianza, y lo dice.",
+    },
+    change: "Viértelo en un vaso en lugar de en un baño.",
+  },
   "filler-reinforcement": {
     what: {
       simple: "Partículas diminutas y fuertes se reparten por el material blando, como piedras en el hormigón. No se forma nada nuevo.",
@@ -326,7 +339,20 @@ export const LESSONS_ES: Record<LessonId, LessonText> = {
       standard: "El polvo fino tiene una superficie enorme, así que va rápido. Calor e hidrógeno juntos son peligrosos en una botella cerrada, que puede reventar.",
       deeper: "La facilidad con que un metal suelta electrones marca la rapidez: primero el magnesio, luego el aluminio, el zinc y el hierro. El cobre, la plata y el oro no los sueltan, y los ácidos débiles no los atacan.",
     },
-    change: "Quita el ácido o la base fuerte.",
+    change: "Quita el ácido, la base fuerte o la sal ácida.",
+  },
+  "metal-swap": {
+    what: {
+      simple: "El polvo de metal y el metal de la sal se cambian el sitio. El polvo se disuelve y el otro metal sale como una capa oscura.",
+      standard: "El polvo sujeta sus electrones con menos fuerza que el cobre. Se los da a los iones de cobre del líquido: el polvo se disuelve como iones y el cobre sale como metal.",
+      deeper: "Zinc en sulfato de cobre: Zn + Cu²⁺ → Zn²⁺ + Cu. Libera unos 219 kJ por mol. Con cloruro de hierro(III) el hierro solo baja un paso: Zn + 2 Fe³⁺ → Zn²⁺ + 2 Fe²⁺.",
+    },
+    why: {
+      simple: "El polvo se gasta y la mezcla se calienta.",
+      standard: "El polvo fino tiene una superficie enorme, así que todo el calor sale de golpe. Una mezcla fuerte puede hervir y salpicar. En una pila, el mismo cambio da electricidad en vez de calor.",
+      deeper: "La distancia entre los dos metales en la serie electroquímica marca la energía: magnesio con cobre da unos 532 kJ por mol, hierro con cobre unos 154.",
+    },
+    change: "Quita la sal de cobre o de hierro.",
   },
   "chalk-acid": {
     what: {
@@ -356,7 +382,13 @@ export const LESSONS_ES: Record<LessonId, LessonText> = {
   },
 };
 
-export const PRODUCT_LESSONS_ES: Record<Product, Leveled> = {
+export const PRODUCT_LESSONS_ES: Record<Product | "frozen", Leveled> = {
+  // No es un producto: para una mezcla congelada (result.frozen).
+  frozen: {
+    simple: "El agua de esta mezcla es hielo. Las cadenas y todo lo demás quedan fijos en su sitio: nada puede encontrarse, reaccionar ni secarse.",
+    standard: "Para reaccionar, dos moléculas deben encontrarse. Para secarse, el agua debe salir como vapor. En el hielo el agua forma una red fija que retiene lo demás entre sus cristales: todo se detiene hasta que se descongele.",
+    deeper: "Congelar puede cambiar una mezcla: los cristales de hielo, al crecer, juntan las cadenas disueltas. Así el PVA puede volverse gel o el látex coagularse. La app no lo calcula y no dice qué es la mezcla al descongelarse.",
+  },
   nothing: {
     simple: "Aquí nada tiene cadenas largas, así que no hay con qué construir un sólido.",
     standard: "Para hacer un material hace falta algo que forme una red, como un polímero o una proteína. Esta mezcla no lo tiene, así que sigue siendo una mezcla.",
@@ -468,7 +500,7 @@ export const PRODUCT_LOOKS_ES: Record<ProductStructureId, { name: string; look: 
   "copper-link": { name: "Enlace de cobre", look: "Un ion de cobre sujeto por grupos –COO⁻ de dos cadenas distintas. Dibujado de forma sencilla." },
   "zinc-link": { name: "Enlace de zinc", look: "Un ion de zinc sujeto por grupos –COO⁻ de dos cadenas distintas. Dibujado de forma sencilla." },
   "iron-link": { name: "Enlace de hierro", look: "Un ion de hierro sujeto por grupos –COO⁻ de tres cadenas. Dibujado de forma sencilla." },
-  "iron-catechol": { name: "Enlace hierro–catecol", look: "Un hierro sujeto por tres anillos de catecol, con dos oxígenos de cada uno. Es la forma cerca de pH 8." },
+  "iron-catechol": { name: "Enlace hierro–catecol", look: "Un hierro sujeto por tres anillos de catecol, con dos oxígenos de cada uno. Es la forma por encima de pH 9,1; cerca de pH 8 el hierro sujeta dos anillos." },
   "borate-link": { name: "Puente de borato", look: "Un boro sujeta cuatro oxígenos, dos de cada cadena de PVA. El puente se abre y se cierra todo el tiempo." },
   isopeptide: { name: "Enlace nuevo entre proteínas", look: "Glutamina de una cadena (izquierda) unida a lisina de otra (derecha) mediante –CO–NH–." },
   quinone: { name: "Quinona", look: "El anillo de catecol después de que el oxígeno le quitara dos hidrógenos. Está listo para enlazarse." },

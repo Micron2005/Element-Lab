@@ -1,0 +1,4 @@
+{
+  "soap": "const int button = 2;\nconst int valve = 9;\n\nvoid setup() {\n  pinMode(button, INPUT_PULLUP);\n  pinMode(valve, OUTPUT);\n}\n\nvoid loop() {\n  if (digitalRead(button) == LOW) {\n    digitalWrite(valve, HIGH);\n    delay(400);  // $1\n    digitalWrite(valve, LOW);\n    // $2\n    while (digitalRead(button) == LOW) delay(10);\n  }\n  delay(10);\n}\n",
+  "bolt": "const int out = 9;\nconst int back = 10;\nconst int button = 2;\nbool shut = false;\n\n// $1\nvoid go(int pin) {\n  digitalWrite(pin, HIGH);\n  delay(1500);\n  digitalWrite(pin, LOW);\n}\n\nvoid setup() {\n  pinMode(out, OUTPUT);\n  pinMode(back, OUTPUT);\n  pinMode(button, INPUT_PULLUP);\n}\n\nvoid loop() {\n  if (digitalRead(button) == LOW) {\n    shut = !shut;\n    go(shut ? out : back);  // $2\n    // $3\n    while (digitalRead(button) == LOW) delay(10);\n  }\n  delay(10);\n}\n"
+}

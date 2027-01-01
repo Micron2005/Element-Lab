@@ -1,5 +1,5 @@
 import type { Limit, Running, Stamps, View } from "./engine";
-import { BODY, Reserve, sink, source, stampDiode, supply } from "./models";
+import { BODY, diode, Reserve, sink, source, stampDiode, supply, type Junction } from "./models";
 
 /** Diodes that come with the way such a chip is made. They only matter when it is joined up wrongly: in, minus, out. */
 function strays(s: Stamps, view: View, back = true) {
@@ -38,36 +38,77 @@ export function linear(volts: number, drop: number, most: number, limit: number,
   };
 }
 
-/** A converter that swaps volts for amps, less a little lost as heat. `leaks` is what gets through it even when it does nothing, as in one that raises the voltage. Pins: in, minus, out. */
-export function converter(goal: () => number, works: (vin: number) => boolean, reach: (vin: number) => number, most: number, limit: number, leaks: (vin: number) => number = () => 0): Running {
+/** What a switching converter needs to know about itself. */
+export interface Converts {
+  goal: () => number;
+  /** Volts going in at which it starts, and the lower voltage at which it stops again. The gap keeps it from chattering. */
+  starts: number;
+  stops: number;
+  /** The most it can give out for what comes in. */
+  reach: (vin: number) => number;
+  most: number;
+  limit: number;
+  /** One that raises the voltage has a coil and a diode from IN to OUT that nothing can shut, so what comes in always gets through. */
+  through?: Junction;
+}
+/** After it cut out, it takes this long to start again. */
+const RESTART = 0.02;
+/** Below about this many volts there is too little left to take its current from. */
+const FADES = 0.25;
+/**
+ * A converter that swaps volts for amps, less a little lost as heat. Pins: in, minus, out.
+ * What it takes in follows what it gives out a moment later, as the current in its coil does. A supply that cannot give that much
+ * sinks under it, and below the voltage the chip needs it stops, the supply gets up again, and it starts afresh: it keeps cutting out.
+ */
+export function converter({ goal, starts, stops, reach, most, limit, through }: Converts): Running {
   let drawn = 0;
   let ramp = 0;
+  let on = false;
+  /** When it last stopped, and how often it started again the moment it could: the sign of a supply that gives way under it. */
+  let since = -1;
+  let cuts = 0;
   const reserve = new Reserve(() => 2.2e-4, 0);
   let fed = 0;
-  const target = () => (works(fed) ? Math.min(goal(), reach(fed)) : 0) * ramp;
+  const target = () => (on ? Math.min(goal(), reach(fed)) * ramp : 0);
   const given = (i: ArrayLike<number>) => Math.max(0, -i[2]);
+  const passes = (view: View) => (through ? Math.max(0, diode(through, view.v(0) - view.v(2))[0]) : 0);
   return {
     stamp: (s, view) => {
       const vin = view.v(0) - view.v(1);
       strays(s, view, false);
+      if (through) stampDiode(s, view, 0, 2, through);
       // It holds back a little above its rating, so asking for too much shows.
-      source(s, view, 1, 2, Math.max(target(), leaks(fed)), 0.05, most * 1.3, 0);
+      source(s, view, 1, 2, target(), 0.05, most * 1.3, 0);
       reserve.stamp(s, view, 1, 2);
-      // What goes in is kept from the step before, and fades as the supply gives way.
-      s.g(0, 1, vin > 0.5 ? (drawn + 0.005) / vin : 1e-6);
+      // What goes in is kept from the step before. With hardly any voltage left it fades away smoothly: a sudden end would leave no answer.
+      const amps = drawn + 0.005;
+      if (vin <= 0) return s.g(0, 1, amps / FADES);
+      const gone = Math.exp(-vin / FADES);
+      s.curve(0, 1, vin, amps * (1 - gone), (amps / FADES) * gone + 1e-9);
     },
+    flips: (view) => on && view.v(0) - view.v(1) < stops,
     settle: (view, i) => {
       const vin = view.v(0) - view.v(1);
+      const out = view.v(2) - view.v(1);
+      // What its own switching gave in this step, which leaves out what came straight through.
+      const gave = on ? Math.max(0, given(i) - passes(view)) : 0;
       fed = vin;
       reserve.settle(view, 1, 2);
-      const wanted = vin > 0.5 ? (given(i) * (view.v(2) - view.v(1))) / 0.88 / vin : 0;
+      if (on && vin < stops) {
+        on = false;
+        since = view.t;
+      } else if (!on && vin > starts && (since < 0 || view.t - since >= RESTART)) {
+        on = true;
+        if (since >= 0 && view.t - since < RESTART * 1.5) cuts += 1;
+      }
+      const wanted = on ? (gave * Math.max(0, out)) / 0.88 / Math.max(vin, stops) : 0;
       drawn += (wanted - drawn) * (1 - Math.exp(-view.dt / 2e-4));
-      ramp = works(vin) ? Math.min(1, ramp + view.dt / 0.002) : 0;
+      ramp = on ? Math.min(1, ramp + view.dt / 0.002) : 0;
     },
-    next: (t) => (ramp > 0 && ramp < 1 ? t + 2e-4 : Infinity),
-    heat: (view, i) => given(i) * (view.v(2) - view.v(1)) * 0.136,
+    next: (t) => (ramp > 0 && ramp < 1 ? t + 2e-4 : !on && since >= 0 && fed > starts ? since + RESTART : Infinity),
+    heat: (view, i) => given(i) * (view.v(2) - view.v(1)) * 0.136 + passes(view) * Math.max(0, view.v(0) - view.v(2)),
     limits: (view, i) => [...supply(view, 0, 1, limit), amps(i[2], most)],
-    read: (view, i) => ({ volts: view.v(2) - view.v(1), amps: given(i), short: ramp && works(fed) && reach(fed) >= goal() ? 0 : Math.max(target(), leaks(fed)) < goal() * 0.97 ? 1 : 0 }),
+    read: (view, i) => ({ volts: view.v(2) - view.v(1), amps: given(i), short: on && reach(fed) >= goal() ? 0 : target() < goal() * 0.97 ? 1 : 0, low: on ? 0 : 1, cuts, starts }),
   };
 }
 

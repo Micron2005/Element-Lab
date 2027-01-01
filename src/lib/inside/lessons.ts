@@ -20,8 +20,8 @@ export type LessonId =
   | "hrp-crosslinking" | "catechol-oxidation" | "catechol-iron" | "genipin-amine" | "glutaraldehyde-amine"
   | "chitosan-solubility" | "gelatin-thermogel" | "silk-beta-sheet" | "cyanoacrylate" | "pu-moisture-cure"
   | "latex-cure" | "latex-vulcanized" | "protease-digestion" | "sodium-water" | "violent-mix" | "bicarbonate-bubbles"
-  | "acid-curd" | "heat-gel"
-  | "filler-reinforcement" | "iron-acid" | "metal-gas" | "chalk-acid";
+  | "acid-curd" | "heat-gel" | "bath-coagulation"
+  | "filler-reinforcement" | "iron-acid" | "metal-gas" | "metal-swap" | "chalk-acid";
 
 export interface Change {
   /** Ingredients to take out. */
@@ -55,10 +55,12 @@ export const LESSON_CHANGES: Record<LessonId, Change> = {
   "violent-mix": {},
   "acid-curd": { remove: ["acetic-acid", "formic-acid", "citric-acid"] },
   "heat-gel": { conditions: { tempC: 25 } },
+  "bath-coagulation": { conditions: { forming: "beaker" } },
   "bicarbonate-bubbles": { remove: ["acetic-acid", "formic-acid", "citric-acid"] },
   "filler-reinforcement": { remove: ["graphene", "cnt", "silica", "cnf", "graphene-oxide", "gold-np", "silver-np"] },
   "iron-acid": { remove: ["acetic-acid", "formic-acid", "citric-acid"] },
-  "metal-gas": { remove: ["acetic-acid", "formic-acid", "citric-acid", "sodium-hydroxide"] },
+  "metal-gas": { remove: ["acetic-acid", "formic-acid", "citric-acid", "sodium-hydroxide", "fecl3", "cuso4"] },
+  "metal-swap": { remove: ["cuso4", "fecl3"] },
   "chalk-acid": { remove: ["acetic-acid", "formic-acid", "citric-acid"] },
 };
 
@@ -157,7 +159,7 @@ export const LESSONS_EN: Record<LessonId, LessonText> = {
   "catechol-iron": {
     what: {
       simple: "One iron atom holds up to three of the glue's sticky arms at once, and that ties the chains together.",
-      standard: "Iron(III) attracts the oxygen pairs of catechol groups. Around pH 8 one iron can hold three catechols, from three different chains.",
+      standard: "Iron(III) attracts the oxygen pairs of catechol groups. Above about pH 9.1 one iron holds three catechols, from three different chains; from pH 5.6 to 9.1 it holds two.",
       deeper: "Each catechol gives two oxygens, so three of them fill all six places around the iron. Lower pH leaves room for only one or two, and the colour shifts from red to purple to green.",
     },
     why: {
@@ -362,6 +364,19 @@ export const LESSONS_EN: Record<LessonId, LessonText> = {
     },
     change: "Take out the acid.",
   },
+  "bath-coagulation": {
+    what: {
+      simple: "The bath pulls the liquid out of the jet. What is left is the solid that was dissolved in it, in the shape of a thread.",
+      standard: "The jet is a polymer dissolved in a liquid. The bath is a liquid that mixes with that liquid but does not dissolve the polymer. The two liquids swap places, and the polymer comes out as a solid.",
+      deeper: "Solvent leaves the jet and non-solvent enters it by diffusion. Once the liquid around the chains is poor enough, they separate from it, first at the skin of the jet and then inward. For polymers that dissolve only at some pH, a bath of another pH does the same.",
+    },
+    why: {
+      simple: "A polymer stays dissolved only in a liquid that suits it. In the wrong liquid its chains hold on to each other instead.",
+      standard: "This is how viscose, acrylic and chitosan fibres are made. The thread is weak and full of liquid at first; drawing and drying make it strong.",
+      deeper: "A fast swap gives a skin and a porous core, a slow one a denser thread. The model has no figures for that: where a route is not a standard one, it shows a lower strength and a lower confidence, and says so.",
+    },
+    change: "Pour it into a beaker instead of a bath.",
+  },
   "filler-reinforcement": {
     what: {
       simple: "Tiny, strong particles are spread through the soft material, like stones in concrete. Nothing new is made.",
@@ -386,7 +401,20 @@ export const LESSONS_EN: Record<LessonId, LessonText> = {
       standard: "Fine powder has a huge surface, so it goes fast. Heat and hydrogen together are dangerous in a closed bottle, which can burst.",
       deeper: "How eager a metal is to give electrons away sets how fast it goes: magnesium first, then aluminium, zinc and iron. Copper, silver and gold hold on to theirs, so weak acids leave them alone.",
     },
-    change: "Take out the acid or the strong base.",
+    change: "Take out the acid, the strong base or the sour salt.",
+  },
+  "metal-swap": {
+    what: {
+      simple: "The metal powder and the metal in the salt swap places. The powder dissolves, and the other metal comes out as a dark coat.",
+      standard: "The powder holds its electrons more loosely than copper does. It hands them to the copper ions in the liquid: the powder dissolves as ions, and the copper comes out as metal.",
+      deeper: "Zinc in copper sulfate: Zn + Cu²⁺ → Zn²⁺ + Cu. It sets free about 219 kJ per mole. With iron(III) chloride the iron only goes one step down: Zn + 2 Fe³⁺ → Zn²⁺ + 2 Fe²⁺.",
+    },
+    why: {
+      simple: "The powder is being used up, and the mix gets hot.",
+      standard: "Fine powder has a huge surface, so all the heat comes at once. A strong mix can boil and spit. In a battery the same swap gives electricity instead of heat.",
+      deeper: "How far apart the two metals stand in the electrochemical series sets the energy: magnesium with copper gives about 532 kJ per mole, iron with copper about 154.",
+    },
+    change: "Take out the copper or iron salt.",
   },
   "chalk-acid": {
     what: {
@@ -417,7 +445,13 @@ export const LESSONS_EN: Record<LessonId, LessonText> = {
 };
 
 /** For a mix where no reaction in the app applies: what the result itself means. */
-export const PRODUCT_LESSONS_EN: Record<Product, Leveled> = {
+export const PRODUCT_LESSONS_EN: Record<Product | "frozen", Leveled> = {
+  // Not a product: for a frozen mix (result.frozen). Its product is "nothing", but not for want of long chains: the water is ice.
+  frozen: {
+    simple: "The water in this mix is ice. The chains and everything else are locked in place, so nothing can meet, react or dry.",
+    standard: "To react, two molecules must find each other. To dry, water must leave as vapour. In ice the water sits in a fixed lattice and holds the rest between its crystals, so both stop until the mix thaws.",
+    deeper: "Freezing can change a mix: growing ice crystals push the dissolved chains together. That can set PVA to a gel or make latex clot. The app does not work that out, so it does not say what the mix is once thawed.",
+  },
   nothing: {
     simple: "Nothing in here has long chains, so there is nothing to build a solid with.",
     standard: "To make a material you need something that can form a network, such as a polymer or a protein. This mix has none, so it stays a mixture.",
@@ -530,7 +564,7 @@ export const PRODUCT_LOOKS_EN: Record<ProductStructureId, { name: string; look: 
   "copper-link": { name: "Copper link", look: "One copper ion held by –COO⁻ groups from two different chains. Drawn in a simple form." },
   "zinc-link": { name: "Zinc link", look: "One zinc ion held by –COO⁻ groups from two different chains. Drawn in a simple form." },
   "iron-link": { name: "Iron link", look: "One iron ion held by –COO⁻ groups from three chains. Drawn in a simple form." },
-  "iron-catechol": { name: "Iron–catechol link", look: "One iron held by three catechol rings, two oxygens from each. This is the form near pH 8." },
+  "iron-catechol": { name: "Iron–catechol link", look: "One iron held by three catechol rings, two oxygens from each. This is the form above about pH 9.1; near pH 8 the iron holds two rings." },
   "borate-link": { name: "Borate bridge", look: "One boron holds four oxygens, two from each PVA chain. The bridge opens and closes all the time." },
   isopeptide: { name: "New bond between proteins", look: "Glutamine from one chain (left) joined to lysine from another (right) through –CO–NH–." },
   quinone: { name: "Quinone", look: "The catechol ring after oxygen took two hydrogens. It is ready to bond." },

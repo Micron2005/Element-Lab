@@ -3,8 +3,10 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { analyze, cureLabel, fmtTime, hazardWord, waterLabel } from "@/lib/formula";
+import { analyze, cureLabel, fmtTime, hazardWord, labConditionsLine, labMinutes, waterLabel } from "@/lib/formula";
 import { byId, localizeIngredient } from "@/lib/ingredients";
+import { hasWater } from "@/lib/bench/conditions";
+import { assistantNumbersLine } from "@/lib/bench/displayLabels";
 import { CUSTOM_PREFIX } from "@/lib/bench/custom";
 import { benchById, localizeBenchIngredient } from "@/lib/bench/library";
 import { simulate } from "@/lib/bench/simulate";
@@ -62,7 +64,8 @@ function buildFormulaLabState(locale: Locale): string | null {
     const stored = JSON.parse(localStorage.getItem("elementlab.current") ?? "null");
     const parts = stored?.parts;
     if (!Array.isArray(parts)) return null;
-    const result = analyze(parts, locale);
+    // The Lab keeps how long its strand is left beside the mix: the numbers told here are for that time.
+    const result = analyze(parts, locale, labMinutes(stored?.minutes));
     const ingredients = parts.map((part) => {
       const ingredient = byId[part.id];
       return tr(locale, "assistant.state.ingredientLine", {
@@ -86,19 +89,21 @@ function buildFormulaLabState(locale: Locale): string | null {
       `${tr(locale, "assistant.state.ingredients")}\n${ingredients || tr(locale, "assistant.state.noIngredients")}`,
       [
         tr(locale, "assistant.state.formulaAnalysis"),
+        // What the page says it is, and under which conditions its numbers hold.
+        `${result.productLabel}: ${result.summary}`,
+        labConditionsLine(result.waitMinutes, locale),
         tr(locale, "assistant.state.solids", { value: result.solidsPct.toFixed(1) }),
-        tr(locale, "assistant.state.estimatedResults", {
-          strength: result.tensileMPa.toFixed(1),
-          stretch: result.elongationPct.toFixed(1),
-          toughness: result.toughnessMJm3.toFixed(2),
-          stickiness: result.tack.toFixed(1),
-        }),
+        // No strength, stretch or stickiness for what is not a solid, as on the page.
+        assistantNumbersLine(result, true, locale),
         tr(locale, "assistant.state.cureMechanisms", { value: cureMechanisms }),
-        tr(locale, "assistant.state.setTime", { value: fmtTime(result.cureSeconds, locale) }),
+        result.cureSeconds > 0
+          ? tr(locale, "assistant.state.setTime", { value: fmtTime(result.cureSeconds, locale) })
+          : tr(locale, result.nothingToSet ? "bench.assistant.nothingToSet" : "assistant.state.noSet"),
+        ...(result.holdsSeconds !== undefined ? [tr(locale, "bench.assistant.holdsAfter", { value: fmtTime(result.holdsSeconds, locale) })] : []),
         tr(locale, "assistant.state.toxicityMixing", { value: hazardWord(result.wetToxicity, locale) }),
         tr(locale, "assistant.state.toxicityCured", { value: hazardWord(result.curedToxicity, locale) }),
         tr(locale, "assistant.state.skinHazard", { value: hazardWord(result.skin, locale) }),
-        tr(locale, "assistant.state.edible", { value: tr(locale, result.edible ? "assistant.state.yes" : "assistant.state.no") }),
+        tr(locale, "assistant.state.edible", { value: result.edibleUnknown ? tr(locale, "bench.edible.unknown").toLocaleLowerCase(locale) : tr(locale, result.edible ? "assistant.state.yes" : "assistant.state.no") }),
         tr(locale, "assistant.state.waterBehavior", {
           water: waterLabel(result.water, locale),
           time: result.dissolveTime,
@@ -189,17 +194,15 @@ function buildBenchMixState(locale: Locale): string | null {
             : tr(locale, "assistant.state.none"),
         }),
       ].join("; "),
-      tr(locale, "assistant.state.effectivePH", { value: result.effectivePH.toFixed(1) }),
+      hasWater(experiment) ? tr(locale, "assistant.state.effectivePH", { value: result.effectivePH.toFixed(1) }) : `${tr(locale, "bench.ph.dry")}.`,
       `${result.productLabel}: ${result.summary}`,
       `${tr(locale, "assistant.state.events")}\n${events.join("\n") || tr(locale, "assistant.state.noEvents")}`,
       result.setSeconds > 0
         ? tr(locale, "assistant.state.setTime", { value: fmtTime(result.setSeconds, locale) })
-        : tr(locale, "assistant.state.noSet"),
-      tr(locale, "assistant.state.strengthStretch", {
-        strength: result.tensileMPa.toFixed(1),
-        stretch: result.elongationPct.toFixed(1),
-        stickiness: result.tack.toFixed(1),
-      }),
+        : tr(locale, result.nothingToSet ? "bench.assistant.nothingToSet" : "assistant.state.noSet"),
+      ...(result.holdsSeconds !== undefined ? [tr(locale, "bench.assistant.holdsAfter", { value: fmtTime(result.holdsSeconds, locale) })] : []),
+      // No strength, stretch or stickiness for what is not a solid, as on the page.
+      assistantNumbersLine(result, false, locale),
       tr(locale, "assistant.state.safety", {
         wet: hazardWord(result.wetToxicity, locale),
         cured: hazardWord(result.curedToxicity, locale),

@@ -19,7 +19,9 @@ describe("what these really do", () => {
       expect(run.tensileMPa).toBeGreaterThan(least);
       expect(run.tensileMPa).toBeLessThan(most);
       expect(run.water).toBe("swells");
-      expect(run.warnings).toEqual([]);
+      // C11-8: graphene oxide now carries its line about weighing the dry powder. Nothing else is said.
+      expect(run.warnings.filter(({ text }) => !/weighing the dry powder/.test(text))).toEqual([]);
+      expect(run.warnings).toHaveLength(id === "graphene-oxide" ? 1 : 0);
     }
   });
   it("a silk film dissolves until its chains have folded into sheets", () => {
@@ -32,7 +34,9 @@ describe("what these really do", () => {
   it("grains that do not dissolve are held by at least as much of something that sets, and it says so", () => {
     expect(simulate(mix({ cyanoacrylate: 50, nylon66: 50 })).product).toBe("adhesive");
     expect(said(mix({ cyanoacrylate: 50, nylon66: 50 }))).toMatch(/stays as grains/);
-    expect(simulate(mix({ pu: 80, gelatin: 20 }, { humidityPct: 60 })).product).toBe("solid");
+    // C3: given two hours. At 60 % humidity the bead holds after about 70 minutes (about 60 before, when the cure
+    // counted as "80 % active" at that humidity and took 24 h whatever the air), so the hour of before falls just short.
+    expect(simulate(mix({ pu: 80, gelatin: 20 }, { humidityPct: 60, cureMinutes: 120 })).product).toBe("solid");
     expect(simulate(mix({ cyanoacrylate: 10, nylon66: 90 })).product).toBe("clumps");
     expect(said(mix({ nylon66: 100 }))).toMatch(/Dry powder/);
   });
@@ -53,7 +57,9 @@ describe("what these really do", () => {
   });
   it("lye dissolves hair, and cured rubber is not sticky", () => {
     expect(simulate(mix({ keratin: 5, "sodium-hydroxide": 2, water: 93 })).product).toBe("solution");
-    expect(simulate(mix({ latex: 95, sulfur: 3, zno: 2 }, { forming: "heat-cure", tempC: 140, cureMinutes: 30 })).tack).toBeLessThan(1);
+    // C9-3: with zinc oxide the cure takes about 3 hours at 140 °C. The half hour that stood here was enough only
+    // under the old rule, which had rubber fully cured after ten minutes.
+    expect(simulate(mix({ latex: 95, sulfur: 3, zno: 2 }, { forming: "heat-cure", tempC: 140, cureMinutes: 180 })).tack).toBeLessThan(1);
   });
   it("no trace is more poisonous cured than it was wet", () => {
     const run = simulate(mix({ pib: 99.54, cyanoacrylate: 0.46 }));
@@ -70,7 +76,9 @@ describe("heating and dissolving", () => {
     expect(heat(mix({ "hydrogen-peroxide": 100 }), 150).massLostPct).toBe(100);
   });
   it("a dry film has no water or acid left to boil off, a solution has", () => {
-    expect(heat(mix({ pva: 10, water: 90 }, film), 120)).toMatchObject({ verdict: "stable", massLostPct: 0 });
+    // C11-12: this read "stable" at 120 °C. A dry PVA film softens at about 85 °C; it still loses no weight.
+    expect(heat(mix({ pva: 10, water: 90 }, film), 80)).toMatchObject({ verdict: "stable", massLostPct: 0 });
+    expect(heat(mix({ pva: 10, water: 90 }, film), 120)).toMatchObject({ verdict: "softens", massLostPct: 0 });
     expect(heat(mix({ nylon66: 15, "formic-acid": 85 }, film), 150).notes).toEqual([]);
     expect(heat(mix({ pva: 10, water: 90 }), 120).massLostPct).toBe(90);
   });

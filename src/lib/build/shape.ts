@@ -1,6 +1,6 @@
 import type { Manifold } from "manifold-3d";
 import { buildDetail, flatsFor, PAST, ROUND, softBlock, softPull, softRing, type Kernel } from "./detail";
-import { compose, invert, nozzleEntry, type Pose, type Resolved, type ResolvedPart, type ResolvedStep } from "./resolve";
+import { applyPose, compose, invert, nozzleEntry, type Pose, type Resolved, type ResolvedPart, type ResolvedStep } from "./resolve";
 import { msg, type Join, type Msg, type Vec } from "./types";
 
 export { flatsFor, ROUND };
@@ -57,7 +57,7 @@ export function buildKind(k: Kernel, step: ResolvedStep): Manifold {
     }
     case "bar":
       return options.shape === "round"
-        ? k.Manifold.cylinder(v.length, 0.5, 0.5, ROUND).rotate([0, 90, 0]).scale([1, v.width, v.height]).translate([-v.length / 2, 0, v.height / 2])
+        ? k.Manifold.cylinder(v.length, 0.5, 0.5, flatsFor(Math.max(v.width, v.height))).rotate([0, 90, 0]).scale([1, v.width, v.height]).translate([-v.length / 2, 0, v.height / 2])
         : softBlock(k, v.length, v.width, 0, v.height, bevel ? 0 : v.edge, v.edge, bevel);
     case "plate": return softBlock(k, v.length, v.width, 0, v.thick, v.corners, v.edge, bevel);
     case "box": return softBlock(k, v.length, v.width, 0, v.height, v.corners, v.edge, bevel).subtract(softBlock(k, v.length - 2 * v.wall, v.width - 2 * v.wall, v.floor, v.height + PAST, Math.max(0, v.corners - v.wall)));
@@ -126,6 +126,31 @@ export function trackShapes(k: Kernel): () => void {
 }
 
 /** Builds each part (or only those asked for) in its own coordinates. Whoever calls this must free the shapes. */
+/**
+ * On the real shape: whether this cut alone goes through the wall of this tank into the room inside. The air round the tank and in it is
+ * taken apart into its pieces: the room is one of its own only while nothing leads out of it.
+ * For a cut that takes another part away, the design, its built parts and the part the tank is in are needed too.
+ */
+export function cutOpens(k: Kernel, tank: ResolvedStep, cut: ResolvedStep, resolved?: Resolved, built?: ReadonlyMap<string, BuiltPart>, target?: ResolvedPart): boolean {
+  // Another part that is cut away is taken as it was built, from where it stands.
+  const other = cut.kind === "part" ? resolved?.byId.get(cut.source ?? "") : undefined;
+  const shape = other && built?.get(other.id)?.shape;
+  if (cut.kind === "part" && (!other || !shape || !target)) return false;
+  const piece = other && shape && target ? place(shape, compose(cut.pose, compose(invert(target.pose), other.pose))) : place(buildKind(k, cut), cut.pose);
+  const left = place(buildKind(k, tank), tank.pose).subtract(piece);
+  if (left.isEmpty()) return true;
+  const { min, max } = left.boundingBox();
+  const PAD = 2;
+  const air = k.Manifold.cube(max.map((n, i) => n - min[i] + 2 * PAD) as Vec).translate(min.map((n) => n - PAD) as Vec).subtract(left).decompose();
+  // The middle of the room, in the part's coordinates.
+  const middle = applyPose(tank.pose, [0, 0, tank.v.length / 2]);
+  const dot = k.Manifold.cube([0.02, 0.02, 0.02], true).translate(middle);
+  const room = air.find((piece) => piece.intersect(dot).volume() > 0);
+  if (!room) return true;
+  const box = room.boundingBox();
+  return [0, 1, 2].some((i) => box.min[i] < min[i] - PAD / 2 || box.max[i] > max[i] + PAD / 2);
+}
+
 export function buildDesign(k: Kernel, resolved: Resolved, only?: ReadonlySet<string>): Map<string, BuiltPart> {
   const done = new Map<string, BuiltPart>();
   const build = (target: ResolvedPart): BuiltPart => {

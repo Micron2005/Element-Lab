@@ -13,6 +13,8 @@ export interface Near {
   far?: () => number;
   /** It is on the other side of a level shifter, at this pin of it. */
   via?: Via;
+  /** It has no minus in common with the board, so neither can tell what the other says. */
+  apart?: true;
 }
 interface Via { shift: Shift; pin: number }
 export const isModule = (run: Running): run is Module => "device" in run;
@@ -35,7 +37,8 @@ export class Links {
     this.wires = this.near.map((list) => {
       if (!list.some(({ run }) => isModule(run))) return null;
       const wire: Wire = { ends: [], pulls: [] };
-      for (const { run, pin, ohms, far, via } of list) {
+      for (const { run, pin, ohms, far, via, apart } of list) {
+        if (apart) return null;
         if (isShifter(run)) { wire.pulls.push({ ohms: run.shift.holds, volts: () => run.shift.high(pin) }); continue; }
         if (far) { if (ohms < 900) { if (via || !list.some((other) => other.ohms === ohms && !other.far && isModule(other.run))) return null; } else wire.pulls.push({ ohms, volts: far }); continue; }
         if (!isModule(run)) return null;
@@ -122,7 +125,7 @@ export class Links {
   /** All that hangs on these two wires and speaks the two-wire bus. */
   i2c(sda: number, scl: number): I2cBus { return new I2cBus(this.speak(sda, scl, "i2c") as I2cEnd[], this.speak(scl, sda, "i2c") as I2cEnd[]); }
   private speak(a: number, b: number, how: "i2c"): I2cEnd[] {
-    const on = (n: number, run: Module, pin: string) => this.near[n]?.some((near) => near.run === run && !near.far && near.ohms <= 2200 && (!near.via || (near.via.shift.soft && near.via.shift.works())) && run.spec.pins[near.pin] === pin);
+    const on = (n: number, run: Module, pin: string) => this.near[n]?.some((near) => near.run === run && !near.apart && !near.far && near.ohms <= 2200 && (!near.via || (near.via.shift.soft && near.via.shift.works())) && run.spec.pins[near.pin] === pin);
     const seen = new Set<Module>();
     for (const near of this.near[a] ?? []) if (isModule(near.run) && near.run.device[how]) seen.add(near.run);
     return [...seen].flatMap((module) => { const { sda, scl, talk } = module.device.i2c!; return on(a, module, sda) && on(b, module, scl) ? [{ module, talk }] : []; });
@@ -132,7 +135,7 @@ export class Links {
     for (const { run } of this.near[sck] ?? []) {
       if (!isModule(run) || !run.device.spi || list.some((end) => end.module === run)) continue;
       const { talk, ...pins } = run.device.spi;
-      const on = (n: number, pin?: string) => (pin === undefined ? undefined : this.near[n]?.find((near) => near.run === run && !near.far && near.ohms <= 2200 && run.spec.pins[near.pin] === pin));
+      const on = (n: number, pin?: string) => (pin === undefined ? undefined : this.near[n]?.find((near) => near.run === run && !near.apart && !near.far && near.ohms <= 2200 && run.spec.pins[near.pin] === pin));
       const clock = on(sck, pins.sck);
       const [hears, says] = [on(mosi, pins.mosi), on(miso, pins.miso)];
       const vias = [clock, hears, says].flatMap((near) => (near?.via ? [near.via] : []));

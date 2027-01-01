@@ -16,6 +16,7 @@ import { CIRCUIT_KEY, CIRCUIT_OPEN_KEY, circuits } from "@/lib/circuit/store";
 import type { Circuit, CircuitPart, Msg, OwnPart, TestId } from "@/lib/circuit/types";
 import { takeOver } from "@/lib/handover";
 import { motorsOf } from "@/lib/robot/parts";
+import { runsCode } from "@/lib/circuit/graph";
 import { asLoaded, hasRoom, takeFix } from "@/lib/circuit/view";
 import { example } from "@/lib/code/examples";
 import { download, fileName } from "@/lib/download";
@@ -137,7 +138,10 @@ export default function CircuitDesk() {
   useEffect(() => {
     const id = takeOver("circuits");
     const sent = id && id !== latest.current.circuit.id ? circuits.load(deviceShelf(), id) : null;
-    if (sent) latest.current.openCircuit(sent);
+    if (!sent) return;
+    latest.current.openCircuit(sent);
+    // What the other page wrote for the board is in the editor, not on the board: that takes the button here.
+    if (sent.parts.some((part) => runsCode(part) && (part.code ?? "").trim())) queueMicrotask(() => setNotice({ key: "circuit.opened.sent" }));
   }, []);
 
   useEffect(() => {

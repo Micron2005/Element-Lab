@@ -1,7 +1,8 @@
 import { INGREDIENTS } from "./ingredients";
 import { benchLibrary } from "./bench/library";
 import { elementIngredients } from "./bench/elementIngredients";
-import { DEFAULT_CONDITIONS } from "./bench/conditions";
+import { DEFAULT_CONDITIONS, LAB_TIMES, labMinutes, MAX_CURE_MINUTES } from "./bench/conditions";
+import { isBathCategory } from "./bench/bath";
 import { parseStoredCustom } from "./bench/custom";
 import { PROJECTILES } from "./nuclearFusion";
 import type { Part as FormulaPart } from "./formula";
@@ -47,7 +48,8 @@ export type SharePayload =
       n: number;
       fusion?: { projectileId: string; beamLabMeV: number };
     }
-  | { v: 1; kind: "formula"; parts: FormulaPart[] }
+  /** `minutes` is how long the Lab leaves the strand. A link without it, as all older ones are, means the hour. */
+  | { v: 1; kind: "formula"; parts: FormulaPart[]; minutes?: number }
   | { v: 1; kind: "build"; design: Design }
   | { v: 1; kind: "circuit"; circuit: Circuit }
   | { v: 1; kind: "motion"; motion: Motion }
@@ -159,10 +161,9 @@ function sanitizeConditions(raw: unknown, ingredients: Map<string, BenchIngredie
   const conditions = isRecord(raw) ? raw : {};
   const rawBathId = conditions.bathId;
   const bath = typeof rawBathId === "string" ? ingredients.get(rawBathId) : undefined;
-  const bathId =
-    bath && (bath.category === "salt" || bath.category === "solvent")
-      ? bath.id
-      : DEFAULT_CONDITIONS.bathId;
+  // C10-2: the same rule as the page's bath list (salts, liquids, and acids or bases), so a run with a lye or an
+  // acid bath keeps its bath when it is opened from a link, from storage or from a design file.
+  const bathId = bath && isBathCategory(bath.category) ? bath.id : DEFAULT_CONDITIONS.bathId;
 
   return {
     tempC: numericCondition(conditions, "tempC", -20, 200),
@@ -173,7 +174,8 @@ function sanitizeConditions(raw: unknown, ingredients: Map<string, BenchIngredie
     humidityPct: numericCondition(conditions, "humidityPct", 0, 100),
     mixRpm: numericCondition(conditions, "mixRpm", 0, 3000),
     mixMinutes: numericCondition(conditions, "mixMinutes", 0, 240),
-    cureMinutes: numericCondition(conditions, "cureMinutes", 0, 1440),
+    // Up to ten days (one day before): a link that asks for no more than a day opens as it always did.
+    cureMinutes: numericCondition(conditions, "cureMinutes", 0, MAX_CURE_MINUTES),
     forming: FORMING_METHODS.has(String(conditions.forming))
       ? (conditions.forming as Conditions["forming"])
       : DEFAULT_CONDITIONS.forming,
@@ -259,8 +261,9 @@ function sanitizeFormula(raw: Record<string, unknown>): {
 } {
   const dropped = new Set<string>();
   const parts = sanitizeParts(raw.parts, BUILTIN_FORMULA_IDS, dropped);
+  const minutes = labMinutes(raw.minutes);
   return {
-    payload: { v: 1, kind: "formula", parts },
+    payload: { v: 1, kind: "formula", parts, ...(minutes === LAB_TIMES[0] ? {} : { minutes }) },
     dropped: [...dropped],
   };
 }

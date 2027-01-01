@@ -61,6 +61,9 @@ export interface Part {
   up: Axis;
   grain: Axis;
   hollowInfill: boolean;
+  /** How much of its inside is filled, in percent, and how thick its walls are in mm, when it is printed hollow. */
+  infill?: number;
+  walls?: number;
   seat: Seat | null;
   at: [string, string, string];
   turn: [string, string, string];
@@ -98,12 +101,22 @@ export interface SavedMix {
 /** One test strip: its sizes in mm, the weight in kg that broke it, that broke one printed standing up, and how far a smaller weight bent it. */
 export interface Tried { span?: number; wide?: number; thick?: number; broke?: number; up?: number; sagKg?: number; sag?: number }
 
+/** A side of the part as it stands in the design. */
+export type Side = "bottom" | "top" | "left" | "right" | "front" | "back";
+export const SIDES: Side[] = ["bottom", "top", "left", "right", "front", "back"];
 export interface TestSettings {
   pressure: { part: string; bar: number; margin: number; staysOn: boolean };
   /** whole: the jet has to arrive in one piece, not as drops. */
   spray: { mode: "now" | "best" | "wanted"; fluid: string; whole: boolean; distanceM: number; strandMm: number };
   load: {
-    part: string; kg: number; where: "tip" | "spread"; held: "one" | "both"; staysOn: boolean; margin: number; droop: number;
+    part: string; kg: number; where: "tip" | "spread" | Side | "holes" | "picked"; held: "one" | "both" | Side | "holes" | "picked"; staysOn: boolean; margin: number; droop: number;
+    /** Which way it is pushed: with the side it goes towards, straight into or out of the face, or twisted. Left out: down, as a weight. */
+    way?: Side | "in" | "out" | "twist";
+    /** How hard it is twisted, N·m. */
+    turn?: number;
+    /** Spots tapped on the part, in its own mm. Each stands for the whole face it is on. */
+    heldAt?: Vec[];
+    whereAt?: Vec[];
   };
 }
 
@@ -145,8 +158,10 @@ export interface Finding {
   part?: string;
   /** Weakest place, in the coordinates of the whole design (mm). */
   place?: Vec;
-  /** A single size that would settle it. */
-  lever?: { step: string; key: string; mm: number };
+  /** A single size that would settle it. `also`: more sizes of the same step that have to change with it. */
+  lever?: { step: string; key: string; mm: number; also?: { key: string; mm: number }[] };
+  /** Another way up for printing that would settle it, as the finished shape says. */
+  turn?: Axis;
 }
 
 export type TestId = "load" | "fit" | "make" | "pressure" | "spray";

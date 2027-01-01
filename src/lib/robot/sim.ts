@@ -3,7 +3,7 @@ import { Sim, Unsettled, type Shaft } from "../circuit/engine";
 import type { Circuit, CircuitPart } from "../circuit/types";
 import { Arm, Grip, type Carried } from "./arm";
 import { Drive } from "./drive";
-import { fitted, moversOf, ohmsOf, setting } from "./parts";
+import { fitted, moversOf, ohmsOf, setting, strongest } from "./parts";
 import { Stand } from "./stand";
 import type { Eye, Frame, Robot, Spot } from "./types";
 import { DEG, floorLight, isLoop, lampLight, lineLong, nearLine, onLine, rayTo, slopeAt, turnBy } from "./world";
@@ -28,11 +28,13 @@ export interface Did {
   ahead: number;
   back: number;
   most: number;
-  slid: number;
-  rolled: number;
+  /** The same seconds, counted only while the robot leaned against nothing. */
+  free: { fed: number; stuck: number; crawl: number };
   temp: number;
   hot: number;
   hotMax: number;
+  /** For a driven wheel: the most it had to give at the wheel just to keep going, N·m, while its motor had current and the robot leaned against nothing. Slope and rolling, not speeding up. */
+  needs: number;
 }
 /** All that happened, for the report. */
 export interface Trip {
@@ -48,9 +50,9 @@ export interface Trip {
   /** Metres it went in the last third of the time. */
   late: number;
   hits: { t: number; x: number; y: number }[];
-  /** Seconds it leaned against something, and how far its wheels had rolled and slid before it first did. */
+  /** Seconds it leaned against something. And the seconds it did not, with how far its wheels rolled and slid in them. */
   against: number;
-  free: { slid: number; rolled: number } | null;
+  free: { t: number; slid: number; rolled: number };
   tipped: number | null;
   /** Along the line: metres gained, and when it lost it. */
   along: number;
@@ -69,6 +71,8 @@ export interface Trip {
   /** Degrees it turned round, to the left, and the most its propellers pushed, as a share of its weight. */
   round: number;
   lifts: number;
+  /** For a flying robot: the seconds in which every propeller motor had nearly all that the battery gave, and the most they pushed then, as a share of its weight. More than that this body does not push, whatever the program asks. */
+  full: { t: number; lifts: number };
   /** On two wheels, metres they rolled towards the side it leaned to. Below 0 they ran away from under it. */
   chase: number;
   /** What became of the thing it was to carry, and how wide the fingers and how hard the squeeze were at the end. */
@@ -104,14 +108,19 @@ export function trip(robot: Robot, { end = Infinity, onFrames, seed = 1 }: { end
     ...(body instanceof Drive ? body.live.map((item) => [item.wheel.id, () => item.spin] as const) : body instanceof Stand ? body.live.map((item) => [item.id, () => item.speed] as const) : body.live.map((item) => [item.joint.id, () => item.speed] as const)),
     ["hand", () => fingers?.speed ?? 0],
   ]);
+  // The speed of the fingers is that of their motor already.
+  const gears = new Map(moved.map((item) => [item.id, item.id === "hand" ? 1 : Math.abs(item.gear) || 1]));
+  const loads = new Map(body instanceof Drive ? body.live.map((item) => [item.wheel.id, () => item.needs] as const) : []);
+  // What each joint of an arm can hold by its motor's data sheet. A place only counts while every joint can hold the arm there.
+  const holds = body instanceof Arm ? body.live.map(({ joint }) => { const motor = source.parts.find((part) => part.id === joint.motor); return motor ? strongest(motor, source) * joint.gear : Infinity; }) : [];
   const { world, job } = robot;
-  const did: Did[] = moved.filter((item) => item.motor).map((item) => ({ part: item.motor, id: item.id, fed: 0, stuck: 0, crawl: 0, ahead: 0, back: 0, most: 0, slid: 0, rolled: 0, temp: 25, hot: 25, hotMax: Infinity }));
+  const did: Did[] = moved.filter((item) => item.motor).map((item) => ({ part: item.motor, id: item.id, fed: 0, stuck: 0, crawl: 0, ahead: 0, back: 0, most: 0, free: { fed: 0, stuck: 0, crawl: 0 }, temp: 25, hot: 25, hotMax: Infinity, needs: 0 }));
   // Volts and amps of each motor, smoothed, as a driver switches them on and off all the time.
   const mean = did.map((item) => ({ volts: 0, amps: 0, ohms: ohmsOf(circuit.parts.find((part) => part.id === item.part)!, circuit) }));
   const supplies = circuit.parts.filter((part: CircuitPart) => ["aa", "coin", "nine", "lithium", "usb", "bench"].includes(part.kind)).map((part) => part.id);
   const whole = lineLong(world.line);
   const loop = isLoop(world.line);
-  const out: Trip = { frames: [], said: [], reached: [], t: 0, cut: false, fault: "", unsettled: false, went: 0, late: 0, hits: [], against: 0, free: null, tipped: null, along: 0, whole, lost: null, nearest: Infinity, nearestAt: 0, did, joints: [], stay: { off: 0, low: Infinity, high: -Infinity }, highest: 0, round: 0, lifts: 0, chase: 0, carried: null, watts: 0, joules: 0, breaks: sim.breaks, boards, circuit };
+  const out: Trip = { frames: [], said: [], reached: [], t: 0, cut: false, fault: "", unsettled: false, went: 0, late: 0, hits: [], against: 0, free: { t: 0, slid: 0, rolled: 0 }, tipped: null, along: 0, whole, lost: null, nearest: Infinity, nearestAt: 0, did, joints: [], stay: { off: 0, low: Infinity, high: -Infinity }, highest: 0, round: 0, lifts: 0, full: { t: 0, lifts: 0 }, chase: 0, carried: null, watts: 0, joules: 0, breaks: sim.breaks, boards, circuit };
 
   const seen = new Map<Eye, number>();
   const turnsOf = () => (body instanceof Drive ? body.live.map((item) => (item.spin * 30) / Math.PI) : body instanceof Stand ? body.turns() : body.live.map((item) => item.at / DEG));
@@ -166,7 +175,8 @@ export function trip(robot: Robot, { end = Infinity, onFrames, seed = 1 }: { end
   const [ahead, behind] = rooms.map((room) => (room < 0.5 * Math.max(...rooms) ? Infinity : room));
   let [last, since, touched, sum, stayed] = [from, 0, -Infinity, 0, 0];
   let [px, py] = place();
-  let facing = stand?.turn ?? 0;
+  let facing = drive?.turn ?? 0;
+  let [wasSlid, wasRolled] = [0, 0];
   const film = () => {
     // The last picture can come right after the one before it. So short a time says nothing about the watts.
     const watts = since * h < 0.01 && out.frames.length ? out.frames.at(-1)!.watts : sum / Math.max(1, since);
@@ -186,25 +196,34 @@ export function trip(robot: Robot, { end = Infinity, onFrames, seed = 1 }: { end
       body.step(h);
       see(sim.t);
       const t = sim.t;
+      // For a moment after it leaned against something its wheels are not themselves yet.
+      const free = t - touched > 0.5 && !drive?.hits.length;
+      if (free) out.free.t += h;
       for (const [n, item] of did.entries()) {
+        const { fed, stuck, crawl } = item;
         const state = sim.state(item.part)!;
         const speed = speeds.get(item.id)!();
         const amps = Math.max(...state.amps.map(Math.abs));
         item.temp = Math.max(item.temp, state.temp);
         // A servo that only holds its place takes a little too.
         if (amps > 0.02) item.fed += h;
-        if (Math.abs(speed) < 0.02 && (state.read.jammed || (amps > 0.02 && Math.abs(state.volts[0] - state.volts[1]) > 0.5 && !("angle" in state.read && kinds.get(item.part) === "servo")))) item.stuck += h;
+        // Jammed is a motor that does not turn. Behind a high gear the wheel hardly moves while the motor runs freely.
+        if (Math.abs(speed) * gears.get(item.id)! < 0.02 && (state.read.jammed || (amps > 0.02 && Math.abs(state.volts[0] - state.volts[1]) > 0.5 && !("angle" in state.read && kinds.get(item.part) === "servo")))) item.stuck += h;
         else {
           const push = mean[n];
           push.volts += ((state.volts[0] - state.volts[1] - push.volts) * h) / 0.02;
           push.amps += ((state.amps[0] - push.amps) * h) / 0.02;
           if (push.ohms && Math.abs(push.volts) > 0.5 && (push.amps * push.ohms) / push.volts > 0.9) item.crawl += h;
         }
+        if (free) { item.free.fed += item.fed - fed; item.free.stuck += item.stuck - stuck; item.free.crawl += item.crawl - crawl; }
+        if (free && amps > 0.02) item.needs = Math.max(item.needs, loads.get(item.id)?.() ?? 0);
         if (speed > 0) item.ahead += speed * h; else item.back -= speed * h;
         item.most = Math.max(item.most, (Math.abs(speed) * 30) / Math.PI);
       }
-      let watts = 0;
-      for (const id of supplies) { const { volts, amps } = sim.state(id)!; watts -= volts.reduce((all, v, pin) => all + v * amps[pin], 0); }
+      let [watts, top] = [0, 0];
+      for (const id of supplies) { const { volts, amps } = sim.state(id)!; watts -= volts.reduce((all, v, pin) => all + v * amps[pin], 0); top = Math.max(top, Math.max(...volts) - Math.min(...volts)); }
+      // With nine tenths of what the battery has now across every propeller motor, the program asks for all there is.
+      if (robot.kind === "drone" && stand && did.length && top > 0.5 && mean.every((push) => Math.abs(push.volts) > 0.9 * top)) { out.full.t += h; out.full.lifts = Math.max(out.full.lifts, stand.lifts); }
       sum += watts;
       since += 1;
       out.joules += watts * h;
@@ -221,10 +240,15 @@ export function trip(robot: Robot, { end = Infinity, onFrames, seed = 1 }: { end
         if (k % every === 0) film();
         continue;
       }
+      if (drive) {
+        out.round += Math.atan2(Math.sin(drive.turn - facing), Math.cos(drive.turn - facing)) / DEG;
+        facing = drive.turn;
+        const [slid, rolled] = [drive.live.reduce((all, item) => all + item.slid, 0), drive.live.reduce((all, item) => all + item.rolled, 0)];
+        if (free) { out.free.slid += slid - wasSlid; out.free.rolled += rolled - wasRolled; }
+        [wasSlid, wasRolled] = [slid, rolled];
+      }
       if (stand) {
         out.highest = Math.max(out.highest, stand.height);
-        out.round += Math.atan2(Math.sin(stand.turn - facing), Math.cos(stand.turn - facing)) / DEG;
-        facing = stand.turn;
         out.lifts = Math.max(out.lifts, stand.lifts);
         if (robot.kind === "balance" && Math.abs(stand.up[1]) > 4) out.chase += Math.sign(stand.up[1]) * h * stand.live.reduce((sum, item) => sum + (item.speed * item.wheel!.size) / 2000, 0) / Math.max(1, stand.live.length);
         out.stay.off = Math.max(out.stay.off, Math.hypot(x - world.start.x, y - world.start.y));
@@ -236,7 +260,6 @@ export function trip(robot: Robot, { end = Infinity, onFrames, seed = 1 }: { end
         if (carried.state === "down" && t > carried.put! + 0.5) { out.reached.push(carried.put!); film(); break; }
       }
       if (drive?.hits.length) {
-        out.free ??= { slid: drive.live.reduce((all, item) => all + item.slid, 0), rolled: drive.live.reduce((all, item) => all + item.rolled, 0) };
         out.against += h;
         if (t - touched > 0.5) out.hits.push({ t, x: drive.hits[0].x, y: drive.hits[0].y });
         touched = t;
@@ -248,7 +271,8 @@ export function trip(robot: Robot, { end = Infinity, onFrames, seed = 1 }: { end
         const there = robot.kind !== "drone" || stand!.height > 0.05;
         if (goal && there && off < out.nearest) [out.nearest, out.nearestAt] = [off, t];
         // An arm has to stay there for a moment. A robot on wheels only has to get there.
-        stayed = goal && there && off <= job.near / 1000 ? stayed + h : 0;
+        const able = !(body instanceof Arm) || body.live.every((item, n) => Math.abs(item.needs) <= holds[n]);
+        stayed = goal && there && able && off <= job.near / 1000 ? stayed + h : 0;
         if (stayed > (arm ? 0.1 : 0)) { out.reached.push(t); out.nearest = Infinity; stayed = 0; }
         if (out.reached.length === job.spots.length && t > (out.reached.at(-1) ?? 0) + 0.5) { film(); break; }
       }
@@ -276,8 +300,6 @@ export function trip(robot: Robot, { end = Infinity, onFrames, seed = 1 }: { end
   for (const item of did) {
     const hot = sim.finalTemp(item.part);
     if (hot) [item.hot, item.hotMax] = [hot.temp, hot.max];
-    const live = (drive?.live as { wheel?: { id: string }; slid: number; rolled: number }[] | undefined)?.find((entry) => entry.wheel?.id === item.id);
-    if (live) [item.slid, item.rolled] = [live.slid, live.rolled];
   }
   if (body instanceof Arm) { out.joints = body.live.map((item) => ({ id: item.joint.id, needs: item.needsMost, ended: item.endedFor > 0.2 })); out.carried = body.grip?.carried ?? null; }
   if (stand) out.joints = stand.live.flatMap((item) => (item.joint ? [{ id: item.id, needs: item.needsMost, usual: item.needsSum / Math.max(0.01, out.t), ended: item.endedFor > 0.2 }] : []));

@@ -101,6 +101,7 @@ function sanitizeMixTargets(raw: unknown, dropped: Set<string>): MixTargets | nu
     ...(maxHazard !== undefined ? { maxHazard } : {}),
     ...(mustHappen ? { mustHappen } : {}),
     ...(mustInclude ? { mustInclude } : {}),
+    ...(raw.needsProtein === true ? { needsProtein: true } : {}),
   };
   return Object.keys(targets).length ? targets : null;
 }

@@ -1,5 +1,5 @@
 import { fmtTime } from "../formula";
-import { benchById } from "./library";
+import { benchById, missingFrom } from "./library";
 import { REACTIONS } from "./reactions";
 import {
   fluidFromMix,
@@ -7,7 +7,7 @@ import {
   type ShotReport,
   type ShotSetup,
 } from "./shootTest";
-import { simulate } from "./simulate";
+import { holdsAfter, simulate } from "./simulate";
 import type { Conditions, Experiment, Part, RunResult } from "./types";
 import { DEFAULT_LOCALE, plain, tr, type Locale } from "../i18n";
 
@@ -127,13 +127,17 @@ function hasFastNetworkFormation(result: RunResult): boolean {
   });
 }
 
+/** No strand dries faster than this, in seconds: what sets sooner was set by a reaction. */
+const STRAND_DRIES_FASTEST_S = 20;
 export function tipOutcome(
   result: RunResult,
   locale: Locale = DEFAULT_LOCALE,
 ): string {
+  // A strand that set within seconds gelled at the tip, though by the end of the cure time it has dried to a solid.
+  const gelledFirst = result.product === "solid" && holdsAfter(result) < STRAND_DRIES_FASTEST_S;
   if (
-    (result.product === "gel" || result.product === "solution" || result.product === "nothing") &&
-    result.setSeconds > 0 &&
+    (result.product === "gel" || result.product === "solution" || result.product === "nothing" || gelledFirst) &&
+    holdsAfter(result) > 0 &&
     hasFastNetworkFormation(result)
   ) {
     return tr(locale, "bench.model.twoPart.tipOutcome");
@@ -177,6 +181,9 @@ function checkCartridgeCore(
     viscosityPas,
   });
 
+  if (missingFrom(experiment).length > 0) {
+    return check("no-liquid", tr(locale, "bench.model.shoot.missing"));
+  }
   if (result.product === "dangerous") {
     return check("unsafe", tr(locale, "bench.model.twoPart.unsafe", { label }));
   }
@@ -189,15 +196,15 @@ function checkCartridgeCore(
   );
   const fastNetworkReaction = hasFastNetworkFormation(result);
   if (
-    result.setSeconds > 0 &&
-    result.setSeconds <= 30 &&
+    holdsAfter(result) > 0 &&
+    holdsAfter(result) <= 30 &&
     (fastSettingProduct || fastNetworkReaction)
   ) {
     return check(
       "sets-in-cartridge",
       tr(locale, "bench.model.twoPart.clogs", {
         label,
-        time: fmtTime(result.setSeconds, locale),
+        time: fmtTime(holdsAfter(result), locale),
       }),
     );
   }
@@ -251,9 +258,13 @@ function twoPartShootCore(
   }
 
   const experiment = combineAtTip(a, bParts, ratio);
-  const result = simulate(experiment, locale);
+  const run = simulate(experiment, locale);
+  // At the tip the question is when the stream stops flowing. The set time of this report is that time, not the
+  // time the strand needs to dry afterwards, and the note that tells the two apart has no place here.
+  const twoTimes = run.holdsSeconds === undefined ? "" : tr(locale, "bench.model.warning.twoTimes", { first: fmtTime(run.holdsSeconds, locale), dry: fmtTime(run.setSeconds, locale) });
+  const result: RunResult = { ...run, setSeconds: holdsAfter(run), holdsSeconds: undefined, warnings: run.warnings.filter(({ text }) => text !== twoTimes) };
   const combined = { experiment, result };
-  const clogsNozzle = clogsAtTip(result.setSeconds, setup);
+  const clogsNozzle = clogsAtTip(holdsAfter(result), setup);
   const predictedShot = shootTest(experiment, result, setup, locale, true);
   const shot = clogsNozzle ? null : predictedShot;
   const volumeMl = predictedShot.jet?.volumeMl;
@@ -275,15 +286,15 @@ function twoPartShootCore(
       shot,
       shotsPerCartridge,
       headline: tr(locale, "bench.model.twoPart.nozzleClog", {
-        time: fmtTime(result.setSeconds, locale),
+        time: fmtTime(holdsAfter(result), locale),
       }),
     };
   }
 
   const combinationHeadline =
-    result.setSeconds > 0
+    holdsAfter(result) > 0
       ? tr(locale, "bench.model.twoPart.combinesSets", {
-          time: fmtTime(result.setSeconds, locale),
+          time: fmtTime(holdsAfter(result), locale),
         })
       : tr(locale, "bench.model.twoPart.combinesNoSet");
   return {
@@ -305,6 +316,16 @@ export function twoPartShoot(
   locale: Locale = DEFAULT_LOCALE,
 ): TwoPartReport {
   return twoPartShootCore(a, bParts, ratio, setup, locale);
+}
+
+/**
+ * How many parts a stored cartridge B holds, for comparing with how many could be read back. Its parts are a list,
+ * so this counts the list: counting it as the keys of an object gave no number, and then every load of the shoot
+ * test put the stored text aside as if it were damaged.
+ */
+export function storedCartridgeBCount(stored: unknown): number {
+  const parts = typeof stored === "object" && stored !== null ? (stored as { parts?: unknown }).parts : undefined;
+  return Array.isArray(parts) ? parts.length : NaN;
 }
 
 export function parseStoredCartridgeB(raw: unknown): Part[] {

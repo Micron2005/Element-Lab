@@ -32,7 +32,8 @@ function pickHazards(statements: string[]): string[] {
   const best = new Map<string, string>();
   const other: string[] = [];
   for (const line of statements) {
-    const code = line.match(/^(H\d{3}(?:\s*\+\s*H\d{3})*)/i)?.[1]?.toUpperCase().replace(/\s+/g, "");
+    // The letters behind a code count: H360F is about fertility and H360D about the unborn child.
+    const code = line.match(/^(H\d{3}(?:[a-z]{1,2}\b)?(?:\s*\+\s*H\d{3})*)/i)?.[1]?.replace(/\s+/g, "").replace(/h(?=\d)/g, "H");
     if (!code) { if (!other.includes(line)) other.push(line); continue; }
     // The longest of them says the most, and the "(99.8%)" sort tells where it comes from.
     const now = best.get(code);

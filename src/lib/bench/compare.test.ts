@@ -118,8 +118,8 @@ describe("bench run comparison", () => {
       run("C", withBoric),
     ]);
     expect(comparison.ingredients.map(({ id }) => id)).toEqual(["alginate", "water", "chitosan", "borax"]);
-    expect(comparison.ingredients.find(({ id }) => id === "chitosan")?.pcts).toEqual([null, 3, null]);
-    expect(comparison.ingredients.find(({ id }) => id === "borax")?.pcts).toEqual([null, null, 2]);
+    expect(comparison.ingredients.find(({ id }) => id === "chitosan")?.pcts).toEqual([null, (3 / 103) * 100, null]);
+    expect(comparison.ingredients.find(({ id }) => id === "borax")?.pcts).toEqual([null, null, (2 / 102) * 100]);
   });
 
   it("selects the highest strength and returns per-run deltas", () => {

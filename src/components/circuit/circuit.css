@@ -173,3 +173,16 @@ html[data-motion="reduce"] :is(.circuit-flow, .circuit-spin) { animation: none; 
 .air-bytes { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: .86rem; white-space: pre-wrap; }
 .air-unknown { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: #ffcf9a; }
 .air-text textarea { min-height: 96px; padding: 10px 12px; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 16px; resize: vertical; }
+.circuit-own { scroll-margin-top: 90px; }
+/* A fix of more than one change: each change a numbered line, the reason under them. */
+.build-fixes .circuit-fix-steps { display: grid; gap: 4px; margin: 0; padding: 0 0 0 1.4em; list-style: decimal; }
+.build-fixes .circuit-fix-steps > li { min-width: 0; overflow-wrap: anywhere; }
+/* On a phone the boxes inside boxes of the shared list left a fix 177 of 320 px for its words. Here the fixes stand flush in their result, parted by a line, and the number of a step stands in its text. */
+@media (max-width: 520px) {
+  .circuit .build-fixes > ul { gap: 0; }
+  .circuit .build-fixes > ul > li { padding: 12px 0; border-width: 1px 0 0; border-radius: 0; background: none; }
+  .circuit .build-fixes > ul > li:last-child { padding-bottom: 0; }
+  /* And the button goes under the words at every such width, not beside them where it just fits: beside them it took 87 px from the words at 390 px. */
+  .circuit .build-fixes > ul > li > div { flex-basis: 100%; }
+  .circuit .build-fixes .circuit-fix-steps { gap: 6px; padding-left: 0; list-style-position: inside; }
+}

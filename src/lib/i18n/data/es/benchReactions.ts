@@ -15,7 +15,7 @@ export const REACTION_TEXT_ES: Record<Reaction["id"], ReactionText> = {
   "hrp-crosslinking": { name: "Reticulación con peróxido y HRP", mechanism: "La HRP usa una pequeña cantidad de peróxido para acoplar grupos compatibles." },
   "catechol-oxidation": { name: "Oxidación de catecol", mechanism: "El oxígeno oxida los grupos catecol y forma quinonas adhesivas.", effects: { note: "La formación de quinonas mejora la adhesión en superficies húmedas." } },
   "catechol-iron": { name: "Coordinación de catecol con hierro", mechanism: "El hierro(III) se coordina con grupos catecol y forma uniones reversibles.", effects: { note: "La coordinación similar a la del biso de los mejillones puede autorrepararse." } },
-  "genipin-amine": { name: "Reticulación de proteínas con genipina", mechanism: "La genipina une grupos amina compatibles de proteínas y quitosano.", effects: { note: "El material reticulado con genipina se modela con un tono azul y baja toxicidad." } },
+  "genipin-amine": { name: "Reticulación de proteínas con genipina", mechanism: "La genipina une grupos amina compatibles de proteínas y quitosano.", effects: { note: "La genipina tiñe de azul el material unido. La genipina ya unida es mucho más suave que el glutaraldehído, pero la que no ha reaccionado es tóxica si se ingiere." } },
   "glutaraldehyde-amine": { name: "Reticulación de aminas con glutaraldehído", mechanism: "El glutaraldehído forma enlaces covalentes entre cadenas que contienen aminas." },
   "chitosan-solubility": { name: "Solubilidad del quitosano y complejo polielectrolítico", mechanism: "El quitosano y el alginato disueltos forman un complejo polielectrolítico en la interfaz." },
   "gelatin-thermogel": { name: "Gel térmico de gelatina", mechanism: "Al enfriarse, las cadenas de gelatina se asocian y forman un gel físico reversible.", effects: { note: "La gelatina sin reticular se derrite cerca de la temperatura corporal." } },
@@ -29,5 +29,6 @@ export const REACTION_TEXT_ES: Record<Reaction["id"], ReactionText> = {
   "acid-curd": { name: "La proteína se corta con ácido", mechanism: "Cerca de pH 4,6 estas cadenas de proteína pierden su carga, dejan de repelerse y se agrupan." },
   "heat-gel": { name: "La proteína cuaja con calor", mechanism: "El calor despliega las proteínas y las cadenas abiertas se unen entre sí. Al enfriarse no se deshace, como en un huevo cocido." },
   "bicarbonate-bubbles": { name: "Burbujas de ácido y bicarbonato", mechanism: "El ácido y el bicarbonato liberan burbujas de dióxido de carbono." },
+  "bath-coagulation": { name: "El baño saca el chorro de su líquido", mechanism: "El líquido del chorro y el del baño se cambian de sitio. Un polímero que el baño no disuelve se queda sin nada en lo que seguir disuelto y sale como hilo." },
   "filler-reinforcement": { name: "Refuerzo con cargas", mechanism: "Las cargas dispersas refuerzan una matriz hasta que predomina la aglomeración; el hierro en polvo puede liberar hidrógeno en medio ácido." },
 };

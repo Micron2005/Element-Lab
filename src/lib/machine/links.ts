@@ -10,6 +10,10 @@ export const ENDS: Record<LinkKind, ["turns" | "straight", "turns" | "straight"]
 export interface Setting { /** How uneven the load is. */ hits: number; hours: number; minutes: number; /** Force on it once, as when it jams, or for its whole life. */ once: boolean; /** Pull sideways on a shaft from the parts beside it, N. */ side: number }
 export interface Check {
   id: string;
+  /** Where a soft sign turns into a failure, as a share like `used`. Without it the kind of sign decides. */
+  fails?: number;
+  /** And where it starts to be close, likewise. */
+  nears?: number;
   /** Share of what it takes that is used. */
   used: number;
   text: Msg;
@@ -17,6 +21,10 @@ export interface Check {
   fixed?: boolean;
 }
 
+/** A gear narrower than this many times its module is thin. */
+export const THIN = 6;
+/** Teeth that last under one in this many of the hours wanted fail the job. Tooth life is known to about two or three times either way. */
+export const SHORT = 3;
 /** Past this many hours nobody has measured much, so it only says "more than". */
 const LONG = 200000;
 const RAD = Math.PI / 180;
@@ -162,11 +170,15 @@ export function checksOf(link: Link, into: Shaft, out: Shaft, set: Setting): Che
         const elastic = Math.sqrt((stock.stiff * 1000) / (2 * Math.PI * (1 - (stock.plastic ? 0.38 : 0.3) ** 2)));
         const press = 2.49 * elastic * Math.sqrt(((force * hit) / (link.width * Math.min(d1, d2))) * ((u + 1) / u));
         const hours = faceHours(press, stock.face, Math.max(rpmIn, out.turns ? out.rpm : 0), stock.plastic);
-        list.push({ id: "wear", used: (set.hours / hours) ** (stock.plastic ? 1 / 6 : 1 / 13.2), text: { key: hours > LONG ? "machine.check.wear.long" : "machine.check.wear", vars: { hours: n(Math.min(hours, LONG), "h"), want: n(set.hours, "h") } } });
+        // The share is told on the scale of the pressing, where a little more wears much faster (the 13th power in steel). So what fails is set
+        // in hours: lasting under a third of the hours wanted is too short for any doubt in the sum to mend. From there to three times the
+        // hours it warns, and past that it is fine. (It was one scale for all signs: a failure only 2300 times short, close up to 8 times over.)
+        list.push({ id: "wear", fails: SHORT ** (stock.plastic ? 1 / 6 : 1 / 13.2), nears: SHORT ** -(stock.plastic ? 1 / 6 : 1 / 13.2), used: (set.hours / hours) ** (stock.plastic ? 1 / 6 : 1 / 13.2), text: { key: hours > LONG ? "machine.check.wear.long" : "machine.check.wear", vars: { hours: n(Math.min(hours, LONG), "h"), want: n(set.hours, "h") } } });
       }
       const least = Math.min(link.z1, link.z2);
       if (least < 12) list.push({ id: "few", used: 12 / least, fixed: true, text: { key: "machine.check.few", vars: { z: least } } });
-      if (link.width < 4 * link.module) list.push({ id: "thin", used: 0.99, fixed: true, text: { key: "machine.check.thin", vars: { width: n(link.width, "mm"), least: n(6 * link.module, "mm") } } });
+      // Sold spur gears are 6 to 10 times their module wide, and books ask for 9 or more (from memory). The note names the same least that it tests.
+      if (link.width < THIN * link.module) list.push({ id: "thin", used: 0.99, fixed: true, text: { key: "machine.check.thin", vars: { width: n(link.width, "mm"), least: n(THIN * link.module, "mm") } } });
       break;
     }
     case "worm": {
@@ -181,7 +193,7 @@ export function checksOf(link: Link, into: Shaft, out: Shaft, set: Setting): Che
       break;
     }
     case "belt": {
-      const { pitch, pull } = BELT[link.type];
+      const { pitch, pull, least } = BELT[link.type];
       const [d1, d2] = [(pitch * link.z1) / Math.PI, (pitch * link.z2) / Math.PI];
       const force = (2000 * torqueOut) / d2;
       const small = Math.min(link.z1, link.z2);
@@ -191,7 +203,7 @@ export function checksOf(link: Link, into: Shaft, out: Shaft, set: Setting): Che
       const most = pull * link.width * share * (set.once ? 2.5 : 1);
       list.push({ id: "belt", used: (force * hit) / most, text: { key: `machine.check.belt${once}`, vars: { force: n(force * hit, "N"), most: n(most, "N"), teeth: touch } } });
       if (link.centre < (d1 + d2) / 2 + 2) list.push({ id: "close", used: 2, fixed: true, text: { key: "machine.check.close", vars: { least: n(Math.ceil((d1 + d2) / 2 + 2), "mm") } } });
-      if (small < 12) list.push({ id: "sharp", used: 12 / small, fixed: true, text: { key: "machine.check.sharp", vars: { z: small, least: 12 } } });
+      if (small < least) list.push({ id: "sharp", used: least / small, fixed: true, text: { key: "machine.check.sharp", vars: { z: small, least } } });
       break;
     }
     case "chain": {
@@ -296,7 +308,7 @@ export function checksOf(link: Link, into: Shaft, out: Shaft, set: Setting): Che
     }
     case "wheel": {
       const most = GRIP[link.grip] * link.kg * 9.81;
-      list.push({ id: "grip", used: set.once ? 0 : (forceOut * hit) / most, text: { key: "machine.check.grip", vars: { force: n(forceOut * hit, "N"), most: n(most, "N"), kg: n(link.kg * 1000, "g") } } });
+      list.push({ id: "grip", used: (forceOut * hit) / most, text: { key: "machine.check.grip", vars: { force: n(forceOut * hit, "N"), most: n(most, "N"), kg: n(link.kg * 1000, "g") } } });
       break;
     }
     case "crank": {

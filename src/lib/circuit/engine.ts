@@ -2,8 +2,10 @@ import { partDef } from "./catalog";
 import type { Shown } from "./modules/device";
 import { isShifter } from "./modules/levels";
 import { isModule, type Near } from "./modules/links";
+import { apart, graphOf, type Graph } from "./graph";
 import { findNets } from "./nets";
 import type { Circuit, CircuitPart } from "./types";
+import { clock } from "./clock";
 
 /**
  * Works out the voltage of every joined set of pins, step by step in time.
@@ -79,6 +81,18 @@ export interface Limit {
   pin?: number;
   /** It may go on up to `max`, but the makers advise to stay below this. */
   wise?: number;
+  /** Another message for the same limit, where the reason is another: "circuit.limit.<say>". */
+  say?: string;
+  /**
+   * What it stands for a moment, from the "peak" or "pulsed" line of its sheet. `max` is judged on what it carries over a tenth of a second,
+   * which is what warms it; this is judged on what it carries at each instant, since no pulse may go past it however short the on-time is.
+   */
+  peak?: number;
+  /**
+   * For what is only too much once it has warmed something up, as the heat in a board's own regulator. Each pair is a share of the warming and the
+   * seconds it takes. What is judged is then what it carries on average, and of every shorter burst only the share that is there by then.
+   */
+  warms?: readonly (readonly [share: number, seconds: number])[];
 }
 
 /** A motor with three wires, for a driver that is joined to it and to nothing else. Its pairs of wires then need not be followed one by one. */
@@ -183,9 +197,36 @@ const MIN_STEP = 1e-7;
 const OPEN = -2;
 const ZERO = -1;
 
+/**
+ * A part breaks at once when it gets this much of what it can take. Half a percent above its rating is still at its rating: no supply is set closer
+ * than that, and where a supply leaves its current limit the answer here swings a few thousandths of a volt past what the supply is set to.
+ */
+export const BREAKS_PAST = 1.005;
+/** A current has to last about this long, in seconds, to count as a pulse against a rating for a moment. */
+const PULSE = 2e-5;
 export interface Peak extends Limit {
   used: number;
+  /** The most it was for a moment, where what is judged is what it was over a while. */
+  top?: number;
+  /** The most it was for longer than a spike of a few millionths of a second: what is held against `peak`. */
+  sharp?: number;
+  /** One with `warms`: the most its quick share came to, as a share of `max`. */
+  burst?: number;
 }
+/** What a limit with `warms` has come to since the last `measure`. */
+interface Warming {
+  limit: Limit;
+  /** The share of `max` it carried, times seconds; and what `max` was, times the seconds it was asked. */
+  used: number;
+  most: number;
+  asked: number;
+  /** Its quick share now, and the most that was. */
+  quick: number;
+  burst: number;
+}
+/** Shares that are there within this many seconds are followed burst by burst. The rest goes by the average. */
+const QUICK = 1;
+const keyOf = (limit: Limit) => (limit.pin === undefined ? limit.id : `${limit.id}:${limit.pin}`);
 export interface Break {
   part: string;
   limit: string;
@@ -209,6 +250,9 @@ interface Held {
   watts: number;
   peaks: Map<string, Peak>;
   slow: Map<string, number>;
+  /** The same over a few hundred thousandths of a second, for what has a rating for a moment. */
+  quick: Map<string, number>;
+  warming: Map<string, Warming>;
   /** Most amps in any pin, over about a tenth of a second, and the most that ever was. */
   felt: number;
   feltMost: number;
@@ -267,7 +311,9 @@ export class Sim {
   private end = Infinity;
   private each?: (switched: boolean) => void;
 
-  constructor(circuit: Circuit, private readonly most = 0.02, brains: ReadonlyMap<string, Brain> = new Map(), private readonly judges = 0) {
+  private graph?: Graph;
+  private readonly apartOf = new Map<string, boolean>();
+  constructor(private readonly circuit: Circuit, private readonly most = 0.02, brains: ReadonlyMap<string, Brain> = new Map(), private readonly judges = 0) {
     this.load(circuit);
     for (const [id, brain] of brains) this.employ(id, brain, circuit);
   }
@@ -299,6 +345,16 @@ export class Sim {
       draw: (amps) => { this.each?.(true); item.run.draw?.(amps); this.fresh = true; this.dt = 1e-6; },
     });
   }
+  /**
+   * A module and the board that talks to it, with no minus in common. What is said between them is then not followed word by word:
+   * the circuit works out what volts each end sees, and those mean nothing.
+   */
+  private lost(from: Held, end: Held): { apart?: true } {
+    if (!isModule(end.run)) return {};
+    const key = `${from.part.id} ${end.part.id}`;
+    if (!this.apartOf.has(key)) this.apartOf.set(key, apart((this.graph ??= graphOf(this.circuit)), from.part.id, end.part.id));
+    return this.apartOf.get(key) ? { apart: true } : {};
+  }
   private near(from: Held, pin: number, ground: number): Near[] {
     const node = from.nodes[pin];
     if (node === OPEN) return [];
@@ -308,13 +364,13 @@ export class Sim {
         const { run } = held;
         const other = run.shift.other(k);
         const wire = other === null ? OPEN : held.nodes[other];
-        return [{ run, pin: k, ohms: 0 }, ...(wire < 0 ? [] : on(wire, held).map((end): Near => ({ run: end.held.run, pin: end.pin, ohms: end.held.part.kind === "resistor" ? end.held.part.values.ohms : 0, via: { shift: run.shift, pin: other! }, ...(end.held.part.kind === "resistor" ? { far: () => { const at = end.held.nodes[1 - end.pin]; return (at >= 0 ? this.volts[at] : 0) - from.view.v(ground); } } : {}) })))];
+        return [{ run, pin: k, ohms: 0 }, ...(wire < 0 ? [] : on(wire, held).map((end): Near => ({ run: end.held.run, pin: end.pin, ohms: end.held.part.kind === "resistor" ? end.held.part.values.ohms : 0, via: { shift: run.shift, pin: other! }, ...this.lost(from, end.held), ...(end.held.part.kind === "resistor" ? { far: () => { const at = end.held.nodes[1 - end.pin]; return (at >= 0 ? this.volts[at] : 0) - from.view.v(ground); } } : {}) })))];
       }
-      if (held.part.kind !== "resistor") return [{ run: held.run, pin: k, ohms: 0 }];
+      if (held.part.kind !== "resistor") return [{ run: held.run, pin: k, ohms: 0, ...this.lost(from, held) }];
       const [far, ohms] = [held.nodes[1 - k], held.part.values.ohms];
       const beyond = on(far, held);
       const listens = beyond.length > 0 && beyond.every((end) => isModule(end.held.run) && end.held.run.spec.ins.includes(end.held.run.spec.pins[end.pin]) && !end.held.run.spec.outs?.includes(end.held.run.spec.pins[end.pin]));
-      return [{ run: held.run, pin: k, ohms, far: () => (far >= 0 ? this.volts[far] : 0) - from.view.v(ground) }, ...(listens ? beyond.map((end) => ({ run: end.held.run, pin: end.pin, ohms })) : [])];
+      return [{ run: held.run, pin: k, ohms, far: () => (far >= 0 ? this.volts[far] : 0) - from.view.v(ground) }, ...(listens ? beyond.map((end) => ({ run: end.held.run, pin: end.pin, ohms, ...this.lost(from, end.held) })) : [])];
     });
   }
 
@@ -338,7 +394,7 @@ export class Sim {
       const base = names.findIndex((pin) => pin.id === def.minus);
       this.held.push({
         part, run, felt: 0, feltMost: 0, nodes, pins: names.length, stamps: new Stamps(), amps: new Float64Array(nodes.length), temp: ROOM_C, thermal: def.thermal?.(part), broken: false, watts: 0,
-        peaks: new Map(), slow: new Map(), joules: 0, charge: 0, seconds: 0, seen: new Float64Array(names.length * 2 + 1), seenFor: 0, unjudged: 0,
+        peaks: new Map(), slow: new Map(), quick: new Map(), warming: new Map(), joules: 0, charge: 0, seconds: 0, seen: new Float64Array(names.length * 2 + 1), seenFor: 0, unjudged: 0,
         view: { t: 0, dt: this.dt, before: 0, v: (k) => {
           const node = nodes[k];
           if (node >= 0) return this.volts[node];
@@ -588,6 +644,7 @@ export class Sim {
     if (event) this.dt = Math.min(this.dt, 2e-5);
     this.t += dt;
     this.steps += 1;
+    clock.steps += 1;
     this.switched = false;
     for (const item of this.held) this.finish(item, dt);
   }
@@ -633,29 +690,64 @@ export class Sim {
       return;
     }
     const faded = 1 - Math.exp(-item.unjudged / 0.1);
+    // A spike while something charges lasts a millionth of a second or less and is no pulse; one switching round of a dimmed pin lasts a thousandth.
+    const brief = 1 - Math.exp(-item.unjudged / PULSE);
     const soon = 1 - Math.exp(-item.unjudged / 0.01);
     // Every pulse of too many volts does its harm, so what was seen on a pin hardly fades while the pin is low again.
     const lasts = 1 - Math.exp(-item.unjudged / 1);
     const onPin = (id: string) => /^pin(Volts|Below)/.test(id);
+    const passed = item.unjudged;
     item.unjudged = 0;
+    for (const warm of item.warming.values()) warm.quick *= Math.exp(-passed / quickly(warm.limit)[1]);
     const judged = new Set<string>();
     for (const limit of run.limits?.(view, amps) ?? []) {
-      const id = limit.pin === undefined ? limit.id : `${limit.id}:${limit.pin}`;
+      const id = keyOf(limit);
+      if (limit.warms) {
+        const used = limit.now / limit.max;
+        const warm = item.warming.get(id) ?? { limit, used: 0, most: 0, asked: 0, quick: 0, burst: 0 };
+        warm.limit = limit;
+        warm.used += used * passed;
+        warm.most += limit.max * passed;
+        warm.asked += passed;
+        const [share, lasts] = quickly(limit);
+        warm.quick += used * share * (1 - Math.exp(-passed / lasts));
+        warm.burst = Math.max(warm.burst, warm.quick);
+        item.warming.set(id, warm);
+        continue;
+      }
       // Current is judged over a tenth of a second: a pulse is not a load. Volts count at once, and on a chip's pin after a hundredth.
       let now = limit.now;
-      if (!limit.breaks) {
+      if (!limit.breaks && onPin(limit.id)) {
+        // What a pin stands can hang on the supply of its chip, and that can sink within the hundredth. So it is the share of what it stands that is followed,
+        // or the volts of a moment ago would be held against a supply that has given way since: a pin that was never above its supply would seem to be.
+        const [old, part] = [item.slow.get(id) ?? 0, limit.now / limit.max];
+        const share = old + (part - old) * (part > old ? soon : lasts);
+        item.slow.set(id, share);
+        judged.add(id);
+        now = share * limit.max;
+      } else if (!limit.breaks) {
         const old = item.slow.get(id) ?? 0;
-        now = old + (limit.now - old) * (onPin(limit.id) ? (limit.now > old ? soon : lasts) : faded);
+        now = old + (limit.now - old) * faded;
         item.slow.set(id, now);
         judged.add(id);
       }
       const used = now / limit.max;
       const peak = item.peaks.get(id);
-      if (!peak || used > peak.used) item.peaks.set(id, { ...limit, now, used });
-      if (limit.breaks && used > 1.0001) this.destroy(item, limit.id, limit.now, limit.max);
+      const top = limit.breaks ? undefined : Math.max(peak?.top ?? 0, limit.now);
+      let sharp: number | undefined;
+      if (limit.peak !== undefined && !limit.breaks) {
+        const old = item.quick.get(id) ?? 0;
+        const quick = old + (limit.now - old) * brief;
+        item.quick.set(id, quick);
+        sharp = Math.max(peak?.sharp ?? 0, quick);
+      }
+      if (!peak || used > peak.used) item.peaks.set(id, { ...limit, now, used, ...(top === undefined ? {} : { top }), ...(sharp === undefined ? {} : { sharp }) });
+      else { if (top !== undefined) peak.top = top; if (sharp !== undefined) peak.sharp = sharp; }
+      if (limit.breaks && used > BREAKS_PAST) this.destroy(item, limit.id, limit.now, limit.max);
     }
     // What is over for now counts for less and less.
     for (const [id, old] of item.slow) if (!judged.has(id)) item.slow.set(id, old * (1 - (onPin(id) ? lasts : faded)));
+    for (const [id, old] of item.quick) if (!judged.has(id)) item.quick.set(id, old * (1 - brief));
     if (item.thermal && item.temp > item.thermal.max) this.destroy(item, "heat", item.temp, item.thermal.max);
     if (!item.broken && !waits) run.settle?.(view, amps);
   }
@@ -689,7 +781,7 @@ export class Sim {
           return true;
         }
         this.advance(goal);
-        if (Date.now() > end) return false;
+        if (clock.now() > end) return false;
       }
       return true;
     } catch (error) {
@@ -701,7 +793,7 @@ export class Sim {
   private inside = false;
   private advance(until: number) {
     while (this.t < until - 1e-12) {
-      if (this.left <= (this.inside ? -FAR_OVER : 0) || (this.steps % 64 === 0 && Date.now() > this.end + (this.inside ? 1500 : 0))) throw new Exhausted();
+      if (this.left <= (this.inside ? -FAR_OVER : 0) || (this.steps % 64 === 0 && clock.now() > this.end + (this.inside ? 1500 : 0))) throw new Exhausted();
       this.step(until);
       this.each?.(this.fresh);
       this.left -= 1;
@@ -712,6 +804,7 @@ export class Sim {
   measure() {
     for (const item of this.held) {
       for (const id of item.peaks.keys()) if (!/^pin(Volts|Below)/.test(id)) item.peaks.delete(id);
+      item.warming.clear();
       item.joules = 0;
       item.charge = 0;
       item.seconds = 0;
@@ -742,7 +835,16 @@ export class Sim {
   }
 
   peaks(id: string): Peak[] {
-    return [...(this.held.find((item) => item.part.id === id)?.peaks.values() ?? [])];
+    const item = this.held.find((entry) => entry.part.id === id);
+    if (!item) return [];
+    // What only counts once it has warmed something: the average since `measure`, and the worst burst on top of it as far as that is there by then.
+    const warm = [...item.warming.values()].map(({ limit, used, most, asked, burst }): Peak => {
+      const mean = item.seconds > 0 ? used / item.seconds : 0;
+      const all = Math.max(mean, (1 - quickly(limit)[0]) * mean + burst);
+      const max = most / asked;
+      return { ...limit, max, now: all * max, used: all, burst };
+    });
+    return [...item.peaks.values(), ...warm];
   }
 
   /** Where the temperature is heading if things go on as they were since `measure`. */
@@ -765,6 +867,9 @@ export class Sim {
     return this.held.map((item) => item.part.id);
   }
 }
+
+/** The quick share of a limit that warms something, and the seconds it takes. */
+const quickly = (limit: Limit) => limit.warms!.find(([, seconds]) => seconds <= QUICK) ?? [0, 1];
 
 const power = (item: Held): number => {
   let watts = 0;

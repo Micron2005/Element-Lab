@@ -6,7 +6,7 @@ import { DRAWN_MOST, MAX_POINTS } from "./outline";
 import { kindDef, SITS_ON, unwritten } from "./parts";
 import { MM_PER } from "./resolve";
 import { cleanTried } from "./tried";
-import { AXES, type Copies, type Design, type Join, type JoinKind, type Making, type NamedSize, type OutlinePoint, type Part, type SavedMix, type Step, type StepKind, type Unit } from "./types";
+import { AXES, SIDES, type Copies, type Design, type Join, type JoinKind, type Making, type NamedSize, type OutlinePoint, type Part, type SavedMix, type Step, type StepKind, type Unit, type Vec } from "./types";
 
 export const LIMITS = { parts: 40, steps: 100, names: 60, mixes: 20, text: 120, name: 60, words: 60 };
 export const FILE_KIND = "element-lab-build";
@@ -59,7 +59,7 @@ function cleanPart(raw: Raw, seen: Set<string>): Part | null {
   const seat = isRaw(raw.seat) && isId(raw.seat.on) && raw.seat.on !== raw.id ? { on: raw.seat.on, end: pick(raw.seat.end, ["top", "bottom"], "top") } : null;
   return {
     id: raw.id, name: text(raw.name, LIMITS.name) || "?", material: text(raw.material, 80, "petg"), making: pick<Making>(raw.making, ["printed", "cut", "moulded"], "printed"),
-    up: pick(raw.up, AXES, "z"), grain: pick(raw.grain, AXES, "x"), hollowInfill: raw.hollowInfill === true, seat, at: three(raw.at), turn: three(raw.turn),
+    up: pick(raw.up, AXES, "z"), grain: pick(raw.grain, AXES, "x"), hollowInfill: raw.hollowInfill === true, ...(raw.infill === undefined ? {} : { infill: number(raw.infill, 0, 100, 20) }), ...(raw.walls === undefined ? {} : { walls: number(raw.walls, 0.1, 100, 0.9) }), seat, at: three(raw.at), turn: three(raw.turn),
     steps: list(raw.steps, LIMITS.steps).map((step) => cleanStep(step, seen)).filter((step) => step !== null), hidden: raw.hidden === true,
     ...(typeof raw.colour === "string" && /^#[0-9a-f]{6}$/i.test(raw.colour) ? { colour: raw.colour.toLowerCase() } : {}),
   };
@@ -98,6 +98,10 @@ export function cleanDesign(raw: unknown): Design | null {
   const tests = isRaw(raw.tests) ? raw.tests : {};
   const [p, s, l] = [tests.pressure, tests.spray, tests.load].map((item) => (isRaw(item) ? item : {}));
   const d = newTests();
+  const spots = (key: "heldAt" | "whereAt", raw: unknown) => {
+    const list = (Array.isArray(raw) ? raw : []).filter((at): at is Vec => Array.isArray(at) && at.length === 3 && at.every((v) => typeof v === "number" && Math.abs(v) <= 1e5)).slice(0, 24).map((at) => [...at] as Vec);
+    return list.length ? { [key]: list } : {};
+  };
   const part = (value: unknown) => (known.has(String(value)) ? String(value) : "");
   return {
     ...base, id: isId(raw.id) ? raw.id : base.id, names, joins, mixes,
@@ -106,7 +110,12 @@ export function cleanDesign(raw: unknown): Design | null {
     tests: {
       pressure: { part: part(p.part), bar: number(p.bar, 0.01, 10_000, d.pressure.bar), margin: number(p.margin, 1, 20, d.pressure.margin), staysOn: p.staysOn !== false },
       spray: { mode: pick(s.mode, ["now", "best", "wanted"], d.spray.mode), fluid: text(s.fluid, 80, d.spray.fluid), whole: s.whole === true, distanceM: number(s.distanceM, 0.05, 200, d.spray.distanceM), strandMm: number(s.strandMm, 0.05, 50, d.spray.strandMm) },
-      load: { part: part(l.part), kg: number(l.kg, 0, 1e6, d.load.kg), where: pick(l.where, ["tip", "spread"], "tip"), held: pick(l.held, ["one", "both"], "one"), staysOn: l.staysOn !== false, margin: number(l.margin, 1, 20, d.load.margin), droop: number(l.droop, 1, 1000, d.load.droop) },
+      load: {
+        part: part(l.part), kg: number(l.kg, 0, 1e6, d.load.kg), where: pick(l.where, ["tip", "spread", ...SIDES, "holes", "picked"], "tip"), held: pick(l.held, ["one", "both", ...SIDES, "holes", "picked"], "one"),
+        staysOn: l.staysOn !== false, margin: number(l.margin, 1, 20, d.load.margin), droop: number(l.droop, 1, 1000, d.load.droop),
+        ...(l.way === undefined ? {} : { way: pick(l.way, [...SIDES, "in", "out", "twist"] as const, "bottom") }), ...(l.turn === undefined ? {} : { turn: number(l.turn, 0, 1e6, 1) }),
+        ...spots("heldAt", l.heldAt), ...spots("whereAt", l.whereAt),
+      },
     },
   };
 }
@@ -126,7 +135,19 @@ export function fromFile(content: string): Design | null {
   }
 }
 
-/** Changes the unit without changing any real size. A sum stays a sum only if it still gives the same length. */
+/** The plain numbers and the names of a sum, as the sums themselves are read: a digit inside a name is no number. */
+const WORDS = /\d+\.?\d*(?:[eE][+-]?\d+)?|\.\d+|[A-Za-z_][A-Za-z0-9_]*/g;
+/** With more names than this, or more plain numbers in one sum, not every reading is tried. */
+const NAMES_TRIED = 8;
+const NUMBERS_TRIED = 4;
+
+/**
+ * Changes the unit without changing any real size. A sum stays a sum wherever it can still give the same length (B10-10):
+ * - a name is a length (20 mm becomes 0.7874 in) or a plain count (20 teeth stay 20). Nothing in the file says which, so every reading
+ *   is tried, and the one that keeps the most sums is taken. With nothing to tell them apart, a name is a length;
+ * - a plain number inside a sum may be a length too ("wall + 0.2"): the fewest such numbers are converted that make the sum right.
+ * A sum that no reading keeps right becomes the number it stood for, as before.
+ */
 export function changeUnit(design: Design, unit: Unit): Design {
   if (unit === design.unit) return design;
   const factor = MM_PER[design.unit] / MM_PER[unit];
@@ -137,26 +158,83 @@ export function changeUnit(design: Design, unit: Unit): Design {
   const near = (a: number | undefined, b: number) => a !== undefined && Math.abs(a - b) <= 2 * 10 ** -digits;
   const plain = (value: string) => /^\s*[-+]?[\d.,]+(e[-+]?\d+)?\s*$/i.test(value);
 
+  /** The sum as it is if it gives `want` with these names, or with the fewest of its plain numbers converted. Null when nothing does. */
+  const keep = (value: string, want: number, names: Map<string, Evaluated>, by: number): string | null => {
+    if (plain(value)) return null;
+    if (near(evaluate(value, names).value, want)) return value;
+    const numbers = by === 1 ? [] : [...value.matchAll(WORDS)].filter((found) => /^[\d.]/.test(found[0]));
+    if (!numbers.length || numbers.length > NUMBERS_TRIED) return null;
+    const bits = (pick: number) => pick.toString(2).replace(/0/g, "").length;
+    const picks = Array.from({ length: 2 ** numbers.length - 1 }, (_, n) => n + 1).sort((a, b) => bits(a) - bits(b) || a - b);
+    for (const pick of picks) {
+      let next = value;
+      for (let n = numbers.length - 1; n >= 0; n -= 1) {
+        if (!(pick & (1 << n))) continue;
+        const found = numbers[n];
+        next = next.slice(0, found.index) + neat(Number(found[0]) * by) + next.slice(found.index! + found[0].length);
+      }
+      if (near(evaluate(next, names).value, want)) return next;
+    }
+    return null;
+  };
+
+  // Every length and every count in the design that is written as a sum, with what its value is multiplied by.
+  const uses: [string, number][] = [];
+  const note = (value: string, by: number): void => { if (!plain(value) && namesIn(value).length) uses.push([value, by]); };
+  const scaleOf = (step: Step, key: string) => (kindDef(step.kind).sizes.find((item) => item.key === key)?.type ? 1 : factor);
+  for (const part of design.parts) {
+    part.at.forEach((value) => note(value, factor));
+    part.turn.forEach((value) => note(value, 1));
+    for (const step of part.steps) {
+      for (const [key, value] of Object.entries(step.sizes)) note(value, scaleOf(step, key));
+      step.at.forEach((value) => note(value, factor));
+      step.turn.forEach((value) => note(value, 1));
+      if (step.copies) { note(step.copies.gap, factor); note(step.copies.rowGap, factor); note(step.copies.count, 1); note(step.copies.rows, 1); note(step.copies.angle, 1); }
+    }
+  }
+
   // Sizes used by others go first, so each sum is judged against what its names have become.
   const source = new Map(design.names.map((item) => [item.name, item]));
-  const done = new Map<string, NamedSize>();
-  const after = new Map<string, Evaluated>();
-  const visit = (item: NamedSize): void => {
-    if (done.has(item.name)) return;
-    done.set(item.name, item);
-    for (const other of namesIn(item.value)) if (source.has(other)) visit(source.get(other)!);
-    const old = before.get(item.name)?.value;
-    const stays = old === undefined || (!plain(item.value) && near(evaluate(item.value, after).value, old * factor));
-    const next = stays ? item : { ...item, value: neat(old * factor) };
-    done.set(item.name, next);
-    after.set(item.name, evaluate(next.value, after));
+  // A name that many sums multiply carries its rounding into all of them. Written two digits finer, it does not.
+  const finer = (value: number) => (Math.abs(value) < 1e-4 ? neat(value) : String(Number(value.toFixed(digits + 2))));
+  /**
+   * The names after the change, when the names whose bit is set in `counts` are plain counts and the others are lengths. With `fine`, the
+   * lengths among them are written two digits finer.
+   */
+  const read = (counts: number, fine = false): { done: Map<string, NamedSize>; after: Map<string, Evaluated>; kept: number } => {
+    const done = new Map<string, NamedSize>();
+    const after = new Map<string, Evaluated>();
+    let kept = 0;
+    const visit = (item: NamedSize): void => {
+      if (done.has(item.name)) return;
+      done.set(item.name, item);
+      for (const other of namesIn(item.value)) if (source.has(other)) visit(source.get(other)!);
+      const old = before.get(item.name)?.value;
+      const by = counts & (1 << design.names.indexOf(item)) ? 1 : factor;
+      const same = old === undefined ? item.value : plain(item.value) ? (by === 1 ? item.value : null) : keep(item.value, old * by, after, by);
+      if (same !== null && old !== undefined && !plain(item.value)) kept += 1;
+      const next = same !== null ? (same === item.value ? item : { ...item, value: same }) : { ...item, value: by === 1 ? tidy(old!) : (fine ? finer : neat)(old! * by) };
+      done.set(item.name, next);
+      after.set(item.name, evaluate(next.value, after));
+    };
+    design.names.forEach(visit);
+    for (const [value, by] of uses) { const old = evaluate(value, before).value; if (old !== undefined && keep(value, old * by, after, by) !== null) kept += 1; }
+    return { done, after, kept };
   };
-  design.names.forEach(visit);
+  // All lengths first: with nothing to choose between two readings, the one with fewer counts stays, and the plainer numbers.
+  let best = read(0);
+  if (design.names.length <= NAMES_TRIED) {
+    const bits = (pick: number) => pick.toString(2).replace(/0/g, "").length;
+    const readings = Array.from({ length: 2 ** design.names.length }, (_, n) => n).sort((a, b) => bits(a) - bits(b) || a - b);
+    for (const fine of [false, true]) for (const counts of readings) { const tried = read(counts, fine); if (tried.kept > best.kept) best = tried; }
+  } else { const tried = read(0, true); if (tried.kept > best.kept) best = tried; }
+  const { done, after } = best;
   const names = design.names.map((item) => done.get(item.name)!);
   const convert = (value: string, by: number): string => {
     const old = evaluate(value, before).value;
     if (old === undefined) return value;
-    return !plain(value) && near(evaluate(value, after).value, old * by) ? value : by === 1 && plain(value) ? value : (by === 1 ? tidy(old) : neat(old * by));
+    if (plain(value)) return by === 1 ? value : neat(old * by);
+    return keep(value, old * by, after, by) ?? (by === 1 ? tidy(old) : neat(old * by));
   };
   const lengths = (values: [string, string, string]) => values.map((value) => convert(value, factor)) as [string, string, string];
   const angles = (values: [string, string, string]) => values.map((value) => convert(value, 1)) as [string, string, string];
@@ -164,7 +242,7 @@ export function changeUnit(design: Design, unit: Unit): Design {
     ...design, unit, names,
     parts: design.parts.map((part) => ({
       ...part, at: lengths(part.at), turn: angles(part.turn),
-      steps: part.steps.map((step) => ({ ...step, sizes: Object.fromEntries(Object.entries(step.sizes).map(([key, value]) => [key, convert(value, kindDef(step.kind).sizes.find((item) => item.key === key)?.type ? 1 : factor)])),
+      steps: part.steps.map((step) => ({ ...step, sizes: Object.fromEntries(Object.entries(step.sizes).map(([key, value]) => [key, convert(value, scaleOf(step, key))])),
         ...(step.copies ? { copies: { ...step.copies, gap: convert(step.copies.gap, factor), rowGap: convert(step.copies.rowGap, factor), count: convert(step.copies.count, 1), rows: convert(step.copies.rows, 1), angle: convert(step.copies.angle, 1) } } : {}), at: lengths(step.at), turn: angles(step.turn) })),
     })),
   };

@@ -1,11 +1,12 @@
 import {
-  BufferGeometry, CanvasTexture, DirectionalLight, EdgesGeometry, Float32BufferAttribute, GridHelper, Group, InterleavedBuffer, InterleavedBufferAttribute, LineBasicMaterial,
+  BufferGeometry, CanvasTexture, Color, DirectionalLight, EdgesGeometry, Float32BufferAttribute, GridHelper, Group, InterleavedBuffer, InterleavedBufferAttribute, LineBasicMaterial,
   LineSegments, Matrix4, Mesh, MeshBasicMaterial, NeutralToneMapping, PCFShadowMap, PerspectiveCamera, Plane, PlaneGeometry, PMREMGenerator, Raycaster, Scene,
   ShadowMaterial, SphereGeometry, SRGBColorSpace, Uint32BufferAttribute, Vector2, Vector3, WebGLRenderer,
 } from "three";
 import type { MeshData } from "@/lib/build/shape";
 import type { Pose } from "@/lib/build/resolve";
 import type { Vec } from "@/lib/build/types";
+import { PAINT } from "./paint";
 import { coatOf, isClear, studio, type Coat, type Finish } from "./finish";
 
 export interface ScenePart {
@@ -21,7 +22,12 @@ export interface ScenePart {
   see: boolean;
   /** Something printed on it, seen from above: colours, how metal and how dull each spot is, and how high. */
   print?: Print;
+  /** How hard each point is loaded, instead of its own look: 1 is all that is allowed, -1 marks what is held, -2 what is pushed. */
+  paint?: Float32Array;
+  /** Where each point is before it bends, one after another with its direction, as in the mesh. */
+  rest?: Float32Array;
 }
+export interface Spotted { part: string; /** In the part's own mm. */ at: Vec }
 export interface Print { colour: HTMLCanvasElement; shine: HTMLCanvasElement; height: HTMLCanvasElement; box: [x0: number, y0: number, x1: number, y1: number] }
 
 export interface SceneState {
@@ -48,7 +54,7 @@ export interface View {
 export interface BuildScene {
   show: (state: SceneState) => void;
   look: (view: View) => void;
-  pick: (x: number, y: number) => string | null;
+  pick: (x: number, y: number) => Spotted | null;
   resize: () => void;
   end: () => void;
 }
@@ -67,6 +73,22 @@ function printOn(geometry: BufferGeometry, { front }: Coat, { colour, shine, hei
   front.color.set(0xffffff);
   Object.assign(front, { map: a, roughnessMap: b, metalnessMap: b, bumpMap: c, bumpScale: 1.6, roughness: 1, metalness: 1, clearcoat: 0.45, clearcoatRoughness: 0.12 });
   return [a, b, c];
+}
+
+function paintOf(paint: Float32Array): Float32Array {
+  const steps = PAINT.steps.map(([at, colour]) => ({ at, colour: new Color(colour) }));
+  const [held, pushed, mixed] = [new Color(PAINT.held), new Color(PAINT.pushed), new Color()];
+  const out = new Float32Array(paint.length * 3);
+  paint.forEach((value, i) => {
+    if (value < -0.5) mixed.copy(value < -1.5 ? pushed : held);
+    else {
+      const k = Math.max(1, steps.findIndex((step) => step.at >= Math.min(1, value)));
+      const [a, b] = [steps[k - 1], steps[k]];
+      mixed.lerpColors(a.colour, b.colour, Math.max(0, Math.min(1, (value - a.at) / (b.at - a.at))));
+    }
+    mixed.toArray(out, i * 3);
+  });
+  return out;
 }
 
 export function startScene(canvas: HTMLCanvasElement, onMark: (at: { x: number; y: number } | null) => void): BuildScene {
@@ -170,8 +192,8 @@ export function startScene(canvas: HTMLCanvasElement, onMark: (at: { x: number; 
       const high = new Vector3(-Infinity, -Infinity, -Infinity);
       for (const part of parts) {
         let item = kept.get(part.id);
-        const finish = part.finish ?? { of: "plastic" };
-        const look = `${JSON.stringify(finish)}${part.colour}`;
+        const finish: Finish = part.paint ? { of: "plastic" } : part.finish ?? { of: "plastic" };
+        const look = part.paint ? "painted" : `${JSON.stringify(finish)}${part.colour}`;
         if (!item || item.key !== part.key || Boolean(item.veil) !== isClear(finish)) {
           drop(part.id);
           const geometry = new BufferGeometry();
@@ -181,6 +203,11 @@ export function startScene(canvas: HTMLCanvasElement, onMark: (at: { x: number; 
           geometry.setIndex(new Uint32BufferAttribute(part.mesh.triangles, 1));
           geometry.computeBoundingBox();
           const coat = coatOf(finish, part.colour, plane, geometry.boundingBox!.getSize(new Vector3()));
+          if (part.paint) {
+            geometry.setAttribute("color", new Float32BufferAttribute(paintOf(part.paint), 3));
+            Object.assign(coat.front, { vertexColors: true, roughness: 0.75 });
+            coat.front.color.set(0xffffff);
+          }
           const prints = part.print ? printOn(geometry, coat, part.print) : [];
           const line = new LineBasicMaterial({ transparent: true, opacity: 0.4, clippingPlanes: [plane] });
           const group = new Group();
@@ -195,11 +222,21 @@ export function startScene(canvas: HTMLCanvasElement, onMark: (at: { x: number; 
           let edges: EdgesGeometry | null = null;
           if (part.mesh.triangles.length < 90_000) {
             const plain = new BufferGeometry();
-            const flat = new Float32Array((part.mesh.points.length / 6) * 3);
-            for (let i = 0; i < flat.length / 3; i += 1) flat.set(part.mesh.points.subarray(i * 6, i * 6 + 3), i * 3);
+            // Edges are those of the part as it was designed: a bend drawn larger makes creases that are not there.
+            const real = part.rest ?? part.mesh.points;
+            const flat = new Float32Array((real.length / 6) * 3);
+            for (let i = 0; i < flat.length / 3; i += 1) flat.set(real.subarray(i * 6, i * 6 + 3), i * 3);
             plain.setAttribute("position", new Float32BufferAttribute(flat, 3));
             plain.setIndex(geometry.getIndex());
             edges = new EdgesGeometry(plain, 35);
+            if (part.rest) {
+              const name = (list: ArrayLike<number>, i: number) => `${list[i]},${list[i + 1]},${list[i + 2]}`;
+              const from = new Map<string, number>();
+              for (let i = 0; i < flat.length; i += 3) from.set(name(flat, i), i / 3);
+              const ends = edges.getAttribute("position").array as Float32Array;
+              for (let i = 0; i < ends.length; i += 3) { const p = from.get(name(ends, i)); if (p !== undefined) ends.set(part.mesh.points.subarray(p * 6, p * 6 + 3), i); }
+              edges.computeBoundingSphere();
+            }
             group.add(new LineSegments(edges, line));
           }
           holder.add(group);
@@ -267,7 +304,8 @@ export function startScene(canvas: HTMLCanvasElement, onMark: (at: { x: number; 
       const ray = new Raycaster();
       ray.setFromCamera(new Vector2(x * 2 - 1, 1 - y * 2), camera);
       const hits = ray.intersectObjects([...kept.values()].filter((item) => item.group.visible).map((item) => item.body));
-      return hits.find((hit) => plane.distanceToPoint(hit.point) >= 0)?.object.name ?? null;
+      const hit = hits.find((item) => plane.distanceToPoint(item.point) >= 0);
+      return hit ? { part: hit.object.name, at: hit.object.worldToLocal(hit.point.clone()).toArray() as Vec } : null;
     },
     resize,
     end: () => {

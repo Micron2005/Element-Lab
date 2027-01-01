@@ -96,7 +96,7 @@ export function cleanCircuit(raw: unknown): Circuit | null {
   const battery = isRaw(tests.battery) ? tests.battery : {};
   return {
     v: 1, id: isId(raw.id) ? raw.id : newId(), name: text(raw.name, LIMITS.name) || "?", parts, wires, own,
-    tests: { burn: { jam: typeof burn.jam === "boolean" ? burn.jam : base.burn.jam }, battery: { hoursPerDay: number(battery.hoursPerDay, 0.01, 24, base.battery.hoursPerDay) } },
+    tests: { burn: { jam: typeof burn.jam === "boolean" ? burn.jam : base.burn.jam }, battery: { hoursPerDay: number(battery.hoursPerDay, 0.01, 24, base.battery.hoursPerDay), ...(battery.usb === true ? { usb: true } : {}) } },
     ...(boards.length ? { boards } : {}),
   };
 }

@@ -1,5 +1,6 @@
 import { tryBought } from "./bought";
 import { sizeOf } from "./engine";
+import { guard } from "./guard";
 import { ENGINE, ENGINE_LIMITS, MOTOR, MOTOR_LIMITS, PULL_LIMITS, ROUND_LIMITS, STEP_LIMITS, SWING_LIMITS } from "./doc";
 import { boughtIdeas, pullIdeas, roundIdeas, stepIdeas, swingIdeas, wind, type Idea } from "./ideas";
 import { needOf } from "./job";
@@ -14,7 +15,8 @@ import type { Change, Design, EngineDesign, Job, Kind, MotorDesign, Msg, Report,
 
 const TURN = Math.PI / 30;
 const TRY: Record<Kind, (design: Design, test: Test) => Report> = { motor: tryMotor, round: tryRound, step: tryStep, pull: tryPull, swing: trySwing, engine: tryEngine, bought: tryBought };
-export const run = (design: Design, test: Test): Report => TRY[design.kind](design, test);
+/** Every result goes through the same last check: never pass beside something that fails, never a number that is none. */
+export const run = (design: Design, test: Test): Report => guard(TRY[design.kind](design, test));
 const m = (key: string, vars?: Msg["vars"]): Msg => ({ key: `motion.better.${key}`, vars });
 const a = (n: number, u: string) => ({ n, u });
 
@@ -215,8 +217,21 @@ const cost = (design: Design, report: Report) => {
  * When no single change is enough, the best ones are put together, up to four.
  */
 export function* better(design: Design, test: Test): Generator<null, Change[], void> {
-  if (test === "most") return [];
   const first = run(design, test);
+  // A sheet that cannot be, or looks wrong, is mended whatever the test. Nothing else is offered on the test of the most it can do.
+  const sheet = first.findings[0]?.id === "sheet";
+  // Each unit that would mend the sheet is offered with what the test then says, whether or not the job is then done. So is one for a
+  // sheet that is only in doubt: read rightly a part may well be weaker, and that is no reason to keep it from the list.
+  const mended: Change[] = [];
+  const unit = first.findings[0]?.id === "unit";
+  if (sheet || unit) {
+    for (const idea of IDEAS[design.kind](design, sheet).filter((one) => inside(one.design) && (sheet || one.id.startsWith("slip-")))) {
+      const report = run(idea.design, test);
+      yield null;
+      if (report.findings[0]?.id !== "sheet") mended.push({ id: idea.id, text: idea.text, design: idea.design, before: worst(first), after: worst(report), passes: report.verdict === "pass", ...(report.verdict === "warn" ? { close: true } : {}) });
+    }
+  }
+  if (sheet || test === "most") return mended;
   const failing = first.verdict === "fail" || first.verdict === "warn";
   const ideas = (from: Design) => IDEAS[from.kind](from, failing).filter((idea) => inside(idea.design));
   const rate = (at: Design, report: Report) => (failing ? RANK[report.verdict] * 100 + Math.min(90, trouble(report)) : cost(at, report));
@@ -226,6 +241,7 @@ export function* better(design: Design, test: Test): Generator<null, Change[], v
   const keeps = (at: Design) => test !== "jam" || RANK[run(at, "job").verdict] <= jobWas;
   const found: (Change & { rate: number })[] = [];
   for (const idea of ideas(design)) {
+    if (idea.id.startsWith("slip-")) continue;
     // A fan takes power of its own, which is not counted, so it is no saving.
     if (idea.id === "cool" && !failing) continue;
     const report = run(idea.design, test);
@@ -257,5 +273,5 @@ export function* better(design: Design, test: Test): Generator<null, Change[], v
     }
     if (steps > 1 && (at.passes || (at.close && !found[0].close))) best.unshift({ ...at, id: "together", text: m("together"), many: true });
   }
-  return best.map(({ id, text, many, design: plan, before, after, passes, close }) => ({ id, text, design: plan, before, after, passes, ...(many ? { many } : {}), ...(close ? { close } : {}) }));
+  return [...mended, ...best].map(({ id, text, many, design: plan, before, after, passes, close }) => ({ id, text, design: plan, before, after, passes, ...(many ? { many } : {}), ...(close ? { close } : {}) }));
 }

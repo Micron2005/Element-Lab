@@ -169,7 +169,11 @@ const MODE_KEY = {
 /** Losing a particle this fast, it was never one nucleus. */
 const HELD = 1e-12;
 
-export function analyzeNucleus(z: number, n: number, locale: Locale = DEFAULT_LOCALE): NucleusReport {
+/** Protons and neutrons are counted: whole, and never fewer than none. Anything else is read as the nearest count there can be. */
+const count = (value: number, least: number) => (Number.isFinite(value) ? Math.max(least, Math.round(value)) : least);
+export function analyzeNucleus(protons: number, neutrons: number, locale: Locale = DEFAULT_LOCALE): NucleusReport {
+  // The page only sends counts. Asked for a negative number or one that is none, it answers for the nearest real nucleus and does not break.
+  const [z, n] = [count(protons, 0), count(neutrons, 0)];
   const a = z + n;
   const real = nuclide(z, n);
   const B = bestBinding(z, n);

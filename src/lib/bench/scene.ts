@@ -4,6 +4,8 @@ import { benchById, localizeBenchIngredient } from "./library";
 import { eventParticipantIds } from "./participants";
 import { solventBoilingPointC, waterBoilingPointC } from "./conditions";
 import { localizeReactionEvent } from "./reactions";
+import { holdsAfter, isNotSolid } from "./simulate";
+import { fmtTime } from "./time";
 
 export type EffectKind = "bonds" | "bubbles" | "heat" | "evaporate" | "clump" | "digest" | "spark" | "dissolve" | "color" | "align";
 export interface SceneSpecies { id: string; name: string; color: string; category: Category; count: number; density: number; pourIndex: number }
@@ -155,6 +157,7 @@ function phaseLabel(
     case "pour":
       return tr(locale, "bench.model.scene.pour");
     case "mix":
+      if (result.frozen) return tr(locale, "bench.model.scene.frozen");
       if (experiment.conditions.mixRpm === 0) return tr(locale, "bench.model.scene.rest");
       if (experiment.conditions.mixMinutes <= 0) return tr(locale, "bench.model.scene.noMix");
       return tr(locale, "bench.model.scene.stir", {
@@ -167,27 +170,51 @@ function phaseLabel(
       );
       const event = activeEvents[0];
       const eventName = event ? localizeReactionEvent(event, locale).name : tr(locale, "bench.model.scene.mixture");
-      return tr(locale, "bench.model.scene.sets", {
-        name: eventName,
-        seconds: Math.round(result.setSeconds),
-      });
+      // C9-12: the run's own two times, in the run's own units: when the piece first holds, and when it is done.
+      const { holds, full, takes } = sceneTimes(experiment, result);
+      // Cut short: the time it was given is named as that, with the time the piece would have needed.
+      if (takes > full) return tr(locale, "bench.model.scene.holdsNotDone", { name: eventName, holds: fmtTime(holds, locale), time: fmtTime(full, locale), full: fmtTime(takes, locale) });
+      return full > holds
+        ? tr(locale, "bench.model.scene.holdsThenSets", { name: eventName, holds: fmtTime(holds, locale), time: fmtTime(full, locale) })
+        : tr(locale, "bench.model.scene.sets", { name: eventName, time: fmtTime(holds, locale) });
     }
-    case "set":
-      return tr(locale, "bench.model.scene.curing", { minutes: experiment.conditions.cureMinutes });
+    case "set": {
+      const event = result.events.find((item) => item.status === "happened" || item.status === "partial");
+      const time = fmtTime(Math.max(0, experiment.conditions.cureMinutes) * 60, locale);
+      return event
+        ? tr(locale, "bench.model.scene.ovenWith", { name: localizeReactionEvent(event, locale).name, time })
+        : tr(locale, "bench.model.scene.curing", { time });
+    }
     case "final":
       return tr(locale, "bench.model.scene.finished");
   }
 }
 
+/**
+ * The run's times for the scene, in seconds: when the piece first holds its shape and when it is fully set, neither
+ * longer than the time the run was given. Zero when nothing sets: a liquid, a blocked reaction, a frozen mix.
+ */
+function sceneTimes(experiment: Experiment, result: RunResult): { holds: number; full: number; takes: number } {
+  if (result.frozen || isNotSolid(result.product) || result.nothingToSet) return { holds: 0, full: 0, takes: 0 };
+  const given = Math.max(0, experiment.conditions.cureMinutes) * 60;
+  const holds = Math.max(0, holdsAfter(result));
+  if (holds <= 0) return { holds: 0, full: 0, takes: 0 };
+  const takes = Math.max(holds, result.setSeconds);
+  const full = Math.max(holds, Math.min(takes, given > 0 ? given : holds));
+  return { holds, full, takes };
+}
+
 function buildPhases(experiment: Experiment, result: RunResult, locale: Locale): ScenePhase[] {
   const middle: { id: ScenePhase["id"]; realSeconds: number }[] = [];
-  const mixSeconds = experiment.conditions.mixRpm === 0
+  // A frozen mix is not stirred, does not react and is not cured: one still phase, which says so.
+  const mixSeconds = experiment.conditions.mixRpm === 0 || result.frozen
     ? 0
     : Math.max(0, experiment.conditions.mixMinutes) * 60;
-  const reactSeconds = Math.max(0, result.setSeconds);
-  const cureSeconds = experiment.conditions.forming === "heat-cure"
+  // The oven's time is the setting time of what cures in it: one phase, counted once.
+  const cureSeconds = experiment.conditions.forming === "heat-cure" && !result.frozen
     ? Math.max(0, experiment.conditions.cureMinutes) * 60
     : 0;
+  const reactSeconds = cureSeconds > 0 ? 0 : sceneTimes(experiment, result).full;
   if (mixSeconds > 0) middle.push({ id: "mix", realSeconds: mixSeconds });
   if (reactSeconds > 0) middle.push({ id: "react", realSeconds: reactSeconds });
   if (cureSeconds > 0) middle.push({ id: "set", realSeconds: cureSeconds });
@@ -411,7 +438,8 @@ export function buildMixScene(
   const { effects, blocked } = buildEffects(experiment, result, phases, locale);
   let finalShape = species.length === 0 ? "empty" : shapeForProduct(result.product);
   if (
-    ["gel", "slime", "solid", "film"].includes(result.product) &&
+    // A thin film lets its gas out as it forms: only a thick piece keeps the bubbles and rises as a foam.
+    ["gel", "slime", "solid"].includes(result.product) &&
     effects.some((effect) => effect.kind === "bubbles" && effect.strength >= 0.5)
   ) {
     finalShape = "foam";
@@ -423,12 +451,15 @@ export function buildMixScene(
           total + (effect.kind === "bonds" || effect.kind === "align" ? effect.strength : 0),
         0,
       ));
-  const stirSpeed = clamp01(experiment.conditions.mixRpm / 2000);
+  // Frozen: a still block, as poured. No stirrer turns, nothing spreads through the ice and nothing bonds.
+  const frozen = result.frozen === true && species.length > 0;
+  if (frozen) finalShape = "block";
+  const stirSpeed = frozen ? 0 : clamp01(experiment.conditions.mixRpm / 2000);
   const thermal = clamp01((experiment.conditions.tempC + 20) / 220);
   const mixing = 1 - Math.exp(
     -(experiment.conditions.mixRpm * experiment.conditions.mixMinutes) / 3000,
   );
-  const mixCompleteness = clamp01(Math.max(0.15, mixing) + 0.15 * thermal);
+  const mixCompleteness = frozen ? 0 : clamp01(Math.max(0.15, mixing) + 0.15 * thermal);
   const totalRealSeconds = phases.reduce((total, phase) => total + phase.realSeconds, 0);
 
   return {
@@ -441,9 +472,9 @@ export function buildMixScene(
     forming: experiment.conditions.forming,
     product: result.product,
     finalShape,
-    network,
+    network: frozen ? 0 : network,
     phases,
-    effects,
+    effects: frozen ? [] : effects,
     blocked,
     totalRealSeconds,
   };

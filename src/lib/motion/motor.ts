@@ -1,5 +1,5 @@
 import { lapsThatFit, spaceAsDrawn } from "../board/coil";
-import { lineOf } from "../board/makers";
+import { finestCoil, MAKERS } from "../board/makers";
 import type { Block, Ring } from "./field";
 import { drawn, factorOf, lineAt, lengthOf, ohmsPerMetre, type Outline, solveFlat, type Turn, wound } from "./flat";
 import type { Grade, MotorDesign } from "./types";
@@ -35,13 +35,18 @@ export interface MotorFacts {
   /** Joules a degree, and watts a degree, of the coils. */
   heat: number;
   loses: number;
+  /** The field the copper is in when the middle of a magnet is over it, averaged over all the copper. Never more than the magnets' own strength. */
   tesla: number;
+  /** The strongest field anywhere in the coils. */
+  peak: number;
+  /** How far the field swings at the copper, averaged over the copper by its square. */
+  swing: number;
   /** Watts lost in the copper from the magnets passing, per (radian a second) squared. */
   eddy: number;
   bearing: number;
   /** Rubbing of the real one against the sum. */
   rubs: number;
-  /** Pull between the two sides, newtons. */
+  /** Pull between the two sides, newtons: the field half way between them, squared, over 2 µ0, summed over that plane. */
   pull: number;
   /** Speed at which glue lets go of the magnets, turns a minute. */
   flies: number;
@@ -53,6 +58,41 @@ export const coilTall = (motor: MotorDesign) => (motor.coils === "board" ? motor
 export const bundleWide = (motor: MotorDesign) => (motor.turns * (Math.PI / 4) * motor.wire ** 2) / PACKED / motor.tall / 1000;
 const steelThick = (motor: MotorDesign) => Math.max(0.5, (motor.magnetOut * Math.PI) / motor.poles / 6) / 1000;
 export { steelThick };
+/**
+ * What the pull between two rings of magnets asks of the parts that hold them apart.
+ *
+ * The shaft: it goes through the hole in the coils together with the hub, so it is taken as half that hole. Ball bearings for such a
+ * shaft stand still under C0, and along the shaft a small or light one should carry no more than a quarter of that (SKF rolling
+ * bearings catalogue, deep groove ball bearings, "axial load carrying capacity": 0.5 C0, and 0.25 C0 for bores up to 12 mm and for
+ * the light series, to which 60xx belongs; quoted from memory). C0 by bore is the catalogue's, the same figures as BEARING in
+ * machine/stock.ts: 623 180 N, 624 280, 625 380, 626 950, 608 1370, 6000 1960, 6001 2360, 6002 2850, 6003 3250, 6004 5000, 6005 6550,
+ * 6006 8300. Between them it is read off the line through the two nearest; under 3 mm it shrinks with the square of the bore (a
+ * 1.5 mm 681X then has 45 N, where its makers give about 28 N: the same size of answer).
+ *
+ * The plates: each steel plate is held at the hub and pulled at the magnets, so it bends towards the coils like a ring of beams held
+ * at one end: sag = F L³ / (3 E I), with L from the hub to the middle of the magnets and I of a strip as wide as the way round
+ * half way along. A round plate held at its hole is a little stiffer: Roark's Formulas for Stress and Strain (annular plate, inner
+ * edge fixed, outer edge free) gives nine tenths of this for a hole half as wide as the plate.
+ */
+const STILL: [bore: number, newtons: number][] = [[3, 180], [4, 280], [5, 380], [6, 950], [8, 1370], [10, 1960], [12, 2360], [15, 2850], [17, 3250], [20, 5000], [25, 6550], [30, 8300]];
+/** What a ball bearing for a shaft this thick (mm) carries standing still, newtons. */
+function stillOf(bore: number): number {
+  if (bore <= 3) return 180 * (bore / 3) ** 2;
+  const last = STILL[STILL.length - 1];
+  if (bore >= last[0]) return last[1] * (bore / last[0]) ** 1.3;
+  const k = STILL.findIndex(([d]) => d > bore);
+  const [[d0, c0], [d1, c1]] = [STILL[k - 1], STILL[k]];
+  return c0 * (c1 / c0) ** (Math.log(bore / d0) / Math.log(d1 / d0));
+}
+export function pullAsks(motor: MotorDesign, pull: number): { shaft: number; bearing: number; sag: number; plate: number } {
+  const shaft = motor.hole / 2;
+  const bearing = 0.25 * stillOf(shaft);
+  const [hub, middle] = [motor.hole / 2000, (motor.magnetOut + motor.magnetHole) / 4000];
+  const reach = Math.max(0, middle - hub);
+  const plate = steelThick(motor);
+  const sag = motor.steel ? (4 * pull * reach ** 3) / (Math.PI * 200e9 * (hub + middle) * plate ** 3) : 0;
+  return { shaft, bearing, sag: sag * 1000, plate: plate * 1000 };
+}
 
 export function blockOf(motor: MotorDesign): Block {
   const [a, b] = [motor.magnetHole / 2000, motor.magnetOut / 2000];
@@ -61,6 +101,8 @@ export function blockOf(motor: MotorDesign): Block {
   return { shape: "block", long: b - a, wide: ((Math.PI * (a + b)) / motor.poles) * motor.cover, at: (a + b) / 2 };
 }
 /** Why it cannot be made like this, or null. */
+/** Across the largest round board that can be bought, mm: the short side of the largest that the makers in `board/makers` etch. */
+export const LARGEST_BOARD = Math.max(...Object.values(MAKERS).map((maker) => Math.min(...maker.largest)));
 export function problemOf(motor: MotorDesign): string | null {
   const [a, b] = [motor.magnetHole / 2, motor.magnetOut / 2];
   if (motor.hole >= motor.out * 0.9) return "motion.cannot.hole";
@@ -71,12 +113,34 @@ export function problemOf(motor: MotorDesign): string | null {
   // Straight sides of neighbouring blocks meet first at their inner ends.
   if (motor.magnet === "block" && 2 * a * Math.tan(Math.PI / motor.poles) < ((Math.PI * (a + b)) / motor.poles) * motor.cover) return "motion.cannot.blocks";
   if (motor.coils === "wire" && !lineAt(coilOutline(motor), bundleWide(motor))) return "motion.cannot.wire";
+  // The largest board any maker in the list etches in one piece is 600 mm on its short side (JLCPCB 1020 × 600, PCBWay 1200 × 600).
+  if (motor.coils === "board" && motor.out > LARGEST_BOARD) return "motion.cannot.boardSize";
   if (motor.coils === "board" && !turnsOnLayer(motor)) return "motion.cannot.track";
   return null;
 }
 /** Laps of track on one layer, leaving room in the middle for the holes that join the layers. */
-/** The thinnest track and gap that board makers etch, by how thick the copper is. */
-export const finest = (copper: number): number => lineOf("pcbway", copper);
+/** The copper thicknesses that the makers in `board/makers` list, thinnest first. */
+const COPPERS = [...new Set(Object.values(MAKERS).flatMap((maker) => maker.copper))].sort((a, b) => a - b);
+/**
+ * The maker that etches the finest coil in copper this thick as its normal work, and how fine: asked of every maker in the list
+ * (`finestCoil` in board/makers), where before only PCBWay was asked. Copper between two listed thicknesses is judged as the next
+ * thicker one, since thinner copper etches at least as fine. Null when no maker in the list offers copper this thick.
+ */
+export function finestMaker(copper: number): ReturnType<typeof finestCoil> {
+  const listed = COPPERS.find((um) => copper <= um + 1e-9);
+  return listed === undefined ? null : finestCoil(listed);
+}
+/**
+ * What a maker says it can also do, finer than its normal work, as harder work or at extra cost (`finer` in board/makers). The
+ * pages give it for the usual copper of 35 µm, so it is offered for no thicker copper. Null when no maker says so.
+ */
+export function finerOffer(copper: number): ReturnType<typeof finestCoil> {
+  if (copper > 35 + 1e-9) return null;
+  const able = (Object.keys(MAKERS) as (keyof typeof MAKERS)[]).flatMap((maker) => { const { finer } = MAKERS[maker]; return finer ? [{ maker, line: Math.max(finer.track, finer.gap) }] : []; });
+  return able.length ? able.reduce((best, now) => (now.line < best.line ? now : best)) : null;
+}
+/** The thinnest track and gap that board makers etch in a coil as normal work, by how thick the copper is. Thicker than any lists: as the thickest. */
+export const finest = (copper: number): number => (finestMaker(copper) ?? finestCoil(COPPERS[COPPERS.length - 1]))?.line ?? 0.3;
 /** Tracks thin enough for a few laps in each coil, that can still be made. The first way that does it, or else the one with the most laps. */
 export function fitTracks(motor: MotorDesign): Pick<MotorDesign, "track" | "space" | "copper"> {
   const ways = [...new Set([motor.copper, Math.min(motor.copper, 35)])].flatMap((copper) => {
@@ -91,6 +155,7 @@ export function coilTurns(motor: MotorDesign): { turns: Turn[]; each: number } {
   const low = motor.gap / 1000;
   if (motor.coils === "wire") return wound(coilOutline(motor), { turns: motor.turns, width: bundleWide(motor), thick: motor.tall / 1000, middle: low + motor.tall / 2000 });
   const heights = Array.from({ length: motor.layers }, (_, k) => low + ((motor.layers === 1 ? 1 : k / (motor.layers - 1)) * motor.board) / 1000);
+  // Every lap is followed through the field. A few laps standing for their neighbours was tried and put the force up to 8 % off for a large board.
   return { turns: drawn(coilOutline(motor), { track: motor.track / 1000, gap: spaceAsDrawn(motor) / 1000, most: turnsOnLayer(motor), heights }), each: 1 };
 }
 export function ringsOf(motor: MotorDesign): Ring[] {
@@ -113,7 +178,7 @@ export function factsOf({ fit, ...motor }: MotorDesign): MotorFacts {
 }
 function work(motor: MotorDesign): MotorFacts {
   const problem = problemOf(motor);
-  const none = { ke: 0, ohms: 0, turns: 0, metres: 0, copperKg: 0, magnetKg: 0, steelKg: 0, heat: 1, loses: 1, tesla: 0, eddy: 0, bearing: 0, rubs: 1, pull: 0, flies: Infinity, radius: motor.magnetOut / 2000 };
+  const none = { ke: 0, ohms: 0, turns: 0, metres: 0, copperKg: 0, magnetKg: 0, steelKg: 0, heat: 1, loses: 1, tesla: 0, peak: 0, swing: 0, eddy: 0, bearing: 0, rubs: 1, pull: 0, flies: Infinity, radius: motor.magnetOut / 2000 };
   if (problem) return { problem, ...none };
   const { turns, each } = coilTurns(motor);
   const metal = motor.coils === "wire" ? (Math.PI / 4) * (motor.wire / 1000) ** 2 : (motor.track / 1000) * (motor.copper * 1e-6);
@@ -143,12 +208,13 @@ function work(motor: MotorDesign): MotorFacts {
     steelKg: motor.steel ? Math.PI * (big ** 2 - (motor.magnetHole / 2000) ** 2) * steelThick(motor) * 7850 * motor.sides : 0,
     heat: copperKg * 385 + filler * 1100,
     loses: 2 * ringArea + 2 * Math.PI * r * tall,
-    tesla: solved.tesla,
-    // Six tenths of the copper lies under the magnets.
-    eddy: ((0.6 * metres * metal) * ((motor.poles / 2) * solved.tesla * width) ** 2) / ((motor.coils === "wire" ? 32 : 24) * 1.724e-8),
+    tesla: solved.tesla, peak: solved.peak, swing: solved.swing,
+    // All the copper counts, each piece with the swing of the field where it lies: by the square, because that is what heats it. Before, six
+    // tenths of the copper counted, with the strongest field anywhere, which next to a magnet's edge was many times what copper is in.
+    eddy: ((metres * metal) * ((motor.poles / 2) * solved.swing * width) ** 2) / ((motor.coils === "wire" ? 32 : 24) * 1.724e-8),
     // Two small ball bearings that suit the size.
     bearing: 0.00015 * (motor.out / 22) ** 2.5, rubs: 1,
-    pull: motor.sides === 2 ? (solved.tesla ** 2 / (2 * 4e-7 * Math.PI)) * face * motor.poles * 0.6 : 0,
+    pull: solved.pull,
     // Glue holds 10 newtons on each square millimetre at best; a third of that is what one can count on.
     flies: Math.sqrt(3.3e6 / (grade.density * (motor.thick / 1000) * middle)) * (30 / Math.PI),
     radius: big,

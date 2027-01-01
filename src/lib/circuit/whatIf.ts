@@ -3,6 +3,7 @@ import { type Brain, type BrainHost } from "./engine";
 import { graphOf, inputsOf, runsCode } from "./graph";
 import { runTrial, type Seen } from "./trial";
 import type { Circuit, CircuitPart } from "./types";
+import { clock } from "./clock";
 
 /**
  * Could any code make this part work with the wiring as it is? The pins that lead to it are held in every way there is,
@@ -55,7 +56,7 @@ const LONGEST_MS = 6000;
  */
 export function wayToWork(circuit: Circuit, part: CircuitPart, spots: Spot[], lacks: (k: number, level: Level) => boolean, works: (part: CircuitPart, seen: Seen) => boolean, end: number, still = false): Setting | "none" | null {
   if (spots.length > MOST) return null;
-  const until = Math.min(end, Date.now() + LONGEST_MS);
+  const until = Math.min(end, clock.now() + LONGEST_MS);
   const levels: Level[] = part.kind === "servo" ? ["servo", "high", "low"] : ["high", "low"];
   const ways = Array.from({ length: levels.length ** spots.length }, (_, k): Level[] => spots.map((__, n) => levels[Math.floor(k / levels.length ** n) % levels.length]));
   const asks = (way: Level[]) => way.filter((level, k) => lacks(k, level)).length;
@@ -72,14 +73,14 @@ export function wayToWork(circuit: Circuit, part: CircuitPart, spots: Spot[], la
   const only = (way: Level[], set: boolean[]): Setting => {
     const asked = way.flatMap((level, k) => (lacks(k, level) ? [k] : []));
     if (asked.length < 2) return way;
-    const free = asked.filter((k) => Date.now() < until && holds(way.map((level, n) => (n === k ? (level === "low" ? "high" : "low") : level)), set).works);
+    const free = asked.filter((k) => clock.now() < until && holds(way.map((level, n) => (n === k ? (level === "low" ? "high" : "low") : level)), set).works);
     return free.length === asked.length ? way : way.map((level, k) => (free.includes(k) ? "any" : level));
   };
   for (const way of ways.map((item) => [asks(item), item] as const).sort((a, b) => a[0] - b[0]).map(([, item]) => item)) for (const set of sets) {
-    if (Date.now() > until) return null;
+    if (clock.now() > until) return null;
     const run = holds(way, set);
     if (run.works) return only(way, set);
-    if (!run.finished && Date.now() > until) return null;
+    if (!run.finished && clock.now() > until) return null;
   }
   return "none";
 }

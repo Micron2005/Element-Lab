@@ -11,12 +11,25 @@ const G = 9.81;
 /** Loss at the way in to the narrow part, as a share of the speed energy. */
 const ENTRY_LOSS = 0.2;
 
+/**
+ * What the air does to a jet, by the Weber number of the air on it (air density x speed squared x width / surface tension), after Lin and
+ * Reitz, "Drop and spray formation from a liquid jet" (1998): up to about 13 it breaks into drops as wide as itself or wider, from 13 the
+ * air strips drops smaller than the jet off it, and from about 40 it is a spray from the opening on.
+ */
+export const WIND = { fine: 13, spray: 40.3 };
+/** A drop larger than this is torn by the air it flies through: its own Weber number, about 12. */
+const DROP_WEBER = 12;
+/** A best shot is one that lasts: the container must hold this many seconds of it. */
+export const LEAST_SHOT_S = 1;
+
 export interface Jet {
   bar: number;
   speed: number;
   reynolds: number;
-  /** How far it stays one unbroken jet, m. Null when wind tears it and no simple formula holds. */
+  /** How far it stays one unbroken jet, m. Null when the air tears it into spray at the opening and no simple formula holds. */
   wholeM: number | null;
+  /** The Weber number of the air on the jet: see `WIND`. */
+  weberGas?: number;
   /** How far it flies when sent level from 1.5 m up, with no air drag, m. */
   fallsM: number;
   mlPerS: number;
@@ -60,27 +73,31 @@ export function jetAt(fluid: Fluid, speed: number, holeMm: number, straightMm: n
   const reynolds = (rho * speed * d) / mu;
   const we = (rho * speed * speed * d) / sigma;
   const oh = mu / Math.sqrt(rho * sigma * d);
-  const torn = (AIR * speed * speed * d) / sigma > Math.min(1.2 + 3.41 * oh ** 0.9, 13);
-  // Weber for smooth jets, Grant and Middleman for rough ones.
+  const weberGas = (AIR * speed * speed * d) / sigma;
+  // Only a spray has no unbroken length. A jet that the wind helps to break is still a jet.
+  const torn = weberGas > WIND.spray;
+  const windy = weberGas > Math.min(1.2 + 3.41 * oh ** 0.9, WIND.fine);
+  // Weber for smooth jets, Grant and Middleman for rough ones and for those the wind helps to break: the shorter of the two.
   const smooth = 12 * d * Math.sqrt(we) * (1 + 3 * oh);
-  const whole = reynolds < 2000 ? smooth : Math.min(smooth, 8.51 * d * we ** 0.32);
+  const whole = reynolds < 2000 && !windy ? smooth : Math.min(smooth, 8.51 * d * we ** 0.32);
   const area = (Math.PI / 4) * d * d;
   return {
-    bar: pressureFor(fluid, speed, holeMm, straightMm, entryMm) / 1e5, speed, reynolds, wholeM: torn ? null : whole,
+    bar: pressureFor(fluid, speed, holeMm, straightMm, entryMm) / 1e5, speed, reynolds, wholeM: torn ? null : whole, weberGas,
     fallsM: speed * Math.sqrt((2 * LAUNCH_HEIGHT_M) / G), mlPerS: area * speed * 1e6, pushN: rho * area * speed * speed,
   };
 }
 
 /**
  * How far it flies with the air in its way, m. Until it breaks up it is taken to fly free; after that as drops nearly twice as thick as the
- * hole, each slowed on its own. Drops that follow each other closely get a little further than this.
+ * hole, each slowed on its own. No drop is larger than the air lets it stay at that speed (its Weber number about 12: 2.6 mm of water at
+ * 16.7 m/s), however wide the opening. Drops that follow each other closely get a little further than this.
  */
 export function reachInAir(fluid: Fluid, jet: Jet, holeMm: number): number {
   const d = holeMm / 1000;
   const { densityKgM3: rho, surfaceTensionNm: sigma } = fluid;
   if (jet.speed <= 0) return 0;
   const whole = Math.min(jet.fallsM, jet.wholeM ?? 8.51 * d * ((rho * jet.speed ** 2 * d) / sigma) ** 0.32);
-  const drop = 1.9 * d;
+  const drop = Math.min(1.9 * d, (DROP_WEBER * sigma) / (AIR * jet.speed ** 2));
   const re = (AIR * jet.speed * drop) / 1.81e-5;
   const drag = re < 1000 ? (24 / re) * (1 + 0.15 * re ** 0.687) : 0.44;
   const slows = (0.75 * drag * AIR) / (rho * drop);
@@ -107,6 +124,19 @@ const holeLimit = (vessel: Vessel): number => {
 };
 const entryFor = (vessel: Vessel, hole: number): number => nozzleEntry({ ...vessel.nozzle!.step.v, hole });
 
+/** How long the container feeds a jet, s. */
+export const lastsS = (vessel: Pick<Vessel, "volumeMl">, jet: Jet): number => vessel.volumeMl / Math.max(jet.mlPerS, 1e-9);
+/**
+ * Whether a shot is one: the container holds at least `LEAST_SHOT_S` seconds of it, and more liquid than one unbroken length of the jet.
+ * Through a very wide opening the whole charge is out in an instant, and the lengths worked out for a steady jet say nothing about it.
+ */
+export function lasts(vessel: Pick<Vessel, "volumeMl">, fluid: Fluid, jet: Jet, holeMm: number): boolean {
+  const d = holeMm / 1000;
+  const column = (vessel.volumeMl * 1e-6) / ((Math.PI / 4) * d * d);
+  const whole = jet.wholeM ?? 8.51 * d * ((fluid.densityKgM3 * jet.speed ** 2 * d) / fluid.surfaceTensionNm) ** 0.32;
+  return lastsS(vessel, jet) >= LEAST_SHOT_S && column >= whole;
+}
+
 export function bestShot(vessel: Vessel, fluid: Fluid, safeBar: number, whole: boolean, leastHole: number): { hole: number; jet: Jet } | null {
   const { straight } = vessel.nozzle!.step.v;
   const most = Math.min(holeLimit(vessel), vessel.inner);
@@ -115,6 +145,7 @@ export function bestShot(vessel: Vessel, fluid: Fluid, safeBar: number, whole: b
     const rounded = Math.round(hole * 100) / 100;
     for (let share = 1; share > 0.04; share -= 0.06) {
       const jet = jetAt(fluid, speedAt(fluid, safeBar * share * 1e5, rounded, straight, entryFor(vessel, rounded)), rounded, straight, entryFor(vessel, rounded));
+      if (!lasts(vessel, fluid, jet, rounded)) continue;
       // A hair further for much more liquid is not better.
       if (reachOf(fluid, jet, rounded, whole) > (best ? reachOf(fluid, best.jet, best.hole, whole) * 1.01 : 0)) best = { hole: rounded, jet };
     }
@@ -140,7 +171,7 @@ export function testSpray(design: Design, resolved: Resolved): SprayReport {
   if (!vessel.nozzle) return unknown("build.spray.noNozzle", undefined, vessel.body.id);
   const { nozzle } = vessel;
   const { v } = nozzle.step;
-  const attack = attackFindings(fluid, [vessel.body, ...vessel.ends.filter((end) => end.kind === "closure").map((end) => end.part)].map((part) => ({ part, stock: stockOf(design, part.part)! })));
+  const attack = attackFindings(fluid, [vessel.body, ...vessel.ends.filter((end) => end.part !== vessel.body).map((end) => end.part)].map((part) => ({ part, stock: stockOf(design, part.part)! })));
   const ruined = attack.find((item) => item.level === "fail");
   const doubt = liquidDoubt(attack, design.tests.pressure.staysOn);
   const notes: Msg[] = [msg(settings.whole ? "build.spray.note.reach" : "build.spray.note.air"), msg("build.spray.note.push")];
@@ -148,14 +179,17 @@ export function testSpray(design: Design, resolved: Resolved): SprayReport {
 
   const finish = (jet: Jet, hole: number, bar: number, own: { verdict: TestReport["verdict"]; headline: Msg; findings: Finding[] }, more: Partial<SprayReport> = {}): SprayReport => {
     const verdict = ruined ? "fail" : own.verdict === "pass" && doubt ? "unknown" : own.verdict;
-    const seconds = vessel.volumeMl / Math.max(jet.mlPerS, 1e-9);
+    const seconds = lastsS(vessel, jet);
     return {
       verdict,
       ...(verdict === "pass" ? {} : { blame: verdict === "fail" ? "design" as const : "limit" as const }),
       ...(own.verdict === "pass" && verdict === "unknown" ? { strong: true } : {}),
       headline: own.verdict === "fail" ? own.headline : ruined ? ruined.text : own.verdict === "pass" && doubt ? msg("build.spray.wouldBut", { result: own.headline, why: doubt.text }) : own.headline,
       findings: [...own.findings, ...attack],
-      notes: jet.reynolds > 2000 ? [...notes, msg("build.spray.note.rough")] : notes,
+      notes: [...notes, ...(more.suggest && settings.mode === "best" ? [msg("build.spray.note.lasts", { least: LEAST_SHOT_S })] : []),
+        // Asked about an opening of the user's own, a charge that is gone at once is said to be one: the lengths are those of a steady jet.
+        ...(!lasts(vessel, fluid, jet, hole) ? [msg("build.spray.note.brief", { seconds })] : []),
+        ...(jet.wholeM !== null && (jet.weberGas ?? 0) >= WIND.fine ? [msg("build.spray.note.fine")] : []), ...(jet.reynolds > 2000 ? [msg("build.spray.note.rough")] : [])],
       numbers: [
         { label: msg("build.number.pressure"), value: msg("build.unit.bar", { n: bar }) },
         { label: msg("build.number.hole"), value: msg("build.unit.length", { n: { mm: hole } }) },
@@ -194,7 +228,7 @@ export function testSpray(design: Design, resolved: Resolved): SprayReport {
     const best = bestShot(vessel, fluid, safeBar, settings.whole, least);
     if (!best || reachOf(fluid, best.jet, best.hole, settings.whole) < 0.05) return { ...unknown("build.spray.none"), verdict: "fail", blame: "design", safeBar };
     return finish(best.jet, best.hole, best.jet.bar, {
-      verdict: "pass", headline: msg("build.spray.best", { reach: reachOf(fluid, best.jet, best.hole, settings.whole), hole: { mm: best.hole }, bar: best.jet.bar }), findings: [wallFinding(best.jet.bar)],
+      verdict: "pass", headline: msg("build.spray.best", { reach: reachOf(fluid, best.jet, best.hole, settings.whole), hole: { mm: best.hole }, bar: best.jet.bar, seconds: lastsS(vessel, best.jet) }), findings: [wallFinding(best.jet.bar)],
     }, { suggest: { hole: best.hole, bar: Math.floor(best.jet.bar * 100) / 100 } });
   }
 

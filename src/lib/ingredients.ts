@@ -36,14 +36,26 @@ export interface Ingredient {
   tack: number;
   density: number;
   cure: CureMechanism[];
-  /** Solvent the polymer needs to be dissolved in for spinning. */
-  dissolvesIn?: string[];
-  /** Polymers this crosslinker reacts with. */
-  crosslinks?: string[];
-  /** 0 safe, 1 mild, 2 harmful, 3 toxic. */
+  /**
+   * 0 safe, 1 mild, 2 harmful, 3 toxic. Held against the GHS classes of the substance (C16):
+   * 3: toxic or fatal by any route (H300, H301, H310, H311, H330, H331), damage to organs (H370), or may damage fertility, cause cancer or genetic defects (H360, H350, H340);
+   * 2: harmful (H302, H312, H332), sensitises the airways (H334), suspected of the long-term harms (H361, H351, H341), organ damage on repeated exposure (H373);
+   * 1: irritant (H315, H319, H335) or simply not food; 0: not classified.
+   * A value above what these classes give was left where the substance is corrosive or binds skin (lye, HFIP, superglue).
+   */
   toxicity: Hazard;
+  /** 3: burns or is toxic through skin (H314, H310, H311), or bonds skin; 2: sensitises skin or damages eyes (H317, H318, H312); 1: irritates skin or eyes (H315, H319); 0: none. */
   skin: Hazard;
   edible: boolean;
+  /** The largest share of a mix, in percent, at which an edible ingredient is still food, where a figure is published (the source stands beside each). */
+  edibleUpToPct?: number;
+  /** A food eaten as a main ingredient (water, gelatin, milk and plant proteins, weak vinegar): any share of it is food. */
+  foodAtAnyShare?: true;
+  // Edible ingredients with neither have no published share. US food law lists them "with no limitation other than
+  // current good manufacturing practice": citric acid (21 CFR 184.1033), sodium bicarbonate (184.1736) and potassium
+  // chloride (184.1622), checked on ecfr.gov; table salt (182.1), sodium citrate (184.1751), calcium carbonate
+  // (184.1191) and glycerin (182.1320), from memory. For those, and for chitosan, silk fibroin, cellulose fibres and
+  // the enzyme, the Bench says above FOOD_MAIN_SHARE_PCT of a mix that the app does not know a safe share.
   /** How water treats the cured material. */
   water: "dissolves" | "swells" | "resists";
   biodegradable: boolean;
@@ -89,10 +101,10 @@ export const INGREDIENTS: Ingredient[] = [
     tack: 1,
     density: 1.3,
     cure: ["shear", "evaporation"],
-    dissolvesIn: ["water", "hfip"],
     toxicity: 0,
     skin: 0,
-    edible: true,
+    // C16: a recombinant protein made for fibres; not an approved food (from memory).
+    edible: false,
     water: "resists",
     biodegradable: true,
     costPerKg: 600,
@@ -111,7 +123,6 @@ export const INGREDIENTS: Ingredient[] = [
     tack: 1,
     density: 1.35,
     cure: ["shear", "evaporation"],
-    dissolvesIn: ["water", "hfip", "formic-acid"],
     toxicity: 0,
     skin: 0,
     edible: true,
@@ -133,7 +144,6 @@ export const INGREDIENTS: Ingredient[] = [
     tack: 3,
     density: 1.19,
     cure: ["evaporation"],
-    dissolvesIn: ["water"],
     toxicity: 0,
     skin: 0,
     edible: false,
@@ -154,11 +164,14 @@ export const INGREDIENTS: Ingredient[] = [
     tack: 2,
     density: 1.6,
     cure: ["ionic-bath"],
-    dissolvesIn: ["water"],
     toxicity: 0,
     skin: 0,
     edible: true,
-    water: "swells",
+    // C18: sodium alginate, 21 CFR 184.1724(c): at most 10 % of a food as served (hard candy); 6 % in pimento ribbon, 4 % in
+    // gelatins and puddings, 1 % in other foods. https://www.ecfr.gov/current/title-21/section-184.1724
+    edibleUpToPct: 10,
+    // The sodium salt dissolves. Only the gel that calcium, iron, zinc or copper makes of it does not.
+    water: "dissolves",
     biodegradable: true,
     costPerKg: 15,
     bonding:
@@ -175,10 +188,11 @@ export const INGREDIENTS: Ingredient[] = [
     tack: 4,
     density: 1.35,
     cure: ["cooling", "evaporation"],
-    dissolvesIn: ["water"],
     toxicity: 0,
     skin: 0,
     edible: true,
+    // C18: a food eaten as a main ingredient (a jelly is 5 to 10 % gelatin, gummy sweets more).
+    foodAtAnyShare: true,
     water: "dissolves",
     biodegradable: true,
     costPerKg: 10,
@@ -196,7 +210,6 @@ export const INGREDIENTS: Ingredient[] = [
     tack: 3,
     density: 1.4,
     cure: ["ionic-bath", "evaporation"],
-    dissolvesIn: ["acetic-acid"],
     toxicity: 0,
     skin: 0,
     edible: true,
@@ -238,7 +251,6 @@ export const INGREDIENTS: Ingredient[] = [
     tack: 7,
     density: 0.93,
     cure: ["evaporation"],
-    dissolvesIn: ["water"],
     toxicity: 1,
     skin: 2,
     edible: false,
@@ -259,7 +271,6 @@ export const INGREDIENTS: Ingredient[] = [
     tack: 0,
     density: 1.14,
     cure: ["cooling", "evaporation"],
-    dissolvesIn: ["formic-acid", "hfip"],
     toxicity: 0,
     skin: 0,
     edible: false,
@@ -279,8 +290,8 @@ export const INGREDIENTS: Ingredient[] = [
     tack: 8,
     density: 1.26,
     cure: ["covalent"],
-    crosslinks: ["silk-fibroin", "spider-silk", "chitosan", "gelatin"],
-    toxicity: 1,
+    // C16: harmful if swallowed (H302) and suspected of damaging fertility or the unborn child (H361): ECHA C&L, https://pubchem.ncbi.nlm.nih.gov/compound/681.
+    toxicity: 2,
     skin: 1,
     edible: false,
     water: "resists",
@@ -340,10 +351,12 @@ export const INGREDIENTS: Ingredient[] = [
     tack: 0,
     density: 2.15,
     cure: ["ionic-bath"],
-    crosslinks: ["alginate"],
     toxicity: 1,
     skin: 1,
     edible: true,
+    // C16: a food additive only in small amounts: at most 2 % of a food "as served" (plant protein products; 0.05 to 0.4 % elsewhere),
+    // 21 CFR 184.1193(d), https://www.ecfr.gov/current/title-21/section-184.1193. A 20 % solution is a brine that irritates (H319), not food.
+    edibleUpToPct: 2,
     water: "dissolves",
     biodegradable: true,
     costPerKg: 2,
@@ -359,8 +372,9 @@ export const INGREDIENTS: Ingredient[] = [
     tack: 0,
     density: 1.73,
     cure: ["covalent"],
-    crosslinks: ["pva"],
-    toxicity: 2,
+    // C16: may damage fertility or the unborn child (H360, Repr. 1B: 93 % of notifiers in the ECHA C&L inventory, https://pubchem.ncbi.nlm.nih.gov/compound/16211214).
+    // The highest class, as for what is toxic at once; eye irritation (H319) is the skin value.
+    toxicity: 3,
     skin: 1,
     edible: false,
     water: "dissolves",
@@ -378,15 +392,16 @@ export const INGREDIENTS: Ingredient[] = [
     tack: 0,
     density: 1.3,
     cure: ["covalent"],
-    crosslinks: ["chitosan", "gelatin", "silk-fibroin", "spider-silk"],
-    toxicity: 1,
+    // C1: toxic if swallowed (H301, Acute Tox. 3: every notifier in the ECHA C&L inventory, https://pubchem.ncbi.nlm.nih.gov/compound/442424;
+    // supplier sheets give an oral LD50 of 237 mg/kg in mice). Not a food, however little links a gel.
+    toxicity: 3,
     skin: 1,
-    edible: true,
+    edible: false,
     water: "resists",
     biodegradable: true,
     costPerKg: 2000,
     bonding: "Reacts with protein/chitosan amines to form permanent covalent bridges (turns blue).",
-    notes: "Plant-derived, far less toxic than glutaraldehyde. Slow (minutes to hours).",
+    notes: "Plant-derived and milder than glutaraldehyde, but toxic if swallowed (GHS H301): not for food. Slow (hours to days).",
   },
   {
     id: "glutaraldehyde",
@@ -397,7 +412,6 @@ export const INGREDIENTS: Ingredient[] = [
     tack: 0,
     density: 1.06,
     cure: ["covalent"],
-    crosslinks: ["chitosan", "gelatin", "silk-fibroin", "spider-silk", "pva"],
     toxicity: 3,
     skin: 3,
     edible: false,
@@ -437,6 +451,9 @@ export const INGREDIENTS: Ingredient[] = [
     toxicity: 0,
     skin: 0,
     edible: true,
+    // C18: 21 CFR 184.1835(d): up to 99 % of hard candy (98 % of soft candy, 12 % of other foods). Over 50 g a day it
+    // loosens the bowels (paragraph (e)). https://www.ecfr.gov/current/title-21/section-184.1835
+    edibleUpToPct: 99,
     water: "dissolves",
     biodegradable: true,
     costPerKg: 3,
@@ -491,6 +508,7 @@ export const INGREDIENTS: Ingredient[] = [
     toxicity: 0,
     skin: 0,
     edible: true,
+    foodAtAnyShare: true,
     water: "dissolves",
     biodegradable: true,
     costPerKg: 0,
@@ -527,6 +545,9 @@ export const INGREDIENTS: Ingredient[] = [
     toxicity: 1,
     skin: 1,
     edible: true,
+    // C18: this is vinegar at 2 % acetic acid, weaker than table vinegar: at any share under the 9 % of acetic acid
+    // allowed in condiments (21 CFR 184.1005(d), https://www.ecfr.gov/current/title-21/section-184.1005).
+    foodAtAnyShare: true,
     water: "dissolves",
     biodegradable: true,
     costPerKg: 1,
@@ -542,14 +563,15 @@ export const INGREDIENTS: Ingredient[] = [
     tack: 0,
     density: 1.22,
     cure: ["evaporation"],
-    toxicity: 2,
+    // C16: toxic if inhaled (H331), harmful if swallowed (H302), burns (H314): https://pubchem.ncbi.nlm.nih.gov/compound/284.
+    toxicity: 3,
     skin: 3,
     edible: false,
     water: "dissolves",
     biodegradable: true,
     costPerKg: 2,
     bonding: "Strong hydrogen-bond breaker that dissolves silk and nylon.",
-    notes: "Corrosive; causes burns.",
+    notes: "Corrosive; causes burns. Its vapour is toxic to breathe (GHS H331).",
   },
   {
     id: "hfip",

@@ -115,7 +115,9 @@ describe("a robot that flies", () => {
 describe("a robot that walks", () => {
   it("is held down by a body that is too heavy for its servos", async () => {
     const got = run(await made("legs", (now) => ({ ...now, body: { ...now.body, grams: 1500 } })));
-    expect([got.key, got.report.where]).toEqual(["weakLeg", "body"]);
+    // Round 9: a leg is judged by the sheet of its servo, as an arm is, so the headline now gives what the servo is asked for and what it has.
+    // It used to be "weakLeg", which named the servo without the numbers. The cause is the body as before.
+    expect([got.key, got.report.where]).toEqual(["legSheet", "body"]);
     helps(got.ideas, "light");
   }, 120_000);
   it("gets up a low step", async () => {

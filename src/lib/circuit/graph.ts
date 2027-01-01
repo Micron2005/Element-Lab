@@ -42,7 +42,7 @@ export function graphOf(circuit: Circuit, uses: Uses = new Map()): Graph {
 
 const COIL = /^c[12]$/;
 /** Every net that can be reached from these ones by going through parts. */
-export function reach(graph: Graph, from: (number | undefined)[], blocked: { parts?: (part: CircuitPart, def: PartDef) => boolean; nets?: number[]; /** Follows the current itself: the coil of a relay is not joined to its contacts, and nothing flows from a gate or base. */ current?: boolean } = {}): Set<number> {
+export function reach(graph: Graph, from: (number | undefined)[], blocked: { parts?: (part: CircuitPart, def: PartDef) => boolean; nets?: number[]; /** Follows the current itself: the coil of a relay is not joined to its contacts, and nothing flows from a gate or base. */ current?: boolean; /** Relays whose coil leads nowhere, while their contacts stay a way through. */ coils?: string[] } = {}): Set<number> {
   const seen = new Set<number>();
   const todo = from.filter((net): net is number => net !== undefined && !blocked.nets?.includes(net));
   while (todo.length) {
@@ -52,7 +52,10 @@ export function reach(graph: Graph, from: (number | undefined)[], blocked: { par
     for (const { part, def, pin: at } of graph.nets[net]) {
       if (blocked.parts?.(part, def)) continue;
       if (blocked.current && def.group === "switch" && at.role === "in") continue;
+      const dead = def.kind === "relay" && blocked.coils?.includes(part.id);
+      if (dead && COIL.test(at.id)) continue;
       for (const pin of def.pins(part)) {
+        if (dead && COIL.test(pin.id)) continue;
         if (blocked.current && ((def.kind === "relay" && COIL.test(at.id) !== COIL.test(pin.id)) || (def.group === "switch" && pin.role === "in"))) continue;
         const next = graph.netOf(part.id, pin.id);
         if (next !== undefined && !seen.has(next) && !blocked.nets?.includes(next)) todo.push(next);
@@ -60,6 +63,18 @@ export function reach(graph: Graph, from: (number | undefined)[], blocked: { par
     }
   }
   return seen;
+}
+
+/**
+ * Two parts that do not measure from the same place: nothing but the two themselves joins the minus of one to the minus of the other.
+ * A signal between them then means nothing, to the one that sends it as little as to the one that gets it.
+ */
+export function apart(graph: Graph, a: string, b: string): boolean {
+  const minus = (id: string) => graph.parts.find((item) => item.part.id === id)?.pins.filter((pin) => pin.role === "minus").map((pin) => graph.netOf(id, pin.id)).filter((net): net is number => net !== undefined) ?? [];
+  const [from, to] = [minus(a), minus(b)];
+  if (!from.length || !to.length) return true;
+  const near = reach(graph, from, { parts: (part) => part.id === a || part.id === b });
+  return !to.some((net) => near.has(net));
 }
 
 /** Sources of power: batteries, USB, a bench supply, or a board fed by its own cable. */

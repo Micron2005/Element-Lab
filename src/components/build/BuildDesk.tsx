@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { changeUnit, cleanDesign, fromFile, LIMITS, toFile } from "@/lib/build/clean";
 import { newDesign, newId } from "@/lib/build/doc";
 import { addPart, patchPart } from "@/lib/build/edits";
@@ -17,20 +17,25 @@ import {
   BUILD_KEY, BUILD_OPEN_KEY, change, clearMix, deleteDesign, designIn, deviceShelf, listDesigns, loadDesign, peekMix, redo, saveDesign, startHistory, undo,
   type History, type SaveResult,
 } from "@/lib/build/store";
+import { loadTarget } from "@/lib/build/load";
 import { runTest } from "@/lib/build/tests";
 import type { Design, Msg, QuickKind, SavedMix, TestId, Vec } from "@/lib/build/types";
 import { download, fileName } from "@/lib/download";
 import { decodeShare, encodeShare, MAX_ENCODED_LENGTH, readShareHash, type SharePayload } from "@/lib/share";
+import { stuffIn } from "@/lib/strong/judge";
 import { takeOver } from "@/lib/handover";
 import { insideOf, replaced } from "@/lib/replaced";
 import { useT } from "../LocaleProvider";
 import { useMeanwhile } from "../useMeanwhile";
+import { useReducedMotion } from "../useReducedMotion";
 import ShareButton from "../ShareButton";
 import BuildView from "./BuildView";
+import { PAINTS } from "./paint";
 import type { ScenePart } from "./scene";
 import SizesPanel from "./SizesPanel";
 import StepsPanel, { type Chosen, type Edit } from "./StepsPanel";
 import TestsPanel, { isWaiting } from "./TestsPanel";
+import { paintedPart, toggleFace, useStrong } from "./useStrong";
 
 interface Opening {
   design: Design;
@@ -213,7 +218,90 @@ export default function BuildDesk() {
   const otherVersion = useMemo(() => (theirs && JSON.stringify(theirs) !== JSON.stringify(cleanDesign(design)) ? theirs : null), [theirs, design]);
 
   const contacts = shapes?.design === design ? shapes.contacts : null;
-  const report = useMemo(() => runTest(design, test, contacts, resolved), [design, test, contacts, resolved]);
+  const { state: strong, id: strongId, seek, find } = useStrong(test === "load", design, resolved, shapes);
+  // What the real shapes say of cuts in a tank that the making test cannot follow by itself.
+  const opens = useMemo(() => (shapes?.design === design ? Object.assign({}, ...shapes.parts.map((part) => part.opens ?? {})) as Record<string, boolean> : undefined), [shapes, design]);
+  // What each finished shape says about making it. While new shapes are on their way the last reading stands, so the result does not flicker.
+  const facts = useMemo(() => Object.fromEntries((shapes?.parts ?? []).flatMap((part) => (part.facts && part.volume !== undefined ? [[part.id, part.facts] as const] : []))), [shapes]);
+  const report = useMemo(() => runTest(design, test, contacts, resolved, strong.solved, strong.asked, opens, facts), [design, test, contacts, resolved, strong.solved, strong.asked, opens, facts]);
+  const seeks = seek(report);
+  const look = useRef(find);
+  useEffect(() => { look.current = find; });
+  useEffect(() => {
+    if (!seeks) return;
+    const timer = window.setTimeout(() => look.current(), 700);
+    return () => window.clearTimeout(timer);
+  }, [seeks, strongId]);
+  const [paints, setPaints] = useState(true);
+  /** Which faces the next taps on the picture choose. */
+  const [asking, setChoosing] = useState<"held" | "where" | null>(null);
+  const { load } = design.tests;
+  const choosing = test === "load" && asking && load[asking] === "picked" ? asking : null;
+  const calm = useReducedMotion();
+  /** Whether the last thing was done with keys. Faces are chosen by tapping the picture, so it is only brought into view for someone who taps. */
+  const byKeys = useRef(false);
+  const chooseBar = useRef<HTMLDivElement>(null);
+  const middle = useRef<HTMLDivElement>(null);
+  /** What a key was last pressed on, and how far down the window it was then. */
+  const keyed = useRef<{ on: HTMLElement; top: number } | null>(null);
+  const desk = useRef<HTMLDivElement>(null);
+  // Choosing, and a result that comes or goes, change what is shown above the settings. For someone using keys, what they are on stays
+  // where it was in the window: some browsers see to that themselves, Safari does not.
+  const steady = useCallback(() => {
+    const was = keyed.current;
+    if (!byKeys.current || !was || !was.on.isConnected || document.activeElement !== was.on) return;
+    const moved = was.on.getBoundingClientRect().top - was.top;
+    if (Math.abs(moved) > 1) window.scrollBy({ top: moved, behavior: "instant" });
+  }, []);
+  useLayoutEffect(steady, [choosing, steady]);
+  useEffect(() => {
+    const all = desk.current;
+    if (!all || typeof ResizeObserver === "undefined") return;
+    // Whatever gets taller or shorter makes the whole desk do so, and this is told before the page is drawn again.
+    const watch = new ResizeObserver(steady);
+    watch.observe(all);
+    // After scrolling, where it is now is where it should stay.
+    const scrolled = () => { const was = keyed.current; if (was?.on.isConnected) was.top = was.on.getBoundingClientRect().top; };
+    window.addEventListener("scroll", scrolled, { passive: true });
+    return () => { watch.disconnect(); window.removeEventListener("scroll", scrolled); };
+  }, [steady]);
+  useEffect(() => {
+    if (!choosing) return;
+    const bar = chooseBar.current;
+    // On a narrow page the bar lies over the bottom of the window instead of pushing the page down. Nothing in use may end up under it.
+    // It stands a little above the bottom of the window: what it takes away from the window is counted from its top down.
+    const over = bar && getComputedStyle(bar).position === "fixed" ? Math.max(bar.offsetHeight, window.innerHeight - bar.getBoundingClientRect().top) + 24 : 0;
+    if (!bar || !over) {
+      if (!byKeys.current) middle.current?.scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "start" });
+      return;
+    }
+    const [page, body] = [document.documentElement, document.body];
+    page.style.scrollPaddingBottom = `${over}px`;
+    // Room below the last thing on the page, so that it too can be brought up from under the bar.
+    body.style.paddingBottom = `${(parseFloat(getComputedStyle(body).paddingBottom) || 0) + over}px`;
+    const clear = (on: EventTarget | null) => {
+      if (!(on instanceof HTMLElement) || on === body || bar.contains(on)) return;
+      const [it, covered] = [on.getBoundingClientRect(), bar.getBoundingClientRect()];
+      if (it.bottom > covered.top - 8 && it.top < covered.bottom) window.scrollBy({ top: it.bottom - covered.top + 16, behavior: calm ? "auto" : "smooth" });
+    };
+    const onFocus = (event: FocusEvent) => clear(event.target);
+    document.addEventListener("focusin", onFocus);
+    if (!byKeys.current) middle.current?.scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "start" });
+    else clear(document.activeElement);
+    return () => {
+      document.removeEventListener("focusin", onFocus);
+      page.style.scrollPaddingBottom = "";
+      body.style.paddingBottom = "";
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [choosing]);
+  /** Ends the choosing from beside the picture, and goes back to where it was started. The button that was pressed goes away, so what is in use moves first. */
+  const doneChoosing = () => {
+    const back = document.getElementById(`build-pick-${choosing}`);
+    setChoosing(null);
+    back?.focus({ preventScroll: true });
+    back?.scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "center" });
+  };
   const errors = useMemo(() => {
     const out: Record<string, Msg> = {};
     for (const part of shapes?.parts ?? []) Object.assign(out, part.errors);
@@ -223,6 +311,7 @@ export default function BuildDesk() {
     return out;
   }, [shapes, design, resolved]);
   const volumes = useMemo(() => new Map((shapes?.parts ?? []).flatMap((part) => (part.volume === undefined ? [] : [[part.id, part.volume] as const]))), [shapes]);
+  const areas = useMemo(() => new Map((shapes?.parts ?? []).flatMap((part) => (part.volume === undefined || !part.facts ? [] : [[part.id, part.facts.area] as const]))), [shapes]);
   const sceneParts = useMemo<ScenePart[]>(() => (shapes?.parts ?? []).flatMap((shape) => {
     const part = resolved.byId.get(shape.id);
     if (!part || !shape.mesh.triangles.length) return [];
@@ -230,7 +319,31 @@ export default function BuildDesk() {
     return [{ id: shape.id, key: shape.key, mesh: shape.mesh, pose: part.pose, see: !part.part.hidden, colour: part.part.colour ?? (isMaterial(material) ? MATERIALS[material].colour : stockOf(design, part.part)?.colour ?? "#c79be0"), finish: { of: isMaterial(material) ? material : "plastic", making: part.part.making, up: part.part.up, grain: part.part.grain, dyed: Boolean(part.part.colour) } }];
   }), [shapes, resolved, design]);
   const marked = report.verdict === "fail" ? report.findings.filter((item) => item.level === "fail" && item.place).sort((a, b) => Number(a.id === "droop") - Number(b.id === "droop") || (b.used ?? 0) - (a.used ?? 0))[0] : undefined;
-  const mark: Vec | null = marked?.place ?? null;
+  const loaded = test === "load" && report.headline.key !== "build.load.none" ? loadTarget(design, resolved)?.id : undefined;
+  const painted = useMemo(() => {
+    const part = sceneParts.find((item) => item.id === loaded);
+    return part?.see && (choosing || paints) ? paintedPart(design, part, strong, choosing) : null;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sceneParts, loaded, design, strong.solved, strong.asked, choosing, paints]);
+  const viewParts = useMemo(() => (painted ? sceneParts.map((part) => (part.id === painted.part.id ? painted.part : part)) : sceneParts), [sceneParts, painted]);
+  // The line about the colours, under the picture. Every change to the design takes the result away for a few seconds, and this line with it:
+  // in one column the sizes lie below it, and the button just tapped would jump up and come back. So the line stays while the new sums are done,
+  // with the room of its words kept.
+  const coloursShown = test === "load" && Boolean(strong.solved || choosing) && !(strong.solved && "trouble" in strong.solved && !choosing);
+  // On their way: the shapes of the changed design, or the sums about them.
+  const coloursAwaited = !coloursShown && loaded !== undefined && !strong.solved
+    && ((shapes?.design !== design && !fault) || (strong.asked !== null && !(strong.asked.lasting && strong.asked.stock.longTerm === null)));
+  const legend = (ramp: boolean) => (
+    <ul className="build-legend">
+      {ramp && <li><span className="build-ramp" style={{ background: PAINTS.ramp }} aria-hidden="true" /><span>{t("build.strong.legend.none")} → {t("build.strong.legend.all")}</span></li>}
+      <li><span className="build-swatch" style={{ background: PAINTS.held }} aria-hidden="true" />{t("build.strong.legend.held")}</li>
+      <li><span className="build-swatch" style={{ background: PAINTS.pushed }} aria-hidden="true" />{t("build.strong.legend.pushed")}</li>
+    </ul>
+  );
+  // Whichever of the three lines about the bend comes with a result, and however it wraps: all three hold their room, unseen.
+  const bendLines = [t("build.strong.legend.flat"), t("build.strong.legend.true"), t("build.strong.legend.times", { n: (1000).toLocaleString(locale) })];
+  const coloursKept = paints && !choosing && loaded !== undefined && !resolved.byId.get(loaded)?.part.hidden;
+  const mark: Vec | null = choosing ? null : marked?.place ? painted?.move(marked.place) ?? marked.place : null;
 
   const link = useMemo(() => encodeShare({ v: 1, kind: "build", design }), [design]);
   const share = useCallback((): SharePayload => ({ v: 1, kind: "build", design }), [design]);
@@ -241,10 +354,10 @@ export default function BuildDesk() {
       const volume = volumes.get(part.id);
       if (part.hidden) continue;
       if (!density || volume === undefined) return null;
-      grams += (volume / 1000) * density;
+      grams += (stuffIn(part, volume, areas.get(part.id)) / 1000) * density;
     }
     return grams;
-  }, [design, volumes]);
+  }, [design, volumes, areas]);
 
   async function downloadWhole() {
     try {
@@ -283,7 +396,7 @@ export default function BuildDesk() {
   );
 
   return (
-    <div className="build">
+    <div className="build" ref={desk} onPointerDownCapture={() => { byKeys.current = false; }} onKeyDownCapture={(event) => { byKeys.current = true; if (event.target instanceof HTMLElement) keyed.current = { on: event.target, top: event.target.getBoundingClientRect().top }; }}>
       {notice && (
         <div className={`share-banner${notice.bad ? " share-banner-invalid" : ""}`} role="status">
           <div className="share-banner-copy"><p>{t(notice.key, { name: notice.name ?? "" })}</p></div>
@@ -323,7 +436,11 @@ export default function BuildDesk() {
           <button type="button" className="button button-primary" aria-expanded={picking} onClick={() => setPicking(!picking)}>{t(picking ? "build.add.close" : "build.add")}</button>
           <button type="button" className="button button-secondary" disabled={!history.past.length} onClick={() => setHistory(undo)}>{t("build.undo")}</button>
           <button type="button" className="button button-secondary" disabled={!history.future.length} onClick={() => setHistory(redo)}>{t("build.redo")}</button>
-          <span className={`build-saved${saved.how === "saved" ? "" : " is-bad"}`} role="status">{saving ? t("build.saving") : saved.how === "saved" ? t("build.saved") : t(`build.save.${saved.how}`)}</span>
+          {/* Both usual lines lie on top of each other, so the room is the same whichever shows and nothing below moves when one takes the other's place. */}
+          <span className={`build-saved${saved.how === "saved" ? "" : " is-bad"}`}>
+            {saved.how === "saved" && ["build.saving", "build.saved"].map((key) => <span key={key} className="build-saved-room" aria-hidden="true">{t(key)}</span>)}
+            <span role="status">{saving ? t("build.saving") : saved.how === "saved" ? t("build.saved") : t(`build.save.${saved.how}`)}</span>
+          </span>
         </div>
       )}
       {picking && design.parts.length > 0 && <section className="panel" aria-label={t("build.add")}>{picker}</section>}
@@ -341,17 +458,41 @@ export default function BuildDesk() {
       ) : (
         <>
           <div className="build-layout">
-            <div className="build-middle">
-              <BuildView parts={sceneParts} selected={current.part} onSelect={pickPart} mark={mark} sags={marked?.id === "droop"} working={shapes?.design !== design && !fault} unit={design.unit} />
+            <div className="build-middle" ref={middle}>
+              {choosing && (
+                <div className="build-choose" ref={chooseBar}>
+                  <p className="build-hint">{t("build.test.pick.below", { part: resolved.byId.get(loaded ?? "")?.part.name ?? "" })} {t("build.test.pick.count", { n: load[choosing === "held" ? "heldAt" : "whereAt"]?.length ?? 0 })}</p>
+                  <button type="button" className="button button-primary" onClick={doneChoosing}>{t("build.test.pick.back")}</button>
+                </div>
+              )}
+              <BuildView parts={viewParts} selected={current.part} onSelect={pickPart} onSpot={choosing ? ({ part, at }) => {
+                const shape = shapes?.parts.find((item) => item.id === part);
+                const key = choosing === "held" ? "heldAt" : "whereAt";
+                if (part === loaded && shape) edit((now) => ({ ...now, tests: { ...now.tests, load: { ...now.tests.load, [key]: toggleFace(shape.mesh, now.tests.load[key] ?? [], at) } } }));
+              } : undefined} mark={mark} sags={marked?.id === "droop"} working={shapes?.design !== design && !fault} unit={design.unit} />
+              {(coloursShown || coloursAwaited) && (
+                <div className="build-paint">
+                  {!choosing && <label className="build-tick"><input type="checkbox" checked={paints} onChange={(event) => setPaints(event.target.checked)} />{t("build.strong.show")}</label>}
+                  <div className="build-paint-room">
+                    {coloursKept && bendLines.map((line) => <div key={line} aria-hidden="true">{legend(true)}<p className="build-hint">{line}</p></div>)}
+                    {painted && (
+                      <div>
+                        {legend(!choosing)}
+                        {!choosing && <p className="build-hint">{painted.times === 0 ? t("build.strong.legend.flat") : painted.times === 1 ? t("build.strong.legend.true") : t("build.strong.legend.times", { n: painted.times.toLocaleString(locale) })}</p>}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
               <a className="build-jump" href="#build-tests"><span>{t("build.test.title")}: {t(`build.test.${test}`)}</span>{!isWaiting(report) && <span className={`badge ${report.verdict === "pass" ? "badge-good" : report.verdict === "fail" ? "badge-bad" : "badge-warn"}`}>{t(`build.test.verdict.${report.verdict}`)}</span>}</a>
               {total !== null && design.parts.length > 1 && <p className="build-hint">{t("build.part.weight")}: {say(total >= 1000 ? { key: "build.unit.kg", vars: { n: total / 1000 } } : { key: "build.unit.g", vars: { n: total } })}</p>}
             </div>
             <div className="build-side">
-            <SizesPanel design={design} resolved={resolved} errors={errors} chosen={current} onChoose={setChosen} edit={edit} say={say} volumes={volumes} />
+            <SizesPanel design={design} resolved={resolved} errors={errors} chosen={current} onChoose={setChosen} edit={edit} say={say} volumes={volumes} areas={areas} />
             <StepsPanel design={design} resolved={resolved} errors={errors} chosen={current} onChoose={setChosen} edit={edit} say={say} />
             </div>
           </div>
-          <TestsPanel design={design} resolved={resolved} test={test} onTest={setTest} report={report} edit={edit} say={say} onFix={(fix: Fix) => edit(() => fix.design)} />
+          <TestsPanel design={design} resolved={resolved} test={test} onTest={setTest} report={report} edit={edit} say={say} strong={strong} choosing={choosing} onChoose={setChoosing} onFix={(fix: Fix) => edit(() => fix.design)} />
         </>
       )}
 

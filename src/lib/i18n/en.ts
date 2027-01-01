@@ -14,6 +14,8 @@ import { insideEn } from "./messages/inside";
 import { machineEn } from "./messages/machine";
 import { robotEn } from "./messages/robot";
 import { airEn } from "./messages/air";
+import { strongEn } from "./messages/strong";
+import { projectEn } from "./messages/project";
 import { modulesEn } from "./messages/modules";
 import { makeElementEn } from "./messages/makeElement";
 
@@ -27,6 +29,7 @@ export const en = {
   "meta.motors": "Motors & actuators",
   "meta.machines": "Machines",
   "meta.robots": "Robots",
+  "meta.project": "Whole project",
   "meta.play": "Play",
   "meta.elements": "Elements",
   "meta.lab": "Formula lab",
@@ -44,6 +47,7 @@ export const en = {
   "nav.motors": "Motors",
   "nav.machines": "Machines",
   "nav.robots": "Robots",
+  "nav.project": "Project",
   "nav.lab": "Lab",
   "nav.chemicals": "Chemicals",
   "nav.elements": "Elements",
@@ -92,6 +96,10 @@ export const en = {
   "home.robotsLabel": "BODY, CIRCUIT AND CODE",
   "home.robotsCopy": "Give your circuit and code wheels or an arm. Send it through a room and see what it does, and why it fails.",
   "home.robotsAction": "Test a robot",
+  "home.projectTitle": "Whole project",
+  "home.projectLabel": "ALL OF IT TOGETHER",
+  "home.projectCopy": "Join a body to a circuit with its code, say what each motor does, and test them as one: strength, room, battery and warmth.",
+  "home.projectAction": "Test a project",
   "home.labTitle": "Formula lab",
   "home.labLabel": "MATERIALS & ENGINEERING",
   "home.labCopy": "Explore how ingredient choices may affect a formula’s estimated strength, stretch, tack, cost, and safety.",
@@ -439,10 +447,6 @@ export const en = {
   "ingredient.borax": "Borax (sodium borate)",
   "ingredient.glycerol": "Glycerol",
   "ingredient.sodiumBicarbonate": "Sodium bicarbonate",
-  "formulaPreset.silkAdhesive": "Silk adhesive (silk + mussel glue)",
-  "formulaPreset.budgetSilk": "Budget silk fiber (fibroin + genipin)",
-  "formulaPreset.rubberFiber": "Stretchy rubber fiber",
-  "formulaPreset.slime": "Slime (PVA + borax)",
   "ui.benchDescription": "Mix proteins, enzymes, polymers, salts, and process conditions. Run a model, see what changed, or search for a better mix.",
   "ui.items": "items",
   "ui.makeYourOwn": "+ Make your own",
@@ -532,6 +536,8 @@ export const en = {
   "lab.shareFormula": "Share formula",
   "lab.saveWork": "Save your work",
   "lab.autosave": "Your active formula is auto-saved in this browser.",
+  "lab.undo.savedOver": "Saved over “{name}”.",
+  "lab.undo.deleted": "Deleted “{name}”.",
   "lab.nameFormula": "Name this formula",
   "lab.savedFormulas": "Saved formulas",
   "chem.quickIngredientSearch": "QUICK SEARCH FROM THE INGREDIENT LIBRARY",
@@ -836,6 +842,8 @@ export const en = {
   ...robotEn,
   ...modulesEn,
   ...airEn,
+  ...strongEn,
+  ...projectEn,
   ...makeElementEn,
   ...buildEn,
   ...circuitEn,

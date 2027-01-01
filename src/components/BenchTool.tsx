@@ -2,16 +2,21 @@
 
 import { Suspense, useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { fmtTime, hazardWord, waterLabel } from "@/lib/formula";
-import { DEFAULT_CONDITIONS, effectivePH, hasWater, waterBoilingPointC } from "@/lib/bench/conditions";
-import { compareRuns, isNotSolid } from "@/lib/bench/compare";
+import { DEFAULT_CONDITIONS, effectivePH, hasWater, MAX_CURE_MINUTES, VACUUM_BELOW_KPA, VACUUM_KPA, waterBoilingPointC } from "@/lib/bench/conditions";
+import { longTime } from "@/lib/bench/time";
+import { canBeBath } from "@/lib/bench/bath";
+import { compareRuns, formatPct, isNotSolid, sameValues } from "@/lib/bench/compare";
 import { CUSTOM_PREFIX, CUSTOM_STORAGE, newCustomId, parseStoredCustom } from "@/lib/bench/custom";
 import { keep, readKept, type Kept } from "@/lib/keep";
+import { undoTo } from "@/lib/undo";
 import {
   allBenchIngredients,
   searchableBenchIngredients,
   benchById,
   benchIngredientFormulaLabel,
   localizeBenchIngredient,
+  missingFrom,
+  usedIn,
 } from "@/lib/bench/library";
 import {
   BENCH_EVENT_STATUS_LABEL_KEYS,
@@ -20,14 +25,16 @@ import {
   BENCH_PRODUCT_LABEL_KEYS,
   BENCH_WATER_LABEL_KEYS,
   benchBooleanLabel,
+  edibleLabel,
+  noSetKey,
   benchCategoryLabel,
   benchConfidenceLine,
   type IngredientFilter,
 } from "@/lib/bench/displayLabels";
-import { findBestMixesAsync } from "@/lib/bench/optimize";
+import { findBestMixesAsync, notUsable } from "@/lib/bench/optimize";
 import { benchPresets, localizeBenchPreset } from "@/lib/bench/presets";
 import { localizeReaction, localizeReactionEvent, REACTIONS } from "@/lib/bench/reactions";
-import { simulate } from "@/lib/bench/simulate";
+import { bathHazard, simulate } from "@/lib/bench/simulate";
 import { fixed, plain, tr, trText, type Locale } from "@/lib/i18n";
 import { buildMixScene } from "@/lib/bench/scene";
 import CustomIngredientForm from "./CustomIngredientForm";
@@ -71,6 +78,8 @@ interface NotebookEntry {
   createdAt: string;
   experiment: Experiment;
   result: RunResult;
+  /** Its own ingredients as they were then. Older runs did not keep them. */
+  own?: BenchIngredient[];
   /** The language its words are in. */
   locale?: Locale;
 }
@@ -97,14 +106,20 @@ function safeNotebook(raw: unknown): NotebookEntry[] {
     if (!(result.product in BENCH_PRODUCT_LABEL_KEYS) || !list(result.events) || !list(result.warnings) || !Array.isArray(result.notModelled)) return [];
     if ([result.tensileMPa, result.elongationPct, result.tack, result.toughnessMJm3, result.costPerKg, result.confidence].some((n) => typeof n !== "number")) return [];
     const parts = experiment.parts.filter((part) => part && typeof part.id === "string" && Number.isFinite(part.pct));
-    return [{ ...(item as NotebookEntry), id: text(item.id, makeNotebookId()), name: text(item.name, "?"), createdAt: text(item.createdAt, ""), experiment: { parts, conditions: { ...DEFAULT_CONDITIONS, ...experiment.conditions } } }];
+    return [{ ...(item as NotebookEntry), id: text(item.id, makeNotebookId()), name: text(item.name, "?"), createdAt: text(item.createdAt, ""), own: item.own === undefined ? undefined : parseStoredCustom(item.own), experiment: { parts, conditions: { ...DEFAULT_CONDITIONS, ...experiment.conditions } } }];
   }).slice(0, MAX_RUNS);
 }
 /** The words of a result belong to one language. In the other it is worked out again, unless something it was made of is gone. */
 function inLanguage(experiment: Experiment, result: RunResult, was: Locale | undefined, locale: Locale): RunResult {
   if ((was ?? (result.productLabel === tr(locale, BENCH_PRODUCT_LABEL_KEYS[result.product]) ? locale : undefined)) === locale) return result;
-  return experiment.parts.every((part) => benchById[part.id]) ? simulate(experiment, locale) : result;
+  return missingFrom(experiment).length ? result : simulate(experiment, locale);
 }
+/** The same for a run in the notebook. When an own ingredient got other values since, working it out again would give another run. */
+function entryResult({ experiment, result, own, locale: was }: NotebookEntry, locale: Locale): RunResult {
+  const changed = own?.some((item) => benchById[item.id] && !sameValues(item, benchById[item.id]));
+  return changed ? result : inLanguage(experiment, result, was, locale);
+}
+const sameMix = (a: { experiment: Experiment }, b: { experiment: Experiment }) => JSON.stringify(a.experiment) === JSON.stringify(b.experiment);
 function cloneExperiment(experiment: Experiment): Experiment {
   return {
     parts: experiment.parts.map((part) => ({ ...part })),
@@ -155,6 +170,15 @@ function hazardLabel(value: number, locale: "en" | "es"): string {
 function showTime(seconds: number, locale: "en" | "es" = "en"): string {
   return seconds > 0 ? fmtTime(seconds, locale) : tr(locale, "bench.notSet");
 }
+
+/** The set time of a run. A piece that was solid from the start (a gum) has nothing to set, and is told so, as on the Lab. */
+function showSet(result: Pick<RunResult, "setSeconds" | "nothingToSet" | "frozen">, locale: "en" | "es" = "en"): string {
+  // A frozen mix is not one that fails to set either: nothing sets until it thaws.
+  return result.frozen || result.nothingToSet ? tr(locale, noSetKey(result, "bench.notSet")) : showTime(result.setSeconds, locale);
+}
+
+/** Quick choices for the cure time, in minutes: an hour, a day, four days, and the longest there is. */
+const CURE_CHOICES = [60, 1440, 5760, MAX_CURE_MINUTES];
 
 function formatMPa(value: number, locale: Locale): string {
   return value >= 100 ? Math.round(value).toString() : value >= 1 || value === 0 ? fixed(value, 1, locale) : plain(Number(value.toPrecision(2)), locale);
@@ -231,7 +255,7 @@ function conditionSummary(experiment: Experiment, locale: "en" | "es"): string {
   }[conditions.forming];
   return tr(locale, "bench.candidateConditions", {
     temperature: conditions.tempC,
-    ph: effectivePH(experiment).toLocaleString(locale === "es" ? "es" : "en-US", { maximumFractionDigits: 1 }),
+    ph: hasWater(experiment) ? effectivePH(experiment).toLocaleString(locale === "es" ? "es" : "en-US", { maximumFractionDigits: 1 }) : "—",
     pressure: conditions.pressureKPa,
     forming,
   });
@@ -271,6 +295,8 @@ function candidateTargetStatus(goal: Goal, result: RunResult, locale: "en" | "es
       need: tr(locale, BENCH_PRODUCT_LABEL_KEYS[goal.product]),
     }));
   }
+  // A result nobody would keep has met nothing: see notUsable.
+  for (const why of notUsable(goal, result)) misses.push(tr(locale, `bench.candidateNotUsable.${why}`));
   return {
     label: misses.length ? tr(locale, "bench.targetMisses", { misses: misses.join("; ") }) : tr(locale, "bench.targetsMet"),
     met: misses.length === 0,
@@ -283,9 +309,7 @@ function partsSummary(experiment: Experiment, locale: "en" | "es"): string {
       const ingredient = benchById[part.id];
       const name = ingredient
         ? localizeBenchIngredient(ingredient, locale).name
-        : part.id.startsWith(CUSTOM_PREFIX)
-          ? tr(locale, "bench.deletedIngredient")
-          : part.id;
+        : tr(locale, "bench.deletedIngredient");
       return `${name} ${plain(part.pct, locale)}%`;
     })
     .join(", ") || tr(locale, "bench.noIngredients");
@@ -334,6 +358,7 @@ export default function BenchTool() {
   const [optimizerError, setOptimizerError] = useState("");
   const [customFormOpen, setCustomFormOpen] = useState(false);
   const [customFormInitial, setCustomFormInitial] = useState<BenchIngredient>();
+  const [customFormAsked, setCustomFormAsked] = useState(0);
   const [customSaveError, setCustomSaveError] = useState("");
   const [shareNotice, setShareNotice] = useState<{ invalid: boolean; dropped: string[] } | null>(null);
   const [shareUndo, setShareUndo] = useState<BenchShareUndo | null>(null);
@@ -479,6 +504,7 @@ export default function BenchTool() {
       setShareTestVersion((version) => version + 1);
       setExperiment(nextExperiment);
       setSelectedPreset("custom");
+      setSwapped(null);
       setResult(null);
       setLastRunExperiment(null);
       setRunError("");
@@ -529,26 +555,42 @@ export default function BenchTool() {
 
   const totalPct = experiment.parts.reduce((total, part) => total + part.pct, 0);
   const livePH = effectivePH(experiment);
+  /** The cure time in days and hours, shown once the minutes are an hour or more. */
+  const cureWords = longTime(experiment.conditions.cureMinutes, locale);
   const changedSinceRun =
     result !== null &&
     lastRunExperiment !== null &&
     JSON.stringify(experiment) !== JSON.stringify(lastRunExperiment);
 
+  /** An old run whose own ingredient was deleted: its results are kept, but what is left cannot stand in for it. */
+  const oldRunMissing = lastRunExperiment !== null && missingFrom(lastRunExperiment).length > 0;
   const scene = useMemo(
-    () => (result && lastRunExperiment ? buildMixScene(lastRunExperiment, result, locale) : null),
-    [result, lastRunExperiment, locale],
+    () => (result && lastRunExperiment && !oldRunMissing ? buildMixScene(lastRunExperiment, result, locale) : null),
+    [result, lastRunExperiment, oldRunMissing, locale],
   );
 
   function updateExperiment(next: Experiment) {
     setExperiment(next);
     setSelectedPreset("custom");
+    setSwapped(null);
     setRunError("");
   }
 
   function setCondition<K extends keyof Conditions>(key: K, value: Conditions[K]) {
+    const next = { ...experiment.conditions, [key]: value };
+    // C10-5: pressure and atmosphere are one state. A low pressure is a vacuum; a vacuum is a low pressure; and
+    // leaving the vacuum for a gas lets the room's pressure back in.
+    if (key === "atmosphere") {
+      if (value === "vacuum" && next.pressureKPa > VACUUM_BELOW_KPA) next.pressureKPa = VACUUM_KPA;
+      if (value !== "vacuum" && next.pressureKPa <= VACUUM_BELOW_KPA) next.pressureKPa = DEFAULT_CONDITIONS.pressureKPa;
+    }
+    if (key === "pressureKPa") {
+      if (next.pressureKPa <= VACUUM_BELOW_KPA) next.atmosphere = "vacuum";
+      else if (next.atmosphere === "vacuum") next.atmosphere = "air";
+    }
     updateExperiment({
       ...experiment,
-      conditions: { ...experiment.conditions, [key]: value },
+      conditions: next,
     });
   }
 
@@ -564,12 +606,14 @@ export default function BenchTool() {
     setCustomFormInitial(undefined);
     setCustomSaveError("");
     setCustomFormOpen(true);
+    setCustomFormAsked((count) => count + 1);
   }
 
   function openCustomIngredient(ingredient: BenchIngredient) {
     setCustomFormInitial(ingredient);
     setCustomSaveError("");
     setCustomFormOpen(true);
+    setCustomFormAsked((count) => count + 1);
   }
 
   function saveCustom(ingredient: BenchIngredient) {
@@ -577,7 +621,7 @@ export default function BenchTool() {
       saveCustomIngredient(ingredient);
       setCustomSaveError("");
       setCustomFormOpen(false);
-      if (experiment.parts.some((part) => part.id === ingredient.id)) {
+      if (lastRunExperiment && usedIn(lastRunExperiment).includes(ingredient.id)) {
         setResult(null);
         setLastRunExperiment(null);
       }
@@ -601,11 +645,14 @@ export default function BenchTool() {
       setCustomSaveError(t("bench.ui.deleteIngredientFailed"));
       return;
     }
-    if (experiment.parts.some((part) => part.id === id)) {
+    const { bathId } = experiment.conditions;
+    if (bathId === id || experiment.parts.some((part) => part.id === id)) {
       updateExperiment({
-        ...experiment,
         parts: experiment.parts.filter((part) => part.id !== id),
+        conditions: { ...experiment.conditions, bathId: bathId === id ? undefined : bathId },
       });
+    }
+    if (lastRunExperiment && usedIn(lastRunExperiment).includes(id)) {
       setResult(null);
       setLastRunExperiment(null);
     }
@@ -635,6 +682,10 @@ export default function BenchTool() {
       setRunError(t("ui.addIngredientsStart"));
       return;
     }
+    if (missingFrom(snapshot).length) {
+      setRunError(t("bench.ui.runMissing"));
+      return;
+    }
     setRunError("");
     const nextResult = simulate(snapshot, locale);
     setResult(nextResult);
@@ -647,6 +698,7 @@ export default function BenchTool() {
       createdAt: new Date().toISOString(),
       experiment: snapshot,
       result: nextResult,
+      own: customList.filter(({ id }) => usedIn(snapshot).includes(id)),
       locale,
     };
     // Never the oldest one thrown away without a word.
@@ -657,7 +709,7 @@ export default function BenchTool() {
 
   /** Nothing typed is thrown away: the mix that goes can be taken back. */
   function swapMix(next: Experiment, preset: string) {
-    setSwapped(experiment.parts.length && JSON.stringify(experiment) !== JSON.stringify(next) ? { experiment: cloneExperiment(experiment), selectedPreset } : null);
+    setSwapped(undoTo(swapped, experiment.parts.length ? { experiment: cloneExperiment(experiment), selectedPreset } : null, { experiment: next, selectedPreset: preset }, sameMix));
     setExperiment(cloneExperiment(next));
     setSelectedPreset(preset);
   }
@@ -684,7 +736,8 @@ export default function BenchTool() {
   function loadNotebookEntry(entry: NotebookEntry) {
     const snapshot = cloneExperiment(entry.experiment);
     swapMix(snapshot, "custom");
-    setMade({ result: inLanguage(entry.experiment, entry.result, entry.locale, locale), locale });
+    setMade({ result: entryResult(entry, locale), locale });
+    setRunError("");
     setLastRunExperiment(snapshot);
     setRunId((id) => id + 1);
     setCompareVisible(false);
@@ -759,13 +812,14 @@ export default function BenchTool() {
     .map((id) => notebook.find((entry) => entry.id === id))
     .filter((entry): entry is NotebookEntry => Boolean(entry));
   const comparison = comparisonEntries.length >= 2
-    ? compareRuns(comparisonEntries.map(({ name, experiment, result, locale: was }) => ({ name, experiment, result: inLanguage(experiment, result, was, locale) })), locale)
+    ? compareRuns(comparisonEntries.map((entry) => ({ name: entry.name, experiment: entry.experiment, result: entryResult(entry, locale), own: entry.own })), locale)
     : null;
 
   function undoSharedExperiment() {
     if (!shareUndo) return;
     setExperiment(cloneExperiment(shareUndo.experiment));
     setSelectedPreset(shareUndo.selectedPreset);
+    setSwapped(null);
     setResult(shareUndo.result);
     setLastRunExperiment(
       shareUndo.lastRunExperiment
@@ -880,6 +934,7 @@ export default function BenchTool() {
               <CustomIngredientForm
                 key={customFormInitial?.id ?? "new-custom-ingredient"}
                 initial={customFormInitial}
+                asked={customFormAsked}
                 onSave={saveCustom}
                 onCancel={() => {
                   setCustomFormOpen(false);
@@ -967,7 +1022,6 @@ export default function BenchTool() {
                 {experiment.parts.map((part, index) => {
                   const ingredient = benchById[part.id];
                   if (!ingredient) {
-                    if (!part.id.startsWith(CUSTOM_PREFIX)) return null;
                     return (
                       <article className="bench-mix-row" key={`${part.id}-${index}`}>
                         <div className="bench-mix-row-top">
@@ -1168,20 +1222,38 @@ export default function BenchTool() {
               <span className="bench-unit">min</span>
             </span>
           </label>
-          <label className="bench-field">
-            <span className="bench-field-label">{t("bench.cureTime")}</span>
+          {/* Kept in minutes, as links and saved mixes have it. Up to ten days: the words under it and the quick choices make a long time easy to read and to enter. */}
+          <div className="bench-field">
+            <label className="bench-field-label" htmlFor="bench-cure-minutes">{t("bench.cureTime")}</label>
             <span className="bench-goal-input-wrap">
               <input
+                id="bench-cure-minutes"
                 className="input"
                 type="number"
                 min="0"
-                max="1440"
+                max={MAX_CURE_MINUTES}
+                aria-describedby={cureWords ? "bench-cure-words" : undefined}
                 value={experiment.conditions.cureMinutes}
-                onChange={(event) => setCondition("cureMinutes", Number(event.target.value) || 0)}
+                onChange={(event) => setCondition("cureMinutes", Math.min(MAX_CURE_MINUTES, Math.max(0, Number(event.target.value) || 0)))}
               />
               <span className="bench-unit">min</span>
             </span>
-          </label>
+            {cureWords && <span className="bench-ph-hint" id="bench-cure-words">{t("bench.cure.inWords", { time: cureWords })}</span>}
+            <div className="chip-row" style={{ marginTop: 0 }}>
+              {CURE_CHOICES.map((minutes) => (
+                <button
+                  className={`chip bench-chip${experiment.conditions.cureMinutes === minutes ? " is-active" : ""}`}
+                  type="button"
+                  key={minutes}
+                  aria-label={t("bench.cure.setTo", { time: longTime(minutes, locale) })}
+                  aria-pressed={experiment.conditions.cureMinutes === minutes}
+                  onClick={() => setCondition("cureMinutes", minutes)}
+                >
+                  {longTime(minutes, locale)}
+                </button>
+              ))}
+            </div>
+          </div>
           <label className="bench-field">
             <span className="bench-field-label">{t("bench.formingMethod")}</span>
             <select
@@ -1208,14 +1280,29 @@ export default function BenchTool() {
               >
                 <option value="">{t("bench.chooseBath")}</option>
                 {allBenchIngredients()
-                  .filter((ingredient) => ["salt", "solvent"].includes(ingredient.category))
-                  .map((ingredient) => (
-                    <option value={ingredient.id} key={ingredient.id}>
-                      {localizeBenchIngredient(ingredient, locale).name}
-                    </option>
-                  ))}
+                  .filter((ingredient) => canBeBath(ingredient.id))
+                  .map((ingredient) => {
+                    // C11-1: each bath shows its own hazard in the list, so a toxic or corrosive one is not picked blind.
+                    const risk = bathHazard(ingredient.id);
+                    const worst = Math.max(risk.toxicity, risk.skin) as 0 | 1 | 2 | 3;
+                    const name = localizeBenchIngredient(ingredient, locale).name;
+                    return (
+                      <option value={ingredient.id} key={ingredient.id}>
+                        {worst > 0 ? t("bench.bathOption", { bath: name, hazard: hazardWord(worst, locale) }) : name}
+                      </option>
+                    );
+                  })}
               </select>
             </label>
+          )}
+          {experiment.conditions.forming === "extrude-bath" && experiment.conditions.bathId && benchById[experiment.conditions.bathId] && canBeBath(experiment.conditions.bathId) && (
+            <p className="bench-condition-note">
+              {t("bench.bathHazardNote", {
+                bath: localizeBenchIngredient(benchById[experiment.conditions.bathId], locale).name,
+                toxicity: hazardWord(bathHazard(experiment.conditions.bathId).toxicity, locale).toLowerCase(),
+                skin: hazardWord(bathHazard(experiment.conditions.bathId).skin, locale).toLowerCase(),
+              })}
+            </p>
           )}
         </div>
         <div className="bench-condition-chips">
@@ -1235,10 +1322,12 @@ export default function BenchTool() {
           ))}
         </div>
         <p className="bench-condition-note">
-          {t("bench.waterBoilsAt", {
+          {t(hasWater(experiment) ? "bench.waterBoilsAt" : "bench.waterBoilsDry", {
             temperature: waterBoilingPointC(experiment.conditions.pressureKPa).toLocaleString(locale === "es" ? "es" : "en-US", { maximumFractionDigits: 1 }),
             ph: livePH.toLocaleString(locale === "es" ? "es" : "en-US", { maximumFractionDigits: 1 }),
-          })}
+          })}{" "}
+          {t("bench.gasNote", { below: VACUUM_BELOW_KPA, vacuum: VACUUM_KPA })}{" "}
+          {t("bench.oneTemperature")}
         </p>
       </section>
 
@@ -1300,15 +1389,16 @@ export default function BenchTool() {
                 <MixViewer key={runId} scene={scene} resultLabel={result.productLabel} />
               </section>
             )}
-            {lastRunExperiment && (
+            {oldRunMissing && <p className="bench-empty" role="status">{t("bench.ui.oldRunMissing")}</p>}
+            {lastRunExperiment && !oldRunMissing && (
               <section className="bench-result-section" aria-labelledby="bench-inside-heading">
                 <h3 id="bench-inside-heading">{t("inside.title")}</h3>
                 <SeeInside key={runId} experiment={lastRunExperiment} result={result} onTry={tryChange} />
               </section>
             )}
-            <section className="bench-result-section" aria-label={t("ui.testIt")}>
-              <h3>{t("ui.testIt")}</h3>
-              {lastRunExperiment && (
+            {lastRunExperiment && !oldRunMissing && (
+              <section className="bench-result-section" aria-label={t("ui.testIt")}>
+                <h3>{t("ui.testIt")}</h3>
                 <BenchTests
                   key={`${runId}-${shareTestVersion}`}
                   runId={runId}
@@ -1317,9 +1407,9 @@ export default function BenchTool() {
                   shareTestId={sharedTestId}
                   onTestSummary={setTestSummary}
                 />
-              )}
-            </section>
-            {lastRunExperiment && (
+              </section>
+            )}
+            {lastRunExperiment && !oldRunMissing && (
               <section className="bench-result-section" aria-label={t("build.bench.use")}>
                 <h3>{t("build.bench.use")}</h3>
                 <UseInBuild key={runId} experiment={lastRunExperiment} result={result} called={notebookName} />
@@ -1330,14 +1420,14 @@ export default function BenchTool() {
               <Metric label={t("bench.stretch")} value={formattedMechanicalValue(result, `${formatPercent(result.elongationPct)}%`, locale)} />
               <Metric label={t("bench.stickiness")} value={formattedMechanicalValue(result, `${formatTack(result.tack, locale)}/10`, locale)} />
               <Metric label={t("bench.toughness")} value={formattedMechanicalValue(result, `${formatToughness(result.toughnessMJm3, locale)} MJ/m³`, locale)} />
-              <Metric label={t("bench.setTime")} value={showTime(result.setSeconds, locale)} />
-              <Metric label={t("bench.costEstimate")} value={`$${formatCost(result.costPerKg, locale)}/kg`} />
+              <Metric label={t("bench.setTime")} value={showSet(result, locale)} />
+              <Metric label={t("bench.costEstimate")} value={t(result.costBasis === "piece" ? "bench.model.cost.piece" : "bench.model.cost.mix", { cost: formatCost(result.costPerKg, locale) })} />
             </div>
             <div className="bench-safety-grid">
               <SafetyMetric label={t("bench.toxicityMixing")} value={hazardLabel(result.wetToxicity, locale)} />
               <SafetyMetric label={t("bench.curedToxicity")} value={hazardLabel(result.curedToxicity, locale)} />
               <SafetyMetric label={t("bench.skinContact")} value={hazardLabel(result.skin, locale)} />
-              <SafetyMetric label={t("bench.edible")} value={benchBooleanLabel(result.edible, locale)} />
+              <SafetyMetric label={t("bench.edible")} value={edibleLabel(result, locale)} />
               <SafetyMetric
                 label={t("bench.waterBehavior")}
                 value={`${waterLabel(result.water, locale)} · ${result.dissolveTime}`}
@@ -1412,7 +1502,7 @@ export default function BenchTool() {
               `${window.location.pathname}${window.location.search}`,
               payload,
             );
-            return benchReport(lastRunExperiment, result, testSummary ?? undefined, {
+            return benchReport(lastRunExperiment, result, oldRunMissing ? undefined : testSummary ?? undefined, {
               ...extra,
               shareUrl: url ?? undefined,
             }, locale);
@@ -1428,7 +1518,7 @@ export default function BenchTool() {
           </div>
           <span className="bench-live-value">{t("bench.ruleSearch")}</span>
         </div>
-        <p className="bench-panel-copy">{t("bench.searchIntro")}</p>
+        <p className="bench-panel-copy">{t("bench.searchIntro")} {t("bench.searchTimes")}</p>
         <div className="bench-goal-grid">
           <GoalNumberField
             label={t("bench.minimumTensile")}
@@ -1590,7 +1680,7 @@ export default function BenchTool() {
                   <span>{formattedMechanicalValue(candidate.result, `${formatMPa(candidate.result.tensileMPa, locale)} MPa`, locale)}</span>
                   <span>{formattedMechanicalValue(candidate.result, `${formatPercent(candidate.result.elongationPct)}% ${t("bench.stretch")}`, locale)}</span>
                   <span>{formattedMechanicalValue(candidate.result, `${formatTack(candidate.result.tack, locale)}/10 ${t("bench.stickiness").toLowerCase()}`, locale)}</span>
-                  <span>{showTime(candidate.result.setSeconds, locale)}</span>
+                  <span>{showSet(candidate.result, locale)}</span>
                 </div>
                 <ul>
                   {candidate.locale === locale && candidate.why.map((why) => <li key={why}>{why}</li>)}
@@ -1600,7 +1690,7 @@ export default function BenchTool() {
                   type="button"
                   onClick={() => {
                     const loaded = cloneExperiment(candidate.experiment);
-                    updateExperiment(loaded);
+                    swapMix(loaded, "custom");
                     runExperiment(loaded);
                   }}
                 >
@@ -1670,13 +1760,11 @@ export default function BenchTool() {
                   {comparison.ingredients.map((ingredient) => (
                     <tr key={`ingredient-${ingredient.id}`}>
                       <th scope="row">
-                        {benchById[ingredient.id]
-                          ? localizeBenchIngredient(benchById[ingredient.id], locale).name
-                          : ingredient.name}
+                        {ingredient.name}
                         {ingredient.changed && <ChangedTag text={t("bench.changed")} />}
                       </th>
                       {ingredient.pcts.map((pct, index) => (
-                        <td key={index}>{pct === null ? "—" : `${plain(Number(pct.toFixed(1)), locale)}%`}</td>
+                        <td key={index}>{pct === null ? "—" : formatPct(pct, locale)}</td>
                       ))}
                     </tr>
                   ))}

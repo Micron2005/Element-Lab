@@ -4,19 +4,29 @@ import type { PartState } from "./engine";
 import { runsCode } from "./graph";
 import { freeSpot } from "./layout";
 import { findNets } from "./nets";
-import type { Circuit, CircuitPart } from "./types";
+import type { Circuit, CircuitPart, TestReport } from "./types";
 
 const pick = (part: CircuitPart, circuit: Circuit, live: boolean) => {
   const def = partDef(part.kind, circuit.own);
   const keep = (set: Record<string, unknown>, liveKeys: string[]) => Object.entries(set).filter(([key]) => liveKeys.includes(key) === live).sort(([a], [b]) => (a < b ? -1 : 1));
   // What a board's pins do is changed while it runs, just as code would.
   const options = [...(def?.options.filter((item) => item.live).map((item) => item.key) ?? []), ...(def?.group === "board" ? def.pins(part).map((pin) => pin.id) : [])];
-  return [part.id, part.kind, keep(part.values, def?.values.filter((item) => item.live).map((item) => item.key) ?? []), keep(part.options, options), ...(live ? (part.texts ? [part.texts] : []) : runsCode(part) ? [part.code ?? ""] : [])];
+  return [part.id, part.kind, keep(part.values, def?.values.filter((item) => item.live).map((item) => item.key) ?? []), keep(part.options, options), ...(live ? [...(part.texts ? [part.texts] : []), ...(part.written ? ["written"] : [])] : runsCode(part) ? [part.code ?? ""] : [])];
 };
 /** Everything that makes it a different circuit, so it has to start again. Turning a knob or moving a part does not. */
 export const buildKey = (circuit: Circuit): string => JSON.stringify([circuit.parts.map((part) => pick(part, circuit, false)), circuit.wires.map(({ a, b }) => [a, b]), circuit.own]);
 /** Everything a test depends on: not names, places or how it is drawn. */
 export const testKey = (circuit: Circuit): string => JSON.stringify([buildKey(circuit), circuit.parts.map((part) => pick(part, circuit, true)), circuit.tests]);
+
+/** What stands under "What would fix it": the fixes, that they are being looked for, that time ran out, that there is none, or nothing at all. A result that passes has nothing wrong with it, so there only fixes that were found are worth a line. */
+export function fixNote(verdict: TestReport["verdict"], fixes: readonly unknown[] | null, ranOut: boolean): "list" | "looking" | "ranOut" | "nofix" | null {
+  if (fixes?.length) return "list";
+  if (verdict === "pass") return null;
+  return !fixes ? "looking" : ranOut ? "ranOut" : "nofix";
+}
+
+/** The line above the list of fixes: that each was tried, or, when none of them puts everything right alone, that more than one change is needed. */
+export const fixHint = (fixes: readonly { leaves?: readonly unknown[] }[]): "checked" | "partly" => (fixes.some((fix) => !fix.leaves?.length) ? "checked" : "partly");
 
 /** Takes over what a fix changed, but keeps names and places as they are now. */
 export function takeFix(now: Circuit, fixed: Circuit): Circuit {
@@ -30,7 +40,7 @@ export function takeFix(now: Circuit, fixed: Circuit): Circuit {
   return next;
 }
 /** The circuit as it is on the desk: a board does what was last put on it, not what is being typed. */
-export const asLoaded = (circuit: Circuit, loaded: ReadonlyMap<string, string>): Circuit => (circuit.parts.some(runsCode) ? { ...circuit, parts: circuit.parts.map((part) => (runsCode(part) ? { ...part, code: loaded.get(part.id) } : part)) } : circuit);
+export const asLoaded = (circuit: Circuit, loaded: ReadonlyMap<string, string>): Circuit => (circuit.parts.some(runsCode) ? { ...circuit, parts: circuit.parts.map((part) => (runsCode(part) ? { ...part, code: loaded.get(part.id), ...(!loaded.has(part.id) && (part.code ?? "").trim() ? { written: true } : {}) } : part)) } : circuit);
 export const hasRoom = (circuit: Circuit) => circuit.parts.length < LIMITS.parts;
 
 export type Tone = "plus" | "minus" | number;

@@ -1,8 +1,8 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { TYPICAL_MISS, WORST_MISS } from "@/lib/heavyData";
-import { answerFor, BEAMS, CAUGHT, EXISTS, FULL_SHELL, isGasTarget, isLiquidTarget, missOf, originOf, routesTo, type Answer, type Route } from "@/lib/makeElement";
+import { TESTED, TYPICAL_MISS, WORST_MISS } from "@/lib/heavyData";
+import { answerFor, BEAMS, CAUGHT, EXISTS, FULL_SHELL, isGasTarget, isLiquidTarget, isSplitPiece, isUntested, missOf, originOf, pairFor, routesTo, type Answer, type Route } from "@/lib/makeElement";
 import { elementName, localizeElementName } from "@/lib/nuclear";
 import { fmtCrossSection, fmtOneIn } from "@/lib/nuclearFusion";
 import { useT } from "./LocaleProvider";
@@ -43,10 +43,12 @@ export default function MakeElement({ onShow }: { onShow: (route: Route) => void
   const life = route ? route.lasts / DAY / Math.LN2 : Infinity;
   const grams = route ? (route.perDay * (life === Infinity ? 365 : life * -Math.expm1(-365 / life)) * (route.made.z + route.made.n)) / 6.022e23 : 0;
   const amount = grams >= 1 ? `${num(grams)} g` : grams >= 1e-3 ? `${num(grams * 1e3)} mg` : `${num(grams * 1e6)} µg`;
-  const head = !route ? t(z <= 20 ? `make.head.light.${z <= 2 ? "first" : z === 3 ? "li" : z <= 5 ? "rays" : "stars"}` : "make.head.none", { z, name })
+  // A pair may add up to the element and still leave nothing of it: that is said, and not that no pair adds up.
+  const lost = !route && z > 20 ? pairFor(z) : undefined;
+  const head = !route ? (lost ? t("make.head.splits", { z, beam: label(lost.projectile), target: label(lost.target) }) : t(z <= 20 ? `make.head.light.${z <= 2 ? "first" : z === 3 ? "li" : z <= 5 ? "rays" : "stars"}` : "make.head.none", { z, name }))
     : answer === "gone" ? t("make.head.gone")
       : answer === "buy" ? t("make.head.buy", { name, amount })
-        : answer === "done" ? t(origin === "reactor" || origin === "trace" ? `make.head.${origin}` : route.measured ? "make.head.done" : "make.head.other", { name, ...pair! })
+        : answer === "done" ? t(origin === "reactor" && isSplitPiece(z) ? "make.head.split" : origin === "reactor" || origin === "trace" ? `make.head.${origin}` : route.measured ? "make.head.done" : "make.head.other", { name, ...pair! })
           : t(answer === "reach" ? "make.head.reach" : "make.head.years", { ...pair!, time: time(first) });
   const speed = (energy: number, a: number) => Math.sqrt(1 - 1 / (1 + energy / a / 931.5) ** 2);
   const rate = (item: Route) => { const each = item.perDay / DAY; return each > 1 ? t("make.perSecond", { n: num(each) }) : t("make.perDay", { n: num(item.perDay) }); };
@@ -78,14 +80,15 @@ export default function MakeElement({ onShow }: { onShow: (route: Route) => void
           <>
             <dl className="make-numbers">
               <div><dt>{t("make.num.made")}</dt><dd>{label(route.made)}</dd></div>
-              <div><dt>{t("make.num.beam")}</dt><dd>{t("make.energy", { total: num(route.beamLabMeV), share: `${Math.round(speed(route.beamLabMeV, route.projectile.z + route.projectile.n) * 100)} %` })}</dd></div>
+              <div><dt>{t("make.num.beam")}</dt><dd>{t("make.energy", { total: route.beamLabMeV >= 100 ? Math.round(route.beamLabMeV).toLocaleString(words) : num(route.beamLabMeV), share: `${Math.round(speed(route.beamLabMeV, route.projectile.z + route.projectile.n) * 100)} %` })}</dd></div>
               <div><dt>{t("make.num.chance")}</dt><dd>{fmtOneIn(route.report.chancePerCollision, locale)}</dd></div>
               <div><dt><Term id="cross-section">{t("make.num.cross")}</Term></dt><dd>{fmtCrossSection(route.barn, locale)}</dd></div>
               <div><dt>{t("make.num.rate")}</dt><dd>{rate(route)}</dd></div>
               {first > 1 && <div><dt>{t("make.num.first")}</dt><dd>{time(first)}</dd></div>}
               <div><dt><Term id="half-life">{t(route.lastsMeasured ? "make.num.lasts" : "make.num.lasts.guess")}</Term></dt><dd>{route.lasts === Infinity ? t("make.stable") : time(route.lasts)}</dd></div>
             </dl>
-            <p className="small">{route.measured ? t("make.sure.real") : first > 1 ? t("make.sure.guess", { n: TYPICAL_MISS, worst: WORST_MISS, from: time(first / miss), to: time(first * miss) }) : ""}</p>
+            <p className="small">{route.measured ? t("make.sure.real") : isUntested(route) ? t("make.sure.far", { low: TESTED.from, high: TESTED.to, n: miss, from: time(first / miss), to: time(first * miss) }) : first > 1 ? t("make.sure.guess", { n: TYPICAL_MISS, worst: WORST_MISS, from: time(first / miss), to: time(first * miss) }) : ""}</p>
+            {route.keptUnder !== undefined && <p className="small">{t("make.sure.kept", { cap: num(route.keptUnder) })}</p>}
             {route.limit !== undefined && <p className="small">{t("make.sure.limit", { limit: fmtCrossSection(route.limit, locale) })}</p>}
             {z >= 110 && route.lasts >= EXISTS && route.made.n < FULL_SHELL && <p className="small">{t("make.island", { n: route.made.n, full: FULL_SHELL, short: FULL_SHELL - route.made.n })}</p>}
             <h3 className="section-label">{t("make.need")}</h3>

@@ -1,4 +1,5 @@
 import type { BuildReply, BuildRequest, Contact } from "./protocol";
+import type { ShapeFacts } from "./real";
 import type { MeshData } from "./shape";
 import { resolveDesign, withFaults } from "./resolve";
 import type { Design, Msg } from "./types";
@@ -10,6 +11,10 @@ export interface ShapeState {
   /** Undefined while something is wrong with the part. The shape is then only for looking at. */
   volume: number | undefined;
   errors: Record<string, Msg>;
+  /** What the real shape says of cuts in a tank that the making test cannot follow by itself, by step. */
+  opens?: Record<string, boolean>;
+  /** What the finished shape says about making it the way the part is made. */
+  facts?: ShapeFacts;
 }
 
 export interface Shapes {

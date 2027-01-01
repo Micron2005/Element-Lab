@@ -1,7 +1,9 @@
 "use client";
 
+import { useState } from "react";
+import { TORQUE_UNITS } from "@/lib/motion/agrees";
 import { ELECTRIC, FAMILIES, FAMILY_NAMES, blank, fromItem, itemOf, jobsFor, needsOf, SUPPLY_LIMITS, type BoughtDesign, type Family } from "@/lib/motion/bought";
-import { ENGINE_LIMITS, fitJob, HOLD, MOTOR_LIMITS, PULL, PULL_LIMITS, ROUND_LIMITS, STEP_LIMITS, SWING_LIMITS, VOICE } from "@/lib/motion/doc";
+import { ENGINE_LIMITS, fitJob, HOLD, isWhole, MOTOR_LIMITS, PULL, PULL_LIMITS, ROUND_LIMITS, STEP_LIMITS, SWING_LIMITS, VOICE } from "@/lib/motion/doc";
 import { factorOf } from "@/lib/motion/flat";
 import { LIBRARY } from "@/lib/motion/library";
 import { fitTracks } from "@/lib/motion/motor";
@@ -32,8 +34,8 @@ export default function Panels({ design, edit, open, onOpen }: { design: Design;
   const setMotor: Set<MotorDesign> = (patch, tag) => edit((now) => ({ ...now, motor: { ...now.motor, ...patch } }), tag);
   const setEngine: Set<EngineDesign> = (patch, tag) => edit((now) => ({ ...now, engine: { ...now.engine, ...patch } }), tag);
   const setJob: Set<Job> = (patch, tag) => edit((now) => ({ ...now, job: { ...now.job, ...patch } }), tag);
-  const m = (key: keyof MotorDesign, hint?: boolean) => <NumberField key={key} label={t(`motion.m.${key}`)} hint={hint ? t(`motion.m.${key}.hint`) : undefined} value={motor[key] as number} min={MOTOR_LIMITS[key]![0]} max={MOTOR_LIMITS[key]![1]} onChange={(value) => setMotor({ [key]: value }, key)} />;
-  const e = (key: keyof EngineDesign, hint?: boolean) => <NumberField key={key} label={t(`motion.e.${key}`)} hint={hint ? t(`motion.e.${key}.hint`) : undefined} value={engine[key] as number} min={ENGINE_LIMITS[key]![0]} max={ENGINE_LIMITS[key]![1]} onChange={(value) => setEngine({ [key]: value }, key)} />;
+  const m = (key: keyof MotorDesign, hint?: boolean) => <NumberField key={key} label={t(`motion.m.${key}`)} hint={hint ? t(`motion.m.${key}.hint`) : undefined} value={motor[key] as number} min={MOTOR_LIMITS[key]![0]} max={MOTOR_LIMITS[key]![1]} whole={isWhole(key)} onChange={(value) => setMotor({ [key]: value }, key)} />;
+  const e = (key: keyof EngineDesign, hint?: boolean) => <NumberField key={key} label={t(`motion.e.${key}`)} hint={hint ? t(`motion.e.${key}.hint`) : undefined} value={engine[key] as number} min={ENGINE_LIMITS[key]![0]} max={ENGINE_LIMITS[key]![1]} whole={isWhole(key)} onChange={(value) => setEngine({ [key]: value }, key)} />;
   const pick = <T extends string>(name: string, value: T, values: readonly T[], onChange: (value: T) => void) => <Choice label={t(`motion.${name}`)} value={value} options={values.map((item) => ({ value: item, label: t(`motion.${name}.${item}`) }))} onChange={onChange} />;
   const metal = (key: "block" | "rodOf", values: readonly EngineDesign["block"][]) => <Choice label={t(`motion.e.${key}`)} value={engine[key]} options={values.map((item) => ({ value: item, label: t(`motion.e.metal.${item}`) }))} onChange={(value) => setEngine({ [key]: value } as Partial<EngineDesign>, "")} />;
   const group = (id: string, children: React.ReactNode) => <Group id={id} open={open} onOpen={onOpen}>{children}</Group>;
@@ -111,7 +113,7 @@ function useFields<K extends "round" | "step" | "pull" | "swing">({ design, edit
   const set = (patch: Partial<Design[K]>, tag = "") => edit((now) => ({ ...now, [kind]: { ...now[kind], ...patch } }), tag);
   const has = (key: string) => t(key) !== key;
   const word = (key: string) => (has(`motion.${kind}.${key}`) ? `motion.${kind}.${key}` : `motion.m.${key}`);
-  const n = (key: keyof Design[K] & string, hint?: boolean) => { const label = word(key); return <NumberField key={key} label={t(label)} hint={hint ? t(`${label}.hint`) : undefined} value={own[key] as number} min={limits[key]![0]} max={limits[key]![1]} onChange={(value) => set({ [key]: value } as Partial<Design[K]>, key)} />; };
+  const n = (key: keyof Design[K] & string, hint?: boolean) => { const label = word(key); return <NumberField key={key} label={t(label)} hint={hint ? t(`${label}.hint`) : undefined} value={own[key] as number} min={limits[key]![0]} max={limits[key]![1]} whole={isWhole(key)} onChange={(value) => set({ [key]: value } as Partial<Design[K]>, key)} />; };
   const pick = <V extends string>(key: keyof Design[K] & string, values: readonly V[], also?: (value: V) => Partial<Design[K]>) => { const label = word(key); return <Choice key={key} label={t(label)} value={String(own[key]) as V} options={values.map((value) => ({ value, label: has(`${label}.${value}`) ? t(`${label}.${value}`) : value }))} onChange={(value) => set({ [key]: typeof own[key] === "number" ? Number(value) : value, ...also?.(value) } as Partial<Design[K]>)} />; };
   return { own, set, n, pick };
 }
@@ -184,6 +186,10 @@ function Bought({ design, edit, group }: Part) {
   const item = itemOf(bought);
   const put = (next: BoughtDesign, tag = "") => edit((now) => fitJob({ ...now, bought: next }), tag);
   const parts = LIBRARY.filter((one) => one.family === bought.family);
+  // Sheets give a turning force in several units. The one chosen here is only how the boxes read and show it: what is kept is newton metres.
+  const [unit, setUnit] = useState("N·m");
+  const by = TORQUE_UNITS[unit] ?? 1;
+  const turns = Object.keys(needsOf(bought.family)).some((key) => key.endsWith("Nm"));
   return (
     <>
       {group("bought", (
@@ -194,7 +200,15 @@ function Bought({ design, edit, group }: Part) {
           </div>
           {item ? <p className="build-hint"><a href={item.url} target="_blank" rel="noopener noreferrer">{t("motion.library.source")}</a></p> : <p className="build-hint">{t("motion.library.type")}</p>}
           <div className="build-fields">
-            {Object.entries(needsOf(bought.family)).map(([key, [least, most, , unknown]]) => <NumberField key={`${bought.family}${key}`} label={t(`motion.bought.${key}`)} hint={unknown === 0 ? t("motion.bought.unknown") : undefined} value={bought.n[key]} min={unknown === 0 ? 0 : least} max={most} onChange={(value) => put({ ...bought, n: { ...bought.n, [key]: unknown === 0 && value > 0 ? Math.max(least, value) : value } }, key)} />)}
+            {turns && !item && <Choice label={t("motion.bought.unit")} hint={t("motion.bought.unit.hint")} value={unit} options={Object.keys(TORQUE_UNITS).map((value) => ({ value, label: value }))} onChange={setUnit} />}
+            {Object.entries(needsOf(bought.family)).map(([key, [least, most, , unknown]]) => {
+              // Not a figure of the sheet but what its amps count: the battery's, or the peak in each wire.
+              if (key === "wireAmps") return <Choice key={key} label={t("motion.bought.wireAmps")} hint={t("motion.bought.wireAmps.hint")} value={bought.n.wireAmps > 0 ? "1" : "0"} options={["0", "1"].map((value) => ({ value, label: t(`motion.bought.wireAmps.${value}`) }))} onChange={(value) => put({ ...bought, n: { ...bought.n, wireAmps: Number(value) } })} />;
+              // A library part shows its sheet as it is kept, in newton metres.
+              const k = key.endsWith("Nm") && !item ? by : 1;
+              const shown = (value: number) => Number((value / k).toPrecision(6));
+              return <NumberField key={`${bought.family}${key}${k}`} label={k === 1 ? t(`motion.bought.${key}`) : t(`motion.bought.${key}`).replace("(N·m)", `(${unit})`)} hint={unknown === 0 ? t("motion.bought.unknown") : undefined} value={shown(bought.n[key])} min={unknown === 0 ? 0 : shown(least)} max={shown(most)} onChange={(typed) => { const value = typed * k; put({ ...bought, n: { ...bought.n, [key]: unknown === 0 && value > 0 ? Math.max(least, value) : value } }, key); }} />;
+            })}
           </div>
         </>
       ))}

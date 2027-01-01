@@ -18,8 +18,18 @@ export const engineOf = (design: EngineDesign): Engine => ({
   // A turbo is chosen to blow freely up to a bit above the speed the engine is made for.
   holdsTo: design.boost > 0 ? design.bestAt * 1.3 : undefined, breathes: design.fit?.flux,
 });
-/** The highest pressure when it burns, from the average over the stroke. */
-export const peakOf = (engine: Engine, at: EngineAt) => at.gas * (engine.fuel === "diesel" ? 7 : engine.boost ? 5 : 5.8);
+/**
+ * What squeezing alone brings the air to, before anything burns: p × r^n. n = 1.35 is the usual figure for a warm engine that loses
+ * some heat to its walls (Heywood, Internal Combustion Engine Fundamentals, ch. 9 gives 1.3 to 1.37; from memory).
+ */
+export const squeezed = (engine: Engine) => (1e5 + (engine.boost ?? 0)) * engine.squeeze ** 1.35;
+/**
+ * A diesel burns on top of that. 1.4 times the squeezed pressure puts engines without a turbo at 59 to 91 bar for ratios of 16 to 22,
+ * which is the 60 to 90 bar such engines are measured at (the reviewer's range; Heywood ch. 10, from memory).
+ */
+const DIESEL_RISE = 1.4;
+/** The highest pressure when it burns, from the average over the stroke. A diesel never stays below what its own squeeze and burn give. */
+export const peakOf = (engine: Engine, at: EngineAt) => (engine.fuel === "diesel" ? Math.max(at.gas * 7, squeezed(engine) * DIESEL_RISE) : at.gas * (engine.boost ? 5 : 5.8));
 /** Where the engine is worked hardest: at the speed it is made for. */
 export function strains(design: EngineDesign, rpm: number) {
   const engine = engineOf(design);
@@ -84,13 +94,17 @@ function engineReport(design: Design, test: Test): Report {
   if (test === "most") {
     const top = curve.reduce((x, y) => (y.watts > x.watts ? y : x), { rpm: plan.bestAt, torque: 0, watts: 0 });
     const pull = curve.reduce((x, y) => (y.torque > x.torque ? y : x), top);
-    const findings = harms(plan, top.rpm, top.watts);
-    const bad = findings.some((item) => item.level === "fail");
+    // What is shown is what is judged: heat is left out where the power it comes from is not known.
+    const findings = harms(plan, top.rpm, top.watts).filter((item) => proven || item.id !== "cool");
+    // Its own rubbing takes more than the burning gives, at every speed: it cannot run at all.
+    const dead = proven && !(top.watts > 0);
+    if (dead) findings.unshift({ id: "force", used: 9, level: "fail", text: m("find.noPower") });
+    const broken = findings.filter((item) => item.level === "fail").sort((x, y) => (y.used ?? 0) - (x.used ?? 0))[0];
     const at = runAt(engine, top.rpm);
     return {
-      ...base, need: null, findings: proven ? findings : findings.filter((item) => item.id !== "cool"), verdict: bad ? "fail" : proven ? "pass" : "unknown",
-      headline: !proven ? m("head.unproven") : bad ? m("head.breaks", { rpm: a(top.rpm, "rpm"), why: m(`why.${[...findings].sort((x, y) => (y.used ?? 0) - (x.used ?? 0))[0].id}`) }) : m("head.most", { watts: a(top.watts, "W"), rpm: a(top.rpm, "rpm") }),
-      numbers: proven ? [size, row("power", top.watts, "W"), row("stallE", pull.torque, "N·m"), row("pullAt", pull.rpm, "rpm"), row("useful", at.share * 100, "%"), row("fuel", (at.fuel * 3600) / KILOS[plan.fuel], "L/h")] : [size],
+      ...base, need: null, findings, verdict: broken ? "fail" : proven ? "pass" : "unknown",
+      headline: dead ? m("head.fails", { why: m("why.noPower") }) : broken ? m("head.breaks", { rpm: a(top.rpm, "rpm"), why: m(`why.${broken.id}`) }) : !proven ? m("head.unproven") : m("head.most", { watts: a(top.watts, "W"), rpm: a(top.rpm, "rpm") }),
+      numbers: proven && !dead ? [size, row("power", top.watts, "W"), row("stallE", pull.torque, "N·m"), row("pullAt", pull.rpm, "rpm"), row("useful", at.share * 100, "%"), row("fuel", (at.fuel * 3600) / KILOS[plan.fuel], "L/h")] : [size],
     };
   }
 

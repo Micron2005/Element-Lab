@@ -39,7 +39,19 @@ export const ROPE: Record<RopeId, { breaks: number; bend: number }> = {
   steel: { breaks: 850, bend: 18 }, dyneema: { breaks: 1100, bend: 8 }, polyester: { breaks: 330, bend: 6 }, nylon: { breaks: 330, bend: 6 },
 };
 /** Steps between teeth (mm), and the pull each mm of width can work with (N). From the makers' design tables, rounded down. */
-export const BELT: Record<BeltId, { pitch: number; pull: number }> = { gt2: { pitch: 2, pull: 4.4 }, gt3: { pitch: 3, pull: 20 }, htd5: { pitch: 5, pull: 18 }, htd8: { pitch: 8, pull: 45 } };
+/**
+ * `least` is the fewest teeth a pulley for it should have: a belt bent tighter cracks at the roots of its teeth long before its cords
+ * give. Gates, "Light Power & Precision Drive Design Manual" (read 2026-12-31 from a copy of the PDF at maxiparts.com.au), the rating
+ * tables "Rated Torque for Small Sprocket", whose smallest sprocket is the smallest Gates rates the belt on: 2MGT from 12 grooves,
+ * 3MGT from 16, PowerGrip HTD 5M from 14 (and HTD 3M from 10, 5MGT from 18). That manual stops at 5 mm: the 22 grooves for 8 mm HTD
+ * are from memory of Gates' heavier manual and could not be read. Makers differ: a search result for Elatech's polyurethane HTD 8M
+ * sheet names 18 teeth with steel or aramid cords and 24 with stainless ones (read 2026-12-31, the sheet itself could not be opened).
+ * So this only cautions and never fails a drive (`sharp` in train.ts), and the maker's own table decides for a belt that must
+ * last. Before, 12 was asked of every belt, which let an 8 mm belt run on a pulley half as wide as it may. The same manual, drive
+ * selection step D: "Belt speeds in excess of 6,500 fpm (33.02 m/s) require special sprocket materials and dynamic balancing"; the
+ * page does not check belt speed and says so, with that figure.
+ */
+export const BELT: Record<BeltId, { pitch: number; pull: number; least: number }> = { gt2: { pitch: 2, pull: 4.4, least: 12 }, gt3: { pitch: 3, pull: 20, least: 16 }, htd5: { pitch: 5, pull: 18, least: 14 }, htd8: { pitch: 8, pull: 45, least: 22 } };
 /** Step (mm), and the pull that breaks it (N). ISO 606 / ANSI B29.1 least values. */
 export const CHAIN: Record<ChainId, { pitch: number; breaks: number }> = { c25: { pitch: 6.35, breaks: 3500 }, c06b: { pitch: 9.525, breaks: 8900 }, c40: { pitch: 12.7, breaks: 13900 }, c50: { pitch: 15.875, breaks: 21800 }, c60: { pitch: 19.05, breaks: 31300 } };
 /** Hole, outside, thickness (mm), and the load ratings in the maker's catalogue (N): turning and standing still. */

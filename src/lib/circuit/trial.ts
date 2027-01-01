@@ -5,6 +5,7 @@ import type { Use } from "../code/use";
 import type { Shown } from "./modules/device";
 import { graphOf, inputsOf, withInputs, type Input } from "./graph";
 import type { Circuit } from "./types";
+import { clock } from "./clock";
 
 /** What one part did during a trial. */
 export interface Seen {
@@ -152,7 +153,7 @@ export function runTrial(circuit: Circuit, set: [Input, boolean][], seconds = 1.
  * This follows one whole round of its loop() for those parts and puts right where their temperature is heading.
  */
 export function followRest(circuit: Circuit, runs: Trial[], end: number): void {
-  const tooHot = (run: Trial) => Math.max(0, ...[...run.parts.values()].map((seen) => (seen.hot - ROOM_C) / (seen.hotMax - ROOM_C)));
+  const tooHot = (run: Trial) => Math.max(0, ...[...run.parts.values()].flatMap((seen) => [(seen.hot - ROOM_C) / (seen.hotMax - ROOM_C), ...seen.peaks.map((peak) => (peak.warms ? peak.used : 0))]));
   const slow = runs.filter((run) => run.finished && run.boards.size > 0 && tooHot(run) > 0.8 && [...run.boards.values()].every(({ use }) => !use.ended && use.loops < 6)).sort((a, b) => tooHot(b) - tooHot(a)).slice(0, 2);
   for (const run of slow) {
     const brains = brainsFor(circuit);
@@ -163,7 +164,7 @@ export function followRest(circuit: Circuit, runs: Trial[], end: number): void {
     let whole = false;
     let first: Map<string, number> | null = null;
     try {
-      while (!whole && Date.now() < end && !sim.breaks.length) {
+      while (!whole && clock.now() < end && !sim.breaks.length) {
         if (!sim.run(sim.t + 0.05, 200000, undefined, end)) break;
         if (sim.t > PRESS_AT && sim.t < PRESS_AT + 0.06) sim.update(withInputs(circuit, run.set));
         if (!from) { if (round() > 0) { from = { t: sim.t, loops: round() }; sim.measure(); } }
@@ -179,6 +180,10 @@ export function followRest(circuit: Circuit, runs: Trial[], end: number): void {
     if (!from || sim.breaks.length) continue;
     // Cut short, this only holds for what worked first and rests now: it will rest longer still.
     for (const [id, seen] of run.parts) { const now = sim.finalTemp(id); if (now && now.temp < seen.hot && (whole || now.temp < 0.9 * (first?.get(id) ?? 0))) seen.hot = now.temp; }
+    if (whole) for (const [id, seen] of run.parts) for (const peak of sim.peaks(id)) {
+      const old = peak.warms && seen.peaks.find((item) => item.warms && item.id === peak.id && item.pin === peak.pin);
+      if (old) Object.assign(old, peak);
+    }
   }
 }
 
@@ -217,9 +222,15 @@ function keep(sim: Sim, parts: Map<string, Seen>, heat = true) {
   const busy = sim.ids.some((id) => sim.state(id)?.read.speeding === 1);
   for (const [id, seen] of parts) {
     for (const peak of sim.peaks(id)) {
-      const old = seen.peaks.find((item) => item.id === peak.id && item.pin === peak.pin);
-      if (!old) seen.peaks.push(peak);
-      else if (peak.used > old.used) Object.assign(old, peak);
+      // The moment after letting go is no average of anything.
+      if (peak.warms && !heat) continue;
+      const old = seen.peaks.find((item) => item.id === peak.id && item.pin === peak.pin && !item.warms === !peak.warms);
+      if (!old) { seen.peaks.push(peak); continue; }
+      const top = Math.max(old.top ?? 0, peak.top ?? 0);
+      const sharp = Math.max(old.sharp ?? 0, peak.sharp ?? 0);
+      if (peak.used > old.used) Object.assign(old, peak);
+      if (top > 0) old.top = top;
+      if (sharp > 0) old.sharp = sharp;
     }
     const warm = heat ? (busy ? { temp: sim.state(id)!.temp, max: sim.finalTemp(id)?.max ?? Infinity } : sim.finalTemp(id)) : null;
     if (warm && warm.temp > seen.hot) [seen.hot, seen.hotMax] = [warm.temp, warm.max];

@@ -76,7 +76,7 @@ export const INGREDIENT_TEXT_ES: Record<Ingredient["id"], IngredientText> = {
   genipin: {
     name: "Genipina",
     bonding: "Reacciona con las aminas de las proteínas y del quitosano para formar puentes covalentes permanentes; el material se vuelve azul.",
-    notes: "Se obtiene de plantas y es mucho menos tóxica que el glutaraldehído. Su acción es lenta: tarda de minutos a horas.",
+    notes: "Se obtiene de plantas y es más suave que el glutaraldehído, pero es tóxica si se ingiere (GHS H301): no es para alimentos. Su acción es lenta: tarda de horas a días.",
   },
   glutaraldehyde: {
     name: "Glutaraldehído",
@@ -121,7 +121,7 @@ export const INGREDIENT_TEXT_ES: Record<Ingredient["id"], IngredientText> = {
   "formic-acid": {
     name: "Ácido fórmico",
     bonding: "Rompe con fuerza los puentes de hidrógeno y disuelve la seda y el nailon.",
-    notes: "Es corrosivo y causa quemaduras.",
+    notes: "Es corrosivo y causa quemaduras. Su vapor es tóxico si se respira (GHS H331).",
   },
   hfip: {
     name: "Hexafluoroisopropanol (HFIP)",

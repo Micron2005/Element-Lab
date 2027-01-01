@@ -1,3 +1,4 @@
+import type { ShapeFacts } from "./real";
 import type { MeshData } from "./shape";
 import type { Design, Msg } from "./types";
 
@@ -18,6 +19,10 @@ export interface PartShape {
   mesh?: MeshData;
   volume: number;
   errors: Record<string, Msg>;
+  /** For cuts in a tank that the making test cannot follow by itself: whether each goes through to the room, by step, as the real shape has it. */
+  opens?: Record<string, boolean>;
+  /** What the finished shape says about making it the way the part is made: pieces, hollows, thin places and so on. */
+  facts?: ShapeFacts;
 }
 
 export interface BuildRequest {

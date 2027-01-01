@@ -434,7 +434,7 @@ export function moleculeCard(
 function mixRunDetails(experiment: Experiment, result: RunResult, locale: Locale, includeMechanisms: boolean): string {
   const ingredients = experiment.parts
     .filter((part) => part.pct > 0)
-    .map((part) => `${benchById[part.id] ? localizeBenchIngredient(benchById[part.id], locale).name : part.id} ${formatNumber(part.pct, locale, 1)}%`)
+    .map((part) => `${benchById[part.id] ? localizeBenchIngredient(benchById[part.id], locale).name : tr(locale, "bench.deletedIngredient")} ${formatNumber(part.pct, locale, 1)}%`)
     .join(", ");
   const events = includeMechanisms
     ? result.events
@@ -462,7 +462,7 @@ function mixRunDetails(experiment: Experiment, result: RunResult, locale: Locale
     hasWater(experiment) ? tr(locale, "play.learn.mix.ph", { value: formatNumber(result.effectivePH, locale, 1) }) : `${tr(locale, "bench.ph.dry")}.`,
     result.setSeconds > 0
       ? tr(locale, "play.learn.mix.setTime", { time: fmtTime(result.setSeconds, locale) })
-      : tr(locale, "play.learn.mix.notSet"),
+      : tr(locale, result.nothingToSet ? "bench.model.nothingToSetSentence" : "play.learn.mix.notSet"),
   ];
   if (result.tensileMPa !== 0) {
     lines.push(tr(locale, "play.learn.mix.strength", { value: formatNumber(result.tensileMPa, locale, 1) }));

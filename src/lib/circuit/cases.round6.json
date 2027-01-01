@@ -1,0 +1,568 @@
+[
+ {
+  "name": "a servo and where it gets its power > does not work from the pin that carries its signal, and is moved to a supply",
+  "circuit": {
+   "v": 1,
+   "id": "myboxr021m8zaap",
+   "name": "x",
+   "parts": [
+    {
+     "id": "u",
+     "kind": "uno",
+     "name": "",
+     "at": [
+      0,
+      0
+     ],
+     "turn": 0,
+     "values": {
+      "hz": 500,
+      "duty": 50,
+      "angle": 90
+     },
+     "options": {
+      "usb": "yes",
+      "by": "code"
+     },
+     "code": "#include <Servo.h>\nServo s;\nvoid setup() { s.attach(9); }\nvoid loop() { s.write(20); delay(600); s.write(160); delay(600); }\n"
+    },
+    {
+     "id": "s",
+     "kind": "servo",
+     "name": "",
+     "at": [
+      0,
+      0
+     ],
+     "turn": 0,
+     "values": {},
+     "options": {
+      "jam": "no"
+     }
+    }
+   ],
+   "wires": [
+    {
+     "id": "w0-0",
+     "a": "u.d9",
+     "b": "s.signal"
+    },
+    {
+     "id": "w0-1",
+     "a": "s.signal",
+     "b": "s.plus"
+    },
+    {
+     "id": "w1-0",
+     "a": "u.gnd",
+     "b": "s.minus"
+    }
+   ],
+   "own": [],
+   "tests": {
+    "burn": {
+     "jam": true
+    },
+    "battery": {
+     "hoursPerDay": 1
+    }
+   }
+  }
+ },
+ {
+  "name": "a servo and where it gets its power > with + forgotten is joined to a supply, never to a signal: Uno",
+  "circuit": {
+   "v": 1,
+   "id": "myboy4he20kt10k",
+   "name": "x",
+   "parts": [
+    {
+     "id": "u",
+     "kind": "uno",
+     "name": "",
+     "at": [
+      0,
+      0
+     ],
+     "turn": 0,
+     "values": {
+      "hz": 500,
+      "duty": 50,
+      "angle": 90
+     },
+     "options": {
+      "usb": "yes",
+      "by": "code"
+     },
+     "code": "#include <Servo.h>\nServo s;\nvoid setup() { s.attach(9); }\nvoid loop() { s.write(20); delay(600); s.write(160); delay(600); }\n"
+    },
+    {
+     "id": "s",
+     "kind": "servo",
+     "name": "",
+     "at": [
+      0,
+      0
+     ],
+     "turn": 0,
+     "values": {},
+     "options": {
+      "jam": "no"
+     }
+    }
+   ],
+   "wires": [
+    {
+     "id": "w0-0",
+     "a": "u.d9",
+     "b": "s.signal"
+    },
+    {
+     "id": "w1-0",
+     "a": "u.gnd",
+     "b": "s.minus"
+    }
+   ],
+   "own": [],
+   "tests": {
+    "burn": {
+     "jam": true
+    },
+    "battery": {
+     "hoursPerDay": 1
+    }
+   }
+  }
+ },
+ {
+  "name": "a servo and where it gets its power > with + forgotten is joined to a supply, never to a signal: Pico",
+  "circuit": {
+   "v": 1,
+   "id": "myboyiko2k9fvln",
+   "name": "x",
+   "parts": [
+    {
+     "id": "u",
+     "kind": "pico",
+     "name": "",
+     "at": [
+      0,
+      0
+     ],
+     "turn": 0,
+     "values": {
+      "hz": 500,
+      "duty": 50,
+      "angle": 90,
+      "metres": 0,
+      "walls": 0
+     },
+     "options": {
+      "usb": "yes",
+      "by": "code",
+      "radio": "no"
+     },
+     "code": "from machine import Pin, PWM\nimport time\ns = PWM(Pin(15))\ns.freq(50)\nwhile True:\n    s.duty_u16(2500)\n    time.sleep(0.6)\n    s.duty_u16(7500)\n    time.sleep(0.6)\n"
+    },
+    {
+     "id": "s",
+     "kind": "servo",
+     "name": "",
+     "at": [
+      0,
+      0
+     ],
+     "turn": 0,
+     "values": {},
+     "options": {
+      "jam": "no"
+     }
+    }
+   ],
+   "wires": [
+    {
+     "id": "w0-0",
+     "a": "u.gp15",
+     "b": "s.signal"
+    },
+    {
+     "id": "w1-0",
+     "a": "u.gnd",
+     "b": "s.minus"
+    }
+   ],
+   "own": [],
+   "tests": {
+    "burn": {
+     "jam": true
+    },
+    "battery": {
+     "hoursPerDay": 1
+    }
+   }
+  }
+ },
+ {
+  "name": "a coil straight on a pin > of a relay between 5 V and the pin gets a transistor, and its ends are never swapped with a contact",
+  "circuit": {
+   "v": 1,
+   "id": "myboyj9r348z3wd",
+   "name": "x",
+   "parts": [
+    {
+     "id": "u",
+     "kind": "pico",
+     "name": "",
+     "at": [
+      0,
+      0
+     ],
+     "turn": 0,
+     "values": {
+      "hz": 500,
+      "duty": 50,
+      "angle": 90,
+      "metres": 0,
+      "walls": 0
+     },
+     "options": {
+      "usb": "yes",
+      "by": "code",
+      "radio": "no"
+     },
+     "code": "from machine import Pin\nimport time\np = Pin(15, Pin.OUT)\nwhile True:\n    p.value(1)\n    time.sleep_ms(400)\n    p.value(0)\n    time.sleep_ms(400)\n"
+    },
+    {
+     "id": "k",
+     "kind": "relay",
+     "name": "",
+     "at": [
+      0,
+      0
+     ],
+     "turn": 0,
+     "values": {},
+     "options": {}
+    },
+    {
+     "id": "d",
+     "kind": "diode",
+     "name": "",
+     "at": [
+      0,
+      0
+     ],
+     "turn": 0,
+     "values": {},
+     "options": {
+      "model": "1N4007"
+     }
+    },
+    {
+     "id": "r",
+     "kind": "resistor",
+     "name": "",
+     "at": [
+      0,
+      0
+     ],
+     "turn": 0,
+     "values": {
+      "ohms": 330
+     },
+     "options": {
+      "watts": "0.25"
+     }
+    },
+    {
+     "id": "l",
+     "kind": "led",
+     "name": "",
+     "at": [
+      0,
+      0
+     ],
+     "turn": 0,
+     "values": {},
+     "options": {
+      "colour": "red"
+     }
+    }
+   ],
+   "wires": [
+    {
+     "id": "w0-0",
+     "a": "u.vbus",
+     "b": "k.c1"
+    },
+    {
+     "id": "w0-1",
+     "a": "k.c1",
+     "b": "d.k"
+    },
+    {
+     "id": "w0-2",
+     "a": "d.k",
+     "b": "k.com"
+    },
+    {
+     "id": "w1-0",
+     "a": "k.c2",
+     "b": "d.a"
+    },
+    {
+     "id": "w1-1",
+     "a": "d.a",
+     "b": "u.gp15"
+    },
+    {
+     "id": "w2-0",
+     "a": "k.no",
+     "b": "r.1"
+    },
+    {
+     "id": "w3-0",
+     "a": "r.2",
+     "b": "l.a"
+    },
+    {
+     "id": "w4-0",
+     "a": "l.k",
+     "b": "u.gnd"
+    }
+   ],
+   "own": [],
+   "tests": {
+    "burn": {
+     "jam": true
+    },
+    "battery": {
+     "hoursPerDay": 1
+    }
+   }
+  }
+ },
+ {
+  "name": "a coil straight on a pin > of a relay between the pin and minus is moved up to 5 V with the transistor below it",
+  "circuit": {
+   "v": 1,
+   "id": "myboyjje40tls7e",
+   "name": "x",
+   "parts": [
+    {
+     "id": "u",
+     "kind": "uno",
+     "name": "",
+     "at": [
+      0,
+      0
+     ],
+     "turn": 0,
+     "values": {
+      "hz": 500,
+      "duty": 50,
+      "angle": 90
+     },
+     "options": {
+      "usb": "yes",
+      "by": "code"
+     },
+     "code": "void setup() { pinMode(8, OUTPUT); }\nvoid loop() { digitalWrite(8, HIGH); delay(400); digitalWrite(8, LOW); delay(400); }\n"
+    },
+    {
+     "id": "b",
+     "kind": "nine",
+     "name": "",
+     "at": [
+      0,
+      0
+     ],
+     "turn": 0,
+     "values": {
+      "charge": 100
+     },
+     "options": {}
+    },
+    {
+     "id": "k",
+     "kind": "relay",
+     "name": "",
+     "at": [
+      0,
+      0
+     ],
+     "turn": 0,
+     "values": {},
+     "options": {}
+    },
+    {
+     "id": "d",
+     "kind": "diode",
+     "name": "",
+     "at": [
+      0,
+      0
+     ],
+     "turn": 0,
+     "values": {},
+     "options": {
+      "model": "1N4007"
+     }
+    },
+    {
+     "id": "r",
+     "kind": "resistor",
+     "name": "",
+     "at": [
+      0,
+      0
+     ],
+     "turn": 0,
+     "values": {
+      "ohms": 470
+     },
+     "options": {
+      "watts": "0.25"
+     }
+    },
+    {
+     "id": "l",
+     "kind": "led",
+     "name": "",
+     "at": [
+      0,
+      0
+     ],
+     "turn": 0,
+     "values": {},
+     "options": {
+      "colour": "red"
+     }
+    }
+   ],
+   "wires": [
+    {
+     "id": "w0-0",
+     "a": "u.d8",
+     "b": "k.c1"
+    },
+    {
+     "id": "w0-1",
+     "a": "k.c1",
+     "b": "d.k"
+    },
+    {
+     "id": "w1-0",
+     "a": "k.c2",
+     "b": "d.a"
+    },
+    {
+     "id": "w1-1",
+     "a": "d.a",
+     "b": "u.gnd"
+    },
+    {
+     "id": "w1-2",
+     "a": "u.gnd",
+     "b": "b.minus"
+    },
+    {
+     "id": "w1-3",
+     "a": "b.minus",
+     "b": "l.k"
+    },
+    {
+     "id": "w2-0",
+     "a": "b.plus",
+     "b": "k.com"
+    },
+    {
+     "id": "w3-0",
+     "a": "k.no",
+     "b": "r.1"
+    },
+    {
+     "id": "w4-0",
+     "a": "r.2",
+     "b": "l.a"
+    }
+   ],
+   "own": [],
+   "tests": {
+    "burn": {
+     "jam": true
+    },
+    "battery": {
+     "hoursPerDay": 1
+    }
+   }
+  }
+ },
+ {
+  "name": "a coil straight on a pin > of a small motor gets its diode with the transistor",
+  "circuit": {
+   "v": 1,
+   "id": "myboyn5j5d54grr",
+   "name": "x",
+   "parts": [
+    {
+     "id": "u",
+     "kind": "uno",
+     "name": "",
+     "at": [
+      0,
+      0
+     ],
+     "turn": 0,
+     "values": {
+      "hz": 500,
+      "duty": 50,
+      "angle": 90
+     },
+     "options": {
+      "usb": "yes",
+      "by": "code"
+     },
+     "code": "void setup() { pinMode(8, OUTPUT); }\nvoid loop() { digitalWrite(8, HIGH); delay(400); digitalWrite(8, LOW); delay(400); }\n"
+    },
+    {
+     "id": "m",
+     "kind": "motor",
+     "name": "",
+     "at": [
+      0,
+      0
+     ],
+     "turn": 0,
+     "values": {
+      "load": 15
+     },
+     "options": {
+      "jam": "no"
+     }
+    }
+   ],
+   "wires": [
+    {
+     "id": "w0-0",
+     "a": "u.d8",
+     "b": "m.1"
+    },
+    {
+     "id": "w1-0",
+     "a": "m.2",
+     "b": "u.gnd"
+    }
+   ],
+   "own": [],
+   "tests": {
+    "burn": {
+     "jam": true
+    },
+    "battery": {
+     "hoursPerDay": 1
+    }
+   }
+  }
+ }
+]

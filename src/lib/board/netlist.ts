@@ -2,7 +2,8 @@ import { partDef } from "../circuit/catalog";
 import { findNets } from "../circuit/nets";
 import type { Circuit, CircuitPart } from "../circuit/types";
 import type { CoilSpec } from "./coil";
-import { feetOf, footOf, type Foot, type Need, type Rect } from "./footprints";
+import { feetOf, footOf, withRing, type Foot, type Need, type Rect } from "./footprints";
+import { leastGap } from "./makers";
 import type { Board, Place, Side, XY } from "./types";
 
 /** Something that is soldered to the board: a part of the circuit, or a small one that a chip needs beside it. */
@@ -62,6 +63,10 @@ export function rectOn(place: Place, [l, t, r, b]: Rect): Rect {
   return [Math.min(p[0], q[0]), Math.min(p[1], q[1]), Math.max(p[0], q[0]), Math.max(p[1], q[1])];
 }
 
+/** Room that pads of one part keep between them when they are made larger: what the board asks for, and no less than its maker leaves. */
+export const padRoom = (board: Pick<Board, "gap" | "maker" | "copper">): number => Math.max(board.gap, leastGap(board.maker, board.copper));
+/** Copper this board wants around the holes for the legs of a part, at least. 0 when its drawing stays as it is. */
+export const ringFor = (board: Pick<Board, "ring" | "rings">, id: string): number => Math.max(board.ring ?? 0, board.rings?.[id] ?? 0);
 /** The parts of a circuit as they lie on its board, every pad with the net it belongs to. */
 export function lay(circuit: Circuit, board: Board): Laid {
   const items: Item[] = [];
@@ -71,10 +76,11 @@ export function lay(circuit: Circuit, board: Board): Laid {
   const most = Math.max(5, ...circuit.parts.map((part) => part.values.volts ?? (part.kind === "nine" ? 9 : part.kind === "aa" ? 1.6 * Number(part.options.cells) : part.kind === "lithium" ? 4.2 * Number(part.options.cells) : 0)));
   const [across, down] = board.shape === "round" ? [board.size[0], board.size[0]] : board.size;
   let row = -across / 2;
+  const room = padRoom(board);
   const add = (id: string, letter: (foot: Foot) => string, feet: Foot[], more: Partial<Item>) => {
     if (!feet.length) return null;
     const given = board.places[id];
-    const foot = footOf(feet, given?.foot)!;
+    const foot = withRing(footOf(feet, given?.foot)!, ringFor(board, id), room);
     let place = given ?? HOME;
     // One layer of copper is underneath: legs go through the board and are soldered there, flat parts sit there.
     if (board.layers === 1 && !foot.coils) place = { ...place, side: foot.pads.some((pad) => pad.hole) ? "top" : "bottom" };

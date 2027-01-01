@@ -7,7 +7,7 @@ import {
   type NuclearStep,
   type NucleusRef,
 } from "./nuclearScene";
-import { heavyShift, MEASURED_YIELD, TYPICAL_MISS, WORST_MISS } from "./heavyData";
+import { beamCeiling, heavyShift, madeSeconds, MEASURED_YIELD, REAL_BEAM, TYPICAL_MISS, WORST_MISS } from "./heavyData";
 import { DEFAULT_LOCALE, tr, type Locale, type MessageKey } from "./i18n";
 
 const AMU_MEV = 931.494;
@@ -360,7 +360,11 @@ interface RealResult { barn: number; neutrons: number; heat: number }
 /** What experiments got from this pair: the most they made, how many neutrons boiled off, and the heat it was made with. */
 export function realResult(projectile: { z: number; n: number }, target: { z: number; n: number }): RealResult | undefined {
   const found = MEASURED_YIELD.find(([z1, a1, z2, a2]) => z1 === projectile.z && a1 === projectile.z + projectile.n && z2 === target.z && a2 === target.z + target.n);
-  return found && { barn: found[4], neutrons: found[5], heat: found[6] };
+  if (!found) return undefined;
+  // Where the beam the laboratory used is known, the heat is counted from it with the app's own weights, so that the beam shown is theirs.
+  const lab = REAL_BEAM.find(([z1, a1, z2, a2]) => z1 === projectile.z && a1 === projectile.z + projectile.n && z2 === target.z && a2 === target.z + target.n)?.[4];
+  const [a1, a2] = [projectile.z + projectile.n, target.z + target.n];
+  return { barn: found[4], neutrons: found[5], heat: lab === undefined ? found[6] : (lab * a2) / (a1 + a2) + fusionQ(projectile, target) };
 }
 /** The beam that leaves the heat with which the experiments made the most. */
 export function realBeam(projectile: { z: number; n: number }, target: { z: number; n: number }): number | undefined {
@@ -376,6 +380,24 @@ export function recipeBeam(recipe: FusionRecipe, projectile: Projectile): number
   return "labMeV" in recipe.beam ? recipe.beam.labMeV : beamForBarrier(projectile, recipe.target, recipe.beam.barrierFactor);
 }
 
+/**
+ * What the model alone makes of a pair at its best energy, measured or not: barns before and after it is brought to the experiments, and the
+ * heat left over there. For holding the model against experiments that it is not allowed to look up.
+ */
+export function modelPeak(projectile: { z: number; n: number }, target: { z: number; n: number }): { bare: number; barn: number; heat: number } {
+  let [most, heat] = [0, 34];
+  for (let k = 0.9; k < 1.3; k += 0.01) {
+    const report = finishReport(projectile, target, beamForBarrier(projectile, target, k), DEFAULT_LOCALE, true);
+    if ((report.crossSectionBarn ?? 0) > most) [most, heat] = [report.crossSectionBarn!, report.excitationMeV];
+  }
+  return { bare: most, barn: projectile.z + target.z <= 84 ? most : capped(projectile, target, most, heat) * most, heat };
+}
+/** The share that brings the bare model to the experiments, and under what they allow for a beam this heavy. */
+function capped(projectile: { z: number; n: number }, target: { z: number; n: number }, most: number, heat: number): number {
+  const share = 10 ** heavyShift(projectile, target, heat);
+  const ceiling = beamCeiling(projectile, target);
+  return ceiling === undefined || most <= 0 ? share : Math.min(share, ceiling / most);
+}
 const corrections = new Map<string, number>();
 /** What the bare model is multiplied by for a pair nobody has measured. */
 function correction(projectile: { z: number; n: number }, target: { z: number; n: number }): number {
@@ -388,7 +410,7 @@ function correction(projectile: { z: number; n: number }, target: { z: number; n
       const report = finishReport(projectile, target, beamForBarrier(projectile, target, k), DEFAULT_LOCALE, true);
       if ((report.crossSectionBarn ?? 0) > most) [most, heat] = [report.crossSectionBarn!, report.excitationMeV];
     }
-    share = 10 ** heavyShift(projectile, target, heat);
+    share = capped(projectile, target, most, heat);
     corrections.set(key, share);
   }
   return share;
@@ -656,7 +678,8 @@ function finishReport(
       energyMeV: energyReleasedMeV,
       halfLife:
         residue.length === 1
-          ? (measuredHalfLife(residue[0].z, residue[0].n, locale) ??
+          ? (((state) => (state === undefined ? undefined : lastsText(state, true, locale)))(madeSeconds(projectile, target, residue[0])) ??
+            measuredHalfLife(residue[0].z, residue[0].n, locale) ??
             residueReport?.halfLife ??
             "")
           : "",
