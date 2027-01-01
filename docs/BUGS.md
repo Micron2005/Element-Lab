@@ -940,17 +940,18 @@ Found by trying blank and half-made robots after that:
 - [x] **Z17-10 HIGH** A metal giving off hydrogen beside arsenic, antimony, selenium, tellurium, phosphorus or sulfur: arsine and its like not told of (the mix now reads "Dangerous", with a lesson of its own).
 - [x] **Z17-11 MED** Servo told an angle that is none (a knob put straight into write()): nothing said.
 - [x] **Z17-12 MED** Two mistakes at once (light turned round and on another pin than the code): no fix was offered at all; now both are offered as one fix in two steps.
-- [ ] **Z17-13 HIGH** A board on a battery with an on/off switch always fails: letting the switch go at the end of the run counts as the supply dipping.
-- [ ] **Z17-14 HIGH** Two batteries in series with a switch between them are called a short.
-- [ ] **Z17-15 HIGH** Robots: an arm whose board shares no minus with the servo battery passes.
-- [ ] **Z17-16 HIGH** Battery life skips work timed with millis() % ... (the clock jump passes over the on-time).
-- [ ] **Z17-17 HIGH** Harmful fix: a 555 driving a motor is told to join DIS to minus, which leaves the output on for ever and breaks the chip.
-- [ ] **Z17-18 HIGH** Robots: a motor with no power is blamed on the body or the code instead.
-- [ ] **Z17-19 MED** False "nothing in the loop waits" for a delayMicroseconds() loop that really does wait (and the advice would break it).
+- [x] **Z17-13 HIGH** A board on a battery with an on/off switch always fails: letting the switch go at the end of the run counts as the supply dipping.
+- [x] **Z17-14 HIGH** Two batteries in series with a switch between them are called a short.
+- [x] **Z17-15 HIGH** Robots: an arm whose board shares no minus with the servo battery passes.
+- [x] **Z17-16 HIGH** Battery life skips work timed with millis() % ... (the clock jump passes over the on-time).
+- [x] **Z17-17 HIGH** Harmful fix: a 555 driving a motor is told to join DIS to minus, which leaves the output on for ever and breaks the chip.
+- [x] **Z17-18 HIGH** Robots: a motor with no power is blamed on the body or the code instead.
+- [x] **Z17-19 MED** False "nothing in the loop waits" for a delayMicroseconds() loop that really does wait (and the advice would break it).
 - [ ] **Z17-20 MED** A weak USB plug is blamed on the gripper, and the supply is never named.
 - [ ] **Z17-21 MED** Drone with SDA and SCL swapped: the code is blamed, not the wiring.
 - [ ] **Z17-22 MED** Battery life when the work is done once in setup(): the hours ignore it, with no note.
 - [ ] **Z17-23 MED** Projects: a PWM level too low is not explained (and the bolt names the pulse as the on-time).
-- [ ] **Z17-24 LOW** NE555 on 2xAA (below its 4.5 V) passes with no warning.
-- [ ] **Z17-25 LOW** 555 astable with DIS unconnected: the light comes on once and the app says it does its job.
+- [x] **Z17-24 LOW** NE555 on 2xAA (below its 4.5 V) passes with no warning.
+- [x] **Z17-25 LOW** 555 astable with DIS unconnected: the light comes on once and the app says it does its job.
+- [x] **Z17-27 HIGH** Battery life: a try that ran out of time was read as drawing nothing, so a solenoid switched on now and then came out as "lasts as long as on a shelf" (ten years) instead of about a day. Fixed: only a try that finished counts, and where none above a level did, the nearest one below it stands in.
 - [ ] **Z17-26 LOW** Right cause but no fix offered: comparator light over its current, two boards TX to TX, a switch across one of two packs.

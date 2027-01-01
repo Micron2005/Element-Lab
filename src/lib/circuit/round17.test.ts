@@ -15,6 +15,7 @@ async function on(code: string, parts: Parts, nets: string[]): Promise<Circuit> 
   if (!programs.has(code)) programs.set(code, (await build(code)).program!);
   return { ...made, parts: made.parts.map((part) => (part.id === "u" ? { ...part, code } : part)) };
 }
+const BLINK = "void setup() {\n  pinMode(13, OUTPUT);\n}\nvoid loop() {\n  digitalWrite(13, HIGH);\n  delay(500);\n  digitalWrite(13, LOW);\n  delay(500);\n}\n";
 const told = (circuit: Circuit) => { const report = runTest(circuit, "work"); return { report, ids: report.findings.filter((item) => item.level !== "ok").map((item) => item.id) }; };
 
 describe("Z17-10: a servo that is told what is no angle", { timeout: 120_000 }, () => {
@@ -37,5 +38,100 @@ describe("Z17-11: a light the wrong way round that also hangs on another pin tha
     const [fix] = fixesFor(circuit, "work", runTest(circuit, "work"));
     expect(fix.id.split("/")[1]).toBe(key);
     expect(fix.steps).toBeUndefined();
+  });
+});
+
+describe("Z17-13 and Z17-14: a board run from batteries through a switch", { timeout: 120_000 }, () => {
+  /** Batteries with an on/off switch in one lead, a board with no cable in, and a light on pin 13. */
+  const board = (closed: "yes" | "no", lead: "plus" | "minus", cells?: string) => on(BLINK,
+    { u: ["uno", { by: "code", usb: "no" }], b: cells ? ["aa", { cells }] : ["nine"], s: ["switch", { closed }], r: ["resistor", { ohms: 220 }], l: ["led"] },
+    lead === "plus" ? ["b.plus s.1", "s.2 u.vin", "b.minus u.gnd l.k", "u.d13 r.1", "r.2 l.a"] : ["b.plus u.vin", "b.minus s.1", "s.2 u.gnd l.k", "u.d13 r.1", "r.2 l.a"]);
+  it.each([["yes", "minus", undefined], ["no", "minus", undefined], ["yes", "plus", "6"], ["no", "plus", "6"], ["yes", "plus", undefined]] as const)(
+    "a switch left %s in the %s lead does not make the board restart for ever", async (closed, lead, cells) => {
+      expect(told(await board(closed, lead, cells)).ids.filter((id) => /^(code\.)?(dips|restarts):/.test(id))).toEqual([]);
+    });
+  /** Two 9 V blocks one after the other with the switch between them. */
+  const series = () => on(BLINK, { u: ["uno", { by: "code", usb: "no" }], a: ["nine"], b: ["nine"], s: ["switch"], r: ["resistor", { ohms: 220 }], l: ["led"] },
+    ["a.plus u.vin", "a.minus s.1", "s.2 b.plus", "b.minus u.gnd l.k", "u.d13 r.1", "r.2 l.a"]);
+  it("the switch between two batteries is not called a short", async () => {
+    expect(told(await series()).ids.filter((id) => id.startsWith("shortBy:"))).toEqual([]);
+  });
+  /** A switch laid across the battery itself really is a short. */
+  const across = () => on(BLINK, { u: ["uno", { by: "code", usb: "no" }], b: ["nine"], s: ["switch"], r: ["resistor", { ohms: 220 }], l: ["led"] },
+    ["b.plus u.vin s.1", "s.2 b.minus u.gnd l.k", "u.d13 r.1", "r.2 l.a"]);
+  it("a switch laid across the battery is still called a short", async () => {
+    expect(told(await across()).ids.some((id) => id.startsWith("shortBy:"))).toBe(true);
+  });
+});
+
+describe("Z17-17: a chip asked for more current than it can give", { timeout: 120_000 }, () => {
+  /** A 555 that rings on its own with a motor hung straight on its output. */
+  const timer = (): Circuit => wire("x", { b: ["nine"], t: ["timer"], r1: ["resistor", { ohms: 10000 }], r2: ["resistor", { ohms: 33000 }], c: ["cap", { farads: 1e-5 }], c0: ["cap", { farads: 1e-7 }], m: ["motor", { volts: 6 }] },
+    ["b.plus t.vcc t.reset r1.1 c0.1", "r1.2 t.dis r2.1", "r2.2 t.thr t.trig c.1", "c.2 c0.2 t.gnd m.2 b.minus", "t.out m.1"]);
+  it("is not told to join a wire that leaves the chip over its limit", () => {
+    const circuit = timer();
+    const report = runTest(circuit, "work");
+    expect(report.findings.some((item) => item.id === "limit:t:amps")).toBe(true);
+    expect(fixesFor(circuit, "work", report)).toEqual([]);
+  });
+});
+
+describe("Z17-19: a loop that waits in millionths of a second", { timeout: 120_000 }, () => {
+  const fast = (wait: string) => on(`void setup() {\n  pinMode(9, OUTPUT);\n}\nvoid loop() {\n  digitalWrite(9, HIGH);\n  ${wait}\n  digitalWrite(9, LOW);\n  ${wait}\n}\n`,
+    { q: ["nmos"], m: ["motor", { volts: 9 }], b: ["nine"], d: ["diode"] },
+    ["u.d9 q.g", "b.plus m.1 d.k", "m.2 d.a q.d", "q.s b.minus u.gnd"]);
+  it("a motor switched at 20 kHz with delayMicroseconds(25) is left alone", async () => {
+    expect(told(await fast("delayMicroseconds(25);")).ids.filter((id) => id.startsWith("code.noWait"))).toEqual([]);
+  });
+  it("but a loop with no wait at all is still named", async () => {
+    expect(told(await fast("")).ids.some((id) => id.startsWith("code.noWait"))).toBe(true);
+  });
+});
+
+describe("Z17-24: a chip below the voltage its sheet asks for", { timeout: 120_000 }, () => {
+  const lit = (cells: string): Circuit => wire("x", { b: ["aa", { cells }], t: ["timer"], r1: ["resistor", { ohms: 10000 }], r2: ["resistor", { ohms: 33000 }], c: ["cap", { farads: 1e-5 }], c0: ["cap", { farads: 1e-7 }], r: ["resistor", { ohms: 220 }], l: ["led"] },
+    ["b.plus t.vcc t.reset r1.1 c0.1", "r1.2 t.dis r2.1", "r2.2 t.thr t.trig c.1", "c.2 c0.2 t.gnd l.k b.minus", "t.out r.1", "r.2 l.a"]);
+  it("two cells: the 555 is said to get less than its sheet asks", () => {
+    expect(runTest(lit("2"), "work").findings.map((item) => item.id)).toContain("module.lowChip:t");
+  });
+  it("four cells: nothing is said", () => {
+    expect(runTest(lit("4"), "work").findings.map((item) => item.id)).not.toContain("module.lowChip:t");
+  });
+});
+
+describe("Z17-16 and Z17-27: a battery with work that comes now and then", { timeout: 170_000 }, () => {
+  /** Six AA, a board with no cable in, and a solenoid on a transistor, switched on for 2 s in every 60 s. */
+  const pump = (code: string) => on(code, { u: ["uno", { by: "code", usb: "no" }], b: ["aa", { cells: "6" }], q: ["nmos"], s: ["solenoid"], d: ["diode"] },
+    ["b.plus u.vin s.1 d.k", "s.2 d.a q.d", "q.s b.minus u.gnd", "u.d9 q.g"]);
+  const hoursOf = (circuit: Circuit) => {
+    const report = runTest(circuit, "battery");
+    const figure = report.numbers.find((item) => item.label.key === "circuit.battery.hours")?.value.vars?.n as { n: number } | undefined;
+    return { key: report.headline.key, hours: figure?.n ?? null };
+  };
+  // The same work, once timed by waits and once by the clock within a minute of its own.
+  const WAITS = "void setup() {\n  pinMode(9, OUTPUT);\n}\nvoid loop() {\n  digitalWrite(9, HIGH);\n  delay(2000);\n  digitalWrite(9, LOW);\n  delay(58000);\n}\n";
+  const CLOCK = "void setup() {\n  pinMode(9, OUTPUT);\n}\nvoid loop() {\n  unsigned long t = millis() % 60000UL;\n  digitalWrite(9, t < 2000UL ? HIGH : LOW);\n}\n";
+  it("timed by waits: about a day, and not 'as long as on a shelf'", async () => {
+    const { key, hours } = hoursOf(await pump(WAITS));
+    // Six AA hold some 2.2 Ah at this current, and 104 mA on average of the 1.8 A pulls and the board's own 45 mA.
+    expect(key).toBe("circuit.battery.passAlways");
+    expect(hours).toBeGreaterThan(15);
+    expect(hours).toBeLessThan(28);
+  });
+  it("timed by the clock: the same answer, within a fifth", async () => {
+    const [waits, clock] = [hoursOf(await pump(WAITS)), hoursOf(await pump(CLOCK))];
+    expect(clock.hours).not.toBeNull();
+    expect(Math.abs(clock.hours! / waits.hours! - 1)).toBeLessThan(0.2);
+  });
+});
+
+describe("Z17-25: a 555 wired to ring with DIS joined to nothing", { timeout: 120_000 }, () => {
+  const ring = (dis: boolean): Circuit => wire("x", { b: ["nine"], t: ["timer"], r1: ["resistor", { ohms: 10000 }], r2: ["resistor", { ohms: 33000 }], c: ["cap", { farads: 1e-5 }], c0: ["cap", { farads: 1e-7 }], r: ["resistor", { ohms: 220 }], l: ["led"] },
+    ["b.plus t.vcc t.reset r1.1 c0.1", dis ? "r1.2 t.dis r2.1" : "r1.2 r2.1", "r2.2 t.thr t.trig c.1", "c.2 c0.2 t.gnd l.k b.minus", "t.out r.1", "r.2 l.a"]);
+  it("is told that the capacitor never empties", () => {
+    expect(runTest(ring(false), "work").findings.map((item) => item.id)).toContain("timerDis:t");
+  });
+  it("with DIS joined, nothing is said", () => {
+    expect(runTest(ring(true), "work").findings.map((item) => item.id)).not.toContain("timerDis:t");
   });
 });

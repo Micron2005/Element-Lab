@@ -89,6 +89,8 @@ const there = (input: Input) => input.key === "light" || input.key === "celsius"
 
 /** A few letters that differ for nearly any two pictures. */
 const brief = (show: Shown): string => { if (show.is === "files") return JSON.stringify(show.list.map((file) => [file.name, file.size])); if (show.is === "text") return show.rows.join("\n"); let sum = 7; for (const byte of show.data) sum = (Math.imul(sum, 31) + byte) | 0; return String(sum); };
+/** What springs back by itself when the hand comes off it: a button, not a switch that stays where it is put. */
+const springs = (input: Input) => input.person && !input.stays;
 /** Runs a circuit from switched off, with these switches and sensors as set, and then lets go of them. */
 export function runTrial(circuit: Circuit, set: [Input, boolean][], seconds = 1.2, { budget = 60000, end = Infinity, enough, given, bounce = false, rounds }: { budget?: number; end?: number; /** What drives the boards instead of their programs. */ given?: ReadonlyMap<string, Brain>; /** Contacts jump a few times as they close, as real ones do. */ bounce?: boolean; /** Nothing more to wait for: it may stop here. */ enough?: (parts: Map<string, Seen>) => boolean; /** Look for a whole round of the program, and take averages and heat from that. */ rounds?: Asked } = {}): Trial {
   const brains: Map<string, Coded> = given ? new Map() : brainsFor(circuit);
@@ -148,7 +150,7 @@ export function runTrial(circuit: Circuit, set: [Input, boolean][], seconds = 1.
       const before = sim.steps;
       if (!pressed && sim.t >= PRESS_AT && (sim.t >= seconds / 2 || [...brains.values()].every((brain) => brain.use.loops > 0 || brain.use.ended))) {
         const on = withInputs(circuit, set);
-        if (bounce) for (const [next, wait] of [[on, 4e-4], [withInputs(circuit, set.map(([input, now]) => [input, now && !input.person])), 6e-4]] as const) {
+        if (bounce) for (const [next, wait] of [[on, 4e-4], [withInputs(circuit, set.map(([input, now]) => [input, now && !springs(input)])), 6e-4]] as const) {
           sim.update(next);
           sim.run(sim.t + wait, budget, look, end);
         }
@@ -183,14 +185,14 @@ export function runTrial(circuit: Circuit, set: [Input, boolean][], seconds = 1.
       for (const peak of seen.peaks) if (peak.warms) { peak.used = round.warm(id, peak); peak.now = peak.used * peak.max; }
     }
     // Letting go is when a coil kicks back.
-    if (finished && set.some(([input, on]) => on && input.person)) {
-      sim.update(withInputs(circuit, set.map(([input, on]) => [input, on && !input.person])));
+    if (finished && set.some(([input, on]) => on && springs(input))) {
+      sim.update(withInputs(circuit, set.map(([input, on]) => [input, on && !springs(input)])));
       sim.measure();
       finished = sim.run(sim.t + seconds * 0.2, budget, brains.size ? look : undefined, end);
       // Some programs only do something once the button is let go.
       if (brains.size) look(true);
       keep(sim, parts, false);
-    } else if (finished && !round && brains.size && set.some(([input]) => input.person)) {
+    } else if (finished && !round && brains.size && set.some(([input]) => springs(input))) {
       // One with which nobody did anything is followed for as long, or the two cannot be laid side by side.
       finished = sim.run(sim.t + seconds * 0.2, budget, look, end);
       look(true);

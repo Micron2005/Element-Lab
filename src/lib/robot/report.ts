@@ -1,5 +1,6 @@
 import { langOf } from "../code/boards";
 import { programOf } from "../code/brains";
+import { checkWiring } from "../circuit/check";
 import { boards as boardsOf, usesOf, whyCode } from "../circuit/code";
 import { graphOf, runsCode } from "../circuit/graph";
 import { OWN } from "../circuit/own";
@@ -39,12 +40,16 @@ export const flatOnes = (robot: Robot) => (robot.circuit?.parts ?? []).filter((p
 /** All of its batteries full, or just one. */
 export const freshOnes = (robot: Robot, only?: string): Robot => (robot.circuit ? { ...robot, circuit: { ...robot.circuit, parts: robot.circuit.parts.map((part) => (part.values.charge === undefined || (only && part.id !== only) ? part : { ...part, values: { ...part.values, charge: 100 } })) } } : robot);
 
+/** What each pin of each board did on the trip, as the circuit's own checks want it. */
+function codeOf(circuit: Circuit, trip: Trip) {
+  const run = { boards: new Map([...trip.boards].map(([board, brain]) => [board, { use: brain.finish(), seconds: trip.t, said: "" }])) } as unknown as Trial;
+  return boardsOf(circuit, [run]);
+}
 /** What in the code keeps a motor from getting power, if it is the code. Compares what each pin did with what is joined to it. */
 function codeKeeps(circuit: Circuit, trip: Trip, id: string) {
   // A board without power does nothing, whatever its code says.
   if (!trip.boards.size || [...trip.boards.keys()].some((board) => !trip.awake.has(board))) return null;
-  const run = { boards: new Map([...trip.boards].map(([board, brain]) => [board, { use: brain.finish(), seconds: trip.t, said: "" }])) } as unknown as Trial;
-  const code = boardsOf(circuit, [run]);
+  const code = codeOf(circuit, trip);
   const motor = circuit.parts.find((item) => item.id === id)!;
   return whyCode(graphOf(circuit, usesOf(code)), motor, code, (spots, lacks) => wayToWork(circuit, motor, spots, lacks, acts, Date.now() + 4000, true));
 }
@@ -197,7 +202,26 @@ export function reportOf(robot: Robot, trip: Trip): Report {
     else if (use.crashes) { findings.push(need("fail", `crash:${id}`, msg("robot.find.crash", { part: part(id) }), { about: id })); blame("code", "crash", { part: part(id) }, true); }
   }
   if (circuit) for (const board of circuit.parts) if (runsCode(board) && !programOf(board)) { findings.push(need("fail", `bad:${board.id}`, msg("robot.find.bad", { part: part(board.id) }), { about: board.id })); blame("code", "bad", { part: part(board.id) }, true); }
+  /**
+   * Z17-15: mistakes in the wiring that the trip itself cannot show. Two boards that share no minus pass signals here,
+   * where a real pair would read nothing at all, so the same check the Circuits tab makes is asked of the robot too.
+   */
+  if (circuit) for (const item of checkWiring(circuit, graphOf(circuit, usesOf(codeOf(circuit, trip))))) if (item.level === "fail") {
+    findings.push(need("fail", item.id, item.text, item.part ? { about: item.part } : {}));
+    blame("circuit", "wiring", undefined, true, true);
+  }
   const driven = trip.t > 0.3 ? did : [];
+  /**
+   * Z17-18: a motor that gets almost no power did nothing at all, and that is why the rest could not do the work.
+   * It is named before the body or the code is blamed: servos left to carry a leg alone are over their sheet because
+   * one of them is dead, and a drone cannot be held level on three propellers however well the program flies it.
+   */
+  const idle = driven.filter((item) => item.fed < 0.05);
+  const kept = new Map(idle.flatMap((item) => { const why = !causes.first && circuit ? codeKeeps(circuit, trip, item.part) : null; return why ? [[item.part, why] as const] : []; }));
+  const inCode = (item: Did) => kept.get(item.part)?.where === "code";
+  for (const item of idle) { const why = kept.get(item.part); findings.push(need("fail", `idle:${item.part}`, why ? why.text : msg("robot.find.idle", { part: part(item.part) }), { about: item.part })); }
+  if (driven.length && idle.length === driven.length) { if (idle.every(inCode)) blame("code", "idleCode", undefined, true); else blame("circuit", trip.boards.size ? "idle" : "idleNoCode", undefined, true); }
+  if (idle.length) { if (inCode(idle[0])) blame("code", "oneCode", { part: part(idle[0].part) }, true); else blame("circuit", "one", { part: part(idle[0].part) }, true); }
   // A motor of a propeller that turns against its blades pushes down.
   const backwards = drone ? driven.filter((item) => item.back > 10 * (item.ahead + 1)) : [];
   for (const item of backwards) { findings.push(need("fail", `propBack:${item.part}`, msg("robot.find.propBack", { part: part(item.part) }), { about: item.part })); blame("body", "propBack", { part: part(item.part) }, true, true); }
@@ -216,7 +240,6 @@ export function reportOf(robot: Robot, trip: Trip): Report {
     // On wheels and on legs falling over is how the body is built. On two wheels and in the air staying up is the work of the program.
     if (!balance || driven.some((item) => item.fed >= 0.05)) blame(balance || drone ? "code" : "body", balance ? "fell" : drone ? "flips" : fell < 0.2 ? "falls" : "tips", { t: at(trip.tipped) }, false, true);
   }
-  const idle = driven.filter((item) => item.fed < 0.05);
   // What the motors did while it leaned against something is not their fault, so that is left out, unless next to nothing is left then.
   const { free } = trip;
   const clear = !trip.hits.length || free.t > 1;
@@ -227,10 +250,6 @@ export function reportOf(robot: Robot, trip: Trip): Report {
   const wall = !arm && !past && !good && trip.hits.length > 0 && trip.against > 0.2 * (trip.t - trip.hits[0].t) && !(trip.lost !== null && trip.lost < trip.hits[0].t);
   /** It ran into something only after a good while. What kept it from getting on before that came first: a steep slope it stood and pushed at, for one, before it slid aside. */
   const late = wall && trip.hits[0].t > 2;
-  const kept = new Map(idle.flatMap((item) => { const why = !causes.first && circuit ? codeKeeps(circuit, trip, item.part) : null; return why ? [[item.part, why] as const] : []; }));
-  const inCode = (item: Did) => kept.get(item.part)?.where === "code";
-  for (const item of idle) { const why = kept.get(item.part); findings.push(need("fail", `idle:${item.part}`, why ? why.text : msg("robot.find.idle", { part: part(item.part) }), { about: item.part })); }
-  if (driven.length && idle.length === driven.length) { if (idle.every(inCode)) blame("code", "idleCode", undefined, true); else blame("circuit", trip.boards.size ? "idle" : "idleNoCode", undefined, true); }
   for (const item of jammed) findings.push(need("fail", `stuck:${item.part}`, alone(item) ? msg("robot.find.stuck", { part: part(item.part), t: at(item.free.stuck) }) : msg("robot.find.stuckWall", { part: part(item.part), t: at(item.stuck) }), { about: item.part }));
   const held = jammed.find(alone);
   const worst = [...over].sort((a, b) => b.used - a.used)[0];
@@ -270,7 +289,6 @@ export function reportOf(robot: Robot, trip: Trip): Report {
   const laden = [...loads].filter((item) => item.used >= 0.5 && item.used <= 1).sort((a, b) => b.used - a.used)[0];
   if (kind === "wheels" && laden && !good && !noGrip && !slowBuilt && trip.tipped === null && !wall && trip.hits.length === 0 && trip.t >= job.seconds - 0.1 && (job.kind === "spots" || (job.kind === "line" && trip.lost === null)))
     blame("body", "loaded", { part: part(laden.motor), now: amount(laden.needs, "N·m"), max: amount(laden.most, "N·m") }, false, true);
-  if (idle.length) { if (inCode(idle[0])) blame("code", "oneCode", { part: part(idle[0].part) }, true); else blame("circuit", "one", { part: part(idle[0].part) }, true); }
 
   // Wheels with slanted rollers only work together in one pattern. One that is slanted the other way pushes against the other three, whatever the program does.
   const odd = !good && trip.tipped === null ? wrongRollers(robot) : [];

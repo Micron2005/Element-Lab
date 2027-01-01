@@ -583,6 +583,10 @@ function testWork(circuit: Circuit, end: number, patient: boolean): TestReport {
   if (runs.every((run) => run.finished)) modules.push(...neverAsked(graph, code).filter((item) => !wiring.some((other) => other.id === `floating:${item.part}.trig` || other.id === `loose:${item.part}.trig`)));
   modules.push(...namedOther(graph, code));
   for (const { part } of graph.parts) if (part.kind === "shifter" && runs.some((run) => run.finished && run.parts.get(part.id)?.most.latched)) modules.push({ id: `module.latched:${part.id}`, level: "warn", part: part.id, pin: "rclk", where: "wiring", text: c("module.latched", { part: { part: part.id }, a: { part: part.id, pin: "rclk" }, b: { part: part.id, pin: "srclk" } }) });
+  // Z17-24: a chip below the voltage its data sheet asks for. It may do its work here all the same, but a real one is not to be relied on.
+  for (const { part } of graph.parts) if (runs.every((run) => run.finished && run.parts.get(part.id)?.least.low === 1)) {
+    modules.push({ id: `module.lowChip:${part.id}`, level: "warn", part: part.id, where: "wiring", text: c("module.lowChip", { part: { part: part.id } }) });
+  }
   const trouble = [...modules, ...codeTrouble(graph, code, idle.length > 0), ...(reasons.some((item) => !item.id.startsWith("code.")) ? codeDid(graph, idle.map(({ part }) => part), code) : [])];
   const good: Finding[] = list.filter((item) => !idle.includes(item) && !past.some((bad) => bad.part === item.part.id && bad.id.startsWith("broke"))).map(({ part }) => ({ id: `works:${part.id}`, level: "ok", part: part.id, text: c("work.acts", { part: { part: part.id } }) }));
 
@@ -881,8 +885,12 @@ function testBattery(asked: Circuit, end: number): TestReport {
   for (let k = 0; k < levels.length; k += 1) {
     const from = levels[k];
     const to = levels[k + 1] ?? 0;
-    const known = [...tried.keys()].sort((a, b) => a - b);
-    const [before, after] = [known.filter((n) => n <= k).pop(), known.find((n) => n >= k)];
+    // Z17-27: only a try that ran to its end says what is drawn. One that ran out of time drew nothing as far as it got, and
+    // taking that for the truth would make the battery last a hundred times too long. Where none above this level finished,
+    // what the nearest one below it drew stands in, which is the most it draws and so the short answer of the two.
+    const known = [...tried.keys()].filter((n) => tried.get(n)!.finished).sort((a, b) => a - b);
+    const low = known.filter((n) => n <= k).pop();
+    const [before, after] = [low, known.find((n) => n >= k) ?? low];
     const now = long && before !== undefined && after !== undefined && !over(tried.get(after)!, after) ? null : ask(k);
     if (now && !now.finished) return report("unknown", c(now.stuck ? "run.stuck" : "note.unsettled"), []);
     if (now && over(now, k)) {

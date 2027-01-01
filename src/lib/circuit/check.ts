@@ -103,6 +103,15 @@ export function checkWiring(circuit: Circuit, graph: Graph = graphOf(circuit)): 
   // A button or a switch from plus straight to minus is that same short, each time it is closed.
   for (const [id, { leg, plus, minus, rests }] of shortedBy(graph)) add(`shortBy:${id}`, "fail", graph.parts.some(({ part }) => part.id === id && /^relay/.test(part.kind)) ? (rests ? "shortByRest" : "shortByRelay") : graph.parts.some(({ part }) => runsCode(part)) ? "shortBy" : "shortByPlain", { part: { part: id }, plus, minus }, { part: id, pin: leg });
 
+  // Z17-25: a 555 wired to ring, with DIS joined to nothing. The capacitor then fills and never empties, so the output
+  // goes over once and stays there. The light looks as if it works, and a real one would do the same.
+  for (const { part, def } of graph.parts) if (def.kind === "timer") {
+    const at = (id: string) => graph.netOf(part.id, id);
+    if (at("dis") === undefined && at("thr") !== undefined && at("thr") === at("trig")) {
+      add(`timerDis:${part.id}`, "warn", "timerDis", { pin: { part: part.id, pin: "dis" } }, { part: part.id, pin: "dis" });
+    }
+  }
+
   // A regulator or a board gives power too, and its own way out can be shorted just as well.
   for (const { part, pins } of graph.parts) {
     const ground = pins.filter((pin) => pin.role === "minus").map((pin) => graph.netOf(part.id, pin.id));
@@ -388,6 +397,24 @@ export function shortedBy(graph: Graph): Map<string, Across> {
   const any = (def: PartDef) => [...guarded(def), ...pairsOf(def)];
   const [far, low] = [through(plus, any), through(minus, any)];
   const found = new Map<string, Across>();
+  /** The nets of one part's own poles: the plus side, or the minus side. A board has the pins it gives power from. */
+  const polesOf_ = (id: string, side: "up" | "down"): (number | undefined)[] => {
+    const item = graph.parts.find((one) => one.part.id === id);
+    if (!item) return [];
+    if (item.def.group === "power") return [graph.netOf(id, (side === "up" ? item.def.plus : item.def.minus) ?? "")];
+    return item.pins.filter((pin) => pin.role === (side === "up" ? "give" : "minus")).map((pin) => graph.netOf(id, pin.id));
+  };
+  /**
+   * Z17-14: contacts short a supply only where the loop they close holds no load. That is so across the two poles of one
+   * supply, and across two that stand side by side, since the wire between their other poles closes the loop on its own.
+   * Two packs in series with the switch between them make a plain loop through the load, as in a torch, and that is none.
+   */
+  const shorts = (id: string, from: Pole, to: Pole, a: number, b: number): boolean => {
+    if (from.part === to.part) return true;
+    const bare = (nets: (number | undefined)[], goal: number) => nets.some((net) => net !== undefined &&
+      reach(graph, [net], { parts: (item, its) => item.id === id || !(GUARDS.has(its.kind) || pairsOf(its).length > 0), current: true }).has(goal));
+    return bare(polesOf_(from.part, "down"), b) || bare(polesOf_(to.part, "up"), a);
+  };
   const look = (high: typeof up, deep: typeof up, loaded: boolean) => {
     for (const { part, def } of graph.parts) for (const [one, two] of pairsOf(def)) for (const [leg, other] of [[one, two], [two, one]]) {
       const [a, b] = [graph.netOf(part.id, leg), graph.netOf(part.id, other)];
@@ -397,6 +424,7 @@ export function shortedBy(graph: Graph): Map<string, Across> {
       if (past.has(part.id)) continue;
       // Of two switches in a row, the one that is beside a load is the one that shorts it. The other is in line with it, where it belongs.
       if (loaded && !reach(graph, [a], { parts: (item, its) => item.id === part.id || past.has(item.id) || its.group === "power" || pairsOf(its).length > 0, nets: poles.filter((net) => net !== a && net !== b), current: true }).has(b)) continue;
+      if (!shorts(part.id, from, to, a, b)) continue;
       found.set(part.id, { leg, other, plus: { part: from.part, pin: from.pin }, minus: { part: to.part, pin: to.pin }, past, rests: other === "nc" || leg === "nc" });
     }
   };

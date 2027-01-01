@@ -103,6 +103,9 @@ export function noWait(graph: Graph, all: Board[]): Finding[] {
     if (!pin.output || pin.pwmLine || pin.tone || pin.servo || pin.changes < 200 || pin.changes < WAITLESS * seconds) return [];
     const near = graph.nets[graph.netOf(part.id, pinId(part.kind, n)) ?? -1] ?? [];
     if (near.length < 2 || near.some((node) => node.part.id !== part.id && ["module", "sense", "drive", "board"].includes(node.def.group))) return [];
+    // Z17-19: a loop that waits in microseconds does wait. A motor or an infrared light switched twenty thousand times a
+    // second that way is meant to be, and the delay() this would ask for, in thousandths, would stop it working at all.
+    if (/delayMicroseconds\s*\(|sleep_us\s*\(|ticks_us\s*\(/.test(part.code ?? "")) return [];
     const at = pinId(part.kind, n);
     return [{ id: `code.noWait:${part.id}.${at}`, level: "fail", part: part.id, pin: at, where: "code", text: say(part, "noWait", { pin: ref(part, n), line: line(pin.wroteHigh || pin.wroteLow) }) }];
   }));

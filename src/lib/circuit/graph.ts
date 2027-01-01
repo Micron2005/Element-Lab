@@ -90,6 +90,11 @@ export interface Input {
   low: string | number;
   high: string | number;
   person: boolean;
+  /**
+   * Z17-13: a toggle that stays where it is put, as an on/off switch does. Letting go of a button lets it spring back;
+   * letting go of a switch leaves it as it was, so a board fed through one does not lose its power at the end of the run.
+   */
+  stays?: boolean;
   /** It has more ways than these two, so that these change nothing says little. */
   many?: boolean;
 }
@@ -106,7 +111,7 @@ const SENSES: Record<string, (graph: Graph) => Omit<Input, "part">[]> = {
 };
 export function inputsOf(graph: Graph): Input[] {
   return graph.parts.flatMap(({ part, def }): Input[] => {
-    if (def.kind === "button" || def.kind === "switch") return [{ part: part.id, key: "closed", low: "no", high: "yes", person: true }];
+    if (def.kind === "button" || def.kind === "switch") return [{ part: part.id, key: "closed", low: "no", high: "yes", person: true, ...(def.kind === "switch" ? { stays: true } : {}) }];
     if (def.kind === "tilt") return [{ part: part.id, key: "tilted", low: "no", high: "yes", person: false }];
     const senses = SENSES[def.kind];
     if (senses) return senses(graph).map((item) => ({ part: part.id, ...item }));

@@ -1299,8 +1299,12 @@ function search(circuit: Circuit, test: TestId, before: TestReport, milliseconds
     // A wire found this way is held against the burn test like any other change.
     const seen = found ? heat(found.circuit) : null;
     const more = seen ? scorched(seen) : null;
+    // Z17-17: a part that is over what it can take is not helped by a wire that leaves it over it. Such a part often burns
+    // before the change as well, so the burn test of the change must clear that part itself, and not merely add nothing new.
+    const over = /^(limit|broke):/.test(first.id) ? first.part : undefined;
+    const burns = over !== undefined && seen !== null && fails(seen).some((item) => item.part === over);
     const works = found && more?.length ? tried(found.circuit, "work", Math.min(end, clock.now() + room), false) : null;
-    if (found && seen && more && (!more.length || works?.findings.some((item) => item.id.startsWith("works:") && !ran.has(item.id)))) {
+    if (found && seen && more && !burns && (!more.length || works?.findings.some((item) => item.id.startsWith("works:") && !ran.has(item.id)))) {
       solved = true;
       const pair = works ? paired(found.circuit, found.steps ?? [found.text], more, seen.findings, [], works) : null;
       fixes.unshift(pair ? { ...found, id: `${found.id}+${pair.key}`, text: pair.steps[0], steps: pair.steps, why: pair.why, circuit: pair.circuit, ...(pair.left.length ? { leaves: pair.left.map((item) => item.text) } : {}) } : { ...found, ...(more.length ? { leaves: more.map((item) => item.text) } : {}) });

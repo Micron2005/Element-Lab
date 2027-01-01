@@ -216,6 +216,12 @@ export class Rounds {
   private readonly clocked: boolean;
   /** Chance has a say in how long things take or how strong they are. */
   private readonly chance: boolean;
+  /**
+   * Z17-16: the longest jump ahead that is safe, in seconds. Where the program times its work by the clock within a round of
+   * its own, as `millis() % 60000 < 2000` does, a jump could land past the whole window in which it works, and the battery
+   * would be told to last far longer than it does. A two-hundredth of that round is short enough for any window worth the name.
+   */
+  private readonly window: number;
 
   /** `codes` are the programs, and `slow` says that there are modules which need a moment to answer. */
   constructor(private readonly sim: Sim, private readonly brains: Map<string, Coded>, codes: string[], private readonly slow: boolean) {
@@ -224,6 +230,8 @@ export class Rounds {
     this.sums = sim.sums();
     this.chance = codes.some((code) => CHANCE.test(code));
     this.clocked = codes.some((code) => /\b(?:millis|micros|ticks_\w+|time|time_ns|RTC|datetime|localtime|now)\s*\(/.test(code));
+    this.window = Math.min(...codes.flatMap((code) => [...code.matchAll(/\b(millis|micros|ticks_ms|ticks_us)\s*\(\s*\)\s*%\s*(\d+)/g)]
+      .map(([, clocked, much]) => Number(much) / (clocked === "micros" || clocked === "ticks_us" ? 1e6 : 1e3) / 200)));
   }
 
   /** Takes down what happened since the last time. To be called after every stretch the circuit ran. */
@@ -284,7 +292,7 @@ export class Rounds {
         const by = Math.min(...this.skips.map((skip) => skip.skip(left - LEAVES)));
         if (by > 0) { this.add(by, this.calm!); this.quiet += by; this.still = 0; }
       } else if (rest && this.clocked && this.quiet < DAY) {
-        const by = Math.min(...this.skips.map((skip) => skip.jump(CREEP * this.quiet)));
+        const by = Math.min(...this.skips.map((skip) => skip.jump(Math.min(CREEP * this.quiet, this.window))));
         if (by > 0) { this.add(by, this.calm!); this.quiet += by; creeps = true; }
       }
       if (!run(creeps ? 0.004 : 0.04)) return null;
