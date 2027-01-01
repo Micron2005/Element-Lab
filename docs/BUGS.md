@@ -840,3 +840,22 @@ C12-10 [x] LOW bench/heat.ts:107: lye in neat formic acid does not count the sol
 C12-11 [x] LOW bench/simulate.ts:1389: gelatin in water at 90 °C gets a red "chars proteins"
 C12-12 [x] LOW bench/violent.ts:96: strong peroxide "can set dilute acetic acid (2%) on fire"
 C12-13 [x] LOW bench: a strong soda and citric acid mix frees 8 L of gas per 100 g with no word about closed bottles
+
+## Round 10: circuits, robots and whole projects
+
+- [ ] **Z10-1 HIGH** Battery life is up to 18 times off for what switches on now and then: the average is taken from 1.25 to 2.5 s of the program only (`circuit/tests.ts` 763-811, `circuit/trial.ts` ~93). Uno, motor 3 s on / 57 s off, 2S 2 Ah: 9.07 h (by hand 33 h); solenoid 5 s on / 595 s off: 1.95 h (35 h); solenoid 1 s / 9 s: 42.2 h with the solenoid left out (13 h); Pico pump 5 s each hour on 3xAA: 8.62 h (about 100 h). Average over a whole round of the loop, or say it cannot tell.
+- [ ] **Z10-2 HIGH** The heat limit of the Uno's regulator is judged over 0.1 s, with no warming time (`circuit/catalog.ts`, `REGULATOR`), and fails right circuits: Uno on 12 V with one SG90 moved every 2 s (0.71 W on average against 1 W); a 200 ms motor pulse every 3.2 s on 12 V; two servos every 2 s on 9 V. Steady loads are judged right.
+- [ ] **Z10-3 HIGH** Sonar with TRIG and ECHO swapped: on a Pico with the 1k/2k divider the offered "10 kΩ from TRIG to minus" gives PASS though the sensor still reads -0.0345. On an Uno the first fix still fails; with an LED added none is found.
+- [ ] **Z10-4 HIGH** Colour screen (ILI9341) with DC and CS swapped passes as "does its job" while nothing is lit (Uno and Pico).
+- [ ] **Z10-5 HIGH** Swapped bus wires are blamed on the code or get no fix: light matrix DIN/CLK and CS/CLK, colour screen MOSI/SCK, RFID SDA/SCK and MISO/MOSI, SD card CS/SCK, DS3231 SDA/SCL. The same swaps are named and fixed on OLED, LCD, BME280, MPU6050, BH1750, 16-servo board, SD MISO/MOSI.
+- [ ] **Z10-6 MED** Two-wheel car (TB6612, two 6 V gear motors, 4xAA) fails: "has to give 1 A. It can give 1 A"; turning round directly: 1.23 A and no fix. It is a start-up pulse of about 0.1 s: at most a warning (`circuit/catalog.ts` 112, 123-124).
+- [ ] **Z10-7 HIGH** The burn test fails a part that is on for seconds and then rests long: solenoid (Adafruit 413) at 12 V, 5 s on with 25, 55 or 595 s off "would settle at 194 °C". By the app's own 13.33 °C/W and 148 s it warms about 5 °C in 5 s (`circuit/trial.ts` 155-184, `followRest`).
+- [ ] **Z10-8 HIGH** 28BYJ-48 with no load and Arduino's `Stepper.h`: setSpeed(10) and (15) fail with "never does anything"; (5) passes. Real ones start at about 9 rpm and more; the app's own library gives 15 rpm idle (`motion/library.ts` 28). Ramped gently it passes at 11.7 rpm.
+- [ ] **Z10-9 MED** Bare 16x2 LCD with the contrast knob in the middle is blamed on the code (`circuit/tests.ts` 308). The app knows V0: blame the knob and offer to turn it.
+- [ ] **Z10-10 LOW** Shift register RCLK/SRCLK swapped passes; turner DT/SW swapped passes on the Pico; a program that calls itself without end gets a second, wrong line ("Shorten that wait").
+- [ ] **R10-1 MED** A slope the robot slides on is headlined as weak motors (`robot/report.ts` 257 comes before 301-304): tracks, sand, 35°, 600 g.
+- [ ] **R10-2 LOW** Mecanum wheel, arm servo and eyes with swapped wires are blamed on the code and no part is named.
+- [ ] **E10-1 HIGH** Battery life and "times on one charge" take the average over the 6 or 12 s followed (`project/run.ts` 574-579, 944-957): valve 5 s every 10 min 4.01 h (35 h by hand); 1 s / 29 s 14.5 h (24 h); 1 s / 9 s 8.78 h (13 h); with the wait first 41.7 h with the valve left out.
+- [ ] **E10-2 MED** A weak push caused by the program (level 60 of 255; steps of 1 ms instead of 16) is blamed on the circuit (`project/run.ts` 671, 703, 823).
+- [ ] **E10-3 MED** A bolt moved for 100 ms goes about 1.5 mm of 20 mm and passes without a word; at 20 ms the distance is told (`project/run.ts` 673-686).
+- [ ] **E10-4 LOW** An endless empty loop is blamed rightly by Circuits, but the project only says that what comes later is not known.
