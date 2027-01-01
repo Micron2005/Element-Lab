@@ -1042,18 +1042,18 @@ function search(circuit: Circuit, test: TestId, before: TestReport, milliseconds
       return [out, count];
     };
     const ownWith = (key: string, vars: Msg["vars"] = {}, both: Circuit, fed: string[] = []): { steps: Msg[]; why: Msg } | null => {
-      if (!/^own(This|Usb|Cells)$/.test(key) || !stay(both)) return null;
+      if (!/^own(This|Usb|Big|Cells)$/.test(key) || !stay(both)) return null;
       const [pin, supply] = [vars.from as Ref, vars.supply as Ref | undefined];
       // Where it hung on that pin before the first change, the second is said as it is: the supply goes where the pin was, which is true of the design as it stands.
       const net = pin.pin === undefined ? undefined : now.netOf(pin.part, pin.pin);
       if (net !== undefined && fed.some((id) => now.nets[net].some((node) => node.part.id === id))) return names(vars) ? { steps: [...first, text(key, vars)], why: text("ownWhy", { from: pin, parts: vars.parts }) } : null;
       const pole = supply ? partDef(circuit.parts.find((part) => part.id === supply.part)?.kind ?? "", circuit.own)?.plus : undefined;
-      const plus: Msg | Ref | null = key === "ownUsb" ? text("chargerPlus") : key === "ownCells" ? text("cellsPlus") : supply && pole ? { part: supply.part, pin: pole } : null;
+      const plus: Msg | Ref | null = key === "ownUsb" ? text("chargerPlus") : key === "ownBig" ? text("supplyPlus") : key === "ownCells" ? text("cellsPlus") : supply && pole ? { part: supply.part, pin: pole } : null;
       if (!plus) return null;
       // The lines of one change name the same things.
       const [said, count] = swapped(first[0].vars, pin, plus);
       if (!count || !names(said)) return null;
-      const supplied = key === "ownUsb" ? text("ownAddUsb", { amps: vars.amps, to: vars.to }) : key === "ownCells" ? text("ownAddCells", { count: vars.count, to: vars.to }) : text("ownShare", { supply: supply!, to: vars.to });
+      const supplied = key === "ownUsb" || key === "ownBig" ? text(key === "ownBig" ? "ownAddBig" : "ownAddUsb", { amps: vars.amps, to: vars.to }) : key === "ownCells" ? text("ownAddCells", { count: vars.count, to: vars.to }) : text("ownShare", { supply: supply!, to: vars.to });
       return { steps: [supplied, ...first.map((line) => ({ key: line.key, vars: said }))], why: text("ownWhy", { from: pin, parts: vars.parts }) };
     };
     const running = ranWith.findings.filter((item) => item.id.startsWith("works:"));
@@ -1129,7 +1129,7 @@ function search(circuit: Circuit, test: TestId, before: TestReport, milliseconds
       // A transistor too small for its load, or a pin with too little voltage for what is moved to it, puts nothing right. Nor does a supply for something that is held still.
       if (about && left.some((item) => /^(tooLittle|neverPulls|jammed):/.test(item.id) && about.includes(item.part ?? ""))) continue;
       // A supply of its own is for what it feeds. With that still pushed past a limit, or the new supply itself, it is the wrong one.
-      if (about && /^own(This|Usb|Cells)$/.test(key) && left.some((item) => about.includes(item.part ?? "") || (!old.has(item.id) && /^limit:.*:supply$/.test(item.id)))) continue;
+      if (about && /^own(This|Usb|Big|Cells)$/.test(key) && left.some((item) => about.includes(item.part ?? "") || (!old.has(item.id) && /^limit:.*:supply$/.test(item.id)))) continue;
       // A coil that pulls in and then gets more than it can take is no better off. Nor is one whose resistor then gets too hot.
       if (about && /^(no|smaller)Resistor/.test(key) && left.some((item) => about.includes(item.part ?? ""))) continue;
       // A fuse that lets more through than the rest can take protects nothing.
