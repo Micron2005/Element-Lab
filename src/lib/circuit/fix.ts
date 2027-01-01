@@ -446,7 +446,27 @@ function drafts(circuit: Circuit, finding: Finding, all: Finding[] = []): Draft[
         const refs = fed.map((node) => node.ref);
         say("inLine", { ...me, loads, plus: poles[0], minus: poles[1] }, refs.reduce((all, ref) => join(all, `${part.id}.${low.id}`, ref), detach(circuit, graph, [`${part.id}.${low.id}`, ...refs])));
       }
+      /**
+       * Z17-26: a switch across one pack of a string of packs has only the other packs beside it, so there is nothing on its own
+       * net to put it in line with, and no fix used to be offered at all. What it was meant to switch sits further round the loop,
+       * at the plus of the whole string, so both its wires come off the pack and it goes between that plus and what it feeds.
+       */
+      if (what === "shortBy" && !circuit.parts.some(runsCode) && up !== undefined && !fed.length
+        && graph.nets[up].every((node) => node.part.id === part.id || node.def.group === "power")) {
+        const poles = [finding.text.vars?.plus, finding.text.vars?.minus] as Ref[];
+        const top = [...polesOf(graph).high].flatMap((net) => graph.nets[net].filter((node) => node.def.group === "power" && node.pin.role === "give"))[0];
+        const far = top === undefined ? [] : graph.nets[graph.netOf(top.part.id, top.pin.id)!].filter((node) => !["power", "board"].includes(node.def.group) && node.pin.role !== "give" && node.part.id !== part.id);
+        const legs = def.pins(part).map((pin) => pin.id);
+        if (top !== undefined && far.length && far.every((node) => node.def.group !== "module" && node.def.group !== "sense")) {
+          const loads = [...new Set(far.map((node) => node.part.id))].map((id): Ref | Msg => ({ part: id })).reduceRight((rest, item) => text("two", { a: item, b: rest }));
+          const refs = far.map((node) => node.ref);
+          const loose = detach(circuit, graph, [...legs.map((leg) => `${part.id}.${leg}`), ...refs]);
+          say("inLineFar", { ...me, loads, plus: poles[0], minus: poles[1], to: { part: top.part.id, pin: top.pin.id } },
+            refs.reduce((all, ref) => join(all, `${part.id}.${legs[1]}`, ref), join(loose, `${part.id}.${legs[0]}`, top.ref)));
+        }
+      }
     }
+
     // Contacts made for more, and a resistor before a base that has none.
     // A button from plus straight to minus: a resistor takes the place of the wire on the side where a pin listens, so that pressing it changes what
     // the pin reads and nothing more. Up to plus where the pin was on plus (pressed then reads low), down to minus where it was on minus.
@@ -922,6 +942,20 @@ function drafts(circuit: Circuit, finding: Finding, all: Finding[] = []): Draft[
         say("moveWire", { pin: { part: node.part.id, pin: node.pin.id }, to: { part: board.id, pin } }, join(detach(circuit, graph, [node.ref]), node.ref, `${board.id}.${pin}`), [node.part.id]);
       });
     }
+    /**
+     * Z17-26: two boards joined TX to TX, and RX to RX, push against each other on one wire and hear nothing on the other.
+     * Cutting a wire stops the fight but leaves them mute, so the pair is crossed instead: each board's TX goes to the
+     * other's RX, which is how two boards are joined over serial.
+     */
+    const mouth = (item: CircuitPart, which: 0 | 1) => { const chip = chipOf(item.kind); return chip.serial ? pinId(item.kind, chip.serial[which]) : undefined; };
+    const talkers = Number.isInteger(fought) ? (graph.nets[fought] ?? []).filter((node) => node.def.group === "board" && runsCode(node.part) && mouth(node.part, 0) === node.pin.id) : [];
+    if (talkers.length === 2) {
+      const ears = talkers.map((node) => mouth(node.part, 1));
+      const refs = talkers.map((node, k) => [node.ref, `${node.part.id}.${ears[k]}`] as const);
+      const joined = refs.every(([, ear], k) => ears[k] !== undefined && graph.netOf(talkers[1 - k].part.id, ears[1 - k]!) === graph.netOf(ear.split(".")[0], ear.split(".")[1]));
+      if (joined) say("crossSerial", Object.fromEntries(talkers.flatMap((node, k) => [[k ? "b" : "a", { part: node.part.id, pin: node.pin.id }], [k ? "intoB" : "intoA", { part: node.part.id, pin: ears[k]! }]])),
+        join(join(detach(circuit, graph, refs.flat()), refs[0][0], refs[1][1]), refs[1][0], refs[0][1]));
+    }
     const between = outs.length > 1 ? circuit.wires.filter((wire) => outs.includes(wire.a) && outs.includes(wire.b)) : [];
     for (const wire of [...between, ...near.filter((wire) => !between.includes(wire))]) {
       const [a, b] = [wire.a, wire.b].map((ref) => ({ part: ref.split(".")[0], pin: ref.split(".")[1] }));
@@ -1138,6 +1172,8 @@ function search(circuit: Circuit, test: TestId, before: TestReport, milliseconds
     let bestLeft = Infinity;
     let bestWarns = Infinity;
     let bestWeak = false;
+    // Z17-26: whether the change kept so far is one that takes a wire away. Of two that leave nothing failing, cutting comes last.
+    let bestCut = false;
     let bestBurns: (() => number) | null = null;
     let bestSears = 0;
     let second: (() => (Fix & { left?: number; idle?: boolean }) | null) | null = null;
@@ -1152,7 +1188,9 @@ function search(circuit: Circuit, test: TestId, before: TestReport, milliseconds
       if (kept && key === "joinPin" && !bestWarns && stays(next) >= bestLeft) continue;
       const after = again(next, Math.min(end, clock.now() + room));
       if (!after) { if (clock.now() >= end) return { fixes: best(), ranOut: true }; continue; }
-      if (after.blame === "fault" || (after.blame === "limit" && !staged)) continue;
+      // Z17-26: what is left unjudged is no reason to hold back a change that leaves nothing failing. Two boards joined TX to RX
+      // work, even though what they say to each other is not followed yet, and that is said in the report of the change itself.
+      if (after.blame === "fault" || (after.blame === "limit" && !staged && fails(after).length > 0)) continue;
       const left = fails(after);
       // Whether it works with this change, asked once and only when the answer is needed.
       let asked: TestReport | null | undefined;
@@ -1227,7 +1265,14 @@ function search(circuit: Circuit, test: TestId, before: TestReport, milliseconds
       const burns = test === "work" && SIZED.test(key) ? () => { const then = burnt(); return then ? fails(then).length : 0; } : null;
       const cooler = burns && bestBurns && rest === bestLeft && weak === bestWeak && burns() !== bestBurns() ? burns() < bestBurns() : null;
       // How it stands beside the one kept, by all that it leaves: what still fails in this test, and what would burn with it and did not before.
-      const ahead = (total: number) => !kept || total < bestLeft + bestSears || (total === bestLeft + bestSears && (weak !== bestWeak ? !weak : cooler !== null ? cooler : warns < bestWarns));
+      /**
+       * Z17-26: taking a wire away is the last of the changes that leave nothing failing. Two boards joined TX to TX are put right
+       * by crossing the two wires, so that each speaks to the other's ear; cutting one of them stops the fight and leaves them mute,
+       * with a warning less. So where as much is put right, what keeps the parts in use comes before what takes a wire out.
+       */
+      const cutting = key === "cut";
+      const ahead = (total: number) => !kept || total < bestLeft + bestSears
+        || (total === bestLeft + bestSears && (cutting !== bestCut ? !cutting : weak !== bestWeak ? !weak : cooler !== null ? cooler : warns < bestWarns));
       // What burns is not known yet. Even with nothing burning it would have to come before the one kept.
       if (!ahead(rest)) continue;
       // It is about to be shown, so now it is held against the burn test, whatever kind of change it is. Asked here and not sooner: of all that is tried, only what would be shown costs a burn test.
@@ -1249,7 +1294,7 @@ function search(circuit: Circuit, test: TestId, before: TestReport, milliseconds
         // And one with which nothing burns comes before it.
         if (!ahead(rest + sears.length)) continue;
       }
-      [bestLeft, bestWarns, bestWeak, bestBurns, bestSears] = [rest, warns, weak, burns, sears.length];
+      [bestLeft, bestWarns, bestWeak, bestBurns, bestSears, bestCut] = [rest, warns, weak, burns, sears.length, cutting];
       if (kept) fixes.pop();
       const said = lines(key, vars);
       fixes.push({ id: `${finding.id}/${key}`, finding: finding.id, text: said[0], ...(said.length > 1 ? { steps: said } : {}), circuit: next, left: rest, idle, leaves: [...left, ...there, ...sears, ...lasting].map((item) => item.text) });

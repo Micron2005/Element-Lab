@@ -135,3 +135,37 @@ describe("Z17-25: a 555 wired to ring with DIS joined to nothing", { timeout: 12
     expect(runTest(ring(true), "work").findings.map((item) => item.id)).not.toContain("timerDis:t");
   });
 });
+
+describe("Z17-26: a fix for the cause, not only for what follows from it", () => {
+  it("two boards joined TX to TX are told to cross the wires, not to cut one", { timeout: 120_000 }, async () => {
+    const talks = `void setup(){Serial.begin(9600);}\nvoid loop(){Serial.println("hi");delay(200);}`;
+    const hears = `void setup(){Serial.begin(9600);pinMode(13,OUTPUT);}\nvoid loop(){if(Serial.available()>0){Serial.read();digitalWrite(13,HIGH);}}`;
+    for (const code of [talks, hears]) if (!programs.has(code)) programs.set(code, (await build(code)).program!);
+    const made = wire("x", { u: ["uno", { by: "code", usb: "yes" }], v: ["uno", { by: "code", usb: "yes" }] } as Parts, ["u.gnd v.gnd", "u.d1 v.d1", "u.d0 v.d0"]);
+    const circuit: Circuit = { ...made, parts: made.parts.map((part) => ({ ...part, code: part.id === "u" ? talks : hears })) };
+    const report = runTest(circuit, "work");
+    expect(report.findings.some((item) => item.id.startsWith("fight:"))).toBe(true);
+    const fixes = fixesFor(circuit, "work", report);
+    expect(fixes.map((fix) => fix.id.split("/")[1])).toContain("crossSerial");
+    // The two wires are crossed: each board's speaking pin on the other's listening pin, and no wire is taken away.
+    const ends = (one: Circuit) => one.wires.map((item) => [item.a, item.b].sort().join("-")).sort();
+    const after = fixes.find((fix) => fix.id.endsWith("/crossSerial"))!.circuit;
+    expect(after.wires.length).toBe(circuit.wires.length);
+    expect(ends(after)).toEqual(["u.d0-v.d1", "u.d1-v.d0", "u.gnd-v.gnd"]);
+  });
+  it("a switch across one pack of two is told to go in line with the light", () => {
+    const circuit = wire("x", { a: ["aa", { cells: "4" }], b: ["aa", { cells: "4" }], s: ["switch", { closed: "yes" }], d: ["led", { colour: "red" }], r: ["resistor", { ohms: "330" }] } as Parts,
+      ["a.plus d.a", "d.k r.1", "r.2 b.minus", "a.minus b.plus", "s.1 b.plus", "s.2 b.minus"]);
+    const report = runTest(circuit, "work");
+    expect(report.findings.some((item) => item.id === "shortBy:s")).toBe(true);
+    const fixes = fixesFor(circuit, "work", report);
+    const fix = fixes.find((item) => item.id === "shortBy:s/inLineFar");
+    expect(fix).toBeDefined();
+    // The switch comes off both poles of the pack and sits between the plus of the string and the light.
+    const after = fix!.circuit;
+    expect(after.wires.some((wire) => [wire.a, wire.b].sort().join("-") === "a.plus-s.1")).toBe(true);
+    expect(after.wires.some((wire) => [wire.a, wire.b].sort().join("-") === "d.a-s.2")).toBe(true);
+    expect(after.wires.some((wire) => [wire.a, wire.b].includes("s.1") && [wire.a, wire.b].some((end) => end.startsWith("b.")))).toBe(false);
+    expect(runTest(after, "work").findings.some((item) => item.id === "shortBy:s")).toBe(false);
+  });
+});
