@@ -103,6 +103,34 @@ export function checkWiring(circuit: Circuit, graph: Graph = graphOf(circuit)): 
   // A button or a switch from plus straight to minus is that same short, each time it is closed.
   for (const [id, { leg, plus, minus, rests }] of shortedBy(graph)) add(`shortBy:${id}`, "fail", graph.parts.some(({ part }) => part.id === id && /^relay/.test(part.kind)) ? (rests ? "shortByRest" : "shortByRelay") : graph.parts.some(({ part }) => runsCode(part)) ? "shortBy" : "shortByPlain", { part: { part: id }, plus, minus }, { part: id, pin: leg });
 
+  /**
+   * Z17-31: two switches in a row from plus to minus. Neither is a short on its own, since each has the other in line with it,
+   * but closed at the same time they join the poles with nothing in between. That is how an H-bridge built of four switches
+   * burns: the two on one side must never be closed together. Only the ones a person works are counted, as any position of
+   * those can happen; contacts that the program drives are left to the test of the program.
+   */
+  {
+    // Only what is joined to a pole for good: through the switches themselves everything would count as both.
+    const { high, low } = polesOf(graph, undefined, true);
+    const hands = graph.parts.filter(({ def }) => ["switch", "button", "tilt"].includes(def.kind));
+    const legsOf = (id: string) => [graph.netOf(id, "1"), graph.netOf(id, "2")] as const;
+    for (const { part: one } of hands) for (const { part: two } of hands) {
+      if (one.id >= two.id) continue;
+      const [a, b] = [legsOf(one.id), legsOf(two.id)];
+      const pairs = [[0, 0], [0, 1], [1, 0], [1, 1]] as const;
+      for (const [i, k] of pairs) {
+        const [mine, theirs] = [a[i], b[k]];
+        const [outer, other] = [a[1 - i], b[1 - k]];
+        if (mine === undefined || theirs === undefined || mine !== theirs || outer === undefined || other === undefined) continue;
+        // One leg of each on the same wire, the other two on the two poles, and nothing of its own on the wire between them.
+        if (!((high.has(outer) && low.has(other)) || (low.has(outer) && high.has(other)))) continue;
+        if (graph.nets[mine].some((node) => node.part.id !== one.id && node.part.id !== two.id && (node.def.group === "power" || node.pin.role === "give" || node.pin.role === "minus"))) continue;
+        add(`shortPair:${one.id}.${two.id}`, "fail", "shortPair", { a: { part: one.id }, b: { part: two.id } }, { part: one.id });
+        break;
+      }
+    }
+  }
+
   // Z17-25: a 555 wired to ring, with DIS joined to nothing. The capacitor then fills and never empties, so the output
   // goes over once and stays there. The light looks as if it works, and a real one would do the same.
   for (const { part, def } of graph.parts) if (def.kind === "timer") {

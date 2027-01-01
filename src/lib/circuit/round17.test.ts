@@ -207,3 +207,23 @@ describe("Z17-22: work that is done once when the program starts", { timeout: 17
     expect(notesOf(await valve(NEVER))).not.toContain("circuit.battery.onceOnly");
   });
 });
+
+describe("Z17-31: two switches in a row from plus to minus", () => {
+  const bridge = () => wire("x", { b: ["nine"], m: ["motor"], s1: ["switch", { closed: "yes" }], s2: ["switch", { closed: "no" }], s3: ["switch", { closed: "no" }], s4: ["switch", { closed: "yes" }] } as Parts,
+    ["b.plus s1.1 s3.1", "b.minus s2.2 s4.2", "s1.2 s2.1 m.1", "s3.2 s4.1 m.2"]);
+  /** Two switches that both have to be closed, with the light between them: each is in line with it, and that is no short. */
+  const both = () => wire("x", { b: ["nine"], d: ["led", { colour: "red" }], r: ["resistor", { ohms: 1000 }], s1: ["switch", { closed: "yes" }], s2: ["switch", { closed: "yes" }] } as Parts,
+    ["b.plus s1.1", "s1.2 d.a", "d.k r.1", "r.2 s2.1", "s2.2 b.minus"]);
+  it("an H-bridge of four switches: the two on each side are named", () => {
+    const report = runTest(bridge(), "work");
+    const pairs = report.findings.filter((item) => item.id.startsWith("shortPair:")).map((item) => item.id);
+    expect(pairs).toEqual(["shortPair:s1.s2", "shortPair:s3.s4"]);
+    // The cause leads, not the current it lets through: it used to say "it is too much for Switch 1".
+    expect(report.headline.key).toBe("circuit.work.mistake");
+  });
+  it("two switches with the light between them are left alone", () => {
+    const report = runTest(both(), "work");
+    expect(report.findings.some((item) => item.id.startsWith("shortPair:"))).toBe(false);
+    expect(report.verdict).toBe("pass");
+  });
+});
