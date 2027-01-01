@@ -933,7 +933,7 @@ function testBattery(asked: Circuit, end: number): TestReport {
     findings.push({ id: `sleepNot:${part.id}`, level: "warn", part: part.id, where: "code", text: c(part.kind === "pico" ? "battery.sleepNotPico" : "battery.sleepNot", { part: { part: part.id }, now: amount(own, "A") }) });
   }
   const unseen = busy.round !== undefined && !busy.air ? list.filter(({ part }) => !first.some((run) => acts(part, run.parts.get(part.id)!))) : [];
-  const notes = [c("battery.note"), ...(busy.round && busy.round.seconds > 1 ? [c(turns !== null ? "battery.roundLong" : "battery.round", { time: amount(busy.round.seconds, "s") })] : []), ...unseen.slice(0, 3).map(({ part }) => c("battery.unseen", { part: { part: part.id } })), ...plug, ...byHand(graph, boards(circuit, first))];
+  const notes = [c("battery.note"), ...(busy.round && busy.round.seconds > 1 ? [busy.round.loops !== undefined ? c("battery.roundsSettled", { time: amount(busy.round.seconds, "s"), n: busy.round.loops }) : c(turns !== null ? "battery.roundLong" : "battery.round", { time: amount(busy.round.seconds, "s") })] : []), ...unseen.slice(0, 3).map(({ part }) => c("battery.unseen", { part: { part: part.id } })), ...plug, ...byHand(graph, boards(circuit, first))];
   if (hours <= 0) return report("fail", c("battery.never"), findings, { notes });
   // Nothing worth the name is drawn: what ends such a battery is its own age.
   if (hours > SHELF_HOURS) return report("pass", c("battery.shelf", { now: amount(drawn, "A") }), findings, { notes, numbers: numbers.slice(0, 2) });

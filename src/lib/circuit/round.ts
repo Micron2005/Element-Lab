@@ -130,6 +130,11 @@ export interface Round {
   temp: (id: string) => number | null;
   /** The most that a limit which warms something comes to then, as a share of what it stands. */
   warm: (id: string, peak: Peak) => number;
+  /**
+   * Z17-30: how many rounds of the program `seconds` covers, where the figures are the average over several of them because
+   * the circuit was still settling at the start. One, or nothing, where `seconds` is one round of the program itself.
+   */
+  loops?: number;
 }
 
 /** Hours until a battery is flat that goes through such rounds from the start. `share` is the part of it that an hour at so many amps takes, and `has` what there is. */
@@ -302,10 +307,24 @@ export class Rounds {
     if (this.chance && !this.clocked && this.loops >= 7) { const { sure, reads } = known(); if ((sure || reads || done()) && this.even()) return this.round(0, this.pieces.length); }
     const marks = this.fast ? this.onsets() : this.starts;
     if (marks.length < 7) return null;
-    const [first, half, last] = [marks[0], marks[marks.length >> 1], marks[marks.length - 1]];
-    const [a, b] = [this.mean(first, half), this.mean(half, last)];
     const { sure, reads } = known();
-    return (sure || reads || done()) && Math.abs(a.power - b.power) <= ALIKE * Math.max(a.power, b.power) ? this.round(first, last) : null;
+    if (!sure && !reads && !done()) return null;
+    /** Does it take as much over the first half of these loops as over the second? Then the average over them is the round. */
+    const settled = (from: number, to: number) => {
+      const middle = from + ((to - from) >> 1);
+      const [a, b] = [this.mean(marks[from], marks[middle]), this.mean(marks[middle], marks[to])];
+      return Math.abs(a.power - b.power) <= ALIKE * Math.max(a.power, b.power);
+    };
+    const over = marks.length - 1;
+    if (settled(0, over)) return this.round(marks[0], marks[over]);
+    /**
+     * Z17-30: a coil or a big capacitor takes the first loops to settle, and draws more while it does. A light that blinks beside
+     * an idle solenoid took 44 mW over the first quarter of its loops and 31.8 mW over each of the other three, which put the two
+     * halves 15 % apart and left the battery with "no way to tell". So the start is left out and the later loops are asked again:
+     * where those take the same from one half to the other, that is what this circuit draws round after round.
+     */
+    for (const from of [over >> 2, over >> 1]) if (over - from >= 6 && settled(from, over)) return this.round(marks[from], marks[over], undefined, over - from);
+    return null;
   }
 
   /** Does it draw as much from one look to the next, for all the chance in it? Told by the amps, since those of the board itself count too. */
@@ -386,7 +405,7 @@ export class Rounds {
     return out;
   }
 
-  private round(from: number, to: number, seconds?: number): Round {
+  private round(from: number, to: number, seconds?: number, loops?: number): Round {
     const { pieces, sim } = this;
     const span = pieces.slice(from, to);
     const dt = span.reduce((sum, piece) => sum + piece.dt, 0);
@@ -407,6 +426,7 @@ export class Rounds {
     };
     return {
       seconds: seconds ?? dt,
+      ...(loops !== undefined && loops > 1 ? { loops } : {}),
       amps: (id) => mean(`${id}|q`),
       steps: (id) => {
         const course = (list: Piece[]) => {

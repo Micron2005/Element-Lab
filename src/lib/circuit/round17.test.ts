@@ -169,3 +169,27 @@ describe("Z17-26: a fix for the cause, not only for what follows from it", () =>
     expect(runTest(after, "work").findings.some((item) => item.id === "shortBy:s")).toBe(false);
   });
 });
+
+describe("Z17-30: a coil that is never switched on does not hide how long the battery lasts", { timeout: 170_000 }, () => {
+  const BLINK9 = "void setup() {\n  pinMode(13, OUTPUT);\n  pinMode(9, OUTPUT);\n  digitalWrite(9, LOW);\n}\nvoid loop() {\n  digitalWrite(13, HIGH);\n  delay(250);\n  digitalWrite(13, LOW);\n  delay(250);\n}\n";
+  const light: Parts = { b: ["aa", { cells: "6" }], d: ["led", { colour: "red" }], r: ["resistor", { ohms: "330" }] };
+  const lit = ["b.plus u.vin", "b.minus u.gnd", "u.d13 r.1", "r.2 d.a", "d.k b.minus"];
+  /** The same blinking light, once on its own and once beside a solenoid that the program leaves off. */
+  const alone = () => on(BLINK9, { u: ["uno", { by: "code", usb: "no" }], ...light }, lit);
+  const beside = () => on(BLINK9, { u: ["uno", { by: "code", usb: "no" }], ...light, q: ["nmos"], s: ["solenoid"], f: ["diode"] },
+    ["b.plus u.vin s.1 f.k", "s.2 f.a q.d", "q.s b.minus u.gnd", "u.d9 q.g", ...lit.slice(2)]);
+  const hoursOf = (circuit: Circuit) => {
+    const report = runTest(circuit, "battery");
+    const figure = report.numbers.find((item) => item.label.key === "circuit.battery.hours")?.value.vars?.n as { n: number } | undefined;
+    return { key: report.headline.key, hours: figure?.n ?? null, notes: (report.notes ?? []).map((note) => note.key) };
+  };
+  it("the hours are those of the light itself, and the averaging is said", async () => {
+    const [one, two] = [hoursOf(await alone()), hoursOf(await beside())];
+    expect(one.key).toBe("circuit.battery.passAlways");
+    // It used to be "there is no way to tell how long the battery lasts".
+    expect(two.key).toBe("circuit.battery.passAlways");
+    expect(Math.abs(two.hours! / one.hours! - 1)).toBeLessThan(0.05);
+    expect(two.notes).toContain("circuit.battery.roundsSettled");
+    expect(one.notes).toContain("circuit.battery.round");
+  });
+});
