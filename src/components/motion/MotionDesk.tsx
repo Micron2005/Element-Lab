@@ -3,15 +3,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { download, fileName } from "@/lib/download";
 import { howOf, voltsOf } from "@/lib/motion/better";
-import { cleanDesign, emptyDesign, newId, slim, startOf } from "@/lib/motion/doc";
+import { fromItem } from "@/lib/motion/bought";
+import { cleanDesign, emptyDesign, JOB, newId, slim, startOf } from "@/lib/motion/doc";
+import { EXAMPLES } from "@/lib/motion/examples";
 import { makeSay } from "@/lib/motion/format";
+import { LIBRARY } from "@/lib/motion/library";
 import { startTester, type Tester } from "@/lib/motion/live";
 import { fromFile, MOTION_KEY, MOTION_OPEN_KEY, motions, toFile } from "@/lib/motion/store";
+import { easyJob } from "@/lib/motion/size";
 import type { Change, Design, Job, Report, Test, With } from "@/lib/motion/types";
 import { decodeShare, readShareHash, type SharePayload } from "@/lib/share";
 import { change, deviceShelf, redo, startHistory, undo, type History, type SaveResult } from "@/lib/shelf";
 import { insideOf, replaced } from "@/lib/replaced";
 import { useT } from "../LocaleProvider";
+import { useArrival } from "../useArrival";
+import Workspace, { reveal, WorkBar } from "../Workspace";
 import { useMeanwhile } from "../useMeanwhile";
 import ShareButton from "../ShareButton";
 import MatchPanel from "./MatchPanel";
@@ -48,6 +54,7 @@ function safeSave(design: Design): SaveResult {
     return "blocked";
   }
 }
+const TONE = { pass: "good", warn: "warn", unknown: "warn", fail: "bad" } as const;
 /** What the answer depends on: everything but the name. */
 const keyOf = (design: Design, test: Test) => JSON.stringify([test, design.kind, design[design.kind], design.job]);
 
@@ -165,8 +172,18 @@ export default function MotionDesk() {
   // An answer to another question is not shown while this one is worked out. An old answer to this one is, dimmed.
   const answer = found && key && found.key.split(",{")[0] === key.split(",{")[0] ? found : null;
 
-  return (
-    <div className="build motion">
+  useArrival(({ start, open: id }) => {
+    const example = EXAMPLES.find((item) => item.id === start);
+    const real = LIBRARY.find((item) => `item:${item.id}` === start);
+    const kept = id ? motions.load(deviceShelf(), id) : null;
+    if (start === "new") { if (design) openDesign(null); }
+    else if (example) make(example.job, example.how, example.volts, t(`motion.example.${example.id}`));
+    else if (real) openDesign(easyJob({ ...startOf(real.name.slice(0, 80), "bought", JOB), bought: fromItem(real) }));
+    else if (kept && kept.id !== design?.id) openDesign(kept);
+    else if (id && !kept) setNotice({ key: "mine.gone", bad: true });
+  });
+  const notes = (
+    <>
       {notice && (
         <div className={`share-banner${notice.bad ? " share-banner-invalid" : ""}`} role="status">
           <div className="share-banner-copy"><p>{t(notice.key)}</p></div>
@@ -189,31 +206,40 @@ export default function MotionDesk() {
         </div>
       )}
       {fault && <p className="build-problem build-problem-box" role="alert">{t("motion.fault", { detail: fault })}</p>}
-
-      {!design ? <StartForm making={making !== null} onMake={make} onOwn={(how, job) => openDesign(startOf(t("motion.untitled"), how, job))} onOpen={openDesign} /> : (
-        <>
-          <div className="build-bar">
-            <div className="build-field build-bar-name">
-              <label htmlFor="motion-name">{t("motion.name")}</label>
-              <input id="motion-name" className="input" value={design.name} maxLength={80} autoComplete="off" onChange={(event) => edit((now) => ({ ...now, name: event.target.value }), "name")} />
-            </div>
-            <button type="button" className="button button-secondary" disabled={!history?.past.length} onClick={() => setHistory((now) => now && undo(now))}>{t("build.undo")}</button>
-            <button type="button" className="button button-secondary" disabled={!history?.future.length} onClick={() => setHistory((now) => now && redo(now))}>{t("build.redo")}</button>
-            <span className={`build-saved${saved.how === "saved" ? "" : " is-bad"}`} role="status">{saved.design !== design ? t("build.saving") : saved.how === "saved" ? t("build.saved") : t(`build.save.${saved.how}`)}</span>
-          </div>
-          <div className="build-layout">
-            <div className="build-middle"><Picture key={design.id} design={design} onOpen={(next) => { setGroup(next); document.getElementById(`motion-${next}`)?.scrollIntoView({ block: "nearest" }); }} /></div>
-            <Panels design={design} edit={edit} open={group} onOpen={setGroup} />
-          </div>
-          <MotionTests design={design} test={test} onTest={setTest} report={answer?.report ?? null} current={answer?.key === key} changes={answer?.changes ?? null} say={say}
-            making={making?.from === design} onResize={() => { setMaking({ from: design }); tester.current?.make(design, howOf(design), voltsOf(design)); }}
-            onChange={(next) => edit((now) => ({ ...next, id: now.id, name: now.name }))} />
-          <MatchPanel key={`${design.id}-match`} design={design} edit={edit} say={say} />
-          <UseMotor design={design} />
-        </>
-      )}
+    </>
+  );
+  const files = (
+    <>
       <Files design={design} saved={saved.design} onOpen={openDesign}>{design && <ShareButton build={share} label={t("build.share")} />}</Files>
       <p className="build-hint">{t("motion.safety")}</p>
+    </>
+  );
+
+  return (
+    <div className="build motion">
+      {!design && notes}
+      {!design && making && <div className="share-banner" role="status"><div className="share-banner-copy"><p>{t("motion.start.making")}</p></div></div>}
+      {!design ? <StartForm making={making !== null} onMake={make} onOwn={(how, job) => openDesign(startOf(t("motion.untitled"), how, job))} onOpen={openDesign} /> : (
+        <Workspace stageLabel={t("motion.title")} notes={notes}
+          bar={
+            <WorkBar id="motion-name" label={t("motion.name")} name={design.name} max={80} onName={(name) => edit((now) => ({ ...now, name }), "name")} back={Boolean(history?.past.length)} forth={Boolean(history?.future.length)} onBack={() => setHistory((now) => now && undo(now))} onForth={() => setHistory((now) => now && redo(now))}
+              saved={saved.design !== design ? t("build.saving") : saved.how === "saved" ? t("build.saved") : t(`build.save.${saved.how}`)} bad={saved.how !== "saved"} />
+          }
+          stage={
+            <>
+              <Picture key={design.id} design={design} onOpen={(next) => { setGroup(next); reveal(`motion-${next}`); }} />
+            </>
+          }
+          tabs={[
+            { id: "settings", label: t("work.tab.settings"), body: <Panels design={design} edit={edit} open={group} onOpen={setGroup} /> },
+            { id: "test", label: t("motion.test.title"), about: `${t("motion.test.title")}: ${t(`motion.test.${test}`)}`, mark: answer && answer.key === key ? { tone: TONE[answer.report.verdict], words: t(answer.report.verdict === "warn" ? "motion.verdict.warn" : `build.test.verdict.${answer.report.verdict}`) } : undefined, body: <MotionTests design={design} test={test} onTest={setTest} report={answer?.report ?? null} current={answer?.key === key} changes={answer?.changes ?? null} say={say}
+            making={making?.from === design} onResize={() => { setMaking({ from: design }); tester.current?.make(design, howOf(design), voltsOf(design)); }}
+            onChange={(next) => edit((now) => ({ ...next, id: now.id, name: now.name }))} /> },
+            { id: "more", label: t("work.tab.more"), body: <><MatchPanel key={`${design.id}-match`} design={design} edit={edit} say={say} /><UseMotor design={design} /></> },
+            { id: "file", label: t("work.tab.file"), body: files },
+          ]} />
+      )}
+      {!design && files}
     </div>
   );
 }

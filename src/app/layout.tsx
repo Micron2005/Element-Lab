@@ -6,33 +6,18 @@ import { BetaOnly, BetaProvider } from "@/components/BetaProvider";
 import { BetaAnnouncement, BetaBadge } from "@/components/BetaStatus";
 import DisplaySettings from "@/components/DisplaySettings";
 import KeepFocus from "@/components/KeepFocus";
-import NavLinks from "@/components/NavLinks";
+import SiteMenu from "@/components/SiteMenu";
 import { LocaleProvider } from "@/components/LocaleProvider";
 import ReportProblemButton from "@/components/ReportProblemButton";
 import SkipLink from "@/components/SkipLink";
 import { BETA_COOKIE, isBetaCookie } from "@/lib/beta";
 import { PREFS_SCRIPT } from "@/lib/prefs";
 import { LOCALE_COOKIE, pickLocale, tr } from "@/lib/i18n";
-import { ASSISTANT_ENABLED } from "@/lib/features";
 import "./globals.css";
 import "./accessibility.css";
+import "./site.css";
 
 export const instant = false;
-
-const navItems = [
-  ["nav.play", "/play"],
-  ["nav.bench", "/bench"],
-  ["nav.build", "/build"],
-  ["nav.circuits", "/circuits"],
-  ["nav.motors", "/motors"],
-  ["nav.machines", "/machines"],
-  ["nav.robots", "/robots"],
-  ["nav.project", "/project"],
-  ["nav.lab", "/lab"],
-  ["nav.chemicals", "/chemicals"],
-  ["nav.elements", "/elements"],
-  ...(ASSISTANT_ENABLED ? [["nav.assistant", "/assistant"] as const] : []),
-] as const;
 
 export async function generateMetadata(): Promise<Metadata> {
   const [cookieStore, requestHeaders] = await Promise.all([cookies(), headers()]);
@@ -61,14 +46,11 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
               <SkipLink />
               <KeepFocus />
               <nav className="topbar" aria-label={t("shell.navigation")}>
-                <div className="topbar-brand-actions">
-                  <Link className="brand" href="/"><span className="brand-mark" aria-hidden="true">S</span><span>SCIENCE <b>LAB</b></span><BetaBadge /></Link>
-                  <DisplaySettings />
-                </div>
-                <Suspense fallback={<div className="nav-links">{navItems.map(([labelKey, href]) => <Link href={href} key={href}>{t(labelKey)}</Link>)}</div>}>
-                  <NavLinks items={navItems.map(([labelKey, href]) => ({ href, label: t(labelKey) }))} />
+                <Link className="brand" href="/"><span className="brand-mark" aria-hidden="true">S</span><span className="brand-name">Science Lab</span><BetaBadge /></Link>
+                <Suspense fallback={<div className="site-menu" />}>
+                  <SiteMenu />
                 </Suspense>
-                <span className="lab-status"><span className="status-dot" /> {t("shell.status")}</span>
+                <DisplaySettings />
               </nav>
               <Suspense fallback={null}>
                 <BetaAnnouncement />

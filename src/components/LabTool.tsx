@@ -14,6 +14,7 @@ import { shareUrl } from "@/lib/share";
 import { formulaReport } from "@/lib/labReport";
 import NumberBox from "./NumberBox";
 import LabReportButton from "./LabReportButton";
+import { PageTabs } from "./Workspace";
 import { useT } from "./LocaleProvider";
 import { keep, readKept, type Kept } from "@/lib/keep";
 import { undoTo } from "@/lib/undo";
@@ -312,7 +313,7 @@ export default function LabTool() {
           }}
         />
       )}
-      <PageIntro eyebrow={t("lab.ui.eyebrow")} title={t("meta.lab")} description={t("lab.ui.intro")} />
+      <PageIntro title={t("meta.lab")} description={t("lab.ui.intro")} />
       <div className="lab-layout">
         <div className="stack">
           <Panel title={t("lab.buildMix")} subtitle={t("lab.adjustPercentages")}>
@@ -389,7 +390,8 @@ export default function LabTool() {
             {message && <p className="small muted" role="status">{tr(locale, message.key, message.vars)}</p>}
           </Panel>
         </div>
-        {total <= 0 ? <div className="stack"><Panel title={t("lab.ui.liveEstimate")}><p className="small muted">{t("lab.emptyMix")}</p></Panel></div> : <div className="stack">
+        {total <= 0 ? <div className="stack"><Panel title={t("lab.ui.liveEstimate")}><p className="small muted">{t("lab.emptyMix")}</p></Panel></div> : <PageTabs tabs={[
+          { id: "estimate", label: t("work.tab.result"), body: (
           <Panel title={t("lab.ui.liveEstimate")} subtitle={t("lab.ui.roughModel")}>
             <div>
               <label className="field-label" htmlFor="lab-wait">{t("lab.ui.waitLabel")}</label>
@@ -426,6 +428,8 @@ export default function LabTool() {
               <div className="info-item"><span className="metric-label">{t("lab.ui.solids")}</span><strong>{fixed(result.solidsPct, 1, locale)}%</strong></div>
             </div>
           </Panel>
+          ) },
+          { id: "checks", label: t("report.checks"), body: <div className="stack">
           <Panel title={t("lab.ui.strengthContext")} subtitle={t("lab.ui.strengthContextNote")}>
             {[[t("lab.ui.yourMix"), Math.round(strengthMPa)], [t("lab.ui.humanHair"), 200], [t("lab.ui.nylonFiber"), 900], [t("lab.ui.steelWire"), 1000], [t("lab.ui.spiderSilk"), 1100], ["Kevlar", 3600]].map(([name, value], index) => (
               <div className="strength-row" key={name}><span>{name}</span><div className="bar-track"><div className="bar-fill" style={{ width: `${Math.min(100, Number(value) / 36)}%`, opacity: index === 0 ? 1 : 0.45 }} /></div><span>{value} MPa</span></div>
@@ -443,6 +447,8 @@ export default function LabTool() {
           <Panel title={t("lab.ui.whereHow")}>
             <ul className="plain-list">{result.environment.map((line, index) => <li key={index}><span className="check-icon good">›</span>{line}</li>)}</ul>
           </Panel>
+          </div> },
+          { id: "load", label: t("lab.ui.loadEstimate"), body: (
           <Panel title={t("lab.ui.loadEstimate")} subtitle={t("lab.ui.loadCaveat")}>
             <div className="load-inputs">
               {([
@@ -455,7 +461,8 @@ export default function LabTool() {
             <div className="load-output"><span className="metric-label">{t("lab.ui.requiredDiameter")}</span><strong>{Number.isFinite(load.diameterMm) ? fixed(load.diameterMm, 2, locale) : "∞"} mm</strong><p className="small muted">{t("lab.ui.diameterCompare")}</p></div>
             {ASSISTANT_ENABLED && <Link href="/assistant" className="button button-primary" style={{ marginTop: 13, width: "100%" }}>{t("lab.ui.askAssistant")}</Link>}
           </Panel>
-        </div>}
+          ) },
+        ]} />}
       </div>
     </>
   );

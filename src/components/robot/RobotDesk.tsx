@@ -10,7 +10,7 @@ import { circuits } from "@/lib/circuit/store";
 import { takeOver } from "@/lib/handover";
 import { cleanRobot, emptyRobot, newId, withCircuit } from "@/lib/robot/doc";
 import { isServo, motorsOf } from "@/lib/robot/parts";
-import { exampleOf } from "@/lib/robot/examples";
+import { exampleOf, EXAMPLES } from "@/lib/robot/examples";
 import type { Often } from "@/lib/robot/differs";
 import { startRunner, type Runner, type Tried } from "@/lib/robot/live";
 import { missing } from "@/lib/robot/report";
@@ -21,6 +21,8 @@ import { change, deviceShelf, redo, startHistory, undo, type History, type SaveR
 import { insideOf, replaced } from "@/lib/replaced";
 import { useCode } from "../circuit/useCode";
 import { useT } from "../LocaleProvider";
+import { useArrival } from "../useArrival";
+import Workspace, { reveal, WorkBar } from "../Workspace";
 import { useMeanwhile } from "../useMeanwhile";
 import ShareButton from "../ShareButton";
 import Panels, { type Edit } from "./Panels";
@@ -202,12 +204,20 @@ export default function RobotDesk() {
   const say = useMemo(() => makeSay(t, words, circuit ?? { v: 1, id: "", name: "", parts: [], wires: [], own: [], tests: { burn: { jam: true }, battery: { hoursPerDay: 1 } } }), [t, words, circuit]);
   const stale = useMemo(() => Boolean(robot && film.key && keyOf(robot) !== film.key), [robot, film.key]);
   const openGroup = useCallback((next: string) => setGroup(next), []);
-  const goTo = (next: string) => { setGroup(next); window.setTimeout(() => document.getElementById(`robot-${next}`)?.scrollIntoView({ block: "nearest" })); };
+  const goTo = (next: string) => { setGroup(next); reveal(`robot-${next}`); };
   const last = film.frames[film.frames.length - 1]?.t ?? 0;
   const busy = state === "code" ? (code.got === null ? t("robot.busy.code") : t("code.getting", { now: nice(code.got / 1e6, locale), all: nice(TOOLS_BYTES / 1e6, locale) })) : state === "run" ? t("robot.busy.run", { t: nice(Math.round(last), locale), all: nice(robot?.job.seconds ?? 0, locale) }) : "";
 
-  return (
-    <div className="build motion machine robot">
+  useArrival(({ start, open: id }) => {
+    const example = EXAMPLES.find((item) => item === start);
+    const kept = id ? robots.load(deviceShelf(), id) : null;
+    if (start === "new") { if (robot) openRobot(null); }
+    else if (example) openRobot(exampleOf(example, t(`robot.example.${example}`), locale === "es"));
+    else if (kept && kept.id !== robot?.id) openRobot(kept);
+    else if (id && !kept) setNotice({ key: "mine.gone", bad: true });
+  });
+  const notes = (
+    <>
       {notice && (
         <div className={`share-banner${notice.bad ? " share-banner-invalid" : ""}`} role="status">
           <div className="share-banner-copy"><p>{t(notice.key)}</p></div>
@@ -229,32 +239,41 @@ export default function RobotDesk() {
           <button type="button" className="button button-secondary share-banner-action" onClick={() => setWaiting(null)}>{t("build.leave.stay")}</button>
         </div>
       )}
-
-      {!robot ? <StartForm onNew={(kind) => openRobot(emptyRobot(t("robot.untitled"), kind))} onExample={(next) => openRobot(exampleOf(next, t(`robot.example.${next}`), locale === "es"))} /> : (
-        <>
-          <div className="build-bar">
-            <div className="build-field build-bar-name">
-              <label htmlFor="robot-name">{t("robot.name")}</label>
-              <input id="robot-name" className="input" value={robot.name} maxLength={60} autoComplete="off" onChange={(event) => edit((now) => ({ ...now, name: event.target.value }), "name")} />
-            </div>
-            <button type="button" className="button button-secondary" disabled={!history?.past.length} onClick={() => setHistory((now) => now && undo(now))}>{t("build.undo")}</button>
-            <button type="button" className="button button-secondary" disabled={!history?.future.length} onClick={() => setHistory((now) => now && redo(now))}>{t("build.redo")}</button>
-            <span className={`build-saved${saved.how === "saved" ? "" : " is-bad"}`} role="status">{saved.robot !== robot ? t("build.saving") : saved.how === "saved" ? t("build.saved") : t(`build.save.${saved.how}`)}</span>
-          </div>
-          <div className="robot-go panel">
-            {state ? <button type="button" className="button button-primary" onClick={() => { empty(); halt(); }}>{t("robot.stop")}</button> : <button type="button" className="button button-primary" onClick={() => start(robot)}>{t(ran ? "robot.run.again" : "robot.run")}</button>}
-            <p className="build-hint">{t("robot.run.about")}</p>
-          </div>
-          {problem && <p className="build-problem build-problem-box" role="alert">{problem}</p>}
-          <RobotView run={`${robot.id}:${film.n}`} robot={robot} frames={stale && !state ? [] : film.frames} reached={ran?.reached ?? []} busy={state === "run"} until={robot.job.seconds} onFrame={setShown} edit={edit} onOpen={openGroup} names={names} />
-          <div className="machine-layout">
-            <Panels robot={robot} edit={edit} names={names} open={group} onOpen={setGroup} answers={code.answers} line={shown?.line ?? 0} />
-            <RobotTests ran={ran} stale={stale} busy={busy} tried={tried} often={often} blind={robot.kind === "drone" ? "drone" : robot.kind === "wheels" && robot.job.kind === "spots" && !robot.eyes.some((eye) => eye.sees !== "nothing") ? "wheels" : ""} say={say} onOften={() => { setTried((now) => now && now.left > 0 ? { ...now, left: 0, stopped: true } : now); runner.current?.often(cleanRobot(robot) ?? robot, code.programs); }} onTake={(next) => { edit((now) => ({ ...next, id: now.id, name: now.name })); start({ ...next, id: robot.id, name: robot.name }); }} onOpen={goTo} />
-          </div>
-        </>
-      )}
+    </>
+  );
+  const files = (
+    <>
       <Files robot={robot} saved={saved.robot} onOpen={openRobot}>{robot && <ShareButton build={share} label={t("build.share")} />}</Files>
       <p className="build-hint">{t("robot.safety")}</p>
+    </>
+  );
+
+  return (
+    <div className="build motion machine robot">
+      {!robot && notes}
+      {!robot ? <StartForm onNew={(kind) => openRobot(emptyRobot(t("robot.untitled"), kind))} onExample={(next) => openRobot(exampleOf(next, t(`robot.example.${next}`), locale === "es"))} /> : (
+        <Workspace stageLabel={t("robot.title")} notes={notes}
+          bar={
+            <WorkBar id="robot-name" label={t("robot.name")} name={robot.name} max={60} onName={(name) => edit((now) => ({ ...now, name }), "name")} back={Boolean(history?.past.length)} forth={Boolean(history?.future.length)} onBack={() => setHistory((now) => now && undo(now))} onForth={() => setHistory((now) => now && redo(now))}
+              saved={saved.robot !== robot ? t("build.saving") : saved.how === "saved" ? t("build.saved") : t(`build.save.${saved.how}`)} bad={saved.how !== "saved"} />
+          }
+          stage={
+            <>
+              <div className="robot-go panel">
+                {state ? <button type="button" className="button button-primary" onClick={() => { empty(); halt(); }}>{t("robot.stop")}</button> : <button type="button" className="button button-primary" onClick={() => start(robot)}>{t(ran ? "robot.run.again" : "robot.run")}</button>}
+                <p className="build-hint">{t("robot.run.about")}</p>
+              </div>
+              {problem && <p className="build-problem build-problem-box" role="alert">{problem}</p>}
+              <RobotView run={`${robot.id}:${film.n}`} robot={robot} frames={stale && !state ? [] : film.frames} reached={ran?.reached ?? []} busy={state === "run"} until={robot.job.seconds} onFrame={setShown} edit={edit} onOpen={openGroup} names={names} />
+            </>
+          }
+          tabs={[
+            { id: "settings", label: t("work.tab.settings"), body: <Panels robot={robot} edit={edit} names={names} open={group} onOpen={setGroup} answers={code.answers} line={shown?.line ?? 0} /> },
+            { id: "test", label: t("robot.test.title"), about: ran && !stale && !busy ? t("robot.test.title") : undefined, mark: ran && !stale && !busy ? { tone: ran.report.verdict === "pass" ? "good" : ran.report.verdict === "fail" ? "bad" : "warn", words: t(`build.test.verdict.${ran.report.verdict}`) } : undefined, body: <RobotTests ran={ran} stale={stale} busy={busy} tried={tried} often={often} blind={robot.kind === "drone" ? "drone" : robot.kind === "wheels" && robot.job.kind === "spots" && !robot.eyes.some((eye) => eye.sees !== "nothing") ? "wheels" : ""} say={say} onOften={() => { setTried((now) => now && now.left > 0 ? { ...now, left: 0, stopped: true } : now); runner.current?.often(cleanRobot(robot) ?? robot, code.programs); }} onTake={(next) => { edit((now) => ({ ...next, id: now.id, name: now.name })); start({ ...next, id: robot.id, name: robot.name }); }} onOpen={goTo} /> },
+            { id: "file", label: t("work.tab.file"), body: files },
+          ]} />
+      )}
+      {!robot && files}
     </div>
   );
 }

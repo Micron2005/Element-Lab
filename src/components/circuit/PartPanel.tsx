@@ -16,6 +16,7 @@ import { exampleAtom } from "@/lib/inside/structures";
 import { Choice } from "../build/fields";
 import ElementCard from "../ElementCard";
 import { useT } from "../LocaleProvider";
+import { reveal } from "../Workspace";
 import Structure3D from "../Structure3D";
 import type { Chosen } from "./CircuitView";
 import { TextFields } from "./AirPanel";
@@ -103,8 +104,8 @@ function OnePart({ circuit, names, readings, edit, onJoin, onDelete, onCopy, onO
         </div>
       )}
       {part.kind in TEXTS && <TextFields part={part} edit={edit} />}
-      {part.kind in TEXTS && <button type="button" className="button button-secondary" onClick={() => document.getElementById("circuit-air")?.scrollIntoView({ block: "start" })}>{t("circuit.wifi.title")}</button>}
-      {coded && <button type="button" className="button button-secondary" onClick={() => { const code = document.getElementById("circuit-code"); code?.scrollIntoView({ block: "start" }); code?.querySelector("textarea")?.focus({ preventScroll: true }); }}>{t("code.go")}</button>}
+      {part.kind in TEXTS && <button type="button" className="button button-secondary" onClick={() => reveal("circuit-air")}>{t("circuit.wifi.title")}</button>}
+      {coded && <button type="button" className="button button-secondary" onClick={() => reveal("circuit-code", "textarea")}>{t("code.go")}</button>}
       {board && !coded && (
         <div className="circuit-modes">
           <h3>{t("circuit.chosen.modes")}</h3>

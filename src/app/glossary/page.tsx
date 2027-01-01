@@ -24,7 +24,7 @@ export default async function GlossaryPage() {
   return (
     <>
       <PageIntro
-        eyebrow={t("glossary.eyebrow")}
+       
         title={t("glossary.title")}
         description={t("glossary.description")}
       />

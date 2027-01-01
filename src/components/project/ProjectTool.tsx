@@ -17,7 +17,7 @@ function Loading() {
 export default function ProjectTool() {
   return (
     <>
-      <PageIntro eyebrow="project.eyebrow" title="project.title" description="project.description" />
+      <PageIntro title="project.title" description="project.description" />
       <ProjectDesk />
     </>
   );

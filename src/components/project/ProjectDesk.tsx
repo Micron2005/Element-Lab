@@ -12,12 +12,14 @@ import { handOver } from "@/lib/handover";
 import { cleanProject, newProject } from "@/lib/project/clean";
 import { dropReport, loadReport, saveReport, stampOf, written, type KeptReport } from "@/lib/project/kept";
 import { didNotArrive } from "@/lib/project/live";
-import type { ExampleId } from "@/lib/project/keys";
+import { EXAMPLE_IDS, type ExampleId } from "@/lib/project/keys";
 import { hollowsOf } from "@/lib/project/hollows";
 import { moversOf } from "@/lib/project/movers";
 import { PROJECT_KEY, PROJECT_OPEN_KEY, projects } from "@/lib/project/store";
 import type { Opens, Project } from "@/lib/project/types";
 import { deviceShelf, type Listed, type SaveResult } from "@/lib/shelf";
+import { useArrival } from "../useArrival";
+import { PageTabs, uncover } from "../Workspace";
 import { useT } from "../LocaleProvider";
 import Files, { Start } from "./Files";
 import Joins from "./Joins";
@@ -127,7 +129,14 @@ export default function ProjectDesk() {
   const spots = useRef<Partial<Record<Spot, HTMLElement | null>>>({});
   const [goTo, setGoTo] = useState<{ spot: Spot; n: number } | null>(null);
   const go = useCallback((spot: Spot) => setGoTo((now) => ({ spot, n: (now?.n ?? 0) + 1 })), []);
-  useEffect(() => { if (goTo) spots.current[goTo.spot]?.focus(); }, [goTo]);
+  useEffect(() => {
+    const to = goTo && spots.current[goTo.spot];
+    if (!to) return;
+    // On a tab that is not open it can only be gone to once that is.
+    if (!uncover(to)) return to.focus();
+    const timer = window.setTimeout(() => to.focus());
+    return () => window.clearTimeout(timer);
+  }, [goTo]);
   const spot = useCallback((name: Spot) => (item: HTMLElement | null) => { spots.current[name] = item; }, []);
 
   // This page stays alive behind the other tools. Each time it comes back into sight, and whenever another tab saves, what is saved is read again.
@@ -280,6 +289,14 @@ export default function ProjectDesk() {
     show(found, "made");
   }, [show]);
 
+  useArrival(({ start: wanted, open: id }) => {
+    const ready = EXAMPLE_IDS.find((item) => item === wanted);
+    if (wanted === "new") start();
+    else if (ready) void example(ready);
+    else if (id && projects.load(deviceShelf(), id)) { if (id !== latest.current?.id) open(id); }
+    else if (id) setNotice({ text: t("mine.gone"), bad: true });
+  });
+
   const remove = useCallback((id: string) => {
     const found = latest.current?.id === id ? latest.current : projects.load(deviceShelf(), id);
     const report = loadReport(deviceShelf(), id);
@@ -316,6 +333,7 @@ export default function ProjectDesk() {
     router.push(what === "build" ? "/build" : "/circuits");
   }, [go, router]);
 
+  const files = <Files list={kept.list} openId={project?.id ?? null} busy={making} examples={Boolean(project)} onOpen={open} onNew={start} onDelete={remove} onExample={(id) => void example(id)} />;
   return (
     <div className="build project">
       {notice && (
@@ -339,13 +357,14 @@ export default function ProjectDesk() {
         </div>
       )}
       {!project ? <Start busy={making} onNew={start} onExample={(id) => void example(id)} headingRef={spot("start")} /> : (
-        <>
-          <Pieces project={project} designs={kept.designs} circuits={kept.circuits} body={body} circuit={circuit} onChange={change} onOpen={toTool} headingRef={spot("made")} />
-          <Joins project={project} body={body} resolved={resolved} circuit={circuit} movers={movers} names={names} hollows={hollows} onChange={change} headingRef={spot("join")} />
-          <TestPanel key={project.id} project={project} body={body} circuit={circuit} stamp={stamp} test={test} onOpen={toTool} />
-        </>
+        <PageTabs tabs={[
+          { id: "pieces", label: t("work.tab.pieces"), body: <Pieces project={project} designs={kept.designs} circuits={kept.circuits} body={body} circuit={circuit} onChange={change} onOpen={toTool} headingRef={spot("made")} /> },
+          { id: "joins", label: t("work.tab.joins"), body: <Joins project={project} body={body} resolved={resolved} circuit={circuit} movers={movers} names={names} hollows={hollows} onChange={change} headingRef={spot("join")} /> },
+          { id: "test", label: t("build.test.title"), body: <TestPanel key={project.id} project={project} body={body} circuit={circuit} stamp={stamp} test={test} onOpen={toTool} /> },
+          { id: "file", label: t("work.tab.file"), body: files },
+        ]} />
       )}
-      <Files list={kept.list} openId={project?.id ?? null} busy={making} examples={Boolean(project)} onOpen={open} onNew={start} onDelete={remove} onExample={(id) => void example(id)} />
+      {!project && files}
     </div>
   );
 }

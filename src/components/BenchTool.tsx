@@ -69,7 +69,10 @@ import type {
 } from "@/lib/bench/types";
 import "./bench.css";
 import QuestBanner from "./QuestBanner";
+import { PageIntro } from "./shared";
 import { Term } from "./Term";
+import { useArrival } from "./useArrival";
+import Workspace, { reveal } from "./Workspace";
 import { useT } from "./LocaleProvider";
 
 interface NotebookEntry {
@@ -705,6 +708,8 @@ export default function BenchTool() {
     setFull(notebook.length >= MAX_RUNS);
     if (notebook.length < MAX_RUNS) changeNotebook([entry, ...notebook]);
     setCompareVisible(false);
+    reveal("bench-results-heading", undefined, false);
+    reveal("bench-formed");
   }
 
   /** Nothing typed is thrown away: the mix that goes can be taken back. */
@@ -723,7 +728,6 @@ export default function BenchTool() {
   function tryChange(value: Experiment) {
     swapMix(value, "custom");
     runExperiment(value);
-    document.getElementById("bench-results-heading")?.scrollIntoView({ block: "start" });
   }
 
   function loadPreset(id: string) {
@@ -733,6 +737,9 @@ export default function BenchTool() {
     setRunError("");
   }
 
+  const [picking, setPicking] = useState(true);
+  useArrival(({ start }) => loadPreset(start));
+
   function loadNotebookEntry(entry: NotebookEntry) {
     const snapshot = cloneExperiment(entry.experiment);
     swapMix(snapshot, "custom");
@@ -741,6 +748,7 @@ export default function BenchTool() {
     setLastRunExperiment(snapshot);
     setRunId((id) => id + 1);
     setCompareVisible(false);
+    reveal("bench-formed");
   }
 
   function toggleCompare(id: string) {
@@ -866,6 +874,9 @@ export default function BenchTool() {
 
   return (
     <div className="bench-page">
+      <PageIntro title="bench.title" description="ui.benchDescription" />
+      <Workspace stageLabel={t("ui.yourMixture")} addLabel={t("bench.ui.addIngredients")}
+        notes={<>
       <Suspense fallback={null}>
         <QuestBanner mode="mix" experiment={lastRunExperiment} result={result} />
       </Suspense>
@@ -880,22 +891,19 @@ export default function BenchTool() {
           }}
         />
       )}
-      <header className="bench-intro">
-        <p className="bench-eyebrow">{t("bench.eyebrow")}</p>
-        <h1>{t("bench.title")}</h1>
-        <p>
-          {t("ui.benchDescription")}
-        </p>
-      </header>
-
-      <section className="bench-panel">
-        <div className="bench-panel-heading">
-          <div>
-            <p className="bench-kicker">01 · {t("bench.ui.build")}</p>
-            <h2>{t("ui.yourMixture")}</h2>
-          </div>
+        </>}
+        bar={<>
+          <label className="sr-only" htmlFor="bench-run-name">{t("bench.notebookName")}</label>
+          <input
+            id="bench-run-name"
+            className="input workspace-name"
+            value={notebookName}
+            placeholder={t("bench.notebookPlaceholder")}
+            onChange={(event) => setNotebookName(event.target.value)}
+          />
+          <button className="button button-secondary" type="button" aria-expanded={picking} onClick={() => setPicking(!picking)}>{t(picking ? "build.add.close" : "bench.ui.addIngredients")}</button>
           <div className="bench-preset-control">
-            <label htmlFor="bench-preset">{t("ui.loadPreset")}</label>
+            <label className="sr-only" htmlFor="bench-preset">{t("ui.loadPreset")}</label>
             <select
               className="select"
               id="bench-preset"
@@ -911,13 +919,16 @@ export default function BenchTool() {
               ))}
             </select>
           </div>
-        </div>
-
-        {swapped && <p className="small muted" role="status">{t("bench.ui.replaced")} <button className="button button-secondary" type="button" onClick={undoSwap}>{t("share.undo")}</button></p>}
-        <div className="bench-builder-grid">
+          <ShareButton
+            build={buildBenchShare}
+            label={t("bench.shareExperiment")}
+            disabledReason={experiment.parts.length ? undefined : t("bench.addIngredientFirst")}
+          />
+        </>}
+        add={picking ? (
           <section className="bench-subpanel" aria-labelledby="bench-library-heading">
             <div className="bench-subheading bench-library-heading">
-              <h3 id="bench-library-heading">{t("ui.ingredientLibrary")}</h3>
+              <h2 id="bench-library-heading">{t("ui.ingredientLibrary")}</h2>
               <span>{visibleIngredients.length} {t("ui.items")}</span>
               <button
                 className="button button-secondary bench-custom-create"
@@ -1007,10 +1018,12 @@ export default function BenchTool() {
               )}
             </div>
           </section>
-
+        ) : undefined}
+        stage={<>
+        {swapped && <p className="small muted" role="status">{t("bench.ui.replaced")} <button className="button button-secondary" type="button" onClick={undoSwap}>{t("share.undo")}</button></p>}
           <section className="bench-subpanel" aria-labelledby="bench-mix-heading">
             <div className="bench-subheading">
-              <h3 id="bench-mix-heading">{t("ui.mixingOrder")}</h3>
+              <h2 id="bench-mix-heading">{t("ui.mixingOrder")}</h2>
               <span className={Math.abs(totalPct - 100) > 0.1 ? "bench-total-warn" : ""}>
                 {fixed(totalPct, 1, locale)}%
               </span>
@@ -1130,9 +1143,37 @@ export default function BenchTool() {
             <p>{t("bench.orderMatters")}</p>
             </div>
           </section>
-        </div>
-      </section>
-
+          <button className="button button-primary bench-run-button" type="button" onClick={() => runExperiment()}>{t("ui.runExperiment")}</button>
+        {runError && <p className="bench-empty" role="alert">{runError}</p>}
+        {full && <p className="bench-empty" role="alert">{t("bench.ui.notebookFull", { count: MAX_RUNS })} <button className="button button-secondary" type="button" onClick={exportNotebook}>{t("bench.exportJson")}</button></p>}
+        {result && (
+          <div className="bench-formed" id="bench-formed">
+          {changedSinceRun && <span className="bench-changed">{t("bench.resultsChanged")}</span>}
+            <div className={`bench-product bench-product-${result.product}`}>
+              <div>
+                <span className="bench-product-label">{t("bench.estimatedProduct")}</span>
+                <h3>{result.productLabel}</h3>
+                <p>{result.summary}</p>
+              </div>
+              <span className="bench-confidence">
+                {benchConfidenceLine(
+                  result.confidence,
+                  Math.round(result.confidence * 100),
+                  locale,
+                )}
+              </span>
+            </div>
+            {scene && (
+              <section className="bench-result-section" aria-label={t("bench.watchExperiment")}>
+                <h3>{t("bench.watchHappen")}</h3>
+                <MixViewer key={runId} scene={scene} resultLabel={result.productLabel} />
+              </section>
+            )}
+          </div>
+        )}
+        </>}
+        tabs={[
+          { id: "conditions", label: t("ui.conditions"), body: (
       <section className="bench-panel" aria-labelledby="bench-conditions-heading">
         <div className="bench-panel-heading">
           <div>
@@ -1330,31 +1371,8 @@ export default function BenchTool() {
           {t("bench.oneTemperature")}
         </p>
       </section>
-
-      <section className="bench-run-panel" aria-label={t("ui.runExperiment")}>
-        <label className="bench-run-name">
-          <span>{t("bench.notebookName")}</span>
-          <input
-            className="input"
-            value={notebookName}
-            placeholder={t("bench.notebookPlaceholder")}
-            onChange={(event) => setNotebookName(event.target.value)}
-          />
-        </label>
-        <div className="bench-run-actions">
-          <button className="button bench-run-button" type="button" onClick={() => runExperiment()}>
-            {t("ui.runExperiment")}
-          </button>
-          <ShareButton
-            build={buildBenchShare}
-            label={t("bench.shareExperiment")}
-            disabledReason={experiment.parts.length ? undefined : t("bench.addIngredientFirst")}
-          />
-        </div>
-        {runError && <p className="bench-empty" role="alert">{runError}</p>}
-        {full && <p className="bench-empty" role="alert">{t("bench.ui.notebookFull", { count: MAX_RUNS })} <button className="button button-secondary" type="button" onClick={exportNotebook}>{t("bench.exportJson")}</button></p>}
-      </section>
-
+          ) },
+          { id: "results", label: t("work.tab.result"), body: <>
       <section className="bench-panel" aria-labelledby="bench-results-heading">
         <div className="bench-panel-heading">
           <div>
@@ -1369,26 +1387,6 @@ export default function BenchTool() {
           </div>
         ) : (
           <div className="bench-results" aria-live="polite">
-            <div className={`bench-product bench-product-${result.product}`}>
-              <div>
-                <span className="bench-product-label">{t("bench.estimatedProduct")}</span>
-                <h3>{result.productLabel}</h3>
-                <p>{result.summary}</p>
-              </div>
-              <span className="bench-confidence">
-                {benchConfidenceLine(
-                  result.confidence,
-                  Math.round(result.confidence * 100),
-                  locale,
-                )}
-              </span>
-            </div>
-            {scene && (
-              <section className="bench-result-section" aria-label={t("bench.watchExperiment")}>
-                <h3>{t("bench.watchHappen")}</h3>
-                <MixViewer key={runId} scene={scene} resultLabel={result.productLabel} />
-              </section>
-            )}
             {oldRunMissing && <p className="bench-empty" role="status">{t("bench.ui.oldRunMissing")}</p>}
             {lastRunExperiment && !oldRunMissing && (
               <section className="bench-result-section" aria-labelledby="bench-inside-heading">
@@ -1509,7 +1507,11 @@ export default function BenchTool() {
           }}
         />
       </section>
-
+      <p className="bench-footer-note">
+        {t("bench.footerWarning")}
+      </p>
+          </> },
+          { id: "better", label: t("work.tab.best"), body: (
       <section className="bench-panel" aria-labelledby="bench-optimizer-heading">
         <div className="bench-panel-heading">
           <div>
@@ -1701,7 +1703,8 @@ export default function BenchTool() {
           </div>
         )}
       </section>
-
+          ) },
+          { id: "notebook", label: t("bench.ui.notebook"), body: (
       <section className="bench-panel" aria-labelledby="bench-notebook-heading">
         <div className="bench-panel-heading">
           <div>
@@ -1846,10 +1849,8 @@ export default function BenchTool() {
           </div>
         )}
       </section>
-
-      <p className="bench-footer-note">
-        {t("bench.footerWarning")}
-      </p>
+          ) },
+        ]} />
     </div>
   );
 }

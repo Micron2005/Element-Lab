@@ -1,5 +1,5 @@
 .machine-layout { display: grid; grid-template-columns: minmax(300px, 1fr) minmax(0, 1.5fr); gap: 16px; align-items: start; }
-.machine-layout > .build-tests { position: sticky; top: 86px; min-width: 0; }
+
 .machine-add { margin-top: 0; }
 .machine-view-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
 .machine-view-top h2 { margin: 0; }
