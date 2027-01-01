@@ -104,3 +104,10 @@ html { scroll-padding-top: calc(var(--bar-high) + 14px); }
 .panel-heading h2 { font-size: 1.08rem; }
 .info-item strong { font-size: .88rem; }
 .site-footer, .footer-brand { font-size: .78rem; }
+
+/* Lines of text between the boxes of Formula lab keep clear of them. */
+.lab-layout .panel p { margin-block: 10px; }
+.bench-empty.is-asked { border-color: #e9b949; }
+.workspace :is(.bench-panel, .bench-subpanel) > .bench-panel-heading h2 { font-size: 1.15rem; }
+.workspace-panel .circuit-test { padding-top: 12px; }
+.workspace-panel .bench-empty + .button { margin-top: 12px; }

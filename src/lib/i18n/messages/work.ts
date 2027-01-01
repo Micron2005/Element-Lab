@@ -80,6 +80,10 @@ export const workEn = {
   "project.picture.noBody": "No body is chosen yet. Choose one under “Parts”.",
   "project.picture.noCircuit": "No circuit is chosen yet. Choose one under “Parts”.",
   "project.picture.circuit": "A drawing of the circuit, with {names}",
+  "work.code.none": "{board}: the code is not on the board yet, so it does nothing.",
+  "work.code.busy": "{board}: the code is being put on the board…",
+  "work.code.wrong": "{board}: the code has a mistake, so it is not on the board.",
+  "work.code.look": "See the mistake",
   "mine.gone": "That one is not saved in this browser any more.",
 } as const;
 
@@ -164,5 +168,9 @@ export const workEs: Record<keyof typeof workEn, string> = {
   "project.picture.noBody": "Aún no has elegido un cuerpo. Elígelo en «Partes».",
   "project.picture.noCircuit": "Aún no has elegido un circuito. Elígelo en «Partes».",
   "project.picture.circuit": "Un dibujo del circuito, con {names}",
+  "work.code.none": "{board}: el código aún no está en la placa, así que no hace nada.",
+  "work.code.busy": "{board}: se está cargando el código en la placa…",
+  "work.code.wrong": "{board}: el código tiene un error, así que no está en la placa.",
+  "work.code.look": "Ver el error",
   "mine.gone": "Eso ya no está guardado en este navegador.",
 };

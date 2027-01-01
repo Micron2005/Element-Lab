@@ -1045,7 +1045,8 @@ export default function BenchTool() {
               </span>
             </div>
             {experiment.parts.length === 0 ? (
-              <div className="bench-empty">{t("ui.addIngredientsStart")}</div>
+              // Run was pressed with nothing in the mix: the box that says what to do says it again, instead of a second one under it.
+              <div className={`bench-empty${runError ? " is-asked" : ""}`} role={runError ? "alert" : undefined}>{t("ui.addIngredientsStart")}</div>
             ) : (
               <div className="bench-mix-list">
                 {experiment.parts.map((part, index) => {
@@ -1160,7 +1161,7 @@ export default function BenchTool() {
             </div>
           </section>
           <button className="button button-primary bench-run-button" type="button" onClick={() => runExperiment()}>{t("ui.runExperiment")}</button>
-        {runError && <p className="bench-empty" role="alert">{runError}</p>}
+        {runError && experiment.parts.length > 0 && <p className="bench-empty" role="alert">{runError}</p>}
         {full && <p className="bench-empty" role="alert">{t("bench.ui.notebookFull", { count: MAX_RUNS })} <button className="button button-secondary" type="button" onClick={exportNotebook}>{t("bench.exportJson")}</button></p>}
         {result && (
           <div className="bench-formed" id="bench-formed">

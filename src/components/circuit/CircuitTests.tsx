@@ -1,5 +1,6 @@
 "use client";
 
+import { runsCode } from "@/lib/circuit/graph";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { nice } from "@/lib/build/format";
 import { BOARDS } from "@/lib/circuit/catalog";
@@ -64,7 +65,8 @@ export default function CircuitTests({ circuit, programs, test, onTest, say, edi
   say: (message: Msg) => string;
   edit: Edit;
   onFix: (fix: Fix) => void;
-  onShow: (chosen: Chosen) => void;
+  /** `inCode`: what was found is in the code of that board. */
+  onShow: (chosen: Chosen, inCode: boolean) => void;
   onFault: (why: string) => void;
 }) {
   const { locale, t } = useT();
@@ -123,7 +125,7 @@ export default function CircuitTests({ circuit, programs, test, onTest, say, edi
                       <span>{item.where && item.level !== "ok" && <strong>{t(`circuit.where.${item.where}`)} </strong>}{say(item.text)}</span>
                       <span className="circuit-finding-end">
                         {item.used !== undefined && item.used < 10 && <em>{t("build.test.used", { percent: nice(item.used * 100, locale) })}</em>}
-                        {item.part && circuit.parts.some((part) => part.id === item.part) && <button type="button" className="button button-secondary" aria-label={`${t("circuit.test.show")}: ${say(item.text)}`} onClick={() => onShow({ part: item.part! })}>{t("circuit.test.show")}</button>}
+                        {item.part && circuit.parts.some((part) => part.id === item.part) && <button type="button" className="button button-secondary" aria-label={`${t("circuit.test.show")}: ${say(item.text)}`} onClick={() => onShow({ part: item.part! }, item.where === "code" && circuit.parts.some((part) => part.id === item.part && runsCode(part)))}>{t("circuit.test.show")}</button>}
                       </span>
                     </li>
                   ))}

@@ -871,9 +871,9 @@ C12-13 [x] LOW bench: a strong soda and citric acid mix frees 8 L of gas per 100
 # ROUND 13 — U (first visit to the new layout, by somebody who does not know it)
 U1 [x] HIGH build: a lid of 80 mm on a box of 123 mm passes Fit ("the parts go together"): only the smaller of the two gaps is judged (build/fit.ts closureGap)
 U2 [x] MED build: in the starters with names for sizes the boxes read "long", "wide", "wall" with no - / +; typing a number there breaks the link to the lid
-U3 [ ] MED all tools: pressing Test it on a phone shows nothing new (the answer is some 1,660 px down); on a desktop the reason and the fixes lie below the form, and nothing says that it is working
-U4 [ ] MED circuits: pressing the push button of an Arduino example does nothing until Upload and run is pressed in Code, which no screen says; again after each reload; "Show it" opens This part, not Code
-U5 [ ] MED circuits: a light whose minus is joined to nothing is told as "can't tell" or blamed on the code, with no fix (circuit/code.ts)
+U3 [x] MED all tools: pressing Test it on a phone shows nothing new (the answer is some 1,660 px down); on a desktop the reason and the fixes lie below the form, and nothing says that it is working
+U4 [x] MED circuits: pressing the push button of an Arduino example does nothing until Upload and run is pressed in Code, which no screen says; again after each reload; "Show it" opens This part, not Code
+U5 [x] MED circuits: a light whose minus is joined to nothing is told as "can't tell" or blamed on the code, with no fix (circuit/code.ts) — also fixed: with the wire to D9 or D2 gone the fix named GND, or none was found in time
 U6 [x] MED build: the bent bracket with a hole is drawn as a solid wedge (long triangles are not cut up)
 U7 [x] MED bench: vinegar, baking soda, salt, sugar, oil, bleach, soap and starch find nothing
 U8 [x] MED my things: mixes and saved formulas are not there
@@ -881,9 +881,9 @@ U9 [x] MED elements: picking an element changes nothing that can be seen
 U10 [x] MED build: the sizes of a hole just added are 1,400 px above
 U11 [x] MED whole project: an example shows two lists and no picture; three things of one name land in My things
 U12 [x] MED front page search: no help with spelling; concrete, chair, thermometer, lava, toy find nothing; bridge, phone stand, table leg, help, soap, spring land wrong
-U13 [ ] LOW circuits: the key hint is cut off on a phone
+U13 [x] LOW circuits: the key hint is cut off on a phone
 U14 [x] LOW my things: opening an example twice saves two copies; no delete or rename; a cleared name leaves a card with no name
 U15 [x] LOW build: 1e9 in a weight box becomes 1
-U16 [ ] LOW circuits: Delete does not take away a picked wire
-U17 [ ] LOW bench: Run experiment with nothing added shows a second Add ingredients box
-U18 [ ] LOW words: "0 is no wish.", "0 is no valve."; Formula lab text touches its boxes; "slide the table sideways" shows on a desktop
+U16 [x] LOW circuits: Delete does not take away a picked wire
+U17 [x] LOW bench: Run experiment with nothing added shows a second Add ingredients box
+U18 [x] LOW words: "0 is no wish.", "0 is no valve."; Formula lab text touches its boxes; "slide the table sideways" shows on a desktop

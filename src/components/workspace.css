@@ -95,8 +95,9 @@ html[data-work] .site-footer { display: none; }
 .workspace-stage .machine-view-top { justify-content: flex-start; }
 @media (max-width: 699px) {
   /* The buttons for looking round stay one row, moved with a finger, so the tabs are near. */
-  .workspace-stage .build-view-tools .build-row, .workspace-stage .circuit-tools { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
-  .workspace-stage .build-view-tools .build-row .button, .workspace-stage .circuit-tools > * { flex: none; }
+  .workspace-stage .build-view-tools .build-row { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .workspace-stage .build-view-tools .build-row .button { flex: none; }
+  .workspace-stage .circuit-tools p { flex-basis: 100%; }
   .workspace-stage .build-view-tools, .workspace-stage .build-view-tools .build-row { width: 100%; }
   .workspace-stage .build-scene canvas { height: clamp(220px, 38vh, 360px); }
   .workspace-stage .circuit-frame { height: clamp(260px, 42vh, 420px); }
