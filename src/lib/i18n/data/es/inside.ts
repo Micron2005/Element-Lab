@@ -367,6 +367,19 @@ export const LESSONS_ES: Record<LessonId, LessonText> = {
     },
     change: "Quita el ácido.",
   },
+  "salt-fizz": {
+    what: {
+      simple: "El metal de la sal atrapa parte del bicarbonato y lo vuelve sólido. El resto sale como gas dióxido de carbono. Eso es la efervescencia.",
+      standard: "El bicarbonato en agua es HCO₃⁻. El metal le quita el carbonato y forma un sólido que enturbia el agua. El H⁺ que queda convierte otros HCO₃⁻ en agua y gas dióxido de carbono.",
+      deeper: "Ca²⁺ + 2 HCO₃⁻ → CaCO₃ + CO₂ + H₂O. El hierro(III) solo toma el OH⁻ y así libera todo el gas: Fe³⁺ + 3 HCO₃⁻ → Fe(OH)₃ + 3 CO₂. Es tan ácido que hace lo mismo con la tiza.",
+    },
+    why: {
+      simple: "No se añadió ácido y aun así burbujea. En una bolsa o botella cerrada el gas no tiene adónde ir, y puede reventar.",
+      standard: "El sólido se hunde o enturbia la mezcla, y el gas deja burbujas que debilitan lo que cuaja. El metal gastado ya no puede unir cadenas.",
+      deeper: "Un mol de gas ocupa unos 24 litros a temperatura ambiente, así que unas cucharadas de polvo llenan una bolsa grande. La cal del hervidor es el mismo sólido: allí el calor expulsa el gas.",
+    },
+    change: "Quita la sal del metal.",
+  },
   "iron-acid": {
     what: {
       simple: "El ácido se come el hierro y produce gas hidrógeno. El hidrógeno arde con facilidad.",

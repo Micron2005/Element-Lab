@@ -57,10 +57,11 @@ import {
   INSIDE_SET_SECONDS,
   catecholPHSlowdown,
   IRON_MEASURED_TO_PH,
+  fizzBySalt,
   gasFreed,
 } from "./reactions";
 import { clashes } from "./violent";
-import { fireRisks, mixingHeat, OVEN_FILLS_FROM_G, OVEN_FILLS_G, SCALDS_FROM_C, swappingMetals } from "./heat";
+import { fireRisks, mixingHeat, OVEN_FILLS_FROM_G, OVEN_FILLS_G, SCALDS_FROM_C, superglueHeat, swappingMetals } from "./heat";
 import { eventParticipantIds } from "./participants";
 import type {
   Experiment,
@@ -273,6 +274,7 @@ function reactionName(
   context: ReactionContext,
   locale: Locale,
 ): string {
+  if (id === "bicarbonate-bubbles" && fizzBySalt(context.present)) return tr(locale, "bench.reaction.name.saltFizz");
   if (id === "bicarbonate-bubbles" && !context.present.has("sodium-bicarbonate")) return tr(locale, "bench.reaction.name.chalkAcid");
   const metals = gassingMetals(context);
   if (id === "filler-reinforcement" && !metals.length && swappingMetals(context.experiment).metals.length) return tr(locale, "bench.reaction.name.metalSwap");
@@ -304,6 +306,7 @@ function reactionName(
 }
 
 function reactionMechanism(id: string, context: ReactionContext, locale: Locale): string {
+  if (id === "bicarbonate-bubbles" && fizzBySalt(context.present)) return tr(locale, "bench.reaction.mechanism.saltFizz");
   if (id === "bicarbonate-bubbles" && !context.present.has("sodium-bicarbonate")) return tr(locale, "bench.reaction.mechanism.chalkAcid");
   const metals = gassingMetals(context);
   if (id === "filler-reinforcement" && metals.length) {
@@ -1495,7 +1498,7 @@ function simulateAt(experiment: Experiment, locale: Locale, forcedCure?: number)
   // What is missing is sulfur, however long it is heated: none of the links, or only part of them.
   if (present.has("latex") && shortOfSulfur(context)) warnings.push({ level: "warn", text: tr(locale, sulfurShare(context) > 0 ? "bench.model.warning.partSulfur" : "bench.model.warning.tooLittleSulfur") });
   if (evaluated.some((event) => event.reaction.id === "bicarbonate-bubbles" && event.activity > 0) && !degassed) {
-    warnings.push({ level: "warn", text: tr(locale, present.has("sodium-bicarbonate") ? "bench.model.warning.bubbles" : "bench.model.warning.chalkBubbles") });
+    warnings.push({ level: "warn", text: tr(locale, fizzBySalt(present) ? "bench.model.warning.saltBubbles" : present.has("sodium-bicarbonate") ? "bench.model.warning.bubbles" : "bench.model.warning.chalkBubbles") });
     // C12-13: 44 g of carbon dioxide is 24.5 L at room temperature, and a closed bottle has no room for it.
     const litres = (gasFreed({ amount: (part) => partAmount(experiment, part) }).gas / 44.01) * 24.5;
     if (litres >= GAS_BURSTS_FROM_L) warnings.push({ level: "warn", text: tr(locale, "bench.model.warning.gasBottle", { litres: fixed(Number(litres.toPrecision(litres < 1 ? 1 : 2)), litres < 10 ? 1 : 0, locale) }) });
@@ -2131,6 +2134,14 @@ function simulateAt(experiment: Experiment, locale: Locale, forcedCure?: number)
     const least = heat.level === "boils" ? 3 : heat.level === "scalds" ? 2 : 1;
     wetToxicity = Math.max(wetToxicity, least) as RunResult["wetToxicity"];
     skin = Math.max(skin, heat.level !== "warm" && heat.caustic ? 3 : least) as RunResult["skin"];
+  }
+  // Z17-4: superglue that sets all at once.
+  const glued = superglueHeat(partsExperiment);
+  if (glued) {
+    const least = partsExperiment.conditions.tempC + glued.riseK >= SCALDS_FROM_C ? 2 : 1;
+    warnings.push({ level: least > 1 ? "bad" : "warn", text: tr(locale, "bench.model.warning.superglueHeat", { names: glued.with.map(named).join(", "), kj: fixed(Number(glued.kJ.toPrecision(2)), 0, locale) }) });
+    wetToxicity = Math.max(wetToxicity, least) as RunResult["wetToxicity"];
+    skin = Math.max(skin, least) as RunResult["skin"];
   }
   // C11-4: a liquid that burns, at or above its flash point. Heated, its vapour gathers and the heater lights it.
   for (const risk of fireRisks(partsExperiment)) {

@@ -139,6 +139,15 @@ function firstTries(goal: Goal, pool: string[], maxIngredients: number, locked: 
       }
     }
   }
+  // Round 17: a glue asked for. What is sticky by itself is also tried warm and for a day, each in its liquid: mussel protein answers
+  // "skin-safe and resists water", and the random search found it only when its draws happened to fall that way.
+  if (goal.product === "adhesive" || goal.minTack) {
+    for (const seed of seeds.filter(({ parts }) => parts.every(({ id }) => !isNetworkFormer(id) || (benchById[id].tack ?? 0) >= 5) && parts.length <= 2)) {
+      for (const change of [{ tempC: 80 }, { cureMinutes: 1440 }, { tempC: 80, cureMinutes: 1440 }]) {
+        seeds.push({ parts: seed.parts.map((part) => ({ ...part })), conditions: applyLockedConditions({ ...seed.conditions, ...change }, locked) });
+      }
+    }
+  }
   return seeds;
 }
 

@@ -925,3 +925,15 @@ Found by trying blank and half-made robots after that:
 - [x] **Z16-11 LOW** A relay coil with too little current: no fix, and the 3.3 V or the resistor is not named.
 - [x] **Z16-12 LOW** Pico servo without freq(): a wrong reason stands first.
 - [x] **Z16-13 LOW** Servo on the wrong pin: a separate supply is added to a fix that needs none (kept: held still, the servo asks more than the USB of the board gives, and the second step says so). Project warmth names 0.3 mW as "most of the heat".
+
+## Round 17: independent reviews (chemistry, strength, motors, machines; circuits, robots, projects)
+
+- [x] **Z17-1 HIGH** Machines: a liquid that attacks the tank is not told of, and an attacked metal is offered as the fix (lye in aluminium, iron chloride in steel).
+- [x] **Z17-2 HIGH** Baking soda or chalk with calcium, iron, copper or zinc salts: the carbon dioxide and the closed bottle are not told of.
+- [x] **Z17-3 MED** Zinc, iron or manganese powder in acid: heat counted as nothing.
+- [x] **Z17-4 MED** Superglue that sets in cotton, paper, soda or water: its heat and fumes are not told of.
+- [x] **Z17-5 MED** Spraying something that burns or that burns skin: no warning in Machines, and no word of fire in Build.
+- [x] **Z17-6 MED** Engines: no warning of carbon monoxide.
+- [x] **Z17-7 LOW** Knock limit of petrol engines is the same for a simple air-cooled one as for a modern car engine.
+- [x] **Z17-8 LOW** Zinc in strong lye: hydrogen not mentioned.
+- [x] **Z17-9 LOW** The recipe search found a skin-safe glue that resists water only when its random draws fell that way: sticky things are now tried warm and for a day first.

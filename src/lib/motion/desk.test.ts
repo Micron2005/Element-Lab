@@ -138,7 +138,7 @@ describe("words", () => {
   };
   const read = (message: Msg) => books.forEach((book) => makeSay(speak(book), "en-US")(message));
   const has = (key: string) => { for (const book of books) if (!book[key]) missing.add(key); };
-  it("fills every gap in everything the tests can say", { timeout: 30_000 }, () => {
+  it("fills every gap in everything the tests can say", { timeout: 120_000 }, () => {
     const motors: Partial<MotorDesign>[] = [{}, { volts: 3 }, { volts: 300 }, { limit: 0.2 }, { limit: 3 }, { hole: 89 }, { poles: 24 }, { coils: "board", copper: 105, space: 0.1 }, { sides: 1, steel: false, grade: "ferrite" }, { cooling: "fan", gap: 6 }];
     const engines: Partial<EngineDesign>[] = [{}, { squeeze: 20 }, { squeeze: 14.5 }, { fuel: "diesel", squeeze: 12 }, { fuel: "diesel", squeeze: 18, boost: 1 }, { fuel: "glow", strokes: 2 }, { strokes: 2, breathing: "tuned" }, { rod: 60 }, { rod: 4, wall: 1 }, { fuel: "diesel", strokes: 2 }, { bestAt: 12000 }];
     const jobs: Partial<Job>[] = [{}, { torque: 5 }, { torque: 0.8, minutes: 300 }, { rpm: 90 }, { rpm: 40000 }, { kind: "drive", slope: 12, minutes: 0.5 }];

@@ -134,17 +134,47 @@ export const THREAD_LEAST = 2;
 /** Carbon dioxide that the carbonates of this mix can give, in parts of 100: 44 g from 84 g of baking soda, or from 100 g of chalk. */
 export const gasFromCarbonates = (ctx: Pick<ReactionContext, "amount">): number => (ctx.amount("sodium-bicarbonate") * 44) / 84 + (ctx.amount("caco3") * 44) / 100;
 /**
+ * Z17-2: what a mole of each salt does to baking soda: the moles it takes and the carbon dioxide it gives. The metal takes
+ * carbonate out of the water as a solid, and the hydrogen that came with it frees the rest:
+ * - Ca²⁺ + 2 HCO₃⁻ → CaCO₃ + CO₂ + H₂O, the bag that swells at school;
+ * - zinc and copper fall out as basic carbonates and so free more: 5 Zn²⁺ + 10 HCO₃⁻ → Zn₅(CO₃)₂(OH)₆ + 8 CO₂ + 2 H₂O, and
+ *   2 Cu²⁺ + 4 HCO₃⁻ → Cu₂CO₃(OH)₂ + 3 CO₂ + H₂O (malachite);
+ * - Fe³⁺ + 3 HCO₃⁻ → Fe(OH)₃ + 3 CO₂. It is sour enough to eat chalk too: 2 Fe³⁺ + 3 CaCO₃ + 3 H₂O → 2 Fe(OH)₃ + 3 Ca²⁺ + 3 CO₂.
+ * Copper and zinc salts on chalk are left out: that goes slowly.
+ */
+const SALT_FIZZ: Record<string, { takes: number; gives: number; onChalk: number }> = {
+  fecl3: { takes: 3, gives: 3, onChalk: 1.5 }, cuso4: { takes: 2, gives: 1.5, onChalk: 0 }, zncl2: { takes: 2, gives: 1.6, onChalk: 0 }, cacl2: { takes: 2, gives: 1, onChalk: 0 },
+};
+/** Salts that set gas free from the carbonates of this mix, whether or not there is enough of them to see it. */
+export const fizzingSalts = (present: ReadonlySet<string>): string[] => Object.keys(SALT_FIZZ).filter((id) => present.has(id) && (present.has("sodium-bicarbonate") || (SALT_FIZZ[id].onChalk > 0 && present.has("caco3"))));
+/**
  * C11-6: the carbon dioxide a mix really sets free, in parts of 100: the smaller of what its carbonates can give and
  * what its acid can free. One acid hydrogen frees one CO₂ from baking soda (NaHCO₃ + H⁺ → Na⁺ + H₂O + CO₂), two free
  * one from chalk (CaCO₃ + 2 H⁺). Citric acid counts with its three, as in the textbook equation for a bath bomb;
  * the library's acetic acid is a 2 % solution. Lye in the pot takes the acid first, and baking soda, which dissolves,
- * meets the acid before chalk does. `soda` and `chalk` are the parts of each that reacted.
+ * meets the acid before chalk does. `soda` and `chalk` are the parts of each that the acid took.
+ * Z17-2: salts of calcium, zinc, copper and iron set gas free from baking soda as well, with no acid in the pot: see SALT_FIZZ.
  */
-export function gasFreed(ctx: Pick<ReactionContext, "amount">): { gas: number; soda: number; chalk: number } {
-  const acid = Math.max(0, Object.entries(ACID_MOL_PER_GRAM).reduce((sum, [id, mol]) => sum + ctx.amount(id) * mol, 0) - ctx.amount("sodium-hydroxide") / 40.0);
+export function gasFreed(ctx: Pick<ReactionContext, "amount">): { gas: number; soda: number; chalk: number; salts: string[] } {
+  const lye = ctx.amount("sodium-hydroxide") / 40.0;
+  const acid = Math.max(0, Object.entries(ACID_MOL_PER_GRAM).reduce((sum, [id, mol]) => sum + ctx.amount(id) * mol, 0) - lye);
+  // Lye that no acid took turns baking soda into washing soda, which gives no gas.
+  const spare = Math.max(0, lye - Object.entries(ACID_MOL_PER_GRAM).reduce((sum, [id, mol]) => sum + ctx.amount(id) * mol, 0));
   const soda = Math.min(ctx.amount("sodium-bicarbonate") / 84.01, acid);
   const chalk = Math.min(ctx.amount("caco3") / 100.09, (acid - soda) / 2);
-  return { gas: 44.01 * (soda + chalk), soda: soda * 84.01, chalk: chalk * 100.09 };
+  let [sodaLeft, chalkLeft] = [Math.max(0, ctx.amount("sodium-bicarbonate") / 84.01 - soda - spare), ctx.amount("caco3") / 100.09 - chalk];
+  let moles = soda + chalk;
+  const salts: string[] = [];
+  for (const [id, { takes, gives, onChalk }] of Object.entries(SALT_FIZZ)) {
+    const salt = ctx.amount(id) / MOLAR[id];
+    const onSoda = Math.min(salt, sodaLeft / takes);
+    const onRest = onChalk ? Math.min(salt - onSoda, chalkLeft / onChalk) : 0;
+    sodaLeft -= onSoda * takes;
+    chalkLeft -= onRest * onChalk;
+    if (onSoda + onRest > 0) salts.push(id);
+    moles += onSoda * gives + onRest * onChalk;
+  }
+  return { gas: 44.01 * moles, soda: soda * 84.01, chalk: chalk * 100.09, salts };
 }
 /** Parts of sulfur to a hundred of rubber below which there are too few links to count. The recipes that use least take about a third of a part. */
 export const SULFUR_LEAST = 0.25;
@@ -251,6 +281,8 @@ export function shortOfSulfur(ctx: Rubber): boolean {
 }
 /** Metals that weak acid eats at once, giving hydrogen. */
 export const ACID_METALS: readonly string[] = ["iron-powder", "element-zn", "element-mg", "element-mn"];
+/** Zinc holds out in weaker lye than aluminium does: it dissolves from about here on (Pourbaix diagram of zinc, from memory: above pH 12.5 to 13). */
+const ZINC_IN_LYE_PH = 13;
 /** The metals in this mix that dissolve and give off hydrogen. Aluminium has a skin that only strong base opens. */
 export function gassingMetals(ctx: Pick<ReactionContext, "present" | "effectivePH" | "waterPct"> & Partial<Pick<ReactionContext, "experiment">>): string[] {
   // C11-2: a jet pushed into a sour bath, or into lye, meets that liquid: the pH of the bath counts as that of a pot does.
@@ -259,7 +291,9 @@ export function gassingMetals(ctx: Pick<ReactionContext, "present" | "effectiveP
   const lyeBath = Boolean(bath) && bathKind(bath as string) === "watery" && bathPH(bath as string) > 12;
   const wetAcid = sourBath || (hasAny(ctx.present, acidIds) && ctx.effectivePH < 6.5 && (ctx.waterPct >= 1 || ctx.present.has("formic-acid")));
   const strongBase = lyeBath || (ctx.effectivePH > 12 && ctx.waterPct >= 1);
-  const found = [...(wetAcid ? ACID_METALS.filter((id) => ctx.present.has(id)) : []), ...(strongBase && ctx.present.has("element-al") ? ["element-al"] : [])];
+  const found = [...(wetAcid ? ACID_METALS.filter((id) => ctx.present.has(id)) : []), ...(strongBase && ctx.present.has("element-al") ? ["element-al"] : []),
+    // Z17-8: Zn + 2 OH⁻ + 2 H₂O → Zn(OH)₄²⁻ + H₂.
+    ...(ctx.present.has("element-zn") && ((lyeBath && bathPH(bath as string) >= ZINC_IN_LYE_PH) || (ctx.effectivePH >= ZINC_IN_LYE_PH && ctx.waterPct >= 1)) ? ["element-zn"] : [])];
   // C12-1: iron(III) chloride is as sour as an acid, and magnesium gives off hydrogen in copper sulfate too, in the pot as in the bath.
   return [...new Set([...found, ...(ctx.experiment ? swappingMetals(ctx.experiment).gas : [])])];
 }
@@ -697,6 +731,8 @@ export function fillersOf(experiment: Experiment): { id: string; share: number; 
     return { id: part.id, share, gain: fillerGainOf(part.id, share), over: share > FILLERS[part.id].limit };
   });
 }
+/** The fizz of this mix comes from a metal salt alone: there is no acid in it. */
+export const fizzBySalt = (present: ReadonlySet<string>): boolean => !acidIds.some((id) => present.has(id)) && fizzingSalts(present).length > 0;
 const acidIds = ["acetic-acid", "formic-acid", "citric-acid"];
 /** Alcohols that mix with water. They take the water from the skin of protein that keeps each droplet of rubber apart. */
 export const LATEX_ALCOHOLS: readonly string[] = ["ethanol", "methanol", "hfip"];
@@ -1400,15 +1436,16 @@ export const REACTIONS: Reaction[] = [
     id: "bicarbonate-bubbles",
     name: "Acid and bicarbonate bubbling",
     needs: (_exp, present) =>
-      (present.has("sodium-bicarbonate") || present.has("caco3")) && hasAny(present, acidIds),
+      ((present.has("sodium-bicarbonate") || present.has("caco3")) && hasAny(present, acidIds)) || fizzingSalts(present).length > 0,
     fit: (ctx) => {
       if (ctx.waterPct < 1 && !ctx.present.has("formic-acid")) return { activity: 0, reasons: [tr("en", "bench.reaction.reason.noWater")] };
-      if (!ctx.present.has("sodium-bicarbonate") && chalkDissolved(ctx.experiment) === 0) return { activity: 0, reasons: [tr("en", "bench.reaction.reason.chalkNoAcid")] };
+      if (!fizzingSalts(ctx.present).length && !ctx.present.has("sodium-bicarbonate") && chalkDissolved(ctx.experiment) === 0) return { activity: 0, reasons: [tr("en", "bench.reaction.reason.chalkNoAcid")] };
       // The water keeps a little gas dissolved: see CO2_HELD_PER_100_WATER.
       const held = (CO2_HELD_PER_100_WATER * ctx.waterPct) / 100;
       if (gasFromCarbonates(ctx) < held) return { activity: 0, reasons: [tr("en", "bench.reaction.reason.fizzTooLittle")] };
       // C11-6: the gas is set free by the acid, so a trace of acid on a heap of baking soda makes no bubble either.
       const { gas } = gasFreed(ctx);
+      if (gas < held && !hasAny(ctx.present, acidIds)) return { activity: 0, reasons: [tr("en", "bench.reaction.reason.fizzTooLittle")] };
       if (gas < held) return { activity: 0, reasons: [tr("en", "bench.reaction.reason.fizzAcidShort", { percent: Math.round((100 * gas) / held) })] };
       return { activity: 1, reasons: [tr("en", "bench.reaction.reason.carbonDioxideDefects")] };
     },
@@ -1451,7 +1488,7 @@ export const REACTIONS: Reaction[] = [
         )) ||
       (hasAny(present, ACID_METALS) && (hasAny(present, acidIds) || present.has("fecl3") || present.has("cuso4"))) ||
       (present.has("element-al") && present.has("fecl3")) ||
-      (present.has("element-al") && present.has("sodium-hydroxide")),
+      ((present.has("element-al") || present.has("element-zn")) && present.has("sodium-hydroxide")),
     fit: (ctx) => {
       if (gassingMetals(ctx).length) return { activity: 1, reasons: [tr("en", "bench.reaction.reason.metalHydrogen")] };
       if (swappingMetals(ctx.experiment).metals.length) return { activity: 1, reasons: [tr("en", "bench.reaction.reason.metalSwap")] };

@@ -135,6 +135,7 @@ describe("predictions", () => {
     "metal-gas": mix({ "element-zn": 5, "citric-acid": 5, water: 90 }),
     "metal-swap": mix({ "element-zn": 5, cuso4: 5, water: 90 }),
     "chalk-acid": mix({ caco3: 5, "citric-acid": 5, water: 90 }),
+    "salt-fizz": mix({ "sodium-bicarbonate": 15, cacl2: 10, water: 75 }),
     "iron-acid": mix({ "iron-powder": 5, "acetic-acid": 10, water: 85 }),
     // C10-2: PVA pushed into alcohol, the non-solvent bath that sets it.
     "bath-coagulation": mix({ pva: 15, water: 85 }, { forming: "extrude-bath", bathId: "ethanol" }),

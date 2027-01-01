@@ -21,7 +21,7 @@ export type LessonId =
   | "chitosan-solubility" | "gelatin-thermogel" | "silk-beta-sheet" | "cyanoacrylate" | "pu-moisture-cure"
   | "latex-cure" | "latex-vulcanized" | "protease-digestion" | "sodium-water" | "violent-mix" | "bicarbonate-bubbles"
   | "acid-curd" | "heat-gel" | "bath-coagulation"
-  | "filler-reinforcement" | "iron-acid" | "metal-gas" | "metal-swap" | "chalk-acid";
+  | "filler-reinforcement" | "iron-acid" | "metal-gas" | "metal-swap" | "chalk-acid" | "salt-fizz";
 
 export interface Change {
   /** Ingredients to take out. */
@@ -62,6 +62,7 @@ export const LESSON_CHANGES: Record<LessonId, Change> = {
   "metal-gas": { remove: ["acetic-acid", "formic-acid", "citric-acid", "sodium-hydroxide", "fecl3", "cuso4"] },
   "metal-swap": { remove: ["cuso4", "fecl3"] },
   "chalk-acid": { remove: ["acetic-acid", "formic-acid", "citric-acid"] },
+  "salt-fizz": { remove: ["cacl2", "zncl2", "cuso4", "fecl3"] },
 };
 
 export const LESSONS_EN: Record<LessonId, LessonText> = {
@@ -428,6 +429,19 @@ export const LESSONS_EN: Record<LessonId, LessonText> = {
       deeper: "Food makers use this to set alginate evenly: a slow acid frees the calcium everywhere at once, so there are no lumps.",
     },
     change: "Take out the acid.",
+  },
+  "salt-fizz": {
+    what: {
+      simple: "The metal in the salt grabs part of the baking soda and turns it into a solid. The rest leaves as carbon dioxide gas. That is the fizz.",
+      standard: "Baking soda in water is HCO₃⁻. The metal takes the carbonate out of it as a solid that clouds the water. The H⁺ left behind turns other HCO₃⁻ into water and carbon dioxide gas.",
+      deeper: "Ca²⁺ + 2 HCO₃⁻ → CaCO₃ + CO₂ + H₂O. Iron(III) takes only the OH⁻ and so frees all of the gas: Fe³⁺ + 3 HCO₃⁻ → Fe(OH)₃ + 3 CO₂. It is sour enough to do the same to chalk.",
+    },
+    why: {
+      simple: "No acid went in, and still it fizzes. In a closed bag or bottle the gas has nowhere to go, and it can burst.",
+      standard: "The solid sinks or makes the mix cloudy, and the gas leaves bubbles that weaken what sets. The metal that was used up can no longer link chains.",
+      deeper: "A mole of gas fills about 24 litres at room temperature, so a few spoons of powder fill a big bag. Kettle scale is the same solid: there, heat drives the gas out.",
+    },
+    change: "Take out the metal salt.",
   },
   "iron-acid": {
     what: {

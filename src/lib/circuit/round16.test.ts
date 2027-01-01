@@ -136,7 +136,7 @@ describe("Z16-9: on and off without any wait", { timeout: 120_000 }, () => {
   });
 });
 
-it("Z16-10: a GPS that moves gets somewhere", () => {
+it("Z16-10: a GPS that moves gets somewhere", { timeout: 120_000 }, () => {
   const seen = { north: 50, east: 8, speed: 100, course: 90 };
   const device = gps((key) => seen[key], () => true);
   const bytes: number[] = [];

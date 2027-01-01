@@ -3,7 +3,7 @@ import { elementSymbolOf, WATER_REACTIVE_METAL_IDS } from "../bench/elementIngre
 import { effectivePH } from "../bench/conditions";
 import { benchById, localizeBenchIngredient } from "../bench/library";
 import { swappingMetals } from "../bench/heat";
-import { gassingMetals, vulcanizes } from "../bench/reactions";
+import { fizzBySalt, gassingMetals, vulcanizes } from "../bench/reactions";
 import { simulate } from "../bench/simulate";
 import { clashes } from "../bench/violent";
 import type { Experiment, ReactionEvent, RunResult } from "../bench/types";
@@ -82,7 +82,7 @@ function lessonIdsFor(event: ReactionEvent, present: string[], experiment: Exper
     const cooked = vulcanizes({ experiment, present: new Set(present) });
     return [cooked ? "latex-vulcanized" : "latex-cure"];
   }
-  if (event.id === "bicarbonate-bubbles") return [present.includes("sodium-bicarbonate") ? "bicarbonate-bubbles" : "chalk-acid"];
+  if (event.id === "bicarbonate-bubbles") return [fizzBySalt(new Set(present)) ? "salt-fizz" : present.includes("sodium-bicarbonate") ? "bicarbonate-bubbles" : "chalk-acid"];
   if (event.id === "filler-reinforcement") {
     const metals = gassingMetals({ experiment, present: new Set(present), effectivePH: effectivePH(experiment), waterPct: experiment.parts.reduce((sum, { id, pct }) => sum + (id === "water" || id === "acetic-acid" ? pct : 0), 0) });
     const ironInAcid = metals.includes("iron-powder");
@@ -116,6 +116,7 @@ function productsOf(lessonId: LessonId, present: string[]): ProductStructureId[]
     case "metal-gas":
     case "iron-acid": return ["hydrogen"];
     case "chalk-acid":
+    case "salt-fizz":
     case "bicarbonate-bubbles": return ["carbon-dioxide"];
     default: return [];
   }
@@ -225,7 +226,7 @@ export function predictChange(
     const next = changedExperiment(experiment, lessonId);
     if (!next) continue;
     const after = simulate(next, locale);
-    const eventId = lessonId === "latex-vulcanized" ? "latex-cure" : lessonId === "iron-acid" || lessonId === "metal-gas" || lessonId === "metal-swap" ? "filler-reinforcement" : lessonId === "chalk-acid" ? "bicarbonate-bubbles" : lessonId;
+    const eventId = lessonId === "latex-vulcanized" ? "latex-cure" : lessonId === "iron-acid" || lessonId === "metal-gas" || lessonId === "metal-swap" ? "filler-reinforcement" : lessonId === "chalk-acid" || lessonId === "salt-fizz" ? "bicarbonate-bubbles" : lessonId;
     const stopped = after.events.find(({ id, status }) => id === eventId && status === "blocked");
     return {
       lessonId,
