@@ -804,18 +804,18 @@ B11-5 [x] MED strong/places.ts:117: slanted legs are gripped 12 % of the way up 
 B11-6 [x] MED strong/grid.ts:73: a flat wall no thicker than 2 % of the part's width becomes a sliver brick with almost no bending stiffness: false sideways failure and a jump (tube wall 1.0: 1,534 kg; wall 0.8: 147 kg, hand 1,327 kg)
 B11-7 [x] MED build/shape.ts:60, detail.ts:14, fit.ts:7,299: a round-bar shaft in a bore of its own size is called an overlap instead of a tight fit (96 flats against 48: 0.75 mm3)
 B11-8 [x] MED strong/field.ts:520-525: the sharp-corner factor is put on the pulled stress of the opposite face when the corner itself is squeezed (acrylic L pushed down reads the same as pushed up; about 3.6 times low)
-B11-9 [ ] LOW strong: a part held by its own thread takes 2 minutes and 2.3 GB (14,964 bricks) — partly: still slow for parts held by their own thread
+B11-9 [x] LOW strong: a part held by its own thread takes 2 minutes and 2.3 GB (14,964 bricks) — partly: still slow for parts held by their own thread — better: 17 s for a part held by its own thread and about a minute for one held in a threaded hole, with 0.6 GB (it was 2 minutes and 2.3 GB); the waiting text says so. The answer comes with a wide range, 1,342 to 4,614 kg for M10 in 12 mm of aluminium, where the shear of the turns gives about 3,000 by hand
 B11-10 [x] LOW build/fit.ts:26: "press fit" is said for any pin up to 2 % wider, also in metal (steel 204 in 200)
 B11-11 [x] LOW strong/fixes.ts:16,119: no fix is found for the plainest buckling parts (a column drawn as a bar; table legs)
 B11-12 [x] LOW build: in an inch design a gap of 0.01 mm reads "0 in."
 B11-13 [x] LOW strong/report.ts: a pulled strip's "gives by 1.2 mm" is its own-weight sag, not labelled
-B11-14 [ ] LOW strong: Johnson's rule takes the first-yield load of the worst spot anywhere as "crushing"
+B11-14 [x] LOW strong: Johnson's rule takes the first-yield load of the worst spot anywhere as "crushing" — kept on purpose: it errs to the safe side
 B11-15 [x] LOW strong: sparse infill jumps at 100 % (99 % fill reads 20 % weaker than solid)
 B11-16 [x] LOW strong: a TPU column at 71 % of its Euler load passes with no margin on collapse (said)
 
 Left after round 11 (LOW, known):
 B11-17 [x] LOW strong: a very thin slanted strut can read high (1.5 mm thick at 20°: 60.9 kg against 47 by hand). The one known case on the unsafe side — fixed: the blocks are laid along the strut and split where two parts of the shape share one; 15 shapes from 20° to 60° and 1 to 5 mm now lie inside the range of a separate beam sum (20°/1.5 mm: 75.6 against 69.8 to 77.4; the 47 by hand took the strut's ends as hinges). Tests in strong/round13.test.ts
-B11-18 [ ] LOW strong: where metal "gives way" can read up to about 30 % above the first yield for stubby pins and twisted bars; the safe load stays below half of collapse
+B11-18 [x] LOW strong: where metal "gives way" can read up to about 30 % above the first yield for stubby pins and twisted bars; the safe load stays below half of collapse — kept on purpose: the safe load stays below half of collapse
 B11-19 [x] LOW strong: thin tube walls read about 0.6 of the plate sum (safe side) — no fault: an open tube's free rim buckles before its walls do, which the plate sum leaves out. With a cap the same tube gives 1,605 kg against 1,356 by the plate sum for hinged edges (its foot is gripped), and still falls with finer blocks
 B11-20 [x] LOW strong: parts with slanted struts take 20 to 55 s to work out — better: 9 to 25 s with three tests running at once; the page says that it is working
 
