@@ -655,7 +655,8 @@ export function hazardOf(id: string, pct: number, level: number, field: "toxicit
   if (!(pct > 0)) return 0;
   if (isRadioactive(id)) return level as 0 | 1 | 2 | 3;
   const byStrength = field === "toxicity" ? TOXIC_BY_STRENGTH[id] : SKIN_BY_STRENGTH[id];
-  if (byStrength) return Math.min(level, byStrength.find(([from]) => pct >= from)?.[1] ?? 0) as 0 | 1 | 2 | 3;
+  // The limits are for what was put in. An acid in water by itself has a hundredth or so of it split, which does not make it milder: hence the 3 %.
+  if (byStrength) return Math.min(level, byStrength.find(([from]) => pct * 1.03 >= from)?.[1] ?? 0) as 0 | 1 | 2 | 3;
   if (level >= 3) return pct >= 0.1 ? 3 : pct >= 0.01 ? 2 : pct >= 0.001 ? 1 : 0;
   return (pct >= 0.5 ? level : 0) as 0 | 1 | 2;
 }
