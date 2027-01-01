@@ -495,7 +495,7 @@ export const projectEs: Record<keyof typeof projectEn, string> = {
   "project.link.never.says": "{mover} nunca recibe la orden que lo mueve. {says}",
   "project.link.note.says": "La prueba de funcionamiento de Circuitos dice de él: {says}",
   "project.link.brief": "{mover} tiene fuerza suficiente: hacen falta {needs} y sujeto da {gives}. Pero solo recibe corriente {on} cada vez, y en total avanzó {went}. Su recorrido entero de {far} pide unos {time}: déjalo encendido ese tiempo.",
-  "project.link.briefPulse": "{mover} tiene fuerza: esto exige {needs} y frenado da {gives}. Pero el programa solo le da parte de la potencia, en pulsos de {on}, y avanzó {went}. Su recorrido de {far} tarda unos {time} a plena potencia: sube el nivel en el código.",
+  "project.link.briefPulse": "{mover} tiene fuerza: exige {needs} y frenado da {gives}. Pero el programa solo le da parte de la potencia, en pulsos de {on}, y avanzó {went}. Sus {far} tardan unos {time} a plena potencia: sube el nivel en el código.",
   "project.link.stuckPulse": "{mover} no hace su trabajo, y no le falta fuerza: esto exige {needs}, frenado da {gives} y tampoco arrancó contra {least}. El programa solo le da parte de la potencia: sube el nivel en el código.",
   "project.link.note.brief": "Su rapidez contra esta carga sale de su propia hoja y de los voltios que recibió aquí. El recorrido entero es lo más lejos que llega: la app no sabe cuánto tiene que moverse esta pieza.",
   "project.link.dimmed": "{mover} tiene poca fuerza aquí: hacen falta {needs} y da {gives}. Lo frena el programa, que le da solo parte de la potencia. Con toda da {whole}. Sube el nivel en el código.",

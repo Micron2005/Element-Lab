@@ -1174,6 +1174,7 @@ function search(circuit: Circuit, test: TestId, before: TestReport, milliseconds
     let bestWeak = false;
     // Z17-26: whether the change kept so far is one that takes a wire away. Of two that leave nothing failing, cutting comes last.
     let bestCut = false;
+    let bestMurky = false;
     let bestBurns: (() => number) | null = null;
     let bestSears = 0;
     let second: (() => (Fix & { left?: number; idle?: boolean }) | null) | null = null;
@@ -1185,12 +1186,15 @@ function search(circuit: Circuit, test: TestId, before: TestReport, milliseconds
       const sizing = key === "watts" && finding.part ? { part: finding.part, of: "watts" } : /^smallerResistor/.test(key) && about?.[1] ? { part: about[1], of: `${about[1]} ${(vars?.ohms as Amount | undefined)?.n}` } : null;
       if (sizing && sized.has(sizing.of)) continue;
       // One wire more, and as many loose pins elsewhere left as the best so far leaves of everything: it cannot be better than that one.
-      if (kept && key === "joinPin" && !bestWarns && stays(next) >= bestLeft) continue;
+      // Z17-31: unless the one kept leaves the app unable to say what happens. Another pin may make the circuit work, and that is worth the test.
+      if (kept && !bestMurky && key === "joinPin" && !bestWarns && stays(next) >= bestLeft) continue;
       const after = again(next, Math.min(end, clock.now() + room));
       if (!after) { if (clock.now() >= end) return { fixes: best(), ranOut: true }; continue; }
-      // Z17-26: what is left unjudged is no reason to hold back a change that leaves nothing failing. Two boards joined TX to RX
-      // work, even though what they say to each other is not followed yet, and that is said in the report of the change itself.
-      if (after.blame === "fault" || (after.blame === "limit" && !staged && fails(after).length > 0)) continue;
+      // Z17-26: what is left unjudged is no reason to hold back the crossed wires of two boards joined TX to TX. They work with it,
+      // even though what they say to each other is not followed yet, and that is said in the report of the change itself.
+      // Z17-31: only for that change. Anywhere else, a loose wire joined where the circuit cannot be followed is no fix: joining it
+      // to plus leaves nothing failing and tells nothing either, and it used to take the room of the pin that makes the circuit work.
+      if (after.blame === "fault" || (after.blame === "limit" && !staged && (fails(after).length > 0 || key !== "crossSerial"))) continue;
       const left = fails(after);
       // Whether it works with this change, asked once and only when the answer is needed.
       let asked: TestReport | null | undefined;
@@ -1271,8 +1275,14 @@ function search(circuit: Circuit, test: TestId, before: TestReport, milliseconds
        * with a warning less. So where as much is put right, what keeps the parts in use comes before what takes a wire out.
        */
       const cutting = key === "cut";
+      /**
+       * Z17-31: a change after which the app can still say what happens comes before one after which it cannot, even where both
+       * leave nothing failing. Joining a loose wire to a pin the program never touches leaves nothing to fail and nothing to
+       * tell either; joining it to the pin the program drives makes the circuit work, and that is the one to show.
+       */
+      const murky = !staged && after.verdict === "unknown";
       const ahead = (total: number) => !kept || total < bestLeft + bestSears
-        || (total === bestLeft + bestSears && (cutting !== bestCut ? !cutting : weak !== bestWeak ? !weak : cooler !== null ? cooler : warns < bestWarns));
+        || (total === bestLeft + bestSears && (murky !== bestMurky ? !murky : cutting !== bestCut ? !cutting : weak !== bestWeak ? !weak : cooler !== null ? cooler : warns < bestWarns));
       // What burns is not known yet. Even with nothing burning it would have to come before the one kept.
       if (!ahead(rest)) continue;
       // It is about to be shown, so now it is held against the burn test, whatever kind of change it is. Asked here and not sooner: of all that is tried, only what would be shown costs a burn test.
@@ -1294,7 +1304,7 @@ function search(circuit: Circuit, test: TestId, before: TestReport, milliseconds
         // And one with which nothing burns comes before it.
         if (!ahead(rest + sears.length)) continue;
       }
-      [bestLeft, bestWarns, bestWeak, bestBurns, bestSears, bestCut] = [rest, warns, weak, burns, sears.length, cutting];
+      [bestLeft, bestWarns, bestWeak, bestBurns, bestSears, bestCut, bestMurky] = [rest, warns, weak, burns, sears.length, cutting, murky];
       if (kept) fixes.pop();
       const said = lines(key, vars);
       fixes.push({ id: `${finding.id}/${key}`, finding: finding.id, text: said[0], ...(said.length > 1 ? { steps: said } : {}), circuit: next, left: rest, idle, leaves: [...left, ...there, ...sears, ...lasting].map((item) => item.text) });

@@ -81,12 +81,14 @@ const ref = (part: CircuitPart, n: number) => ({ part: part.id, pin: pinId(part.
 export function mentions(board: CircuitPart, n: number): boolean {
   const code = board.code ?? "";
   if (python(board)) {
-    const text = code.replace(/#[^\n]*/g, " ").replace(/\b(?:sleep|sleep_ms|sleep_us|freq|duty\w*|randint|print)\s*\([^()]*\)/g, " ").replace(/[<>]=?\s*\d+/g, " ");
+    // Z17-31: a number a value is compared with is no pin either. "button.value() == 0" used to count as naming GP0,
+    // so a loose wire was offered that pin before the one the program really drives.
+    const text = code.replace(/#[^\n]*/g, " ").replace(/\b(?:sleep|sleep_ms|sleep_us|freq|duty\w*|randint|print)\s*\([^()]*\)/g, " ").replace(/[<>!=]=\s*-?\d+|[<>]\s*\d+|-?\d+\s*[<>!=]=/g, " ");
     // Pins that are counted out in a loop may be any of them.
     return /\brange\s*\(/.test(text) || new RegExp(`(?<![\\w.])(?:GP)?${chipOf(board.kind).gpio[n]}(?![\\w.])`).test(text);
   }
   let text = code.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'/g, " ");
-  text = text.replace(/\b(?:delay|delayMicroseconds|random|randomSeed|Serial\s*\.\s*\w+)\s*\([^()]*\)/g, " ").replace(/[<>]=?\s*\d+/g, " ");
+  text = text.replace(/\b(?:delay|delayMicroseconds|random|randomSeed|Serial\s*\.\s*\w+)\s*\([^()]*\)/g, " ").replace(/[<>!=]=\s*-?\d+|[<>]\s*\d+|-?\d+\s*[<>!=]=/g, " ");
   const names = n < 14 ? [`${n}`, ...(n === 13 ? ["LED_BUILTIN"] : [])] : [`A${n - 14}`, `${n}`, ...(/\banalogRead\s*\(/.test(text) ? [`${n - 14}`] : [])];
   // Ports of the chip by name: any pin may be meant.
   return /\b(?:PORT|DDR|PIN)[BCD]\b/.test(text) || new RegExp(`(?<![\\w.])(?:${names.join("|")})(?![\\w.])`).test(text);

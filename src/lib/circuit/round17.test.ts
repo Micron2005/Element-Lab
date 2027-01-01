@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { build } from "../code/testing";
 import { programs } from "../code/brains";
-import { wire } from "./doc";
+import { mentions } from "./code";
+import { makePart, wire } from "./doc";
 import { fixesFor } from "./fix";
 import { runTest } from "./tests";
 import type { Circuit } from "./types";
@@ -225,5 +226,15 @@ describe("Z17-31: two switches in a row from plus to minus", () => {
     const report = runTest(both(), "work");
     expect(report.findings.some((item) => item.id.startsWith("shortPair:"))).toBe(false);
     expect(report.verdict).toBe("pass");
+  });
+});
+
+describe("Z17-31: a number a value is compared with is not a pin", () => {
+  const pico = (code: string) => ({ ...makePart("pico", [], { id: "p", options: { by: "code" } }), code });
+  it("a program that tests a button for 0 does not name GP0", () => {
+    const code = "from machine import Pin\n\nbutton = Pin(14, Pin.IN, Pin.PULL_UP)\nled = Pin(15, Pin.OUT)\n\nwhile True:\n    if button.value() == 0:\n        led.on()\n    else:\n        led.off()\n";
+    expect([mentions(pico(code), 14), mentions(pico(code), 15)]).toEqual([true, true]);
+    // GP0 is named nowhere: the 0 is what the button reads when it is pressed.
+    expect(mentions(pico(code), 0)).toBe(false);
   });
 });
