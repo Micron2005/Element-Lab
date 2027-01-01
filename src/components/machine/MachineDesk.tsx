@@ -4,7 +4,7 @@ import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } f
 import { download, fileName } from "@/lib/download";
 import { better } from "@/lib/machine/better";
 import { cleanMachine, emptyMachine, newId } from "@/lib/machine/doc";
-import { exampleOf } from "@/lib/machine/examples";
+import { exampleOf, EXAMPLES } from "@/lib/machine/examples";
 import { clear, motorFrom, peek, type Sent } from "@/lib/machine/hand";
 import { runMachine } from "@/lib/machine/run";
 import { fromFile, MACHINE_KEY, MACHINE_OPEN_KEY, machines, toFile } from "@/lib/machine/store";
@@ -16,6 +16,8 @@ import { decodeShare, readShareHash, type SharePayload } from "@/lib/share";
 import { change, deviceShelf, redo, startHistory, undo, type History, type SaveResult } from "@/lib/shelf";
 import { insideOf, replaced } from "@/lib/replaced";
 import { useT } from "../LocaleProvider";
+import { useArrival } from "../useArrival";
+import Workspace, { reveal, WorkBar } from "../Workspace";
 import { useMeanwhile } from "../useMeanwhile";
 import ShareButton from "../ShareButton";
 import MachineTests from "./MachineTests";
@@ -63,6 +65,8 @@ function safeSave(machine: Machine): SaveResult {
     return "blocked";
   }
 }
+
+const TONE = { pass: "good", warn: "warn", unknown: "warn", fail: "bad" } as const;
 
 export default function MachineDesk() {
   const { locale, t } = useT();
@@ -191,8 +195,16 @@ export default function MachineDesk() {
     }
   }, [settled, test]);
 
-  return (
-    <div className="build motion machine">
+  useArrival(({ start, open: id }) => {
+    const example = EXAMPLES.find((item) => item.id === start);
+    const kept = id ? machines.load(deviceShelf(), id) : null;
+    if (start === "new") { if (machine) openMachine(null); }
+    else if (example) openMachine(exampleOf(example, t(`machine.example.${example.id}`)));
+    else if (kept && kept.id !== machine?.id) openMachine(kept);
+    else if (id && !kept) setNotice({ key: "mine.gone", bad: true });
+  });
+  const notes = (
+    <>
       {notice && (
         <div className={`share-banner${notice.bad ? " share-banner-invalid" : ""}`} role="status">
           <div className="share-banner-copy"><p>{t(notice.key)}</p></div>
@@ -215,27 +227,36 @@ export default function MachineDesk() {
         </div>
       )}
       {(found?.fault || tried.fault) && <p className="build-problem build-problem-box" role="alert">{t("machine.fault", { detail: found?.fault || tried.fault })}</p>}
-
-      {!machine ? <StartForm onNew={(kind) => openMachine(emptyMachine(t("machine.untitled"), kind))} onExample={(item) => openMachine(exampleOf(item, t(`machine.example.${item.id}`)))} /> : (
-        <>
-          <div className="build-bar">
-            <div className="build-field build-bar-name">
-              <label htmlFor="machine-name">{t("machine.name")}</label>
-              <input id="machine-name" className="input" value={machine.name} maxLength={80} autoComplete="off" onChange={(event) => edit((now) => ({ ...now, name: event.target.value }), "name")} />
-            </div>
-            <button type="button" className="button button-secondary" disabled={!history?.past.length} onClick={() => setHistory((now) => now && undo(now))}>{t("build.undo")}</button>
-            <button type="button" className="button button-secondary" disabled={!history?.future.length} onClick={() => setHistory((now) => now && redo(now))}>{t("build.redo")}</button>
-            <span className={`build-saved${saved.how === "saved" ? "" : " is-bad"}`} role="status">{saved.machine !== machine ? t("build.saving") : saved.how === "saved" ? t("build.saved") : t(`build.save.${saved.how}`)}</span>
-          </div>
-          <Picture key={machine.id} machine={machine} say={say} answer={found?.answer ?? null} onOpen={(next) => { setGroup(next); window.setTimeout(() => document.getElementById(`machine-${next}`)?.scrollIntoView({ block: "nearest" })); }} />
-          <div className="machine-layout">
-            <Panels machine={machine} edit={edit} open={group} onOpen={setGroup} motor={motor} onMotor={takeMotor} />
-            {found?.answer && <MachineTests machine={machine} test={test} onTest={setTest} answer={found.answer} changes={tried.machine === machine && tried.test === test ? tried.list : null} say={say} onChange={(next) => edit((now) => ({ ...(cleanMachine(next) ?? next), id: now.id, name: now.name }))} />}
-          </div>
-        </>
-      )}
+    </>
+  );
+  const files = (
+    <>
       <Files machine={machine} saved={saved.machine} onOpen={openMachine}>{machine && <ShareButton build={share} label={t("build.share")} />}</Files>
       <p className="build-hint">{t("machine.safety")}</p>
+    </>
+  );
+
+  return (
+    <div className="build motion machine">
+      {!machine && notes}
+      {!machine ? <StartForm onNew={(kind) => openMachine(emptyMachine(t("machine.untitled"), kind))} onExample={(item) => openMachine(exampleOf(item, t(`machine.example.${item.id}`)))} /> : (
+        <Workspace stageLabel={t("machine.title")} notes={notes}
+          bar={
+            <WorkBar id="machine-name" label={t("machine.name")} name={machine.name} max={80} onName={(name) => edit((now) => ({ ...now, name }), "name")} back={Boolean(history?.past.length)} forth={Boolean(history?.future.length)} onBack={() => setHistory((now) => now && undo(now))} onForth={() => setHistory((now) => now && redo(now))}
+              saved={saved.machine !== machine ? t("build.saving") : saved.how === "saved" ? t("build.saved") : t(`build.save.${saved.how}`)} bad={saved.how !== "saved"} />
+          }
+          stage={
+            <>
+              <Picture key={machine.id} machine={machine} say={say} answer={found?.answer ?? null} onOpen={(next) => { setGroup(next); reveal(`machine-${next}`); }} />
+            </>
+          }
+          tabs={[
+            { id: "settings", label: t("work.tab.settings"), body: <Panels machine={machine} edit={edit} open={group} onOpen={setGroup} motor={motor} onMotor={takeMotor} /> },
+            ...(found?.answer ? [{ id: "test", label: t("machine.test.title"), about: `${t("machine.test.title")}: ${t(`machine.test.${test}`)}`, mark: { tone: TONE[found.answer.verdict], words: t(found.answer.verdict === "warn" ? "machine.verdict.warn" : `build.test.verdict.${found.answer.verdict}`) }, body: <MachineTests machine={machine} test={test} onTest={setTest} answer={found.answer} changes={tried.machine === machine && tried.test === test ? tried.list : null} say={say} onChange={(next) => edit((now) => ({ ...(cleanMachine(next) ?? next), id: now.id, name: now.name }))} /> }] : []),
+            { id: "file", label: t("work.tab.file"), body: files },
+          ]} />
+      )}
+      {!machine && files}
     </div>
   );
 }

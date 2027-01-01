@@ -20,7 +20,7 @@ function Loading() {
 export default function RobotTool() {
   return (
     <>
-      <PageIntro eyebrow="robot.eyebrow" title="robot.title" description="robot.description" />
+      <PageIntro title="robot.title" description="robot.description" />
       <RobotDesk />
     </>
   );

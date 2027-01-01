@@ -19,6 +19,7 @@ import { PROJECTILES, fuse } from "@/lib/nuclearFusion";
 import { decodeShare, readShareHash, shareUrl } from "@/lib/share";
 import { Term } from "./Term";
 import PeriodicTable from "./PeriodicTable";
+import { PageTabs, reveal } from "./Workspace";
 import { useT } from "./LocaleProvider";
 
 function tickStep(range: number, intervals: number) {
@@ -62,9 +63,12 @@ export default function ElementsTool() {
       setProjectileId(payload.fusion?.projectileId ?? "ca48");
       setBeamLabMeV(payload.fusion?.beamLabMeV ?? 260);
       setShareNotice({ invalid: false, dropped: decoded.dropped });
+      reveal("nucleus-lab");
     };
 
     openShare();
+    // A quest about atoms is done with the protons and neutrons.
+    if (new URLSearchParams(window.location.search).has("quest")) reveal("nucleus-lab", undefined, false);
     window.addEventListener("hashchange", openShare);
     return () => window.removeEventListener("hashchange", openShare);
   }, []);
@@ -91,8 +95,10 @@ export default function ElementsTool() {
     const maximum = Math.max(...samples.map((point) => Math.max(point.energy, point.real ?? point.energy)));
     const domainMin = minimum - 0.05;
     const domainMax = maximum + 0.05;
-    const x = (value: number) => plot.left + ((value - low) / (high - low || 1)) * (plot.right - plot.left);
-    const y = (value: number) => plot.bottom - ((value - domainMin) / (domainMax - domainMin)) * (plot.bottom - plot.top);
+    // Rounded: the last digits of a power differ between the server and a browser.
+    const even = (value: number) => Math.round(value * 100) / 100;
+    const x = (value: number) => even(plot.left + ((value - low) / (high - low || 1)) * (plot.right - plot.left));
+    const y = (value: number) => even(plot.bottom - ((value - domainMin) / (domainMax - domainMin)) * (plot.bottom - plot.top));
     const yTicks = Array.from({ length: 5 }, (_, index) => domainMax - ((domainMax - domainMin) * index) / 4);
     const step = tickStep(high - low, 5);
     const xTicks: number[] = [];
@@ -125,7 +131,7 @@ export default function ElementsTool() {
 
   return (
     <>
-      <PageIntro eyebrow={t("ui.elementsEyebrow")} title={t("elements.title")} description={t("ui.elementsDescription")} />
+      <PageIntro title={t("elements.title")} description={t("ui.elementsDescription")} />
       <Suspense fallback={null}>
         <QuestBanner mode="atom" z={z} n={n} />
       </Suspense>
@@ -136,22 +142,17 @@ export default function ElementsTool() {
           onDismiss={() => setShareNotice(null)}
         />
       )}
+      <PageTabs tabs={[
+        { id: "table", label: t("elements.tab.table"), body: (
       <PeriodicTable
         onOpenNucleus={(nextZ) => {
           setZ(nextZ);
           setN(elementFacts(nextZ, locale).neutrons);
-          document.getElementById("nucleus-lab")?.scrollIntoView({ block: "start" });
+          reveal("nucleus-lab");
         }}
       />
-      <MakeElement
-        onShow={(route) => {
-          setProjectileId(route.projectile.id);
-          setBeamLabMeV(Number(route.beamLabMeV.toPrecision(4)));
-          setZ(route.target.z);
-          setN(route.target.n);
-          document.getElementById("collision")?.scrollIntoView({ block: "start" });
-        }}
-      />
+        ) },
+        { id: "nucleus", label: t("elements.tab.nucleus"), body: (
       <div className="element-layout" id="nucleus-lab">
         <div className="stack">
           <Panel title={t("ui.nucleusControls")} subtitle={t("ui.nucleusRange")}>
@@ -214,24 +215,6 @@ export default function ElementsTool() {
           <Panel title={t("ui.watchHappen")} subtitle={t("ui.nucleusSteps")}>
             <NucleusViewer key={`${z}-${n}`} z={z} n={n} />
           </Panel>
-          <div id="collision">
-          <FusionPanel
-            z={z}
-            n={n}
-            projectileId={projectileId}
-            beamLabMeV={beamLabMeV}
-            onProjectileChange={setProjectileId}
-            onBeamChange={setBeamLabMeV}
-            onTarget={(nextZ, nextN) => {
-              setZ(nextZ);
-              setN(nextN);
-            }}
-            onExplore={(nextZ, nextN) => {
-              setZ(nextZ);
-              setN(nextN);
-            }}
-          />
-          </div>
           <Panel title={t("ui.bindingCurve")} subtitle={t("ui.bindingCurveDescription", { z })}>
             <div className="chart-wrap" ref={chartRef}>
               <svg viewBox={`0 0 ${points.width} 260`} role="img" aria-label={t("ui.bindingCurveAria", { z, n })}>
@@ -256,6 +239,39 @@ export default function ElementsTool() {
           </Panel>
         </div>
       </div>
+        ) },
+        { id: "crash", label: t("elements.tab.crash"), body: (
+          <div id="collision">
+          <FusionPanel
+            z={z}
+            n={n}
+            projectileId={projectileId}
+            beamLabMeV={beamLabMeV}
+            onProjectileChange={setProjectileId}
+            onBeamChange={setBeamLabMeV}
+            onTarget={(nextZ, nextN) => {
+              setZ(nextZ);
+              setN(nextN);
+            }}
+            onExplore={(nextZ, nextN) => {
+              setZ(nextZ);
+              setN(nextN);
+            }}
+          />
+          </div>
+        ) },
+        { id: "new", label: t("elements.tab.new"), body: (
+      <MakeElement
+        onShow={(route) => {
+          setProjectileId(route.projectile.id);
+          setBeamLabMeV(Number(route.beamLabMeV.toPrecision(4)));
+          setZ(route.target.z);
+          setN(route.target.n);
+          reveal("collision");
+        }}
+      />
+        ) },
+      ]} />
     </>
   );
 }

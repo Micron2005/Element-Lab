@@ -26,6 +26,8 @@ import { stuffIn } from "@/lib/strong/judge";
 import { takeOver } from "@/lib/handover";
 import { insideOf, replaced } from "@/lib/replaced";
 import { useT } from "../LocaleProvider";
+import { useArrival } from "../useArrival";
+import Workspace, { reveal, WorkBar } from "../Workspace";
 import { useMeanwhile } from "../useMeanwhile";
 import { useReducedMotion } from "../useReducedMotion";
 import ShareButton from "../ShareButton";
@@ -372,10 +374,13 @@ export default function BuildDesk() {
     edit(() => made.design);
     setChosen({ part: made.part.id, step: made.part.steps[0].id });
     if (!design.parts.length) setTest(openingTest(made.design));
-    setPicking(false);
+    // Beside the picture there is room to leave the list open for the next one.
+    if (window.innerWidth < 1000) setPicking(false);
+    reveal("build-sizes-title");
   }
   function pickPart(id: string) {
     setChosen({ part: id, step: design.parts.find((part) => part.id === id)?.steps[0]?.id ?? "" });
+    reveal("build-sizes-title");
   }
   const current: Chosen = design.parts.some((part) => part.id === chosen.part) ? chosen : first(design);
   const saving = saved.design !== design && design.parts.length > 0;
@@ -395,8 +400,16 @@ export default function BuildDesk() {
     </>
   );
 
-  return (
-    <div className="build" ref={desk} onPointerDownCapture={() => { byKeys.current = false; }} onKeyDownCapture={(event) => { byKeys.current = true; if (event.target instanceof HTMLElement) keyed.current = { on: event.target, top: event.target.getBoundingClientRect().top }; }}>
+  useArrival(({ start, open: id }) => {
+    const example = STARTERS.find((item) => item === start);
+    const kept = id ? loadDesign(deviceShelf(), id) : null;
+    if (start === "new") openDesign(newDesign(t("build.untitled")));
+    else if (example) openDesign({ ...starter(example, t), mixes: design.mixes });
+    else if (kept && kept.id !== design.id) openDesign(kept);
+    else if (id && !kept) setNotice({ key: "mine.gone", bad: true });
+  });
+  const notes = (
+    <>
       {notice && (
         <div className={`share-banner${notice.bad ? " share-banner-invalid" : ""}`} role="status">
           <div className="share-banner-copy"><p>{t(notice.key, { name: notice.name ?? "" })}</p></div>
@@ -419,32 +432,17 @@ export default function BuildDesk() {
         </div>
       )}
       {fault && <p className="build-problem build-problem-box" role="alert">{t("build.fault.shapes", { detail: fault })}</p>}
+    </>
+  );
+  const files = (
+    <Files onWhole={() => void downloadWhole()} design={design} shapes={shapes} onOpen={openDesign} onNew={() => openDesign(newDesign(t("build.untitled")))} saved={saved.design}>
+      {design.parts.length > 0 && <ShareButton build={share} label={t("build.share")} disabledReason={link.length > MAX_ENCODED_LENGTH ? t("build.share.long") : undefined} />}
+    </Files>
+  );
 
-      {design.parts.length > 0 && (
-        <div className="build-bar">
-          <div className="build-field build-bar-name">
-            <label htmlFor="build-name">{t("build.name")}</label>
-            <input id="build-name" className="input" value={design.name} maxLength={LIMITS.name} autoComplete="off" onChange={(event) => edit((now) => ({ ...now, name: event.target.value }), "name")} />
-          </div>
-          <div className="build-field">
-            <label htmlFor="build-unit">{t("build.unit.choose")}</label>
-            <select id="build-unit" className="select" value={design.unit} onChange={(event) => edit((now) => changeUnit(now, event.target.value === "in" ? "in" : "mm"))}>
-              <option value="mm">{t("build.unit.mm")}</option>
-              <option value="in">{t("build.unit.in")}</option>
-            </select>
-          </div>
-          <button type="button" className="button button-primary" aria-expanded={picking} onClick={() => setPicking(!picking)}>{t(picking ? "build.add.close" : "build.add")}</button>
-          <button type="button" className="button button-secondary" disabled={!history.past.length} onClick={() => setHistory(undo)}>{t("build.undo")}</button>
-          <button type="button" className="button button-secondary" disabled={!history.future.length} onClick={() => setHistory(redo)}>{t("build.redo")}</button>
-          {/* Both usual lines lie on top of each other, so the room is the same whichever shows and nothing below moves when one takes the other's place. */}
-          <span className={`build-saved${saved.how === "saved" ? "" : " is-bad"}`}>
-            {saved.how === "saved" && ["build.saving", "build.saved"].map((key) => <span key={key} className="build-saved-room" aria-hidden="true">{t(key)}</span>)}
-            <span role="status">{saving ? t("build.saving") : saved.how === "saved" ? t("build.saved") : t(`build.save.${saved.how}`)}</span>
-          </span>
-        </div>
-      )}
-      {picking && design.parts.length > 0 && <section className="panel" aria-label={t("build.add")}>{picker}</section>}
-
+  return (
+    <div className="build" ref={desk} onPointerDownCapture={() => { byKeys.current = false; }} onKeyDownCapture={(event) => { byKeys.current = true; if (event.target instanceof HTMLElement) keyed.current = { on: event.target, top: event.target.getBoundingClientRect().top }; }}>
+      {design.parts.length === 0 && notes}
       {design.parts.length === 0 ? (
         <section className="panel build-start" aria-labelledby="build-start-title">
           <h2 id="build-start-title">{t("build.start.title")}</h2>
@@ -456,9 +454,20 @@ export default function BuildDesk() {
           </ul>
         </section>
       ) : (
-        <>
-          <div className="build-layout">
-            <div className="build-middle" ref={middle}>
+        <Workspace start="design" stageLabel={t("build.view.label")} addLabel={t("build.add")} add={picking ? picker : undefined} notes={notes}
+          bar={
+            <WorkBar id="build-name" label={t("build.name")} name={design.name} max={LIMITS.name} onName={(name) => edit((now) => ({ ...now, name }), "name")} back={history.past.length > 0} forth={history.future.length > 0} onBack={() => setHistory(undo)} onForth={() => setHistory(redo)}
+              saved={saving ? t("build.saving") : saved.how === "saved" ? t("build.saved") : t(`build.save.${saved.how}`)} bad={saved.how !== "saved"}>
+              <button type="button" className="button button-primary" aria-expanded={picking} onClick={() => setPicking(!picking)}>{t(picking ? "build.add.close" : "build.add")}</button>
+              <label className="sr-only" htmlFor="build-unit">{t("build.unit.choose")}</label>
+              <select id="build-unit" className="select" value={design.unit} onChange={(event) => edit((now) => changeUnit(now, event.target.value === "in" ? "in" : "mm"))}>
+                <option value="mm">{t("build.unit.mm")}</option>
+                <option value="in">{t("build.unit.in")}</option>
+              </select>
+            </WorkBar>
+          }
+          stage={
+            <>
               {choosing && (
                 <div className="build-choose" ref={chooseBar}>
                   <p className="build-hint">{t("build.test.pick.below", { part: resolved.byId.get(loaded ?? "")?.part.name ?? "" })} {t("build.test.pick.count", { n: load[choosing === "held" ? "heldAt" : "whereAt"]?.length ?? 0 })}</p>
@@ -484,21 +493,19 @@ export default function BuildDesk() {
                   </div>
                 </div>
               )}
-              <a className="build-jump" href="#build-tests"><span>{t("build.test.title")}: {t(`build.test.${test}`)}</span>{!isWaiting(report) && <span className={`badge ${report.verdict === "pass" ? "badge-good" : report.verdict === "fail" ? "badge-bad" : "badge-warn"}`}>{t(`build.test.verdict.${report.verdict}`)}</span>}</a>
               {total !== null && design.parts.length > 1 && <p className="build-hint">{t("build.part.weight")}: {say(total >= 1000 ? { key: "build.unit.kg", vars: { n: total / 1000 } } : { key: "build.unit.g", vars: { n: total } })}</p>}
-            </div>
-            <div className="build-side">
+            </>
+          }
+          tabs={[
+            { id: "design", label: t("work.tab.design"), body: <>
             <SizesPanel design={design} resolved={resolved} errors={errors} chosen={current} onChoose={setChosen} edit={edit} say={say} volumes={volumes} areas={areas} />
             <StepsPanel design={design} resolved={resolved} errors={errors} chosen={current} onChoose={setChosen} edit={edit} say={say} />
-            </div>
-          </div>
-          <TestsPanel design={design} resolved={resolved} test={test} onTest={setTest} report={report} edit={edit} say={say} strong={strong} choosing={choosing} onChoose={setChoosing} onFix={(fix: Fix) => edit(() => fix.design)} />
-        </>
+            </> },
+            { id: "test", label: t("build.test.title"), about: `${t("build.test.title")}: ${t(`build.test.${test}`)}`, mark: isWaiting(report) ? undefined : { tone: report.verdict === "pass" ? "good" : report.verdict === "fail" ? "bad" : "warn", words: t(`build.test.verdict.${report.verdict}`) }, body: <TestsPanel design={design} resolved={resolved} test={test} onTest={setTest} report={report} edit={edit} say={say} strong={strong} choosing={choosing} onChoose={setChoosing} onFix={(fix: Fix) => edit(() => fix.design)} /> },
+            { id: "file", label: t("work.tab.file"), body: files },
+          ]} />
       )}
-
-      <Files onWhole={() => void downloadWhole()} design={design} shapes={shapes} onOpen={openDesign} onNew={() => openDesign(newDesign(t("build.untitled")))} saved={saved.design}>
-        {design.parts.length > 0 && <ShareButton build={share} label={t("build.share")} disabledReason={link.length > MAX_ENCODED_LENGTH ? t("build.share.long") : undefined} />}
-      </Files>
+      {design.parts.length === 0 && files}
     </div>
   );
 }

@@ -16,7 +16,7 @@ function Loading() {
 export default function BuildTool() {
   return (
     <>
-      <PageIntro eyebrow="build.eyebrow" title="build.title" description="build.description" />
+      <PageIntro title="build.title" description="build.description" />
       <BuildDesk />
     </>
   );

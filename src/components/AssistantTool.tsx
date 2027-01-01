@@ -409,7 +409,7 @@ export default function AssistantTool() {
 
   return (
     <>
-      <PageIntro eyebrow="assistant.pageEyebrow" title="assistant.title" description="home.assistantCopy" />
+      <PageIntro title="assistant.title" description="home.assistantCopy" />
       <div className="assistant-layout">
         <Panel title="assistant.conversation" subtitle="assistant.conversationHint" className="chat-panel">
           <div className="chat-heading"><span className="badge"><span className="status-dot" style={{ marginRight: 6 }} /> {t("assistant.partner")}</span><button className="button button-secondary button-small" type="button" onClick={clearChat}>{t("assistant.clear")}</button></div>

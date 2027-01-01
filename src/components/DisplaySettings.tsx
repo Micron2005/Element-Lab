@@ -88,7 +88,7 @@ export default function DisplaySettings() {
         aria-controls="display-settings-panel"
         onClick={() => setOpen((value) => !value)}
       >
-        <span aria-hidden="true">◐</span>
+        <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true" focusable="false"><path d="M3 6h7M15 6h2M3 14h2M10 14h7" /><circle cx="12.5" cy="6" r="2.3" /><circle cx="7.5" cy="14" r="2.3" /></svg>
         <span>{t("display.button")}</span>
       </button>
       <section

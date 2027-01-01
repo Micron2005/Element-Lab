@@ -146,7 +146,7 @@
   margin-bottom: 12px;
 }
 
-.bench-subheading h3,
+.bench-subheading :is(h2, h3),
 .bench-result-section h3,
 .bench-candidate-list > h3 {
   margin: 0;

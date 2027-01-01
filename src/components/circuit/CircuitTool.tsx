@@ -17,7 +17,7 @@ function Loading() {
 export default function CircuitTool() {
   return (
     <>
-      <PageIntro eyebrow="circuit.eyebrow" title="circuit.title" description="circuit.description" />
+      <PageIntro title="circuit.title" description="circuit.description" />
       <CircuitDesk />
     </>
   );

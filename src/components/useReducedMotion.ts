@@ -20,3 +20,6 @@ export function useReducedMotion() {
   const prefs = usePrefs();
   return systemReduced || prefs.motion === "reduce";
 }
+
+/** The same, asked once: for something that moves the page after a press. */
+export const isCalm = (): boolean => document.documentElement.dataset.motion === "reduce" || window.matchMedia(QUERY).matches;

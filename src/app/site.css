@@ -1,0 +1,99 @@
+/* Pages start with their work, not with a poster of their name. */
+.main-content { padding-top: 26px; }
+.page-intro { max-width: 900px; margin-bottom: 20px; }
+.page-intro h1 { margin: 0 0 6px; font-size: clamp(1.5rem, 3.4vw, 2rem); letter-spacing: -.025em; line-height: 1.15; }
+.page-intro .intro-copy { max-width: 80ch; font-size: .97rem; line-height: 1.5; }
+.home { padding-top: 14px; }
+
+/* The bar at the top with its menus, the front page, and the list of saved things. */
+:root { --bar-high: 58px; }
+html { scroll-padding-top: calc(var(--bar-high) + 14px); }
+.topbar { min-height: var(--bar-high); height: var(--bar-high); flex-wrap: nowrap; gap: 18px; padding: 0 18px; }
+.brand { gap: 10px; font-size: 1.02rem; font-weight: 700; letter-spacing: -.01em; white-space: nowrap; }
+.topbar .display-settings { margin-left: auto; }
+
+.site-menu { display: flex; min-width: 0; gap: 2px; }
+.site-menu-item { position: relative; }
+.site-menu-item > :is(button, a) { display: inline-flex; min-height: 44px; align-items: center; gap: 8px; padding: 8px 13px; border: 0; border-radius: 9px; background: none; color: #b7c8c5; font: inherit; font-size: .97rem; white-space: nowrap; cursor: pointer; }
+.site-menu-item > :is(button, a):hover, .site-menu-item > button[aria-expanded="true"] { background: #16211f; color: var(--text); }
+.site-menu-item > :is(button, a).is-here { color: var(--text); font-weight: 650; }
+.site-menu :is(button, a):focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.site-menu-arrow { width: 7px; height: 7px; margin-top: -4px; transform: rotate(45deg); border: solid currentColor; border-width: 0 2px 2px 0; }
+.site-menu-list { position: absolute; top: calc(100% + 4px); left: 0; display: grid; width: min(560px, calc(100vw - 24px)); max-height: calc(100dvh - var(--bar-high) - 20px); grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px; margin: 0; padding: 8px; overflow-y: auto; border: 1px solid #2b4044; border-radius: 16px; background: #0f1719; box-shadow: 0 24px 60px rgb(0 0 0 / 60%); list-style: none; }
+.site-menu-list[hidden] { display: none; }
+.site-menu-list a { display: flex; min-height: 58px; align-items: center; gap: 14px; padding: 8px 12px; border-radius: 11px; }
+.site-menu-list a:hover { background: #18272a; }
+.site-menu-list a[aria-current="page"] { background: #143531; }
+.site-menu-list span { display: grid; min-width: 0; gap: 1px; }
+.site-menu-list small, .home-tiles small, .home-found small, .mine small { color: #9eb1b5; font-size: .85rem; line-height: 1.35; }
+
+.tool-icon { flex: none; color: #49d5c2; }
+.tool-icon.is-circuits { color: #f2c14e; }
+.tool-icon.is-motors { color: #8fb8ff; }
+.tool-icon.is-machines { color: #b9c7c9; }
+.tool-icon.is-robots { color: #ff9d7e; }
+.tool-icon.is-bench { color: #d79bff; }
+.tool-icon.is-lab { color: #f59ac0; }
+.tool-icon.is-project { color: #e9f1ef; }
+.tool-icon:is(.is-play, .is-elements, .is-chemicals, .is-glossary) { color: #9fd4cb; }
+
+.home { display: grid; gap: 26px; }
+.home > * { min-width: 0; }
+.home h1 { margin: 0; font-size: clamp(1.9rem, 4.6vw, 2.9rem); font-weight: 700; letter-spacing: -.03em; line-height: 1.1; }
+.home h2 { margin: 0 0 10px; font-size: 1.1rem; font-weight: 650; }
+.home ul, .mine ul { margin: 0; padding: 0; list-style: none; }
+.home-find { position: relative; }
+.home-find input { width: 100%; min-height: 60px; padding: 0 20px; border: 1px solid #3a5552; border-radius: 15px; outline: 0; background: #0f1719; color: var(--text); font-size: 1.12rem; }
+.home-find input::placeholder { color: #93a8a5; opacity: 1; }
+.home-find input:focus { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+.home-found, .home-none { margin: 8px 0 0; border: 1px solid #2b4044; border-radius: 15px; background: #0f1719; }
+.home .home-found { padding: 6px; margin-top: 8px; }
+.home-none { padding: 16px 20px; color: #c2d0ce; line-height: 1.5; }
+.home-found a { display: flex; min-height: 54px; align-items: center; gap: 14px; padding: 6px 14px; border-radius: 11px; }
+.home-found li:first-child a { background: #143531; }
+.home-found a:hover { background: #1b3a37; }
+.home-found span, .mine span { display: grid; min-width: 0; gap: 1px; overflow-wrap: anywhere; }
+.home-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.home-tiles a { display: grid; height: 100%; align-content: start; justify-items: center; gap: 4px; padding: 20px 12px 18px; border: 1px solid transparent; border-radius: 18px; background: #111a1c; text-align: center; transition: background .15s, border-color .15s; }
+.home-tiles a:hover { border-color: #3a5552; background: #16242a; }
+.home-tiles strong { margin-top: 6px; font-size: 1.1rem; }
+.home-read { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.home-read h2 { margin: 0; color: #a9bbb9; font-weight: 500; }
+.home-read ul { display: flex; flex-wrap: wrap; gap: 4px; }
+.home-read a { display: inline-flex; min-height: 44px; align-items: center; gap: 9px; padding: 6px 12px; border-radius: 10px; }
+.home-read a:hover { background: #16211f; }
+.mine ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); gap: 10px; }
+.mine li a { display: flex; height: 100%; min-height: 64px; align-items: center; gap: 13px; padding: 10px 14px; border: 1px solid #1f2f33; border-radius: 13px; background: #111a1c; }
+.mine li a:hover { border-color: #3a5552; background: #16242a; }
+.mine-none { color: #c2d0ce; }
+.mine-none a { display: inline-flex; min-height: 44px; align-items: center; color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+:is(.home, .mine) a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+@media (max-width: 760px) {
+  .site-menu-item { position: static; }
+  .site-menu-list { right: 12px; left: 12px; width: auto; }
+  .home-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .home-tiles a { padding: 16px 8px 14px; }
+}
+@media (max-width: 620px) {
+  .topbar { gap: 4px; padding: 0 10px; }
+  .topbar .brand-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .site-menu-item > :is(button, a) { padding: 8px 9px; gap: 6px; font-size: .94rem; }
+  .topbar .display-toggle { width: 44px; padding: 0; justify-content: center; }
+  .topbar .display-toggle > span:last-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .site-menu-list { grid-template-columns: minmax(0, 1fr); }
+  .site-menu-list a { min-height: 54px; }
+}
+@media (max-width: 359px) { .site-menu-item > :is(button, a) { padding-inline: 6px; font-size: .88rem; } }
+@media (prefers-reduced-motion: reduce) { .home-tiles a { transition: none; } }
+
+/* Nothing is so small that it has to be peered at. */
+.small, .ingredient-row summary, .ingredient-row details p, .check-list li, .plain-list li, .model-note { font-size: .84rem; }
+.field-label, .panel-heading p { font-size: .84rem; }
+.metric-label, .section-label, .strength-row, .badge { font-size: .76rem; }
+.button { font-size: .88rem; }
+.button-small { font-size: .84rem; }
+.ingredient-name { font-size: .95rem; }
+.panel-heading h2 { font-size: 1.08rem; }
+.info-item strong { font-size: .88rem; }
+.site-footer, .footer-brand { font-size: .78rem; }

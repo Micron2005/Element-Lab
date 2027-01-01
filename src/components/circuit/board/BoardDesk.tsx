@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BOARD_LIMITS } from "@/lib/board/clean";
 import type { Problem } from "@/lib/board/check";
 import { coilBoard, startBoard } from "@/lib/board/doc";
@@ -20,6 +20,7 @@ import type { Programs } from "@/lib/circuit/live";
 import type { Circuit } from "@/lib/circuit/types";
 import { Choice, NumberField, Tick } from "../../build/fields";
 import { useT } from "../../LocaleProvider";
+import Workspace, { reveal } from "../../Workspace";
 import type { Edit } from "../PartPanel";
 import type { Code } from "../useCode";
 import BoardOpen from "./BoardOpen";
@@ -34,7 +35,7 @@ const SCREW = 3.2;
 const RANK = { fail: 0, warn: 1, ok: 2 };
 
 /** The circuit as a real board: every part gets a place, every wire becomes a track, and the files are what a board maker needs. */
-export default function BoardDesk({ circuit, names, programs, code, edit }: { circuit: Circuit; names: Map<string, string>; programs: Programs; code: Code; edit: Edit }) {
+export default function BoardDesk({ circuit, names, programs, code, edit, bar, notes }: { circuit: Circuit; names: Map<string, string>; programs: Programs; code: Code; edit: Edit; /** The bar and the messages of the circuit it belongs to. */ bar: ReactNode; notes: ReactNode }) {
   const { locale, t } = useT();
   const words = locale === "es" ? "es" : "en-US";
   const boards = useMemo(() => circuit.boards ?? [], [circuit.boards]);
@@ -137,9 +138,11 @@ export default function BoardDesk({ circuit, names, programs, code, edit }: { ci
     </div>
   );
   const problem = fault && <p className="build-problem build-problem-box" role="alert">{t("board.fault", { detail: fault })}</p>;
-  if (!circuit.parts.length) return <p className="build-hint">{t("board.empty")}</p>;
-  if (!board || !laid) return (
-    <section className="panel board-start" aria-labelledby="board-start-title">
+  const desk = (stage: ReactNode, tabs: Parameters<typeof Workspace>[0]["tabs"]) => <div className="board"><Workspace key={board ? "board" : "start"} stageLabel={t("circuit.view.board")} bar={bar} notes={notes} stage={stage} tabs={tabs} /></div>;
+  const others = { id: "more", label: t("work.tab.more"), body: <BoardOpen /> };
+  if (!circuit.parts.length) return desk(<p className="build-hint">{t("board.empty")}</p>, [others]);
+  if (!board || !laid) return desk(
+    <section className="board-start" aria-labelledby="board-start-title">
       <h2 id="board-start-title">{t("board.start.title")}</h2>
       <p>{t("board.start.copy")}</p>
       {unloaded && <Unloaded code={code} circuit={circuit} />}
@@ -150,8 +153,7 @@ export default function BoardDesk({ circuit, names, programs, code, edit }: { ci
         </div>
       )}
       {problem}
-      <BoardOpen />
-    </section>
+    </section>, [others],
   );
 
   /** Moved parts take their tracks along, unless the reader wants to draw them. */
@@ -199,22 +201,22 @@ export default function BoardDesk({ circuit, names, programs, code, edit }: { ci
   const layerName = (k: number) => (k === board!.layers - 1 ? t("board.layer.bottom") : k === 0 ? t("board.layer.top") : t("board.layer.inner", { n: k }));
   const bad = checked?.problems.filter((item) => item.level === "fail").length ?? 0;
   const soft = checked?.problems.filter((item) => item.level === "warn").length ?? 0;
-  return (
-    <div className="board">
-      <div className="build-row board-tabs" role="group" aria-label={t("board.which")}>
+  return desk(
+    <>
+      <div className="build-row board-top">
+      <div className="circuit-looks board-tabs" role="group" aria-label={t("board.which")}>
         {boards.map((item, k) => <button key={k} type="button" className="button button-secondary" aria-pressed={k === at} onClick={() => { setIndex(k); setPicked(null); setMark(null); }}>{item.only ? t("board.tab.coils", { name: names.get(item.only) ?? "" }) : t("board.tab.main", { n: k + 1 })}</button>)}
         {!boards.some((item) => !item.only) && <button type="button" className="button button-secondary" disabled={busyNow} onClick={() => make()}>{t("board.start.make")}</button>}
         {coilParts.filter((part) => !boards.some((item) => item.only === part.id)).map((part) => <button key={part.id} type="button" className="button button-secondary" disabled={busyNow || boards.length > 3} onClick={() => make(part.id)}>{t("board.start.coils", { name: names.get(part.id) ?? "" })}</button>)}
       </div>
-      {unloaded && <Unloaded code={code} circuit={circuit} />}
-      {waiting}
-      {problem}
-      <div className="circuit-layout">
-        <div className="circuit-middle">
           <div className="circuit-looks" role="group" aria-label={t("board.look")}>
             {([false, true] as const).map((on) => <button key={String(on)} type="button" className="button button-secondary" aria-pressed={solid === on} onClick={() => setSolid(on)}>{t(on ? "board.look.solid" : "board.look.plan")}</button>)}
           </div>
-          {solid ? <BoardSolid circuit={boardless} laid={laid} title={boardTitle(circuit.name)} picked={picked && "item" in picked ? picked.item : ""} onPick={(id) => { setPicked(id ? { item: id } : null); setMark(null); }} /> : <>
+      </div>
+      {unloaded && <Unloaded code={code} circuit={circuit} />}
+      {waiting}
+      {problem}
+          {solid ? <BoardSolid circuit={boardless} laid={laid} title={boardTitle(circuit.name)} picked={picked && "item" in picked ? picked.item : ""} onPick={(id) => { setPicked(id ? { item: id } : null); setMark(null); if (id) reveal("board-part", undefined, false); }} /> : <>
           <div className="build-row circuit-viewing">
             <div className="circuit-looks" role="group" aria-label={t("board.tool")}>
               {(["move", "draw", "hole"] as const).map((id) => <button key={id} type="button" className="button button-secondary" aria-pressed={tool === id} onClick={() => { setTool(id); if (id === "draw" && layer < 0) setLayer(0); }}>{t(`board.tool.${id}`)}</button>)}
@@ -223,7 +225,7 @@ export default function BoardDesk({ circuit, names, programs, code, edit }: { ci
             <Tick label={t("board.below")} checked={below} onChange={setBelow} />
           </div>
           <BoardView key={`${circuit.id}:${at}`} circuit={boardless} board={board} laid={laid} checked={checked} names={names} layer={Math.min(tool === "draw" ? Math.max(0, layer) : layer, board.layers - 1)} below={below} tool={tool} picked={picked} mark={mark}
-            onPick={(next) => { setPicked(next); setMark(null); }} onMove={(id, to) => place(id, () => ({ at: [Math.max(-500, Math.min(500, to[0])), Math.max(-500, Math.min(500, to[1]))] }), `${id}:at`)} onTurn={(id) => place(id, (now) => ({ turn: turnOf(now) }))}
+            onPick={(next) => { setPicked(next); setMark(null); if (next) reveal("board-part", undefined, false); }} onMove={(id, to) => place(id, () => ({ at: [Math.max(-500, Math.min(500, to[0])), Math.max(-500, Math.min(500, to[1]))] }), `${id}:at`)} onTurn={(id) => place(id, (now) => ({ turn: turnOf(now) }))}
             onDraw={draw} onHole={(to) => { if (board.holes.length < BOARD_LIMITS.holes) change((now) => ({ ...now, holes: [...now.holes, { id: newId(), at: to, across: SCREW }] })); }} onDelete={remove} />
           <ul className="board-legend">{Array.from({ length: board.layers }, (_, k) => <li key={k}><span style={{ background: copperColor(k, board.layers) }} />{layerName(k)}</li>)}<li><span className="is-open" />{t("board.legend.open")}</li></ul>
           </>}
@@ -234,8 +236,10 @@ export default function BoardDesk({ circuit, names, programs, code, edit }: { ci
             <button type="button" className="button button-secondary" disabled={busyNow || !board.tracks.length} onClick={() => change((now) => ({ ...now, tracks: [], vias: [] }))}>{t("board.do.clear")}</button>
           </div>
           <Tick label={t("board.follow")} checked={follow} onChange={setFollow} />
-        </div>
-        <div className="panel circuit-chosen">
+    </>,
+    [
+      { id: "part", label: t("work.tab.settings"), body: (
+        <div className="panel circuit-chosen" id="board-part">
           <Choice label={t("board.pick")} value={chosenItem?.id ?? ""} options={[{ value: "", label: t("board.pick.none") }, ...laid.items.map((item) => ({ value: item.id, label: `${item.mark}: ${item.need ? t(`circuit.part.${item.need.kind}`) : names.get(item.id) ?? ""}` }))]} onChange={(id) => { setPicked(id ? { item: id } : null); const found = laid.items.find((item) => item.id === id); setMark(found ? [...found.place.at] : null); }} />
           {chosenItem ? (
             <>
@@ -256,8 +260,8 @@ export default function BoardDesk({ circuit, names, programs, code, edit }: { ci
             </>
           ) : picked && !("item" in picked) ? <Bit board={board} picked={picked} made={checked} layerName={layerName} words={words} change={change} onDelete={remove} /> : <Settings circuit={boardless} board={board} laid={laid} change={change} layerName={layerName} again={(next: Board) => { if (change(() => next)) ask({ do: "make" }, next, "make"); }} busy={busyNow} />}
         </div>
-      </div>
-
+      ) },
+      { id: "check", label: t("work.tab.check"), mark: checked ? { tone: bad ? "bad" : soft ? "warn" : "good", words: bad ? t("board.check.fail", { count: bad }) : soft ? t("board.check.warn", { count: soft }) : t("board.check.pass") } : undefined, body: (
       <section className="panel board-check" aria-labelledby="board-check-title">
         <h2 id="board-check-title">{t("board.check.title")}</h2>
         <div className={`build-result is-${!checked ? "unknown" : bad ? "fail" : soft ? "warn" : "pass"}${fresh ? "" : " is-old"}`}>
@@ -281,15 +285,16 @@ export default function BoardDesk({ circuit, names, programs, code, edit }: { ci
           <p className="build-hint">{t("board.check.note")}</p>
         </div>
       </section>
-
-      <Needs laid={laid} circuit={circuit} words={words} />
-      <Order circuit={circuit} board={board} laid={laid} names={names} words={words} bad={bad} ready={Boolean(checked) && fresh && !busyNow} finished={fresh ? seen?.finished ?? null : null} onFiles={() => ask({ do: "files" }, board, "files")} pin={pin} />
+      ) },
+      { id: "order", label: t("work.tab.order"), body: <><Needs laid={laid} circuit={circuit} words={words} /><Order circuit={circuit} board={board} laid={laid} names={names} words={words} bad={bad} ready={Boolean(checked) && fresh && !busyNow} finished={fresh ? seen?.finished ?? null : null} onFiles={() => ask({ do: "files" }, board, "files")} pin={pin} /></> },
+      { id: "more", label: t("work.tab.more"), body: (
       <section className="panel" aria-labelledby="board-more-title">
         <h2 id="board-more-title">{t("board.more")}</h2>
         <ToBuild circuit={circuit} laid={laid} />
         <BoardOpen />
         <Drop onDrop={() => { edit((now) => { const list = (now.boards ?? []).filter((_, k) => k !== at); const { boards: _, ...rest } = now; void _; return list.length ? { ...rest, boards: list } : rest; }); setIndex(0); setPicked(null); setSeen(null); }} />
       </section>
-    </div>
+      ) },
+    ],
   );
 }

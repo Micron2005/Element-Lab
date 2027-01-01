@@ -18,7 +18,7 @@ function Loading() {
 export default function MachineTool() {
   return (
     <>
-      <PageIntro eyebrow="machine.eyebrow" title="machine.title" description="machine.description" />
+      <PageIntro title="machine.title" description="machine.description" />
       <MachineDesk />
     </>
   );

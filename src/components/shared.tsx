@@ -3,9 +3,9 @@
 import Link from "next/link";
 import { useT } from "./LocaleProvider";
 
-export function PageIntro({ eyebrow, title, description }: { eyebrow: string; title: string; description: string }) {
+export function PageIntro({ title, description }: { title: string; description: string }) {
   const { t } = useT();
-  return <header className="page-intro"><p className="eyebrow">{t(eyebrow)}</p><h1>{t(title)}</h1><p className="intro-copy">{t(description)}</p></header>;
+  return <header className="page-intro"><h1>{t(title)}</h1><p className="intro-copy">{t(description)}</p></header>;
 }
 
 export function Panel({ title, subtitle, children, className = "" }: { title: string; subtitle?: string; children: React.ReactNode; className?: string }) {

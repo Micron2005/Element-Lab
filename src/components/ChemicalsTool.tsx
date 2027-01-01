@@ -72,7 +72,7 @@ export default function ChemicalsTool() {
 
   return (
     <>
-      <PageIntro eyebrow="home.chemicalsLabel" title="ui.chemicalLookup" description="ui.chemicalSearchSubtitle" />
+      <PageIntro title="ui.chemicalLookup" description="ui.chemicalSearchSubtitle" />
       <div className="stack">
         <Panel title="ui.searchPubChem" subtitle="ui.chemicalSearchSubtitle">
           <form className="search-form" onSubmit={submit}><input className="input" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("chem.tryNames")} aria-label={t("chem.chemicalName")} /><button className="button button-primary" type="submit" disabled={loading}>{loading ? t("ui.searching") : t("ui.search")}</button></form>

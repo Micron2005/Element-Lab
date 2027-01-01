@@ -17,7 +17,7 @@ function Loading() {
 export default function MotionTool() {
   return (
     <>
-      <PageIntro eyebrow="motion.eyebrow" title="motion.title" description="motion.description" />
+      <PageIntro title="motion.title" description="motion.description" />
       <MotionDesk />
     </>
   );

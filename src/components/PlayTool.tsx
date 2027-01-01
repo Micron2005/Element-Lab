@@ -687,7 +687,7 @@ export default function PlayTool() {
   return (
     <div className="play-page">
       <PageIntro
-        eyebrow={t("play.ui.pageEyebrow")}
+       
         title={t("play.ui.pageTitle")}
         description={t("play.ui.pageDescription")}
       />
