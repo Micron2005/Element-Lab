@@ -960,4 +960,6 @@ Found by trying blank and half-made robots after that:
 - [x] **Z17-26 LOW** Right cause but no fix offered: comparator light over its current, two boards TX to TX, a switch across one of two packs.
 - [x] **Z17-31 MED** An H-bridge of four switches said only "it is too much for Switch 1": closing the two on one side at once shorts the supply, and that was never named. Fixed: the pair is named, it leads the report, and two switches with a load between them are left alone.
 - [x] **Z17-32 MED** For a loose wire on a Pico, the app offered the pin GP0, which the program never drives: "button.value() == 0" counted as naming it, and the offer took the place of GP15, which makes the circuit work. Fixed: a number a value is compared with is no longer read as a pin, and a change after which the app cannot say what happens comes last.
+- [x] **Z17-33 MED** Pressing Display opened its panel 235 px past the right of a 1280 px window, so the whole page could be scrolled sideways. Fixed: the panel hangs from the right of its button at every width, and a test holds the rule.
+- [x] **Z17-34 LOW** When the chemical library turned a lookup away for being busy, the page said the lookup had failed. Fixed: it now says the library is busy and to try again in a moment, in both languages.
 

@@ -55,7 +55,7 @@ export default function ChemicalsTool() {
       const result = await response.json();
       if (mine !== newest.current) return;
       if (!response.ok) {
-        setError(response.status === 404 ? t("chem.notFound", { name: term }) : t("chem.lookupFailed"));
+        setError(response.status === 404 ? t("chem.notFound", { name: term }) : response.status === 503 ? t("chem.lookupBusy") : t("chem.lookupFailed"));
         return;
       }
       setChemical(result as Chemical);

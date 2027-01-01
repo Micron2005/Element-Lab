@@ -118,6 +118,9 @@ function collectGhs(data: unknown) {
   };
 }
 
+/** What PubChem answers when it has too much to do: too many requests, or the service itself busy. */
+const BUSY = [429, 503];
+
 export async function GET(request: Request) {
   const query = new URL(request.url).searchParams.get("q")?.trim();
   if (!query) return Response.json({ error: "Enter a chemical name to search." }, { status: 400 });
@@ -126,6 +129,9 @@ export async function GET(request: Request) {
   try {
     const cidResponse = await fetchJson(`https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/name/${encodeURIComponent(query)}/cids/JSON`);
     if (cidResponse.status === 404) return Response.json({ error: `No PubChem compound found for “${query}”.` }, { status: 404 });
+    // Z17-34: PubChem turns people away when it is busy. That is not a lookup that failed, and waiting a moment puts it right,
+    // so it is passed on as such and the page says so instead of "lookup failed".
+    if (BUSY.includes(cidResponse.status)) return Response.json({ error: "PubChem is busy right now. Try again in a moment." }, { status: 503 });
     if (!cidResponse.ok) return Response.json({ error: "PubChem could not complete this lookup." }, { status: 502 });
     const cidData = await cidResponse.json() as { IdentifierList?: { CID?: number[] } };
     const cid = cidData.IdentifierList?.CID?.[0];
@@ -136,6 +142,7 @@ export async function GET(request: Request) {
       fetchJson(propertiesUrl),
       fetchJson(`https://pubchem.ncbi.nlm.nih.gov/rest/pug_view/data/compound/${encodeURIComponent(String(cid))}/JSON?heading=GHS+Classification`).then(async (response) => (response.ok ? { data: await response.json() as unknown } : response.status === 404 ? { data: null } : null)).catch(() => null),
     ]);
+    if (BUSY.includes(propertiesResponse.status)) return Response.json({ error: "PubChem is busy right now. Try again in a moment." }, { status: 503 });
     if (!propertiesResponse.ok) return Response.json({ error: "PubChem properties were unavailable." }, { status: 502 });
     const propertyData = await propertiesResponse.json() as { PropertyTable?: { Properties?: JsonObject[] } };
     const property = propertyData.PropertyTable?.Properties?.[0];

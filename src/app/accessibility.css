@@ -59,7 +59,10 @@
   position: absolute;
   z-index: 40;
   top: calc(100% + 8px);
-  left: 0;
+  /* Z17-33: hung from its right edge at every width. The button it belongs to sits at the right of the bar, so from the left
+     the panel went 235px past the window at 1280px wide and the whole page could be scrolled sideways. */
+  right: 0;
+  left: auto;
   display: grid;
   width: min(340px, calc(100vw - 24px));
   gap: 7px;
@@ -532,11 +535,6 @@ html[data-contrast="1"] .chart-wrap svg text {
   .topbar-brand-actions {
     width: 100%;
     justify-content: space-between;
-  }
-
-  .display-panel {
-    right: 0;
-    left: auto;
   }
 
   .nav-links a {
