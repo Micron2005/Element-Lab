@@ -224,7 +224,7 @@ export default function CircuitDesk() {
     if (!wired) return;
     const heard = (event: globalThis.KeyboardEvent) => {
       if ((event.key !== "Delete" && event.key !== "Backspace") || event.defaultPrevented) return;
-      if (event.target instanceof Element && event.target.closest("input, textarea, select, button, a, summary, [contenteditable]")) return;
+      if (event.target instanceof HTMLElement && (event.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT|BUTTON|A|SUMMARY)$/.test(event.target.tagName))) return;
       event.preventDefault();
       removes.current();
     };
