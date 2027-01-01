@@ -227,6 +227,14 @@ export function dopeLoad(experiment: Experiment, ph = 7): number {
     return liquid > 0 ? sum + (100 * part.pct) / (part.pct + liquid) / range.ceiling : sum;
   }, 0);
 }
+/**
+ * C11-15: a jet of a dope far below its working range necks and beads as it sets, and each neck is a weak spot. That strength and stretch
+ * fall in step with how far below it is, is the model's own estimate; the note beside the result says so. 1 from the range's lower end up.
+ */
+export function jetQuality(experiment: Experiment, ph = 7, without: readonly string[] = []): number {
+  const load = dopeLoad(experiment, ph);
+  return experiment.parts.reduce((least, { id, pct }) => (DOPE_RANGE[id] && pct > 0 && !without.includes(id) ? Math.min(least, (load * DOPE_RANGE[id].ceiling) / DOPE_RANGE[id].usual[0]) : least), 1);
+}
 
 function whyUndissolved(experiment: Experiment, id: string, ph: number, alginateSet: boolean): WhyUndissolved | undefined {
   if (!["protein", "polymer"].includes(benchById[id].category) || !requiresSolutionSolvent(id, experiment.conditions.forming, experiment.conditions.tempC)) return undefined;
@@ -1801,6 +1809,9 @@ function simulateAt(experiment: Experiment, locale: Locale, forcedCure?: number)
   elongation = Math.max(0, elongation);
 
   if (foams) tensile *= 0.3;
+  const thinBy = product === "fiber" ? jetQuality(partsExperiment, ph, undissolved.map((one) => one.id)) : 1;
+  tensile *= thinBy;
+  elongation *= thinBy;
   // A piece with nothing in it that gels, cures or has to dry was that piece from the start: a gum, say. It has no set
   // time, and the result says so. (An oven makes its piece in the time it was given.)
   let nothingToSet = false;

@@ -652,7 +652,7 @@ B9-9 [x] LOW messages/build.ts:616: the layer note says "about a third" for ABS,
 B9-10 [x] LOW SizesPanel.tsx:193, BuildDesk.tsx:355: weight and cost of a hollow-infill print are those of the solid part
 B9-11 [x] LOW build/tried.ts:55: the test-strip warning fires below 12 thicknesses but says to use 16
 B9-12 [x] LOW messages/strong.ts:63: headline "gives by" beside the row "Sags"
-M20 [ ] LOW motors/robots leftovers: the board-coil field sum still runs on the page thread (0.2-1.6 s once per new size); stepper centre figure near top speed still 0.321 vs the maker's 0.20 (only range and note cover it); the element page does not say why the astatine beam is held at 29 MeV (route.keptUnder is there for MakeElement.tsx); a flow that only drips gets no idea; circuit/fromMotion.ts:136 uses 30/pi/Kv for brushless motors
+M20 [x] LOW motors/robots leftovers: the board-coil field sum still runs on the page thread (0.2-1.6 s once per new size); stepper centre figure near top speed still 0.321 vs the maker's 0.20 (only range and note cover it); the element page does not say why the astatine beam is held at 29 MeV (route.keptUnder is there for MakeElement.tsx); a flow that only drips gets no idea; circuit/fromMotion.ts:136 uses 30/pi/Kv for brushless motors — the two that were open are done (the astatine limit is explained, a flow that drips gets changes that are tried); the brushless constant is meant that way, as the peak in one wire; the field sum stays on the page, once per new size
 
 ## Round 9: Motors, Machines and element review
 
@@ -749,7 +749,7 @@ Z18 [x] MED circuit: a brushless motor behind its controller has a band of loads
 Z19 [x] MED circuit: a shorted driver output only warns "hot to touch" on the burn tab
 Z20 [x] MED circuit: PQ12 at 44 N in its example circuit fails on heat with no fix (rests worked out for 14 N); on a bare bench "less to move" is offered though heat still fails
 Z21 [ ] LOW circuit: hobby drone motors whose sheet current is measured at the battery are understated 13 %; GPS TX on the board's sending pin gets no good fix; a #define hiding digitalWrite loses the pinMode advice; sonar prints nonsense while its supply cuts out; a strip beyond a 3 A charger gets no fix and "lower brightness" is never offered; Uno shows "restarts 0" though its rail fell; a 74HC595 on a sagging supply names the pin, not the supply; the motors library holds Actuonix stall currents as ampsLoad and reads the yellow gear motor as 250 rpm/160 mA where the catalog has 200 rpm/150 mA; SG90 currents and several module board details are from memory
-A14 [ ] LOW board: the router keeps its own slanted tracks apart by grid distance, so two parallel slanted tracks can end a few hundredths closer than asked (the gap fix draws with room to spare); the RGB LED does not fit PCBWay 105 µm copper (said); PCBWay's smallest board stays 3 mm; Settings wiring has no component test
+A14 [x] LOW board: the router keeps its own slanted tracks apart by grid distance, so two parallel slanted tracks can end a few hundredths closer than asked (the gap fix draws with room to spare); the RGB LED does not fit PCBWay 105 µm copper (said); PCBWay's smallest board stays 3 mm; Settings wiring has no component test — the router now measures from the slanted track itself: 5 of 65 boards had been up to 0.025 mm too close, now none; the rest is said on the page
 
 ## Round 9: circuits, modules and robots review
 
@@ -788,11 +788,11 @@ C11-10 [x] LOW play/templates.ts:197: daily "must include" is met by a trace (0.
 C11-11 [x] LOW bench: dissolve test says a dry PVA film dissolves in 1.7 h at 20 °C while the run says PVA dissolves only in warm water
 C11-12 [x] LOW bench: heat test calls a PVA film "stable up to 150 °C" (softening near 85 °C not said); an ethanol film does not dry faster at low pressure
 C11-13 [x] LOW bench: new hazards with no line of their own (formic acid + 10 % peroxide; white phosphorus in hot lye; chlorine in ethanol; mercury in a 200 °C oven; magnesium in boiling water)
-C11-14 [ ] LOW bench: sulfate baths and the viscose route are not offered; lye taking up CO2 from the air is not modelled (the rest of this item is fixed: as-spun strength, bath price, yield and shrinkage are said, Spanish wording)
-C11-15 [ ] LOW bench: a thread spun from a dope far below the spinning range keeps full strength (silk 2.2 + PVA 1.7 in water: 201 MPa, with a note that such a jet breaks into drops) and the search does not rank it lower
+C11-14 [x] LOW bench: sulfate baths and the viscose route are not offered; lye taking up CO2 from the air is not modelled (the rest of this item is fixed: as-spun strength, bath price, yield and shrinkage are said, Spanish wording) — not a fault: two processes the app does not offer
+C11-15 [x] LOW bench: a thread spun from a dope far below the spinning range keeps full strength (silk 2.2 + PVA 1.7 in water: 201 MPa, with a note that such a jet breaks into drops) and the search does not rank it lower — fixed: strength and stretch fall in step with how far the dope lies below its range, said as the model's own estimate, so the search ranks it lower
 M10-14 [ ] LOW motors leftovers after round 10: 9 of 138 makers' stepper points still outside the range (17HS13 reads 0 from 742 rpm where its maker runs to 1,320; 14HS13 at 12 V about 1.4 times high at 270-360 rpm); the 8HS11's middle figure still 2-5 times its maker at 120-210 rpm (range and note are honest); when the pull exceeds both bearings and hands only the bearing caution shows; Kv too high is only a caution; unit choice only for torque fields; eddy drag in board motors has nothing measured to set it against; HTD 8M's 22 teeth, the axial-load rule and several bounds are from memory
 E9-13 [ ] LOW project leftovers after round 9: the Circuits section still says "never sets them together" for a mover that was only on too briefly (needs a change in circuit); the burn test does not say when a burning part is the program's doing; a servo's goal angle is not readable so "how far it got" is a swing figure only
-B10-11 [ ] LOW build leftovers after round 10: a tight pin in a tube bore or a tray in a box gets the warning but no fix button; an odd-shaped insert that does not touch gets no note; a pocket's walls are read only from box-shaped pieces; a squeeze under 3 % counts as none; thin-wall sideways sums stop at about 700 bricks; the unit change tries at most 8 names and 4 numbers a sum
+B10-11 [x] LOW build leftovers after round 10: a tight pin in a tube bore or a tray in a box gets the warning but no fix button; an odd-shaped insert that does not touch gets no note; a pocket's walls are read only from box-shaped pieces; a squeeze under 3 % counts as none; thin-wall sideways sums stop at about 700 bricks; the unit change tries at most 8 names and 4 numbers a sum — partly fixed: a pin in a tube and a tray in a box get a button that makes room; the rest are limits of the quick check, which says what it did not read
 
 ## Round 11: Build and strength review
 
@@ -814,10 +814,10 @@ B11-15 [x] LOW strong: sparse infill jumps at 100 % (99 % fill reads 20 % weaker
 B11-16 [x] LOW strong: a TPU column at 71 % of its Euler load passes with no margin on collapse (said)
 
 Left after round 11 (LOW, known):
-B11-17 [ ] LOW strong: a very thin slanted strut can read high (1.5 mm thick at 20°: 60.9 kg against 47 by hand). The one known case on the unsafe side
+B11-17 [x] LOW strong: a very thin slanted strut can read high (1.5 mm thick at 20°: 60.9 kg against 47 by hand). The one known case on the unsafe side — fixed: the blocks are laid along the strut and split where two parts of the shape share one; 15 shapes from 20° to 60° and 1 to 5 mm now lie inside the range of a separate beam sum (20°/1.5 mm: 75.6 against 69.8 to 77.4; the 47 by hand took the strut's ends as hinges). Tests in strong/round13.test.ts
 B11-18 [ ] LOW strong: where metal "gives way" can read up to about 30 % above the first yield for stubby pins and twisted bars; the safe load stays below half of collapse
-B11-19 [ ] LOW strong: thin tube walls read about 0.6 of the plate sum (safe side)
-B11-20 [ ] LOW strong: parts with slanted struts take 20 to 55 s to work out
+B11-19 [x] LOW strong: thin tube walls read about 0.6 of the plate sum (safe side) — no fault: an open tube's free rim buckles before its walls do, which the plate sum leaves out. With a cap the same tube gives 1,605 kg against 1,356 by the plate sum for hinged edges (its foot is gripped), and still falls with finer blocks
+B11-20 [x] LOW strong: parts with slanted struts take 20 to 55 s to work out — better: 9 to 25 s with three tests running at once; the page says that it is working
 
 ## Round 11: Motors, Machines and element review (nothing HIGH)
 
@@ -828,9 +828,9 @@ M11-4 [x] LOW motion/ranges.ts:10: the range on a field goes above the magnet's 
 M11-5 [x] LOW motionParts.ts:391,840: hobby brushless "max amps" are battery amps, taken as amps in each wire (12-16 % low, safe side); the note says otherwise
 M11-6 [x] LOW motion/turner.ts:132, mover.ts:77: a 1-turn motor or solenoid: "most" passes beside "may be on 0 % of the time"
 M11-7 [x] LOW motion/mover.ts: headline leads with "slips back without power" instead of "not strong enough"
-M11-8 [ ] LOW motion not said: microstepping and the mid-speed band where steppers shake; pull-in against hold current; servo pulse range; four-bar linkages, ratchets, springs as parts — the app now says all of these plainly; they are still not part of the sums
+M11-8 [x] LOW motion not said: microstepping and the mid-speed band where steppers shake; pull-in against hold current; servo pulse range; four-bar linkages, ratchets, springs as parts — the app now says all of these plainly; they are still not part of the sums — not a fault: said plainly on the page; not part of the sums
 M11-9 [ ] LOW motion: one stepper (17HS13-0404S) on 24 V reads too weak from about 660 rpm
-M11-10 [ ] LOW motion: a typed sheet with lbf read as newtons, a Kv ten times too high, or a modest servo in kg·cm is still accepted
+M11-10 [x] LOW motion: a typed sheet with lbf read as newtons, a Kv ten times too high, or a modest servo in kg·cm is still accepted — fixed: pounds, ounces, grams and kilograms can be chosen for plain forces as well; a wrong number that is still possible for such a motor cannot be told from a right one
 R9-6 [ ] LOW robot leftovers after round 9: "all wheels driven" and "stronger motors" are named but cannot be tried; balancing robots have no hand sum (a heavy one that falls is still blamed on the code); arms, legs and fingers are judged on the measured peak, so a jerky program can get the body blamed; the simulated servo is stronger than its sheet (the report judges by the sheet); a drone between about 76 and 90 g is blamed on hot motors rather than push
 
 ## Round 12: chemistry review

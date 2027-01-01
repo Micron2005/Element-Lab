@@ -36,7 +36,7 @@ const METAL_PRESS_SHARE = 0.0025;
 const METAL_PRESS_MM = 0.03;
 
 /** A round shape standing out of a part, or a round hole in one, along its middle line, in the mm of the whole design. */
-interface Round { from: Vec; to: Vec; r: number; step: string; key?: string }
+interface Round { from: Vec; to: Vec; r: number; step: string; /** The size that makes it, and what that is larger by than the hole: the wall of a tube on both sides. */ key?: string; more?: number }
 const AXIS = { x: 0, y: 1, z: 2 } as const;
 
 /** The round pins and round holes of a part, read from its steps. */
@@ -44,7 +44,7 @@ function roundsOf(part: ResolvedPart): { pegs: Round[]; bores: Round[] } {
   const [pegs, bores]: [Round[], Round[]] = [[], []];
   for (const step of part.steps) {
     const at = (p: Vec): Vec => applyPose(part.pose, applyPose(step.pose, p));
-    const put = (list: Round[], from: Vec, to: Vec, across: number, key?: string) => { if (across > 0) list.push({ from: at(from), to: at(to), r: across / 2, step: step.id, ...(key ? { key } : {}) }); };
+    const put = (list: Round[], from: Vec, to: Vec, across: number, key?: string, more = 0) => { if (across > 0) list.push({ from: at(from), to: at(to), r: across / 2, step: step.id, ...(key ? { key, more } : {}) }); };
     const v = step.v;
     if (step.op === "cut") {
       if (step.kind === "hole") {
@@ -56,7 +56,7 @@ function roundsOf(part: ResolvedPart): { pegs: Round[]; bores: Round[] } {
     }
     if (step.kind === "cone" && Math.abs(v.across - v.top) < SAME_MM) put(pegs, [0, 0, 0], [0, 0, v.height], v.across);
     else if (step.kind === "bar" && step.options.shape === "round" && Math.abs(v.width - v.height) < SAME_MM) put(pegs, [-v.length / 2, 0, v.height / 2], [v.length / 2, 0, v.height / 2], v.width);
-    else if (step.kind === "tube") { put(pegs, [0, 0, 0], [0, 0, v.length], v.outside); put(bores, [0, 0, v.floor], [0, 0, v.length], v.outside - 2 * v.wall); }
+    else if (step.kind === "tube") { put(pegs, [0, 0, 0], [0, 0, v.length], v.outside); put(bores, [0, 0, v.floor], [0, 0, v.length], v.outside - 2 * v.wall, "outside", 2 * v.wall); }
     else if (step.kind === "ring") { put(pegs, [0, 0, 0], [0, 0, v.height], v.outside); put(bores, [0, 0, 0], [0, 0, v.height], v.inside, "inside"); }
     else if (step.kind === "gear" && v.bore > 0) put(bores, [0, 0, 0], [0, 0, v.thick], v.bore, "bore");
   }
@@ -104,7 +104,7 @@ export interface PinFit {
 }
 
 /** A box-shaped piece of a part, or a box-shaped pocket in one: its middle, its half sizes and the ways its sides lie, in the mm of the whole design. */
-interface Block { at: Vec; half: Vec; ways: [Vec, Vec, Vec]; step: string; keys?: [string, string, string]; walls: [boolean, boolean, boolean] }
+interface Block { at: Vec; half: Vec; ways: [Vec, Vec, Vec]; step: string; keys?: [string, string, string]; /** What that size is larger by than the pocket: the walls of a box. */ more?: number; walls: [boolean, boolean, boolean] }
 const minus = (a: Vec, b: Vec): Vec => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const inner = (a: Vec, b: Vec) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 
@@ -126,7 +126,7 @@ function blocksOf(part: ResolvedPart): { pegs: Block[]; pockets: Block[] } {
     else if (step.kind === "box" && step.op !== "cut") {
       pegs.push(block([0, 0, v.height / 2], [v.length / 2, v.width / 2, v.height / 2]));
       // The inside of a box is a pocket with a wall on all four sides, open at the top.
-      if (v.length > 2 * v.wall && v.width > 2 * v.wall && v.height > v.floor) pockets.push({ ...block([0, 0, (v.height + v.floor) / 2], [v.length / 2 - v.wall, v.width / 2 - v.wall, (v.height - v.floor) / 2]), walls: [true, true, false] });
+      if (v.length > 2 * v.wall && v.width > 2 * v.wall && v.height > v.floor) pockets.push({ ...block([0, 0, (v.height + v.floor) / 2], [v.length / 2 - v.wall, v.width / 2 - v.wall, (v.height - v.floor) / 2], ["length", "width", "height"]), more: 2 * v.wall, walls: [true, true, false] });
     }
   }
   const within = (q: Vec, solid: Block) => solid.ways.every((way, i) => Math.abs(inner(minus(q, solid.at), way)) <= solid.half[i] + 1e-6);
@@ -171,7 +171,7 @@ export function pinFits(resolved: Resolved): PinFit[] {
           const side = bore.r - peg.r - offset;
           // Further than this from the wall of the hole, the pin is simply loose in it or stands in another place.
           if (side > 1) continue;
-          const mm = Math.ceil((2 * (peg.r + least) - 1e-9) * 100) / 100;
+          const mm = Math.ceil((2 * (peg.r + least) + (bore.more ?? 0) - 1e-9) * 100) / 100;
           out.push({
             pin: pinPart.id, hole: holePart.id, step: bore.step, side, room: bore.r - peg.r, wider: 2 * (peg.r - bore.r), across: 2 * bore.r, centred: offset < SAME_MM, least, making,
             shared: peg.r > bore.r ? Math.PI * (peg.r * peg.r - bore.r * bore.r) * inside : 0,
@@ -208,7 +208,7 @@ export function pinFits(resolved: Resolved): PinFit[] {
           const least = CLEARANCE[making];
           // What the two would share: the peg as wide as it is between the walls, less the part of it that is in the pocket.
           const shared = [0, 1, 2].reduce((volume, i) => volume * (held.includes(i) ? 2 * half[i] : inside[i]), 1) - inside.reduce((volume, n) => volume * n, 1);
-          const sizes = pocket.keys ? held.filter((i) => roomOf(i) < least - SAME_MM).map((i) => ({ key: pocket.keys![i], mm: Math.ceil((2 * (half[i] + least) - 1e-9) * 100) / 100 })) : [];
+          const sizes = pocket.keys ? held.filter((i) => roomOf(i) < least - SAME_MM).map((i) => ({ key: pocket.keys![i], mm: Math.ceil((2 * (half[i] + least) + (pocket.more ?? 0) - 1e-9) * 100) / 100 })) : [];
           out.push({
             pin: pegPart.id, hole: holePart.id, step: pocket.step, side: Math.min(...held.map((i) => Math.min(low[i], high[i]))), room: roomOf(worst), wider: -2 * roomOf(worst), across: 2 * pocket.half[worst],
             centred: held.every((i) => Math.abs(middle[i]) < SAME_MM), least, making, shared: Math.max(0, shared), flats: 0,

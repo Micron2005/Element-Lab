@@ -18,6 +18,10 @@ export interface Disagree { text: Msg; slips: Slip[]; also?: Msg }
 /** Units a turning force is sold in, as newton metres. */
 /** The units the form takes a turning force in, as newton metres. What is kept is always newton metres. */
 export const TORQUE_UNITS: Record<string, number> = { "N·m": 1, "mN·m": 0.001, "N·cm": 0.01, "kg·cm": 0.0980665, "oz·in": 0.00706155, "lb·in": 0.1129848, "lb·ft": 1.355818 };
+/** What one of each unit of plain force is in newtons. */
+export const FORCE_UNITS: Record<string, number> = { N: 1, kgf: 9.80665, gf: 0.00980665, lbf: 4.448222, ozf: 0.2780139 };
+/** The unit a figure of a data sheet is kept in, by its name: turning forces end in Nm, plain ones in N. */
+export const unitsFor = (key: string): { kept: string; units: Record<string, number> } | null => (key.endsWith("Nm") ? { kept: "N·m", units: TORQUE_UNITS } : key.endsWith("N") ? { kept: "N", units: FORCE_UNITS } : null);
 const TORQUE = Object.entries({ "kg·cm": 0.0980665, "oz·in": 0.00706155, "mN·m": 0.001, "N·cm": 0.01, "g·cm": 9.80665e-5 });
 const FORCE: [string, number][] = [["g", 0.00980665], ["oz", 0.2780139], ["mN", 0.001]];
 const three = (n: number) => Number(n.toPrecision(3));

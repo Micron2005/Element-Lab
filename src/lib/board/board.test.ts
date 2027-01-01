@@ -514,6 +514,16 @@ describe("boards that look fine and are not", { timeout: 60_000 }, () => {
     // More room between tracks, and more copper around legs, were both needed somewhere.
     expect([...pressed]).toEqual(expect.arrayContaining(["gap", "legs"]));
   });
+  it("slanted tracks side by side keep the whole gap too (A14)", { timeout: 120_000 }, () => {
+    // At these spacings 5 of 65 boards had two slanted tracks up to 0.025 mm nearer to each other than asked.
+    const near: string[] = [];
+    for (const id of STARTERS) for (const gap of [0.285, 0.29, 0.295, 0.3, 0.305]) {
+      const { circuit, board, amps } = built(id, { style: "small" });
+      const { checked } = autoRoute(circuit, { ...board, width: 0.25, gap }, amps);
+      near.push(...checked.problems.filter((item) => item.key === "close" && item.numbers!.need! - item.numbers!.now! < 0.05).map((item) => `${id} ${gap}: ${item.numbers!.now}`));
+    }
+    expect(near).toEqual([]);
+  });
   it("a hole between layers with too little copper and no room for more is taken away, and what it joined is joined again", () => {
     // Round 8 A13: the press for such a hole first makes it larger. Here that brings it too near the edge, so the second way has to do it.
     const circuit = wire("one", { a: ["resistor", { ohms: 100 }], b: ["resistor", { ohms: 100 }] }, ["a.1 b.1"]) as Circuit;

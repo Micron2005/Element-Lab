@@ -177,14 +177,20 @@ export function route(laid: Laid, amps: (net: number) => number = () => 0, { kep
   const ways = new Map<number, Way[]>();
   const stamps = new Map<number, [Int32Array, Int32Array][]>();
   const rings = new Map<string, Int32Array>();
-  /** All places within a distance, as steps from the middle. */
-  const ring = (radius: number) => {
-    const key = radius.toFixed(3);
+  /**
+   * All places within a distance, as steps from the middle. With a slant, within that distance of the slanted piece of track to the next
+   * place, (0, 0) to (1, slant): half-way along it a track is nearer to its neighbours than either end is (A14).
+   */
+  const ring = (radius: number, slant: -1 | 0 | 1 = 0) => {
+    const key = `${slant} ${radius.toFixed(3)}`;
     let list = rings.get(key);
     if (!list) {
-      const n = Math.floor(radius / step);
+      const n = Math.floor(radius / step) + Math.abs(slant);
       const found: number[] = [];
-      for (let y = -n; y <= n; y += 1) for (let x = -n; x <= n; x += 1) if (Math.hypot(x, y) * step < radius - 1e-6) found.push(x, y);
+      for (let y = -n; y <= n; y += 1) for (let x = -n; x <= n; x += 1) {
+        const along = slant ? Math.min(1, Math.max(0, (x + slant * y) / 2)) : 0;
+        if (Math.hypot(x - along, y - slant * along) * step < radius - 1e-6) found.push(x, y);
+      }
       rings.set(key, (list = Int32Array.from(found)));
     }
     return list;
@@ -194,7 +200,7 @@ export function route(laid: Laid, amps: (net: number) => number = () => 0, { kep
     const list: [Int32Array, Int32Array][] = [];
     for (let kind = 0; kind <= K; kind += 1) {
       const found = new Set<number>();
-      const mark = (cell: number, layer: number, r: number) => { const list = ring(r + gap + reach[kind]); const [x, y] = [cell % nx, Math.floor(cell / nx)]; for (let i = 0; i < list.length; i += 2) { const [a, b] = [x + list[i], y + list[i + 1]]; if (a >= 0 && b >= 0 && a < nx && b < ny) found.add(layer * cells + b * nx + a); } };
+      const mark = (cell: number, layer: number, r: number, slant: -1 | 0 | 1 = 0) => { const list = ring(r + gap + reach[kind], slant); const [x, y] = [cell % nx, Math.floor(cell / nx)]; for (let i = 0; i < list.length; i += 2) { const [a, b] = [x + list[i], y + list[i + 1]]; if (a >= 0 && b >= 0 && a < nx && b < ny) found.add(layer * cells + b * nx + a); } };
       for (const way of ways.get(net) ?? []) way.steps.forEach((now, k) => {
         const layer = Math.floor(now.place / cells);
         const next = way.steps[k + 1];
@@ -203,6 +209,13 @@ export function route(laid: Laid, amps: (net: number) => number = () => 0, { kep
         else if (kind < K) mark(now.place % cells, layer, widths[now.kind] / 2);
         else for (let l = 0; l < L; l += 1) mark(now.place % cells, l, l === layer ? widths[now.kind] / 2 : -gap - reach[kind]);
         if (kind === K && !via) mark(now.place % cells, layer, widths[now.kind] / 2);
+        // A slanted piece to the next place, from its left end.
+        if (next && Math.floor(next.place / cells) === layer) {
+          const [a, b] = [now.place % cells, next.place % cells];
+          const [left, right] = a % nx < b % nx ? [a, b] : [b, a];
+          const rise = Math.floor(right / nx) - Math.floor(left / nx);
+          if (right % nx - left % nx === 1 && Math.abs(rise) === 1) mark(left, layer, widths[Math.max(now.kind, next.kind)] / 2, rise as -1 | 1);
+        }
       });
       const places = Int32Array.from(found);
       for (let i = 0; i < places.length; i += 1) used[kind][places[i]] += 1;

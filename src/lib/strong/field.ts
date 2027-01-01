@@ -1,6 +1,6 @@
 import type { MeshData } from "../build/shape";
 import type { Vec } from "../build/types";
-import { cutUp, facing, trianglesOf, type Fine, type Grid, type Hollow, type Triangles } from "./grid";
+import { cutUp, facing, into, trianglesOf, turned, type Fine, type Grid, type Hollow, type Triangles } from "./grid";
 import { notchFactor, type Limits, type Way } from "./limits";
 import { cross, dot, pickSkin, reach, type Region } from "./places";
 import { solver } from "./sparse";
@@ -125,15 +125,21 @@ function pressedOf(job: Job, tri: Triangles, region: Region & { kind: "leans" })
   return l > 0 ? { all: false, toward: flat.map((v) => v / l) as Vec } : { all: true };
 }
 
+/** What the empty part of a brick carries where a thin strut runs through it: a thousandth of a brick five times as thick is an eighth of the strut. */
+const THIN_AIR = 1e-4;
 /**
  * Cuts the part up and puts the forces on it. `kept`: the skin of an earlier look at the same part, to be used again and filled in.
  * `bare`: without any wall to lean on, to find out where the part would press on one.
  */
 export function setUp(job: Job, tri: Triangles, fine: Fine, onlyHeld = false, kept?: KeptSkin, bare = false): Setup {
-  const grid = cutUp(tri, { ...fine, hollow: job.hollow });
-  const solid = assemble(grid, job.stuff);
+  const { turn } = fine;
+  const grid = cutUp(turn ? turned(tri, turn) : tri, { ...fine, hollow: job.hollow });
+  const solid = assemble(grid, job.stuff, fine.split ? THIN_AIR : undefined);
   const wide = Math.max(...tri.high.map((v, i) => v - tri.low[i]));
   const side = Math.min(fine.size / 2, wide / 24);
+  // Everything is picked and pushed in the part's own directions, and told to the bricks in theirs.
+  const seen = (spots: readonly Skin[]): readonly Skin[] => (turn ? spots.map((q) => ({ ...q, at: into(turn, q.at), out: into(turn, q.out) })) : spots);
+  const grip = (to: Solid, spots: readonly Skin[], firm: number, slide: number) => hold(to, seen(spots), firm, slide);
   const skin = kept?.skin && kept.side === side ? kept.skin : skinOf(tri, side, undefined, 60_000);
   if (kept) { kept.side = side; kept.skin = skin; }
   /** What a wall holds of the side that leans on it: the spots that count as held, and where exactly they are held. */
@@ -186,7 +192,10 @@ export function setUp(job: Job, tri: Triangles, fine: Fine, onlyHeld = false, ke
       return list[high] - list[low];
     };
     // Only how wide the bricks are along the face counts.
-    const close = (at: Vec, out: Vec) => Math.min(side, ...[0, 1, 2].filter((i) => Math.abs(out[i]) < 0.9).map((i) => 0.45 * widthAt(i, at[i])));
+    const close = (at0: Vec, out0: Vec) => {
+      const [at, out] = turn ? [into(turn, at0), into(turn, out0)] : [at0, out0];
+      return Math.min(side, ...[0, 1, 2].filter((i) => Math.abs(out[i]) < 0.9).map((i) => 0.45 * widthAt(i, at[i])));
+    };
     const fine = skinOf(tri, close, (t) => faces.has(t), 60_000);
     return fine.length < 60_000 ? fine : spots;
   };
@@ -196,19 +205,19 @@ export function setUp(job: Job, tri: Triangles, fine: Fine, onlyHeld = false, ke
     // What lies on a support can tilt there: it bears on one line at its very end. A strip held flat would grip it like a vice.
     // Only one end is kept from sliding, and only along the support: held at both, the part would act as an arch.
     const rests = job.hold.filter((region) => region.kind === "rest").map((region) => pickSkin(tri, region)(skin));
-    hold(solid, rests.flatMap((spots, i) => lineOf(spots, job.hold.filter((region) => region.kind === "rest")[i].toward)), (300 * E) / thick, 0);
-    hold(solid, rests[0] ?? held, 0, (3e-4 * E) / thick);
+    grip(solid, rests.flatMap((spots, i) => lineOf(spots, job.hold.filter((region) => region.kind === "rest")[i].toward)), (300 * E) / thick, 0);
+    grip(solid, rests[0] ?? held, 0, (3e-4 * E) / thick);
   } else if (job.hold.some((region) => region.kind === "leans" || ((region.kind === "bores" || region.kind === "heel") && region.grip))) {
     // Each in its own way: a wall pushes back and lets slide, a screw with a head holds every way, anything else as below.
     const [firm, slide] = [(300 * E) / thick, (0.6 * E) / thick];
     const done = new Set<Skin>();
     for (const { region, spots, at } of parts) {
-      if (region.kind === "leans") { hold(solid, at, firm, 0); continue; }
+      if (region.kind === "leans") { grip(solid, at, firm, 0); continue; }
       const left = spots.filter((q) => !done.has(q));
       for (const q of left) done.add(q);
-      hold(solid, region.kind === "end" ? flatly(left) : left, firm, (region.kind === "bores" || region.kind === "heel") && region.grip ? firm : slide);
+      grip(solid, region.kind === "end" ? flatly(left) : left, firm, (region.kind === "bores" || region.kind === "heel") && region.grip ? firm : slide);
     }
-  } else hold(solid, flatly(held), (300 * E) / thick, (0.6 * E) / thick);
+  } else grip(solid, flatly(held), (300 * E) / thick, (0.6 * E) / thick);
   const area = pushed.reduce((sum, q) => sum + q.area, 0);
   let push: (q: Skin) => Vec;
   if (job.twist) {
@@ -228,9 +237,12 @@ export function setUp(job: Job, tri: Triangles, fine: Fine, onlyHeld = false, ke
     // Pushing along a slope needs only the part of the face that looks that way when it is laid on from above.
     push = job.way ? () => job.way!.map((v) => v / area) as Vec : (q) => q.out.map((v) => ((job.pull ? v : -v) / area)) as Vec;
   }
-  const force = pushOn(solid, job.twist ? pushed : evenly(pushed), push);
+  const spots = job.twist ? pushed : evenly(pushed);
+  const ways = turn ? new Map(seen(spots).map((q, i) => [q, into(turn, push(spots[i]))])) : null;
+  const force = ways ? pushOn(solid, [...ways.keys()], (q) => ways.get(q)!) : pushOn(solid, spots, push);
   const real = grid.filled.reduce((sum, share, b) => { const s = solid.size(b); return sum + share * s[0] * s[1] * s[2]; }, 0);
-  const own = weigh(solid, job.down.map((v) => (((v * job.density * GRAVITY) / 1e6) * grid.heavy * tri.volume) / real) as Vec);
+  const down = job.down.map((v) => (((v * job.density * GRAVITY) / 1e6) * grid.heavy * tri.volume) / real) as Vec;
+  const own = weigh(solid, turn ? into(turn, down) : down);
   return { solid, skin, held, pushed, force, own, grid };
 }
 
@@ -512,9 +524,10 @@ export function sharpInside(tri: Triangles): Notch[] {
  * thinner of the two members is there. Square corners are left out: the bricks are cut along their faces, and glue nothing. So are
  * shallow ones, like the grooves of a thread: no member stands free beside them.
  */
-export function slantedGaps(tri: Triangles): { at: Vec; along: Vec; thick: number }[] {
+export interface SlantedGap { at: Vec; along: Vec; thick: number; /** Straight out of the thinner member's face. */ face: Vec; /** Which way the thinner member runs, and how far it can be followed in a straight line inside it. */ runs: Vec; long: number }
+export function slantedGaps(tri: Triangles): SlantedGap[] {
   const wide = Math.max(...tri.high.map((v, i) => v - tri.low[i]));
-  const out: { at: Vec; along: Vec; thick: number }[] = [];
+  const out: SlantedGap[] = [];
   const square = (n: Vec) => Math.max(...n.map(Math.abs)) > 0.9999;
   for (const { from, to, faces, deep = 0 } of sharpInside(tri)) {
     if (!faces || !(dot(faces[0], faces[1]) < -0.05) || (square(faces[0]) && square(faces[1]))) continue;
@@ -524,11 +537,13 @@ export function slantedGaps(tri: Triangles): { at: Vec; along: Vec; thick: numbe
     const along = line.map((v) => v / l) as Vec;
     const mid = from.map((v, i) => (v + to[i]) / 2) as Vec;
     // From the corner a little way out along each face, then straight through what lies behind it.
-    const thick = Math.min(...([[0, 1], [1, 0]] as const).map(([a, b]) => {
+    const [one, two] = ([[0, 1], [1, 0]] as const).map(([a, b]) => {
       const off = faces[b].map((v, i) => v - dot(faces[a], faces[b]) * faces[a][i]) as Vec;
       const ol = Math.hypot(...off) || 1;
-      return reach(tri, mid.map((v, i) => v + (0.02 * wide * off[i]) / ol - 1e-5 * wide * faces[a][i]) as Vec, faces[a].map((v) => -v) as Vec);
-    }));
+      const from = mid.map((v, i) => v + (0.02 * wide * off[i]) / ol - 1e-5 * wide * faces[a][i]) as Vec;
+      return { thick: reach(tri, from, faces[a].map((v) => -v) as Vec), face: faces[a], from };
+    });
+    const { thick, face, from: inside } = one.thick <= two.thick ? one : two;
     if (!Number.isFinite(thick) || deep < thick) continue;
     // The bricks' cuts run right through the part, so a line along one of their directions needs one spot, and any other a few.
     const n = Math.max(...along.map(Math.abs)) > 0.999 ? 1 : Math.min(6, Math.ceil(l / (3 * thick)));
@@ -536,11 +551,18 @@ export function slantedGaps(tri: Triangles): { at: Vec; along: Vec; thick: numbe
       const at = from.map((v, i) => v + ((k + 0.5) / n) * line[i]) as Vec;
       // The same corner drawn in several pieces is one corner.
       const same = out.find((other) => { const gap = at.map((v, i) => v - other.at[i]) as Vec; const run = n === 1 && Math.abs(dot(other.along, along)) > 0.999 ? dot(gap, along) : 0; return Math.sqrt(Math.max(0, dot(gap, gap) - run * run)) < 0.5 * thick; });
-      if (same) same.thick = Math.min(same.thick, thick); else out.push({ at, along, thick });
+      // Halfway through the thinner member, both ways along it.
+      const runs = cross(along, face);
+      const middle = inside.map((v, i) => v - (thick / 2) * face[i]) as Vec;
+      const long = reach(tri, middle, runs) + reach(tri, middle, runs.map((v) => -v) as Vec);
+      const gap: SlantedGap = { at, along, thick, face, runs, long: Number.isFinite(long) ? long : 0 };
+      if (!same) out.push(gap); else if (weakness(gap) > weakness(same)) Object.assign(same, gap, { at: same.at, thick: Math.min(same.thick, thick) }); else same.thick = Math.min(same.thick, thick);
     }
   }
   return out;
 }
+/** How readily a member bows out: Euler's load goes with its thickness to the third over its length squared. */
+export const weakness = ({ thick, long }: { thick: number; long: number }): number => long ** 2 / thick ** 3;
 /** From a spot to the nearest point of a line between two ends. */
 function toLine(at: Vec, { from, to }: Notch): { gap: number; at: Vec } {
   const e: Vec = [to[0] - from[0], to[1] - from[1], to[2] - from[2]];

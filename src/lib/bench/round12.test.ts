@@ -6,7 +6,7 @@ import { allBenchIngredients, benchById } from "./library";
 import { DEFAULT_DISSOLVE, DEFAULT_DROP, DEFAULT_STRETCH, dissolveTest, dropTest, stretchTest } from "./materialTests";
 import { findBestMixes, notUsable } from "./optimize";
 import { LATEX_RUBBER_SHARE } from "./reactions";
-import { simulate, SOFTENER_KNOWN_TO, TOXIC_BY_STRENGTH } from "./simulate";
+import { jetQuality, simulate, SOFTENER_KNOWN_TO, TOXIC_BY_STRENGTH } from "./simulate";
 import { analyze, PRESETS } from "../formula";
 import { tr, type Locale } from "../i18n";
 import { LESSONS_EN } from "../inside/lessons";
@@ -114,7 +114,10 @@ describe("C10-1: a blend of polymers that mix is never stronger than its parts, 
       if (!PIECES.includes(blend.product)) continue;
       pieces += 1;
       // Each polymer on its own, in the same state: the same amount of polymer, the same linker, the same way of making it.
-      const alone = ids.map((id) => run({ [id]: polymer }));
+      // C11-15: and from a jet as good. Dopes of 2 to 4 parts are thin, and hyaluronic acid thickens one that is mostly silk.
+      const jet = (parts: Record<string, number>, product: string) => (product === "fiber" ? jetQuality(mix({ ...parts, [setup.liquid]: 100 - polymer }, setup.conditions)) : 1);
+      const good = jet(Object.fromEntries(ids.map((id, index) => [id, amounts[index]])), blend.product);
+      const alone = ids.map((id) => { const parent = run({ [id]: polymer }); const by = good / jet({ [id]: polymer }, parent.product); return { ...parent, tensileMPa: parent.tensileMPa * by, toughnessMJm3: parent.toughnessMJm3 * by ** 2 }; });
       const average = alone.reduce((all, parent, index) => all + (amounts[index] / polymer) * (PIECES.includes(parent.product) ? parent.tensileMPa : 0), 0);
       const toughest = Math.max(...alone.map((parent) => (PIECES.includes(parent.product) ? parent.toughnessMJm3 : 0)));
       const label = ids.map((id, index) => `${id} ${amounts[index]}`).join(" + ");
