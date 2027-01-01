@@ -1,7 +1,7 @@
 import { amount, msg, type Msg } from "../circuit/types";
 import { MAX, emptyWheel } from "./doc";
 import { climbOf, feetInTrot, legHold, legsCarry, pushOf, rightWay, wrongRollers } from "./limits";
-import { isServo, strongest } from "./parts";
+import { isServo, joinUp, strongest, unjoined } from "./parts";
 import { flatOnes, freshOnes, outOfReach } from "./report";
 import type { Eye, Prop, Report, Robot, Wheel } from "./types";
 import { FLOORS } from "./world";
@@ -31,6 +31,9 @@ export function ideas(robot: Robot, report: Report): Idea[] {
   if (more > job.seconds && ["near", "some", "slow"].some((end) => key.endsWith(end))) add(has("stuck") ? 3 : 1, "time", msg("robot.idea.time", { t: amount(more, "s") }), { ...robot, job: { ...job, seconds: more } });
 
   if (flatOnes(robot).length) add(key.endsWith("battery") ? -1 : 0.4, "fresh", msg("robot.idea.fresh"), freshOnes(robot));
+
+  const lying = unjoined(robot).motors;
+  if (lying.length) add(-2, "take", lying.length === 1 ? msg("robot.idea.take", { part: part(lying[0]) }) : msg("robot.idea.takeAll"), joinUp(robot));
 
   if (robot.kind === "arm") {
     const joint = (k: number, change: Partial<Robot["joints"][number]>) => ({ ...robot, joints: joints.map((item, n) => (n === k ? { ...item, ...change } : item)) });
@@ -136,7 +139,8 @@ export function ideas(robot: Robot, report: Report): Idea[] {
     if (driven.length) add(away || key.endsWith("back") || key.endsWith("backTold") ? 0 : 3, "flipAll", msg("robot.idea.flipAll"), wheel((item) => ({ flip: !item.flip })));
     // One roller wheel that turns the wrong way pulls the robot aside or round, and nothing about that says which it is: each is tried.
     const aside = (report.where === "code" || report.where === "told") && driven.length > 2 && driven.every((item) => item.rollers !== "none");
-    for (const item of driven) add(aside ? 0.3 : key.endsWith("spins") || (key.endsWith("against") && report.findings.some((found) => found.id === "against" && found.about === item.motor)) ? 0 : 3.5, `flip:${item.id}`, msg("robot.idea.flip", { part: part(item.motor) }), wheel((other) => (other.id === item.id ? { flip: !item.flip } : {})));
+    // Two wheels on one motor turn round together when its wires are changed.
+    for (const item of driven.filter((one, k) => driven.findIndex((other) => other.motor === one.motor) === k)) add(aside ? 0.3 : key.endsWith("spins") || (key.endsWith("against") && report.findings.some((found) => found.id === "against" && found.about === item.motor)) ? 0 : 3.5, `flip:${item.id}`, msg("robot.idea.flip", { part: part(item.motor) }), wheel((other) => (other.motor === item.motor ? { flip: !other.flip } : {})));
     const size = driven[0]?.size ?? 65;
     // Each wheel keeps its own size and gears, so with different ones only the change can be told.
     const alike = (of: (item: Wheel) => number) => driven.every((item) => of(item) === of(driven[0]));

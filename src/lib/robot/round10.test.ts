@@ -86,3 +86,28 @@ describe("Z15-9: a servo is not turned round by its wires", { timeout: 170_000 }
     expect(all.some((name) => /^(turnOver:|over)/.test(name)), all.join()).toBe(true);
   });
 });
+
+it("four wheels whose battery is taken out: it is not the code that turns no motor on", { timeout: 60_000 }, async () => {
+  const from = exampleOf("sideways", "x");
+  const gone = new Set(from.circuit!.parts.filter((part) => ["aa", "nine", "lithium", "bench"].includes(part.kind)).map((part) => part.id));
+  expect(gone.size).toBeGreaterThan(0);
+  const { report } = await tried({ ...from, circuit: { ...from.circuit!, parts: from.circuit!.parts.filter((part) => !gone.has(part.id)), wires: from.circuit!.wires.filter((wire) => ![wire.a, wire.b].some((end) => gone.has(end.split(".")[0]))) } });
+  expect([report.headline.key, report.where]).toEqual(["robot.fail.idle", "circuit"]);
+});
+
+describe("a motor that was left off its wheel", { timeout: 170_000 }, () => {
+  it.each(["ramp", "sideways"] as const)("%s: it is named, and joining it is what helps", async (id) => {
+    const from = exampleOf(id, "x");
+    const { report, works } = await tried({ ...from, wheels: from.wheels.map((wheel, k) => (k ? wheel : { ...wheel, motor: "" })) });
+    expect([report.verdict, report.headline.key, report.where]).toEqual(["fail", "robot.fail.unjoined", "body"]);
+    expect(report.headline.vars).toEqual({ part: { part: from.wheels[0].motor } });
+    expect(works(/^take$/).map(({ robot }) => robot.wheels[0].motor)).toEqual([from.wheels[0].motor]);
+  });
+  it("one motor for both tracks is told of once", async () => {
+    const from = exampleOf("tracks", "x");
+    const { report } = await tried({ ...from, wheels: from.wheels.map((wheel) => ({ ...wheel, motor: from.wheels[0].motor })) });
+    const ids = report.findings.map((item) => `${item.level} ${item.id}`);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids.filter((name) => name.includes("unjoined"))).toEqual([]);
+  });
+});

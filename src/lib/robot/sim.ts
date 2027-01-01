@@ -81,6 +81,8 @@ export interface Trip {
   joules: number;
   breaks: Sim["breaks"];
   boards: Map<string, Coded>;
+  /** The boards that had power at some time. */
+  awake: Set<string>;
   circuit: Circuit;
 }
 
@@ -120,7 +122,7 @@ export function trip(robot: Robot, { end = Infinity, onFrames, seed = 1 }: { end
   const supplies = circuit.parts.filter((part: CircuitPart) => ["aa", "coin", "nine", "lithium", "usb", "bench"].includes(part.kind)).map((part) => part.id);
   const whole = lineLong(world.line);
   const loop = isLoop(world.line);
-  const out: Trip = { frames: [], said: [], reached: [], t: 0, cut: false, fault: "", unsettled: false, went: 0, late: 0, hits: [], against: 0, free: { t: 0, slid: 0, rolled: 0 }, tipped: null, along: 0, whole, lost: null, nearest: Infinity, nearestAt: 0, did, joints: [], stay: { off: 0, low: Infinity, high: -Infinity }, highest: 0, round: 0, lifts: 0, full: { t: 0, lifts: 0 }, chase: 0, carried: null, watts: 0, joules: 0, breaks: sim.breaks, boards, circuit };
+  const out: Trip = { awake: new Set(), frames: [], said: [], reached: [], t: 0, cut: false, fault: "", unsettled: false, went: 0, late: 0, hits: [], against: 0, free: { t: 0, slid: 0, rolled: 0 }, tipped: null, along: 0, whole, lost: null, nearest: Infinity, nearestAt: 0, did, joints: [], stay: { off: 0, low: Infinity, high: -Infinity }, highest: 0, round: 0, lifts: 0, full: { t: 0, lifts: 0 }, chase: 0, carried: null, watts: 0, joules: 0, breaks: sim.breaks, boards, circuit };
 
   const seen = new Map<Eye, number>();
   const turnsOf = () => (body instanceof Drive ? body.live.map((item) => (item.spin * 30) / Math.PI) : body instanceof Stand ? body.turns() : body.live.map((item) => item.at / DEG));
@@ -185,7 +187,7 @@ export function trip(robot: Robot, { end = Infinity, onFrames, seed = 1 }: { end
       eyes: robot.eyes.map((eye) => seen.get(eye) ?? 0), watts, line: [...boards.values()][0]?.use.line ?? 0,
     });
     [sum, since] = [0, 0];
-    for (const brain of boards.values()) { const text = brain.hear(); if (text && out.said.length < 2000) out.said.push({ t: sim.t, text }); }
+    for (const [id, brain] of boards) { if (sim.state(id)?.read.on) out.awake.add(id); const text = brain.hear(); if (text && out.said.length < 2000) out.said.push({ t: sim.t, text }); }
   };
   try {
     see(0);

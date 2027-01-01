@@ -902,3 +902,10 @@ U18 [x] LOW words: "0 is no wish.", "0 is no valve."; Formula lab text touches i
 - [x] **Z15-8 LOW** Too strong one-wire pull-up to another rail than the probe's own passes.
 - [x] **Z15-9 MED** "Look at the wiring first, joined the other way round" said for a servo.
 - [x] **Z15-10 MED** Programs with chance in them lose their battery answer on an Uno.
+
+Found by trying blank and half-made robots after that:
+
+- [x] **R15-1 MED** A motor left off its wheel: the code was blamed. Now that motor is named, and joining it is tried and offered.
+- [x] **R15-2 MED** Four roller wheels without their battery: "the code never turns a motor on". A board without power is no longer judged by its code.
+- [x] **R15-3 LOW** One motor on two wheels: the same warning and the same idea twice.
+- [x] **R15-4 MED** Servo legs were told to be "joined the other way round" too: now they are to be mounted turned over.

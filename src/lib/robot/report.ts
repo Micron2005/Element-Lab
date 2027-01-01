@@ -9,7 +9,7 @@ import type { Trial } from "../circuit/trial";
 import { wayToWork } from "../circuit/whatIf";
 import { amount, msg, type Amount, type Circuit, type Msg } from "../circuit/types";
 import { BARELY, climbOf, holdOf, legHold, pushOf, SPARE, squeezeOf, wrongRollers } from "./limits";
-import { fastest, isServo, moversOf, strongest } from "./parts";
+import { fastest, isServo, moversOf, strongest, unjoined } from "./parts";
 import type { Did, Trip } from "./sim";
 import { DEG, footOf, isLoop, lineLong, nearLine, onLine, slopeAt, touches, turnBy, wallsOf } from "./world";
 import type { Finding, Joint, Ran, Report, Robot, Where } from "./types";
@@ -41,7 +41,8 @@ export const freshOnes = (robot: Robot, only?: string): Robot => (robot.circuit 
 
 /** What in the code keeps a motor from getting power, if it is the code. Compares what each pin did with what is joined to it. */
 function codeKeeps(circuit: Circuit, trip: Trip, id: string) {
-  if (!trip.boards.size) return null;
+  // A board without power does nothing, whatever its code says.
+  if (!trip.boards.size || [...trip.boards.keys()].some((board) => !trip.awake.has(board))) return null;
   const run = { boards: new Map([...trip.boards].map(([board, brain]) => [board, { use: brain.finish(), seconds: trip.t, said: "" }])) } as unknown as Trial;
   const code = boardsOf(circuit, [run]);
   const motor = circuit.parts.find((item) => item.id === id)!;
@@ -412,6 +413,12 @@ export function reportOf(robot: Robot, trip: Trip): Report {
   if (trip.fault) return { verdict: "unknown", where: "fault", headline: msg("robot.fault", { detail: trip.fault }), findings: [], notes: [], numbers: [] };
   if (trip.unsettled) return { verdict: "unknown", where: "fault", headline: msg("robot.unsettled", { t: at(trip.t) }), findings, notes, numbers };
   if (trip.cut) return { verdict: "unknown", where: "limit", headline: msg("robot.cut", { t: at(trip.t) }), findings, notes, numbers };
+  // A motor that was left lying beside its wheel: nothing the program does makes up for that.
+  const lying = unjoined(robot).motors;
+  for (const id of lying) findings.push(need("warn", `unjoined:${id}`, msg("robot.find.unjoined", { part: part(id) }), { about: id }));
+  if (lying.length) blame("body", "unjoined", { part: part(lying[0]) }, false, true);
+  // One motor that turns two wheels is told of once.
+  for (let k = findings.length - 1; k > 0; k -= 1) if (findings.findIndex((item) => item.id === findings[k].id && item.level === findings[k].level) < k) findings.splice(k, 1);
   const order = { fail: 0, unknown: 1, warn: 2, ok: 3 };
   findings.sort((a, b) => order[a.level] - order[b.level] || (b.used ?? 0) - (a.used ?? 0));
   // Never a pass beside something that failed: the worst finding then says what is wrong.
