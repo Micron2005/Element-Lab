@@ -63,7 +63,7 @@ describe("M1: wheel motors are judged against their data sheets", () => {
     expect(strongest({ ...motor, options: { ...motor.options, model: "6 V" } }, ramp.circuit!)).toBeCloseTo(0.8 * 0.0980665, 3);
     expect(strongest({ ...motor, options: { ...motor.options, model: "6 V" } }, ramp.circuit!)).toBe(GEAR_MOTORS["6 V"].torque);
     expect(strongest({ ...motor, options: { ...motor.options, model: "12 V" } }, ramp.circuit!)).toBe(0.177);
-    expect(fastest({ ...motor, options: { ...motor.options, model: "6 V" } }, ramp.circuit!)).toBe(200);
+    expect(fastest({ ...motor, options: { ...motor.options, model: "6 V" } }, ramp.circuit!)).toBe(250);
   });
   it("3.2 kg up 12° asks 0.106 N·m of each 65 mm wheel for the slope alone, and the motor has 0.078: it fails for that", async () => {
     const ramp = await load(exampleOf("ramp", "ramp"));
@@ -127,18 +127,18 @@ describe("M1: wheel motors are judged against their data sheets", () => {
 });
 
 describe("M17: the cause that is named is the real one", () => {
-  it("behind a gear of 1000 the wheels are too slow, not too weak: 0.2 turns a minute is 0.7 mm a second", async () => {
+  it("behind a gear of 1000 the wheels are too slow, not too weak: 0.25 turns a minute is 0.85 mm a second", async () => {
     const ramp = await load(exampleOf("ramp", "ramp"));
     const { report } = run({ ...ramp, wheels: ramp.wheels.map((wheel) => ({ ...wheel, gear: 1000 })) });
     expect([report.verdict, report.where, report.headline.key]).toEqual(["fail", "body", "robot.fail.slowBuilt"]);
-    expect((report.headline.vars!.speed as { n: number }).n).toBeCloseTo(((200 / 1000) * Math.PI * 0.065) / 60, 6);
+    expect((report.headline.vars!.speed as { n: number }).n).toBeCloseTo(((250 / 1000) * Math.PI * 0.065) / 60, 6);
     sound(report);
   }, 120_000);
-  it("wheels of 5 mm are the body's fault, not the code's: 200 turns a minute is 52 mm a second", async () => {
+  it("wheels of 5 mm are the body's fault, not the code's: 250 turns a minute is 65 mm a second", async () => {
     const ramp = await load(exampleOf("ramp", "ramp"));
     const { report } = run({ ...ramp, wheels: ramp.wheels.map((wheel) => ({ ...wheel, size: 5 })) });
     expect([report.verdict, report.where, report.headline.key]).toEqual(["fail", "body", "robot.fail.slowBuilt"]);
-    expect((report.headline.vars!.speed as { n: number }).n).toBeCloseTo((200 * Math.PI * 0.005) / 60, 6);
+    expect((report.headline.vars!.speed as { n: number }).n).toBeCloseTo((250 * Math.PI * 0.005) / 60, 6);
     expect(ideas({ ...ramp, wheels: ramp.wheels.map((wheel) => ({ ...wheel, size: 5 })) }, report)[0].id).toBe("large");
   }, 120_000);
 });

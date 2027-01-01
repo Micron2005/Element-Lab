@@ -11,6 +11,8 @@ const hex = (address: number) => `0x${address.toString(16).toUpperCase().padStar
 const SHIFTERS = new Set(["levels", "levelsFast"]);
 /** Whoever tries every address one after the other is looking for what is there, so silence is no mistake. */
 const LOOKING = 16;
+/** What a DS18B20 surely takes to minus when it pulls its wire low, in amps (its data sheet, at 0.4 V). */
+const PROBE_SINKS = 0.004;
 /**
  * Code without what is only said to the reader and without what it prints: a word in a message or a remark says nothing about what the code does.
  * Read one letter after the other, since a remark can hold a quote and a text can hold what looks like a remark.
@@ -147,6 +149,16 @@ export function moduleTrouble(graph: Graph, boards: { part: CircuitPart; uses: U
     const weak = boards.find(({ part: board }) => chipOf(board.kind).lang === "python" && graph.nets[net].some((node) => node.part.id === board.id && node.pin.role === "both"));
     if (weak) add("needsPull", part.id, "warn", { pin: { part: part.id, pin: "dq" }, board: { part: weak.part.id } }, "wiring", { pin: "dq", text: msg("circuit.module.needsPullWeak", { pin: { part: part.id, pin: "dq" }, board: { part: weak.part.id } }) });
     else add("needsPull", part.id, "fail", { pin: { part: part.id, pin: "dq" } }, "wiring", { pin: "dq" });
+  }
+  // A resistor that holds the wire high harder than the probe can pull it low. Its sheet promises 4 mA at 0.4 V; three times as much is past any doubt.
+  for (const { part } of modules) if (part.kind === "wire1" && !dark.has(part.id)) {
+    const [net, plus] = ["dq", "vcc"].map((pin) => graph.netOf(part.id, pin));
+    if (net === undefined || plus === undefined) continue;
+    const pulls = graph.nets[net].filter((node) => node.def.kind === "resistor" && graph.netOf(node.part.id, node.pin.id === "1" ? "2" : "1") === plus);
+    const amps = pulls.reduce((sum, node) => sum + (seen(part.id).volts - 0.4) / node.part.values.ohms, 0);
+    if (!pulls.length || amps <= PROBE_SINKS * 1.25) continue;
+    const least = pulls.reduce((a, b) => (b.part.values.ohms < a.part.values.ohms ? b : a)).part;
+    add("pullStrong", least.id, amps > PROBE_SINKS * 3 ? "fail" : "warn", { part: { part: least.id }, probe: { part: part.id }, now: amount(amps, "A"), most: amount(PROBE_SINKS, "A") }, "wiring");
   }
   // Its resistor is there, but goes to minus: that holds the wire low for good, and the probe cannot answer either.
   for (const { part } of modules) if (part.kind === "wire1" && part.options.pull !== "yes") {

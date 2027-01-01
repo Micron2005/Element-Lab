@@ -103,13 +103,19 @@ const LITHIUM = { volts: [[0, 3], [10, 3.4], [25, 3.6], [50, 3.75], [75, 3.9], [
 const charge = value("charge", "%", 100, 0, 100, { live: true });
 type Curve = { volts: readonly (readonly [number, number])[]; ohms: readonly (readonly [number, number])[] };
 
-function battery(curve: Curve, cells: (part: CircuitPart) => number, most: (part: CircuitPart) => number, cellOhms = 1): PartDef["run"] {
+/**
+ * What alkaline cells give for a moment, such as the tenth of a second in which a motor starts, as times what they give all the time. Cameras took bursts of
+ * some 1.5 A from them every half minute (from memory: the 1,500 mW for 2 s of the ANSI camera test), and a cell of 0.15 to 0.3 Ω (Energizer's bulletin on
+ * internal resistance) still holds 1 V at 2 A. Past what it gives all the time only the average counts, and a burst is no more than a warning.
+ */
+const CELL_BURST = 2;
+function battery(curve: Curve, cells: (part: CircuitPart) => number, most: (part: CircuitPart) => number, cellOhms = 1, burst = 1): PartDef["run"] {
   return (part) => {
     const ohms = () => between(curve.ohms, part.values.charge) * cells(part) * cellOhms * off(part, "ohms");
     return {
       stamp: (s, view) => source(s, view, 1, 0, between(curve.volts, part.values.charge) * cells(part) * off(part, "volts"), ohms()),
       heat: (_, i) => i[0] ** 2 * ohms(),
-      limits: (_, i) => [amps(i[0], most(part), "supply"), /* What a braking motor sends back for an instant is soon used again. */ { id: "charging", now: i[0], max: 0.02 }],
+      limits: (_, i) => [...(burst > 1 ? [{ ...amps(i[0], most(part) * burst, "supply"), wise: most(part) }, { ...amps(i[0], most(part), "supply"), warms: [[1, 5]] as const }] : [amps(i[0], most(part), "supply")]), /* What a braking motor sends back for an instant is soon used again. */ { id: "charging", now: i[0], max: 0.02 }],
       read: (view, i) => ({ volts: view.v(0) - view.v(1), amps: -i[0] }),
     };
   };
@@ -121,7 +127,7 @@ const cellsOf = (part: CircuitPart) => Number(part.options.cells);
 
 const POWER: PartDef[] = [
   { kind: "aa", group: "power", pins: poles, plus: "plus", minus: "minus", look: "cells", inside: ["Zn", "Mn"], values: [charge], options: [{ key: "cells", values: ["2", "1", "3", "4", "6", "8"], plain: true }], thermal: heat(12, 600, 70),
-    run: battery(ALKALINE, cellsOf, () => 1), sheet: { label: "Energizer E91", url: "https://data.energizer.com/pdfs/e91.pdf" } },
+    run: battery(ALKALINE, cellsOf, () => 1, 1, CELL_BURST), sheet: { label: "Energizer E91", url: "https://data.energizer.com/pdfs/e91.pdf" } },
   { kind: "coin", group: "power", pins: poles, plus: "plus", minus: "minus", look: "coin", inside: ["Li", "Mn"], values: [charge], options: [], thermal: heat(60, 300, 70),
     run: battery(COIN, () => 1, () => 0.003), sheet: { label: "Energizer CR2032", url: "https://data.energizer.com/pdfs/cr2032.pdf" } },
   { kind: "nine", group: "power", pins: poles, plus: "plus", minus: "minus", look: "block", inside: ["Zn", "Mn"], values: [charge], options: [], thermal: heat(12, 600, 70),
@@ -416,7 +422,7 @@ const motorRun = (spec: MotorSpec, most: number): PartDef["run"] => (part) => {
 export const SMALL_MOTOR: MotorSpec = { volts: 6, rpm: 11500, idle: 0.07, stall: 0.8, torque: 0.0033, gear: 1 };
 /** The yellow 1:48 gear motor (Adafruit item 3777), and a small metal one for 12 V (Pololu item 3042). */
 export const GEAR_MOTORS: Record<string, MotorSpec & { most: number }> = {
-  "6 V": { volts: 6, rpm: 200, idle: 0.15, stall: 1.5, torque: 0.078, gear: 48, most: 7.5 },
+  "6 V": { volts: 6, rpm: 250, idle: 0.16, stall: 1.5, torque: 0.078, gear: 48, most: 7.5 },
   "12 V": { volts: 12, rpm: 220, idle: 0.08, stall: 0.75, torque: 0.177, gear: 150.58, most: 14 },
 };
 const MOVE: PartDef[] = [

@@ -348,7 +348,7 @@ export default function CircuitDesk() {
           <h2>{t("circuit.start.air")}</h2>
           <p className="build-hint">{t("circuit.start.air.copy")}</p>
           <ul className="build-picker">
-            {AIR_DEMOS.map((id) => <li key={id}><button type="button" onClick={() => openCircuit(airDemo(id, t(`circuit.starter.${id}`), locale))}><strong>{t(`circuit.starter.${id}`)}</strong><span>{t(`circuit.starter.${id}.copy`)}</span></button></li>)}
+            {AIR_DEMOS.map((id) => <li key={id}><button type="button" onClick={() => openReady(airDemo(id, t(`circuit.starter.${id}`), locale))}><strong>{t(`circuit.starter.${id}`)}</strong><span>{t(`circuit.starter.${id}.copy`)}</span></button></li>)}
           </ul>
         </section>
           ) },

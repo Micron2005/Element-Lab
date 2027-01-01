@@ -123,6 +123,9 @@ function turner(part: CircuitPart, num: Numbers, coils: { ends: [number, number]
     if (Math.abs(target - body.at * most) > 2.2 * Math.PI) { slips += 1; target = body.at * most; }
   };
   let stepped = false;
+  /** While the current in a coil of a stepper that is held still is changing over: a step longer than the coil takes for that makes it shoot past what the volts can drive through it. */
+  let [swings, held] = [false, [0, 0]];
+  const coilTime = () => (swings && jam() ? (0.5 * num("henry")) / num("ohms") : Infinity);
   const stepMate: StepMate = {
     against: (k, dt) => { const [push, ohms] = terms(dt, k); return [push, num("ohms") + ohms, num("henry"), wires[k].amps]; },
     turn: (amps, view) => { stepped = true; amps.forEach((now, k) => { wires[k].hold(now); }); move(view); },
@@ -153,11 +156,12 @@ function turner(part: CircuitPart, num: Numbers, coils: { ends: [number, number]
       keeps,
     }),
     // Coils that take turns have to be followed around: a fifteenth of one round of the magnets at a time.
-    stride: () => (led ? Infinity : most && !body.still ? Math.max(2e-6, 0.42 / most / Math.max(1, Math.abs(body.speed))) : Infinity),
+    stride: () => (led ? Infinity : most && !body.still ? Math.max(2e-6, 0.42 / most / Math.max(1, Math.abs(body.speed))) : coilTime()),
     settle: (view) => {
       if (led || stepped) return;
       const all = coils.map((_, k) => terms(view.dt, k));
       coils.forEach(({ ends }, k) => wires[k].settle(view, ends[0], ends[1], ...all[k]));
+      if (kind === "steps") { const now = wires.map((wire) => wire.amps); swings = now.some((amps, k) => Math.abs(amps - held[k]) > 0.02 * num("amps")); held = now; }
       move(view);
     },
     heat: () => (led ? led.amps ** 2 * 2 * num("ohms") : wires.reduce((sum, wire) => sum + wire.amps ** 2 * num("ohms") + Math.abs(wire.amps) * drop, 0)),

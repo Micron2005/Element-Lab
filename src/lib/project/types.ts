@@ -140,8 +140,12 @@ export interface Followed {
   /** A board runs a program, and whether that ever set a pin high. */
   coded: boolean;
   drove: boolean;
+  /** A program gives something part of the power, by switching a pin on and off quickly. Left out where none does. */
+  dims?: boolean;
   /** Parts that broke while it ran. */
   broke: string[];
+  /** The averages over one whole round of the program, which may take far longer than it was followed. Null when none could be made out, and left out where nothing repeats. */
+  whole?: { /** 0 when it goes on the same for ever. */ seconds: number; drawn: Record<string, number>; watts: number; heat: Record<string, number> } | null;
 }
 
 /** Which step runs now, for the page to show. */
@@ -153,7 +157,7 @@ export interface Tools {
   bodyTest: (design: Design, id: BodyTestId) => Promise<BodyReport>;
   circuitTest: (circuit: Circuit, id: CircuitTestId) => Promise<CircuitReport>;
   /** Runs the circuit with its code. */
-  follow: (circuit: Circuit, seconds: number) => Promise<Followed>;
+  follow: (circuit: Circuit, seconds: number, how?: { /** As if the program never switched a pin off only for a moment, as it does to give a motor part of the power. */ full?: boolean; /** As if every step and wait of the program took this many times as long. */ slower?: number }) => Promise<Followed>;
   /** The volume of each part of the body in mm³, as Build's engine gives it. Left out for a part that cannot be built. */
   volumes: (design: Design) => Promise<Record<string, number>>;
   tell?: (step: Step) => void;

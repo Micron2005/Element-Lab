@@ -7,6 +7,13 @@ import type { Eye, Prop, Report, Robot, Wheel } from "./types";
 import { FLOORS } from "./world";
 
 export interface Idea { id: string; text: Msg; robot: Robot }
+/** Ideas that only join up what is there in another way. Where one of them does the whole job, the code was right all along. */
+export const rewires = (idea: Idea) => /^(mix|flip|swap)(:|$|All$)/.test(idea.id);
+/** The same robot with two wires of its circuit changed round. */
+const crossed = (robot: Robot, x: string, y: string): Robot => {
+  const other = (ref: string) => (ref === x ? y : ref === y ? x : ref);
+  return { ...robot, circuit: robot.circuit && { ...robot.circuit, wires: robot.circuit.wires.map((wire) => ({ ...wire, a: other(wire.a), b: other(wire.b) })) } };
+};
 const tidy = (n: number) => Number(n.toPrecision(2));
 
 /** Changes to the body and the job that may help, the likeliest first. Each one still has to be tried. */
@@ -40,6 +47,10 @@ export function ideas(robot: Robot, report: Report): Idea[] {
       if (job.near < 30) add(key.endsWith("missed") ? 0.5 : 4, "near", msg("robot.idea.near", { mm: amount(tidy(job.near * 2), "mm") }), { ...robot, job: { ...job, near: tidy(job.near * 2) } });
       add(key.endsWith("notTaken") || key.endsWith("notPut") ? 0 : 3, "flip:hand", msg("robot.idea.flipJoint", { part: part(hand.motor) }), { ...robot, hand: { ...hand, flip: !hand.flip } });
     }
+    // Servos that hang on each other's pins each do what the other was told.
+    const servos = [...new Set([...joints.map((item) => item.motor), robot.hand?.motor])].filter((id) => circuit.parts.some((item) => item.id === id && item.kind === "servo")) as string[];
+    const lost = report.where === "code" || report.where === "told";
+    servos.forEach((a, k) => servos.slice(k + 1).forEach((b) => add(lost ? 0.5 : 3, `mix:${a}:${b}`, msg("robot.idea.mix", { a: part(a), b: part(b) }), crossed(robot, `${a}.signal`, `${b}.signal`))));
     joints.forEach((item, k) => {
       const motor = circuit.parts.find((other) => other.id === item.motor);
       if (!motor) return;
@@ -120,7 +131,9 @@ export function ideas(robot: Robot, report: Report): Idea[] {
     const light = over > 0.3 ? 0.3 / over : 1;
     const slow = key.endsWith("slowBuilt");
     if (driven.length) add(away || key.endsWith("back") || key.endsWith("backTold") ? 0 : 3, "flipAll", msg("robot.idea.flipAll"), wheel((item) => ({ flip: !item.flip })));
-    for (const item of driven) add(key.endsWith("spins") || (key.endsWith("against") && report.findings.some((found) => found.id === "against" && found.about === item.motor)) ? 0 : 3.5, `flip:${item.id}`, msg("robot.idea.flip", { part: part(item.motor) }), wheel((other) => (other.id === item.id ? { flip: !item.flip } : {})));
+    // One roller wheel that turns the wrong way pulls the robot aside or round, and nothing about that says which it is: each is tried.
+    const aside = (report.where === "code" || report.where === "told") && driven.length > 2 && driven.every((item) => item.rollers !== "none");
+    for (const item of driven) add(aside ? 0.3 : key.endsWith("spins") || (key.endsWith("against") && report.findings.some((found) => found.id === "against" && found.about === item.motor)) ? 0 : 3.5, `flip:${item.id}`, msg("robot.idea.flip", { part: part(item.motor) }), wheel((other) => (other.id === item.id ? { flip: !item.flip } : {})));
     const size = driven[0]?.size ?? 65;
     // Each wheel keeps its own size and gears, so with different ones only the change can be told.
     const alike = (of: (item: Wheel) => number) => driven.every((item) => of(item) === of(driven[0]));
@@ -166,7 +179,7 @@ export function ideas(robot: Robot, report: Report): Idea[] {
       add(0.2, "apart", msg("robot.idea.eyesApart"), eye(floor, (item) => ({ y: Math.round(item.y * 1.6) })));
       add(0.6, "back", msg("robot.idea.eyesBack"), eye(floor, (item) => ({ x: Math.round(item.x * 0.6) })));
     }
-    const pair = eyes.filter((item) => item.sees === "floor" || item.sees === "light");
+    const pair = ["floor", "light", "ahead"].map((sees) => eyes.filter((item) => item.sees === sees)).find((some) => some.length > 1) ?? [];
     if (pair.length === 2 && !wrong) add(0.1, "swap", msg("robot.idea.swap"), eye(pair, (item) => { const other = pair[0] === item ? pair[1] : pair[0]; return { x: other.x, y: other.y, turn: other.turn }; }));
     if (job.kind === "roam") for (const item of eyes) if (item.sees === "ahead" && Math.abs(item.turn) > 5) add(0.5, `look:${item.part}`, msg("robot.idea.look", { part: part(item.part) }), eye([item], () => ({ turn: 0 })));
   }

@@ -64,11 +64,12 @@ export function boards(circuit: Circuit, runs: Trial[]): Board[] {
 const modeOf = (pin: PinUse): PinMode => (pin.output ? "drive" : pin.pullup || pin.pulldown ? "pull" : pin.readLine || pin.analogLine ? "read" : "idle");
 export const usesOf = (all: Board[]): Map<string, PinMode> => new Map(all.flatMap(({ part, pins }) => pins.map((pin, n) => [`${part.id}.${pinId(part.kind, n)}`, modeOf(pin)] as const)));
 
+/** Everything that stands at plus or minus by itself. */
+const rails = (graph: Graph): number[] => [...supplies(graph).flatMap(({ plus, minus }) => [plus, minus]), ...graph.parts.flatMap(({ part, pins }) => pins.filter((pin) => pin.role === "give" || pin.role === "minus").map((pin) => graph.netOf(part.id, pin.id)))].filter((net): net is number => net !== undefined);
 /** The pins of a board that lead to a part without going through a supply. */
 function pinsNear(graph: Graph, board: CircuitPart, part: CircuitPart): number[] {
-  const rails = [...supplies(graph).flatMap(({ plus, minus }) => [plus, minus]), ...graph.parts.flatMap(({ part: item, pins }) => pins.filter((pin) => pin.role === "give" || pin.role === "minus").map((pin) => graph.netOf(item.id, pin.id)))].filter((net): net is number => net !== undefined);
   const mine = graph.parts.find((item) => item.part.id === part.id)!.pins.map((pin) => graph.netOf(part.id, pin.id));
-  const near = reach(graph, mine, { nets: rails, parts: (item, def) => def.group === "board" });
+  const near = reach(graph, mine, { nets: rails(graph), parts: (item, def) => def.group === "board" });
   return Array.from({ length: pinsOf(board) }, (_, n) => n).filter((n) => { const net = graph.netOf(board.id, pinId(board.kind, n)); return net !== undefined && near.has(net); });
 }
 const loose = (graph: Graph, board: CircuitPart, n: number) => graph.netOf(board.id, pinId(board.kind, n)) === undefined;
@@ -77,7 +78,7 @@ const line = (n: number): Msg => (n > 0 ? msg("circuit.code.line", { n }) : msg(
 const ref = (part: CircuitPart, n: number) => ({ part: part.id, pin: pinId(part.kind, n) });
 
 /** Does the code name this pin anywhere? Numbers that are clearly a time, a text or something to compare with do not count. */
-function mentions(board: CircuitPart, n: number): boolean {
+export function mentions(board: CircuitPart, n: number): boolean {
   const code = board.code ?? "";
   if (python(board)) {
     const text = code.replace(/#[^\n]*/g, " ").replace(/\b(?:sleep|sleep_ms|sleep_us|freq|duty\w*|randint|print)\s*\([^()]*\)/g, " ").replace(/[<>]=?\s*\d+/g, " ");
@@ -210,6 +211,15 @@ export function whyCode(graph: Graph, part: CircuitPart, all: Board[], attempt: 
     const quick = spots.findIndex((spot, k) => { if (goal[k] === "any") return false; const use = deeds(spot); const time = goal[k] === "low" ? use.lowFor : use.highFor; return time / (use.changes / 2 + 1) < BRIEF && time < 0.01 * boardOf(spot).seconds; });
     if (quick >= 0) return why("brief", boardOf(spots[quick]).settled ? "fail" : "unknown", spots[quick], { level: levelName(boardOf(spots[quick]).part, goal[quick] as Level), now: amount((goal[quick] === "low" ? deeds(spots[quick]).lowFor : deeds(spots[quick]).highFor) / (deeds(spots[quick]).changes / 2 + 1), "s") });
     return why("together", spots.every((spot) => boardOf(spot).settled) ? "fail" : "unknown", spots[0]);
+  }
+  // One side of it hangs on a pin that the code drives, and the other leads to nothing but a pin that the code listens to, as by way of a button: that side was to go to the supply.
+  const heard = lacking.find(({ spot }) => { const use = deeds(spot); return !use.output && (use.readLine || use.analogLine); });
+  if (heard && spots.some((spot) => deeds(spot).output)) {
+    const { spot, level } = heard;
+    const board = boardOf(spot).part;
+    const to = graph.netOf(board.id, spot.pin);
+    const side = graph.parts.find((item) => item.part.id === part.id)!.pins.find((pin) => to !== undefined && reach(graph, [graph.netOf(part.id, pin.id)], { nets: rails(graph), parts: (item, def) => item.id === part.id || def.group === "board" }).has(to));
+    if (side) return why("noWayBack", "fail", spot, { leg: { part: part.id, pin: side.id }, line: line(deeds(spot).readLine || deeds(spot).analogLine), pole: msg(level === "low" ? "circuit.code.pole.minus" : "circuit.code.pole.plus") }, { id: `${level === "low" ? "noMinus" : "noPlus"}:${part.id}.${side.id}`, pin: side.id, where: "wiring" });
   }
   // noTone() writes LOW to a pin as well, without making it an output.
   const forgot = lacking.find(({ spot, level }) => !deeds(spot).output && (deeds(spot).wroteHigh || deeds(spot).pwmLine || (level === "low" && deeds(spot).wroteLow && !/\bnoTone\b/.test(boardOf(spot).part.code ?? ""))));

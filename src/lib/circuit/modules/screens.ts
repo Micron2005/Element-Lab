@@ -163,7 +163,7 @@ export function lcdTwoWire(rows: () => number, cols: () => number, address: () =
 export function lcdWires(rows: () => number, cols: () => number): Device {
   const letters = new Letters(rows, cols);
   const pins: Record<string, boolean> = {};
-  let [contrast, light, volts] = [false, false, 0];
+  let [contrast, light, volts, at] = [false, false, 0, 0];
   let shown: Shown | undefined;
   return {
     edge: (pin, high, t) => {
@@ -175,11 +175,11 @@ export function lcdWires(rows: () => number, cols: () => number): Device {
     },
     sense: (pin, now) => {
       if (pin === "vdd") volts = now;
-      else if (pin === "a") { if (now > 2.9 !== light) { light = now > 2.9; shown = undefined; } } else if (pin === "v0") { const clear = volts - now > 3.4; if (clear !== contrast) { contrast = clear; shown = undefined; } }
+      else if (pin === "a") { if (now > 2.9 !== light) { light = now > 2.9; shown = undefined; } } else if (pin === "v0") { at = now; const clear = volts - now > 3.4; if (clear !== contrast) { contrast = clear; shown = undefined; } }
     },
     power: (up, t) => { for (const pin of Object.keys(pins)) delete pins[pin]; if (up) letters.power(t); shown = undefined; },
     amps: () => 0.0015,
-    read: () => ({ lit: light ? 1 : 0, text: letters.on && contrast ? 1 : 0, clear: contrast ? 1 : 0 }),
+    read: () => ({ lit: light ? 1 : 0, text: letters.on && contrast ? 1 : 0, clear: contrast ? 1 : 0, begun: letters.on ? 1 : 0, contrastAt: at }),
     show: () => { if (letters.dirty || !shown) { letters.dirty = false; shown = letters.show(light, contrast); } return shown; },
     change: () => { shown = undefined; },
   };
@@ -190,13 +190,16 @@ export function tft(): Device {
   const [W, H] = [240, 320];
   const ram = new Uint8Array(W * H * 3);
   let [chosen, asData, awake, on, invert, turned, sixteen] = [false, false, false, false, false, 0, false];
+  /** Whether a dot was ever sent to it. Without one it shows nothing, however well it was started. */
+  let drawn = false;
   let [x0, x1, y0, y1, x, y] = [0, W - 1, 0, H - 1, 0, 0];
   let what = 0;
   let args: number[] = [];
   let shown: Shown | undefined;
   let light = false;
-  const reset = () => { [awake, on, invert, turned, sixteen] = [false, false, false, 0, false]; [x0, x1, y0, y1, x, y] = [0, W - 1, 0, H - 1, 0, 0]; what = 0; args = []; shown = undefined; };
+  const reset = () => { [awake, on, invert, turned, sixteen] = [false, false, false, 0, false]; [x0, x1, y0, y1, x, y] = [0, W - 1, 0, H - 1, 0, 0]; what = 0; args = []; shown = undefined; drawn = false; };
   const dot = (r: number, g: number, b: number) => {
+    drawn = true;
     let [px, py] = turned & 0x20 ? [y, x] : [x, y];
     if (turned & 0x40) px = W - 1 - px;
     if (turned & 0x80) py = H - 1 - py;
@@ -235,7 +238,7 @@ export function tft(): Device {
     sense: (_, volts) => { if (volts > 2.4 !== light) { light = volts > 2.4; shown = undefined; } },
     power: () => { reset(); chosen = true; asData = false; },
     amps: () => 0.012,
-    read: () => ({ lit: light ? 1 : 0, text: on && awake ? 1 : 0 }),
+    read: () => ({ lit: light ? 1 : 0, text: on && awake && drawn ? 1 : 0, begun: on && awake ? 1 : 0 }),
     show: () => (shown ??= { is: "colours", w: W, h: H, data: on && awake ? (invert ? ram.map((v) => 255 - v) : ram.slice()) : new Uint8Array(W * H * 3).fill(on || !light ? 0 : 235), lit: light }),
   };
 }

@@ -376,17 +376,20 @@ export function shifter(): Device {
   let [data, clock, latch, off, clear] = [false, false, false, false, false];
   let bits = 0;
   let out = 0;
+  /** How many bits went in, and how often what went in was shown. */
+  let [moved, shown] = [0, 0];
   return {
     edge: (pin, high) => {
       if (pin === "ser") data = high;
-      else if (pin === "srclk") { if (high && !clock && !clear) bits = ((bits << 1) | (data ? 1 : 0)) & 255; clock = high; } else if (pin === "rclk") { if (high && !latch) out = bits; latch = high; } else if (pin === "oe") off = high;
+      else if (pin === "srclk") { if (high && !clock) { moved += 1; if (!clear) bits = ((bits << 1) | (data ? 1 : 0)) & 255; } clock = high; } else if (pin === "rclk") { if (high && !latch) { shown += 1; out = bits; } latch = high; } else if (pin === "oe") off = high;
       else if (pin === "mr") { clear = !high; if (clear) bits = 0; }
     },
-    spi: { sck: "srclk", mosi: "ser", talk: { byte: (value) => { if (!clear) bits = value; return null; } } },
+    spi: { sck: "srclk", mosi: "ser", talk: { byte: (value) => { moved += 8; if (!clear) bits = value; return null; } } },
     drives: (pin) => (pin === "qh" ? ((bits >> 7) as 0 | 1) : off ? null : (((out >> Number(pin.slice(1))) & 1) as 0 | 1)),
     power: () => { bits = 0; out = 0; },
     amps: () => 1e-5,
-    read: () => ({ out }),
+    // No program shows more often than it puts bits in, and with the two wires changed round it is eight times as often.
+    read: () => ({ out, latched: shown >= 8 && moved > 0 && shown > 3 * moved ? 1 : 0 }),
   };
 }
 

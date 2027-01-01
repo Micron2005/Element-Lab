@@ -101,7 +101,7 @@ export function checkWiring(circuit: Circuit, graph: Graph = graphOf(circuit)): 
   for (const { part, plus, minus } of sources) if (plus !== undefined && plus === minus) add(`short:${part.id}`, "fail", "short", { part: { part: part.id } }, { part: part.id });
 
   // A button or a switch from plus straight to minus is that same short, each time it is closed.
-  for (const [id, { leg, plus, minus }] of shortedBy(graph)) add(`shortBy:${id}`, "fail", "shortBy", { part: { part: id }, plus, minus }, { part: id, pin: leg });
+  for (const [id, { leg, plus, minus }] of shortedBy(graph)) add(`shortBy:${id}`, "fail", graph.parts.some(({ part }) => runsCode(part)) ? "shortBy" : "shortByPlain", { part: { part: id }, plus, minus }, { part: id, pin: leg });
 
   // A regulator or a board gives power too, and its own way out can be shorted just as well.
   for (const { part, pins } of graph.parts) {

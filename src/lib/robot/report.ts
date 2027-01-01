@@ -224,6 +224,8 @@ export function reportOf(robot: Robot, trip: Trip): Report {
   // Past the place by a hand's width, and only then into the wall: the miss is what went wrong first.
   const past = job.kind === "spots" && trip.nearest < 0.1 && trip.hits.length > 0 && trip.nearestAt < trip.hits[0].t;
   const wall = !arm && !past && !good && trip.hits.length > 0 && trip.against > 0.2 * (trip.t - trip.hits[0].t) && !(trip.lost !== null && trip.lost < trip.hits[0].t);
+  /** It ran into something only after a good while. What kept it from getting on before that came first: a steep slope it stood and pushed at, for one, before it slid aside. */
+  const late = wall && trip.hits[0].t > 2;
   const kept = new Map(idle.flatMap((item) => { const why = !causes.first && circuit ? codeKeeps(circuit, trip, item.part) : null; return why ? [[item.part, why] as const] : []; }));
   const inCode = (item: Did) => kept.get(item.part)?.where === "code";
   for (const item of idle) { const why = kept.get(item.part); findings.push(need("fail", `idle:${item.part}`, why ? why.text : msg("robot.find.idle", { part: part(item.part) }), { about: item.part })); }
@@ -246,14 +248,26 @@ export function reportOf(robot: Robot, trip: Trip): Report {
     findings.push(need("fail", "slowBuilt", msg("robot.find.slowBuilt", way)));
     blame("body", "slowBuilt", way, false, true);
   }
-  if (held && !wall) blame("body", arm ? "weak" : legs ? "weakLeg" : drone ? "weakProp" : "heavy", { part: part(held.part) }, true, true);
+  if (held && (!wall || late)) blame("body", arm ? "weak" : legs ? "weakLeg" : drone ? "weakProp" : "heavy", { part: part(held.part) }, true, true);
+  // The sum on paper for the steepest place it stood on with its nose up or down the slope: what its driven wheels need to hold it there, straight on the slope,
+  // against what tyres and floor give. Standing across a slope is another sum, which is not made here.
+  let climb: ReturnType<typeof climbOf> = null;
+  if (rolls && kind === "wheels" && !good && trip.tipped === null && free.rolled > 0.05 && free.slid / free.rolled > 0.15) for (const frame of trip.frames) {
+    const [px, py] = slopeAt(robot.world, frame.at[0], frame.at[1]);
+    if (!px && !py) continue;
+    const pull = turnBy(px, py, -frame.at[2] * DEG);
+    const now = Math.abs(pull[0]) >= Math.abs(pull[1]) ? climbOf(robot, [Math.sign(pull[0]) * Math.hypot(px, py), 0]) : null;
+    if (now && (!climb || now.needs / now.has > climb.needs / climb.has)) climb = now;
+  }
+  /** More than its tyres hold on that slope: no motor, however strong, gets it up there, so the motors are not what is named. */
+  const noGrip = climb !== null && climb.needs > climb.has;
   // Its wheels turn, but so slowly that nearly all of the current only pushes: that is a load, not the code.
-  const crawls = !rolls || !clear ? [] : driven.filter((item) => !jammed.includes(item) && item.free.crawl + item.free.stuck > 0.5 * item.free.fed && item.free.fed > 0.3 * free.t);
-  if (!good) for (const item of crawls) findings.push(need("fail", `stuck:${item.part}`, msg("robot.find.crawl", { part: part(item.part), t: at(item.free.crawl) }), { about: item.part }));
-  if (crawls.length && !wall && !good) blame("body", "crawl", { part: part(crawls[0].part) }, false, true);
+  const crawls = !rolls || !clear ? [] : driven.filter((item) => (!jammed.includes(item) || (late && !alone(item))) && item.free.crawl + item.free.stuck > 0.5 * item.free.fed && item.free.fed > 0.3 * free.t);
+  if (!good) for (const item of crawls) findings.push(need("fail", `${jammed.includes(item) ? "crawl" : "stuck"}:${item.part}`, msg("robot.find.crawl", { part: part(item.part), t: at(item.free.crawl) }), { about: item.part }));
+  if (crawls.length && (!wall || late) && !good && !noGrip) blame("body", "crawl", { part: part(crawls[0].part) }, false, true);
   // Time ran out on motors that were asked for half or more of what their sheet gives. Such a motor turns at half its speed or less: that is the load, not the code.
   const laden = [...loads].filter((item) => item.used >= 0.5 && item.used <= 1).sort((a, b) => b.used - a.used)[0];
-  if (kind === "wheels" && laden && !good && !slowBuilt && trip.tipped === null && !wall && trip.hits.length === 0 && trip.t >= job.seconds - 0.1 && (job.kind === "spots" || (job.kind === "line" && trip.lost === null)))
+  if (kind === "wheels" && laden && !good && !noGrip && !slowBuilt && trip.tipped === null && !wall && trip.hits.length === 0 && trip.t >= job.seconds - 0.1 && (job.kind === "spots" || (job.kind === "line" && trip.lost === null)))
     blame("body", "loaded", { part: part(laden.motor), now: amount(laden.needs, "N·m"), max: amount(laden.most, "N·m") }, false, true);
   if (idle.length) { if (inCode(idle[0])) blame("code", "oneCode", { part: part(idle[0].part) }, true); else blame("circuit", "one", { part: part(idle[0].part) }, true); }
 
@@ -288,16 +302,6 @@ export function reportOf(robot: Robot, trip: Trip): Report {
   // Wheels that spin are told before what it ran into: one that cannot hold its way hits things, and no program keeps it from that.
   if (rolls && free.rolled > 0.05 && trip.tipped === null) {
     const share = free.slid / free.rolled;
-    // The sum on paper for the steepest place it stood on with its nose up or down the slope: what its driven wheels need to hold it there, straight on the slope,
-    // against what tyres and floor give. Standing across a slope is another sum, which is not made here.
-    let climb: ReturnType<typeof climbOf> = null;
-    if (kind === "wheels" && !good && share > 0.15) for (const frame of trip.frames) {
-      const [px, py] = slopeAt(robot.world, frame.at[0], frame.at[1]);
-      if (!px && !py) continue;
-      const pull = turnBy(px, py, -frame.at[2] * DEG);
-      const now = Math.abs(pull[0]) >= Math.abs(pull[1]) ? climbOf(robot, [Math.sign(pull[0]) * Math.hypot(px, py), 0]) : null;
-      if (now && (!climb || now.needs / now.has > climb.needs / climb.has)) climb = now;
-    }
     if (climb && climb.needs > climb.has) {
       const sum = { deg: amount(Math.round(climb.deg * 10) / 10, "°"), share: amount(Math.round(100 * climb.share), "%"), needs: Math.round(climb.needs * 1000) / 1000, has: Math.round(climb.has * 1000) / 1000 };
       findings.push(need("fail", "climb", msg("robot.find.climb", sum), { used: climb.needs / climb.has }));

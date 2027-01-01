@@ -253,6 +253,10 @@ interface Held {
   /** The same over a few hundred thousandths of a second, for what has a rating for a moment. */
   quick: Map<string, number>;
   warming: Map<string, Warming>;
+  /** Since the start, whatever `measure` forgets: amp-seconds, joules, and the shares of what only counts once it has warmed something, times seconds. */
+  allCharge: number;
+  allJoules: number;
+  allWarm: Map<string, number>;
   /** Most amps in any pin, over about a tenth of a second, and the most that ever was. */
   felt: number;
   feltMost: number;
@@ -394,7 +398,7 @@ export class Sim {
       const base = names.findIndex((pin) => pin.id === def.minus);
       this.held.push({
         part, run, felt: 0, feltMost: 0, nodes, pins: names.length, stamps: new Stamps(), amps: new Float64Array(nodes.length), temp: ROOM_C, thermal: def.thermal?.(part), broken: false, watts: 0,
-        peaks: new Map(), slow: new Map(), quick: new Map(), warming: new Map(), joules: 0, charge: 0, seconds: 0, seen: new Float64Array(names.length * 2 + 1), seenFor: 0, unjudged: 0,
+        peaks: new Map(), slow: new Map(), quick: new Map(), warming: new Map(), allCharge: 0, allJoules: 0, allWarm: new Map(), joules: 0, charge: 0, seconds: 0, seen: new Float64Array(names.length * 2 + 1), seenFor: 0, unjudged: 0,
         view: { t: 0, dt: this.dt, before: 0, v: (k) => {
           const node = nodes[k];
           if (node >= 0) return this.volts[node];
@@ -667,6 +671,8 @@ export class Sim {
     item.joules += item.watts * dt;
     item.seconds += dt;
     item.charge -= amps[0] * dt;
+    item.allCharge -= amps[0] * dt;
+    item.allJoules += item.watts * dt;
     for (let k = 0; k < item.pins; k += 1) {
       item.seen[k] += view.v(k) * dt;
       item.seen[item.pins + k] += amps[k] * dt;
@@ -707,6 +713,7 @@ export class Sim {
         const warm = item.warming.get(id) ?? { limit, used: 0, most: 0, asked: 0, quick: 0, burst: 0 };
         warm.limit = limit;
         warm.used += used * passed;
+        item.allWarm.set(id, (item.allWarm.get(id) ?? 0) + used * passed);
         warm.most += limit.max * passed;
         warm.asked += passed;
         const [share, lasts] = quickly(limit);
@@ -852,6 +859,18 @@ export class Sim {
     const item = this.held.find((entry) => entry.part.id === id);
     if (!item?.thermal || !item.seconds) return null;
     return { temp: Math.max(item.temp, ROOM_C + (item.joules / item.seconds) * item.thermal.perWatt), max: item.thermal.max };
+  }
+
+  /** How fast this part warms up and how much, for one that can get too hot. */
+  thermal(id: string) { return this.held.find((entry) => entry.part.id === id)?.thermal ?? null; }
+  /** What went through every part since the start, as `part|what`: q is amp-seconds out of its first pin and j is joules. */
+  sums(): Map<string, number> {
+    const out = new Map<string, number>();
+    for (const { part, allCharge, allJoules, allWarm } of this.held) {
+      out.set(`${part.id}|q`, allCharge).set(`${part.id}|j`, allJoules);
+      for (const [key, sum] of allWarm) out.set(`${part.id}|${key}`, sum);
+    }
+    return out;
   }
 
   /** The most current that lasted long enough to be seen or heard, in any of its pins. */

@@ -36,11 +36,13 @@ export class Links {
     this.near = Array.from({ length: count }, (_, n) => near(n));
     this.wires = this.near.map((list) => {
       if (!list.some(({ run }) => isModule(run))) return null;
+      // A resistor too strong for the one wire of a probe is told as that (module.pullStrong). What is said over it is followed as if it were right: pulse by pulse it would take half a minute.
+      const shared = list.some(({ run, pin }) => isModule(run) && run.spec.pins[pin] === "dq");
       const wire: Wire = { ends: [], pulls: [] };
       for (const { run, pin, ohms, far, via, apart } of list) {
         if (apart) return null;
         if (isShifter(run)) { wire.pulls.push({ ohms: run.shift.holds, volts: () => run.shift.high(pin) }); continue; }
-        if (far) { if (ohms < 900) { if (via || !list.some((other) => other.ohms === ohms && !other.far && isModule(other.run))) return null; } else wire.pulls.push({ ohms, volts: far }); continue; }
+        if (far) { if (ohms < 900 && !shared) { if (via || !list.some((other) => other.ohms === ohms && !other.far && isModule(other.run))) return null; } else wire.pulls.push({ ohms, volts: far }); continue; }
         if (!isModule(run)) return null;
         const name = run.spec.pins[pin];
         const [listens, talks] = [run.spec.ins.includes(name), run.spec.outs?.includes(name) ?? false];

@@ -94,7 +94,7 @@ export function directTools(k: Kernel): Tools {
   return {
     bodyTest: async (design: Design, id: BodyTestId) => freed(() => (id === "load" ? loadTest(design) : id === "make" ? makeTest(design) : runBody(design, id, id === "fit" ? contactsOf(design) : null))),
     circuitTest: async (circuit, id) => runCircuit(circuit, id),
-    follow: async (circuit, seconds) => followCircuit(circuit, seconds),
+    follow: async (circuit, seconds, how) => followCircuit(circuit, seconds, how),
     volumes: async (design) => freed(() => {
       const resolved = resolveDesign(design);
       const built = buildDesign(k, resolved);

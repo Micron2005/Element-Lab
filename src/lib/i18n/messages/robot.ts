@@ -216,7 +216,8 @@ export const robotEn = {
   "robot.test.first": "Press “Try it” to find out.",
   "robot.test.stale": "You changed something since. Try it again to see what it does now.",
   "robot.where.body": "Look at the body: its weight, what the motors turn, or the room.",
-  "robot.where.code": "Look at the code. The body and the wiring do what they should.",
+  "robot.where.code": "Look at the code first. Nothing wrong was found in the body or the wiring.",
+  "robot.where.wires": "Look at the wiring first: joined the other way round, as below, it does the whole job with the same code.",
   "robot.where.told": "Look at the code first, then at what the sensors tell it, and at the two wires of each motor.",
   "robot.where.circuit": "Look at the circuit: wiring, battery or parts.",
   "robot.where.limit": "This is as far as the app can go. It does not mean that your robot is wrong.",
@@ -365,6 +366,7 @@ export const robotEn = {
   "robot.idea.eyesApart": "Put the line sensors further apart",
   "robot.idea.eyesBack": "Move the line sensors closer to the middle",
   "robot.idea.swap": "Swap the left and the right sensor",
+  "robot.idea.mix": "Swap the signal wires of {a} and {b}",
   "robot.idea.look": "Point {part} straight ahead",
 
   // Robots that balance, walk, fly and grip.
@@ -758,7 +760,8 @@ export const robotEs: Record<keyof typeof robotEn, string> = {
   "robot.test.first": "Pulsa «Probarlo» para saberlo.",
   "robot.test.stale": "Has cambiado algo desde entonces. Pruébalo otra vez para ver qué hace ahora.",
   "robot.where.body": "Mira el cuerpo: su peso, lo que mueven los motores o la sala.",
-  "robot.where.code": "Mira el código. El cuerpo y el cableado hacen lo que deben.",
+  "robot.where.code": "Mira primero el código. No se encontró nada mal en el cuerpo ni en el cableado.",
+  "robot.where.wires": "Mira primero el cableado: conectado al revés, como se ve abajo, hace todo el trabajo con el mismo código.",
   "robot.where.told": "Mira primero el código, luego lo que le dicen los sensores y los dos cables de cada motor.",
   "robot.where.circuit": "Mira el circuito: cables, batería o piezas.",
   "robot.where.limit": "La app no llega más lejos. No significa que tu robot esté mal.",
@@ -907,6 +910,7 @@ export const robotEs: Record<keyof typeof robotEn, string> = {
   "robot.idea.eyesApart": "Separar más los sensores de línea",
   "robot.idea.eyesBack": "Acercar los sensores de línea al centro",
   "robot.idea.swap": "Cambiar el sensor izquierdo por el derecho",
+  "robot.idea.mix": "Intercambiar los cables de señal de {a} y {b}",
   "robot.idea.look": "Apuntar {part} recto hacia delante",
 
   "robot.start.balance": "Algo que se equilibra",
